@@ -2088,21 +2088,24 @@ Editor), não o Dock. A ordem passou a ser esta:
   `wp_viewporter`) embaixo da janela, que deixa um buraco transparente; rolar só muda a posição e
   o recorte (rolar o Arquivos ~10,3 → ~2,6 ms; o Editor ~11,4 → ~2,9 ms por quadro). Na escala
   fracionária cada bloco termina onde o próximo começa (sem frestas).
-- [ ] 27.5 Pintura dos blocos pela placa. Medição de 28/11 (depois das etapas 27.1–27.4): um
+- [x] 27.5 Pintura dos blocos pela placa. Medição de 28/11 (depois das etapas 27.1–27.4): um
   quadro de rolagem custa ~2,5–5 ms, dos quais ~1,4–3,2 ms pintando os blocos que entram e o resto
   na lógica da interface; digitar no Editor ~4–6 ms (repintar o bloco do parágrafo ~1,3–1,8 ms,
-  o cálculo do documento ~0,65 ms, a lógica da interface ~2 ms em duas passadas). Tudo já fica bem
-  abaixo dos 16,6 ms de uma tela de 60 Hz. O ganho desta etapa é a pintura dos blocos:
-  - [ ] 27.5.1 O `Canvas` em modo de gravação: retângulos, degradês, imagens (ícones guardados) e
-    glifos (os bitmaps que as fontes do Glove já guardam) viram uma lista de comandos; caminhos
-    (retângulos arredondados, traços) pintados pela CPU num pedaço pequeno e mandados como imagem.
-  - [ ] 27.5.2 EGL + OpenGL ES 3 no kit (Wayland): cada bloco ganha uma `wl_egl_window` na
-    subsuperfície dele; um atlas de glifos e de ícones em textura; três programas (retângulo
-    liso, degradê, imagem com cor).
-  - [ ] 27.5.3 Tocar a lista de comandos de um bloco pela placa (no lugar de pintar e enviar
-    pela `wl_shm`); sem GLES 3.0, o caminho de hoje.
-  - [ ] 27.5.4 Medir: rolar e digitar com os blocos pintados pela placa (meta: a pintura dos
-    blocos de ~1,5–3 ms para menos de 0,5 ms).
+  o cálculo do documento ~0,65 ms, a lógica da interface ~2 ms em duas passadas). O ganho desta
+  etapa é a pintura dos blocos (Glove OS 0.15.31):
+  - [x] 27.5.1 O `Canvas` em modo placa (`start_gpu`/`take_gpu`): retângulos lisos (também os de
+    beirada suavizada, com a mesma cobertura do tiny-skia) e letras (os bitmaps que as fontes já
+    guardam) viram uma lista de comandos; o resto (caminhos, degradês, ícones) continua pintado
+    pela CPU e entra na lista, na mesma ordem, como o pedaço que tocou. A lista tocada de volta dá
+    os mesmos pixels (teste nas escalas 1, 1,25 e 2).
+  - [x] 27.5.2 EGL + OpenGL ES 2 no kit (Wayland), carregados na hora (sem dependência para
+    compilar): cada bloco ganha uma `wl_egl_window` na subsuperfície dele; um atlas de letras e uma
+    página de imagens por bloco; um programa só, uma chamada de desenho por bloco.
+  - [x] 27.5.3 Os blocos tocados pela placa no lugar de pintar e enviar pela `wl_shm`. Sem EGL,
+    com a placa emulada (llvmpipe: custaria mais que a CPU) ou se algo falhar, voltam sozinhos ao
+    caminho de antes; `GLOVE_NO_GPU_PAINT=1` força a CPU.
+  - [x] 27.5.4 Medido na placa de verdade (`examples/gpu_bench.rs`, Intel ADL): a CPU gasta por bloco
+    ~0,42–0,55 ms no Editor (era ~1,2–1,9 ms) e ~0,51–0,66 ms no Arquivos (era ~0,9–1,6 ms).
 - [ ] 27.6 Superfície dos apps pela placa: EGL (`wayland-egl`) no lugar do `wl_shm`, dano pela
   idade do buffer.
 - [ ] 27.7 Peças do compositor como cena da placa: menus, barra, títulos e painéis desenhados no

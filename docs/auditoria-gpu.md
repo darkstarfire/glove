@@ -111,3 +111,27 @@ placa. O app quase não pinta nem envia nada ao rolar (~400 px por quadro, a bar
 Abrir menus pela barra: o compositor preparava cada menu em ~3,5–5 ms (pior ~9 ms), quase tudo
 desfocando a sombra, de novo a cada item sob o mouse. Com as sombras guardadas: ~2,5 ms (pior
 ~3,8 ms).
+
+## Depois da etapa 27.5 (a placa pinta os blocos)
+
+Os blocos das camadas de rolagem deixam de ser pintados pela CPU: o `Canvas` em modo placa lista
+retângulos e letras, e o kit desenha a lista com OpenGL ES 2 numa `wl_egl_window` por bloco (o
+resto, como ícones e cantos arredondados, vai como pedacinhos pintados pela CPU, na mesma ordem).
+
+A sessão oculta não serve para medir esta etapa: lá a placa é emulada (llvmpipe) e desenhar pela
+"placa" custa mais CPU do que pintar; por isso o kit volta sozinho à CPU quando a placa é emulada.
+A medida é a de `cargo run --release --example gpu_bench` (no `ui/`), que pinta um bloco de
+800×256 pela CPU e pela placa de verdade, fora da tela, e confere os pixels:
+
+| Bloco | CPU (antes) | Placa: gravar + enviar (CPU) | Placa terminou | Comandos | Diferença |
+|---|---|---|---|---|---|
+| Editor ×1 | 1,19 ms | 0,24 + 0,19 ms | 0,67 ms | 1377 | 1 |
+| Editor ×1,25 | 1,43 ms | 0,36 + 0,19 ms | 0,83 ms | 1119 | 1 |
+| Editor ×2 | 1,93 ms | 0,29 + 0,13 ms | 0,83 ms | 689 | 1 |
+| Arquivos ×1 | 0,88 ms | 0,36 + 0,16 ms | 0,41 ms | 751 | 2 |
+| Arquivos ×1,25 | 1,14 ms | 0,35 + 0,17 ms | 0,53 ms | 608 | 1 |
+| Arquivos ×2 | 1,61 ms | 0,47 + 0,19 ms | 0,74 ms | 373 | 1 |
+
+(Placa: Mesa Intel ADL GT2. "Diferença": o maior desvio de um canal, de 0 a 255, entre o que a
+placa desenhou e a pintura pela CPU.) A CPU gasta de 2 a 3,5 vezes menos por bloco, e o desenho
+em si fica com a placa: com a CPU ocupada por outra coisa, a rolagem não espera por ela.

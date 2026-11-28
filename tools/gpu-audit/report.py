@@ -42,6 +42,13 @@ def main():
             continue
         if line.startswith("PROF [") and scenario:
             m = re.match(r"PROF \[([^\]]*)\] desenho=(\S+)", line)
+            b = re.match(r"PROF \[([^\]]*)\] blocos=(\S+)", line)
+            if b and apps.get(b.group(1)):
+                # Sending the tiles (painting them by the GPU, or converting for wl_shm) is
+                # part of the frame that drew them.
+                t, n = apps[b.group(1)][-1]
+                apps[b.group(1)][-1] = (t + ms(b.group(2)), n)
+                continue
             if m:
                 px = re.search(r"pintou=(\d+)px|mudou=(\d+)px", line)
                 n = int(next(g for g in px.groups() if g)) if px else 0
