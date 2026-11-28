@@ -90,7 +90,7 @@ struct PaneInfo {
 const PANES: [PaneInfo; 28] = [
     PaneInfo { pane: Pane::Mesa, id: "desktop", icon: Icon::Pref(PrefKind::Desktop), name: "Mesa e Protetor de Tela", category: 0, keywords: "papel de parede fundo imagem cor sólida foto protetor de tela cantos ativos aurora estrelas bolhas" },
     PaneInfo { pane: Pane::Telas, id: "system-screens", icon: Icon::Pref(PrefKind::LoginScreen), name: "Telas do Sistema", category: 3, keywords: "login entrar bloqueio bloquear tela saída sair abertura splash plymouth boot desligar tema moderno clássico" },
-    PaneInfo { pane: Pane::Aparencia, id: "appearance", icon: Icon::Pref(PrefKind::Appearance), name: "Aparência", category: 0, keywords: "cor destaque tema seleção barra de rolagem grafite azul itens recentes minimizar clique duplo título" },
+    PaneInfo { pane: Pane::Aparencia, id: "appearance", icon: Icon::Pref(PrefKind::Appearance), name: "Aparência", category: 0, keywords: "cor destaque tema seleção barra de rolagem grafite azul itens recentes minimizar clique duplo título efeitos placa de vídeo processador desenho" },
     PaneInfo { pane: Pane::Dock, id: "dock", icon: Icon::Pref(PrefKind::Dock), name: "Dock", category: 0, keywords: "tamanho ampliação ocultar automaticamente posição esquerda direita minimizar efeito" },
     PaneInfo { pane: Pane::Monitor, id: "displays", icon: Icon::Display, name: "Monitores", category: 1, keywords: "tela resolução escala tamanho hz frequência monitores" },
     PaneInfo { pane: Pane::Som, id: "sound", icon: Icon::Pref(PrefKind::Sound), name: "Som", category: 1, keywords: "volume mudo alto-falante fone saída entrada microfone alerta efeitos sonoros" },
@@ -1040,6 +1040,16 @@ impl Prefs {
                 self.save();
             }
             ui.small(tr!("Sem animações, sem ampliação do Dock e sem sombras."));
+        });
+        ui.space(4.0);
+        let mut cpu = self.config.appearance.cpu_drawing;
+        ui.form_row("", LW, |ui| {
+            if ui.checkbox(&mut cpu, tr!("Desenhar sem a placa de vídeo")) {
+                self.config.appearance.cpu_drawing = cpu;
+                self.save();
+            }
+            ui.small(tr!("Tudo pintado pelo processador, se a tela mostrar defeitos."));
+            ui.small(tr!("Vale para os apps abertos depois."));
         });
         ui.space(10.0);
         ui.separator();

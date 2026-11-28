@@ -2128,10 +2128,14 @@ Editor), não o Dock. A ordem passou a ser esta:
     novo a cada item sob o mouse): abrir menus ~3,5–5 → ~2,5 ms, pior caso ~9 → ~3,8 ms.
   - Lição: o smithay desenha com instâncias e deixa um divisor num atributo de vértice; quem usa o
     contexto dele precisa zerar os divisores (sem isso, as letras saíam como blocos).
-- [ ] 27.8 Reserva pela CPU: sem GLES 3.0, kit e compositor voltam sozinhos ao desenho pelo
+- [x] 27.8 Reserva pela CPU: sem GLES 3.0, kit e compositor voltam sozinhos ao desenho pelo
   processador; uma opção nas Preferências força a reserva.
   - [x] No kit (27.5/27.6): sem EGL, com a placa emulada (llvmpipe) ou se a placa falhar, os blocos
     e a janela voltam sozinhos à CPU; `GLOVE_NO_GPU_PAINT=1` e `GLOVE_NO_GPU_WINDOW=1` forçam.
   - [x] No compositor (27.7): as peças voltam sozinhas à CPU nos mesmos casos;
     `GLOVE_NO_GPU_CHROME=1` força.
+  - [x] Preferências ▸ Aparência ▸ "Desenhar sem a placa de vídeo" (`appearance.cpu_drawing`):
+    no compositor vale na hora (menus, barra e títulos repintados pela CPU); nos apps, para os
+    abertos depois (a placa é aberta uma vez por app). Se a placa falhou, desligar a opção não
+    a religa.
 - [ ] 27.9 Medir na máquina real (memória por app, bateria, fluidez) e ajustar.

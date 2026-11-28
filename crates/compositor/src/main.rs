@@ -146,7 +146,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     glove_config::tune_memory();
-    gpuchrome::init();
+    gpuchrome::apply(glove_config::Config::load().appearance.cpu_drawing);
 
     if std::env::args().any(|a| a == "--displays") {
         return udev::probe(&glove_config::Config::load());

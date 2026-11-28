@@ -169,3 +169,12 @@ Na sessão oculta (placa emulada) o compositor volta sozinho à CPU; forçando a
 Busca Rápida e menu de um extra da barra saíram iguais às do caminho pela CPU. A auditoria nesse
 modo forçado mostra o preparo dos menus de ~3,6 → ~2,8 ms; o desenho em si custa caro lá porque o
 llvmpipe é a própria CPU (na placa de verdade fica com ela).
+
+## Etapa 27.8 (a reserva pela CPU)
+
+Sem EGL ou GLES, com a placa emulada (llvmpipe e parecidos) ou se a placa falhar no meio, o kit e
+o compositor voltam sozinhos à pintura pela CPU. Para placas ou drivers com defeito há a opção
+Preferências ▸ Aparência ▸ "Desenhar sem a placa de vídeo" (`appearance.cpu_drawing`). No
+compositor ela vale na hora: menus, barra e títulos são repintados pela CPU. Nos apps vale para os
+abertos depois, porque cada app abre a placa uma vez só. As variáveis `GLOVE_NO_GPU_PAINT`,
+`GLOVE_NO_GPU_WINDOW` e `GLOVE_NO_GPU_CHROME` continuam servindo para separar uma parte da outra.

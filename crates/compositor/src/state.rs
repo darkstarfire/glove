@@ -478,6 +478,11 @@ impl Glove {
             glove_paint::theme::set_style(&self.theme);
             self.theme_gen += 1;
         }
+        if old.appearance.cpu_drawing != self.config.appearance.cpu_drawing {
+            // Menus, barra e títulos repintados pelo caminho novo.
+            crate::gpuchrome::apply(self.config.appearance.cpu_drawing);
+            self.theme_gen += 1;
+        }
         if old.keyboard != self.config.keyboard {
             self.apply_keyboard();
         }

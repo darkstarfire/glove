@@ -6623,3 +6623,12 @@ msgstr "Fan"
 
 msgid "Grade"
 msgstr "Grid"
+
+msgid "Desenhar sem a placa de vídeo"
+msgstr "Draw without the graphics card"
+
+msgid "Tudo pintado pelo processador, se a tela mostrar defeitos."
+msgstr "Everything painted by the processor, if the screen shows glitches."
+
+msgid "Vale para os apps abertos depois."
+msgstr "Applies to apps opened afterwards."

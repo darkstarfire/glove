@@ -22,9 +22,16 @@ thread_local! {
     static PAINTERS: RefCell<HashMap<usize, Option<Painter>>> = RefCell::new(HashMap::new());
 }
 
-/// Turns the GPU pieces on (at startup, on the thread that draws them).
-pub fn init() {
-    glove_paint::chrome::set_chrome_gpu(std::env::var_os("GLOVE_NO_GPU_CHROME").is_none());
+thread_local! {
+    /// The GPU could not paint a piece: they stay on the CPU even if the option changes.
+    static FAILED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Turns the GPU pieces on or off (at startup and when the configuration changes, on the
+/// thread that draws them). `cpu_drawing`: Preferences ▸ Appearance ▸ "draw without the GPU".
+pub fn apply(cpu_drawing: bool) {
+    let on = !cpu_drawing && !FAILED.with(|f| f.get()) && std::env::var_os("GLOVE_NO_GPU_CHROME").is_none();
+    glove_paint::chrome::set_chrome_gpu(on);
 }
 
 /// Draws `cmds` (a picture of `px` pixels) into a new texture. `None`: it could not (the
@@ -78,6 +85,7 @@ pub fn render(renderer: &mut GlesRenderer, cmds: &[GCmd], px: (i32, i32)) -> Opt
     };
     if !ok {
         // No GPU painter (or an emulated GPU): from now on the pieces are painted on the CPU.
+        FAILED.with(|f| f.set(true));
         glove_paint::chrome::set_chrome_gpu(false);
         return None;
     }
