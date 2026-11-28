@@ -2144,4 +2144,12 @@ Editor), não o Dock. A ordem passou a ser esta:
     O programa compilado agora fica guardado em `~/.cache/glove/gpu-program-*.bin` (chave: placa,
     driver e shaders); dos apps seguintes em diante a placa custa ~12 MB. A libLLVM do Mesa
     (~36 MB limpos) é dividida com o compositor, que já a carrega.
-  - [ ] Bateria e fluidez na sessão de verdade, com os apps do dia a dia.
+  - [x] Fluidez na sessão de verdade (28/11/2026): sem defeitos e tudo fluido nos apps do Glove,
+    segundo o usuário. O navegador (Jangada, WebKitGTK) ainda dá breves congeladas e fica atrás
+    do Edge e do Firefox; ele não usa o kit, então a Fase 27 não chega até ele (fica para um item
+    próprio, depois de ver o `webkit://gpu` dele).
+  - [x] A tela parou 13 s com o VS Code abrindo: a placa recusou um quadro que mostrava o buffer
+    do app direto num plano (912 vezes "Page flip commit failed", EINVAL), e o mesmo arranjo era
+    tentado a cada quadro. Agora, a cada recusa, a tela mostra menos direto dos buffers (só o
+    cursor, depois nada) e o quadro é refeito na hora. `GLOVE_NO_SCANOUT=1` compõe sempre.
+  - [ ] Bateria.

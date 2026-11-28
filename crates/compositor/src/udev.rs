@@ -60,6 +60,10 @@ struct Head {
     pending: Option<Instant>,
     /// Algo mudou desde o último quadro desta tela.
     needs_frame: bool,
+    /// O que a placa aceita mostrar direto do buffer de um app, sem compor: começa com
+    /// tudo; a cada quadro recusado pela placa perde um passo (só o cursor, depois nada).
+    /// Sem isto, o mesmo arranjo era tentado de novo a cada quadro e a tela parava.
+    scanout: FrameFlags,
 }
 
 pub struct Drm {
@@ -416,7 +420,7 @@ impl Drm {
         };
         state.space.map_output(&output, p.pos);
         tracing::info!("monitor {} em {} (escala {}, posição {},{})", c.name, mode_string(&p.mode), p.scale, p.pos.0, p.pos.1);
-        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true })
+        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, scanout: scanout_flags() })
     }
 
     pub fn output(&self) -> Option<&Output> {
@@ -783,6 +787,7 @@ pub fn render_drm(data: &mut CalloopData) {
     }
     let mirror = drm.mirror;
     let Drm { heads, renderer, retry, .. } = &mut **drm;
+    let mut refused = false;
     for (i, head) in heads.iter_mut().enumerate() {
         if head.pending.is_some() || !head.needs_frame {
             continue;
@@ -797,7 +802,7 @@ pub fn render_drm(data: &mut CalloopData) {
             state.build_extra_elements(renderer, geo, head.output.current_scale().fractional_scale())
         };
         let t2 = std::time::Instant::now();
-        let rendered = head.compositor.render_frame(renderer, &elements, [0.0, 0.0, 0.0, 1.0], FrameFlags::DEFAULT);
+        let rendered = head.compositor.render_frame(renderer, &elements, [0.0, 0.0, 0.0, 1.0], head.scanout);
         if crate::prof::on() {
             crate::prof::build(t2 - t1);
             crate::prof::render(t2.elapsed());
@@ -807,7 +812,17 @@ pub fn render_drm(data: &mut CalloopData) {
                 if !r.is_empty {
                     match head.compositor.queue_frame(()) {
                         Ok(()) => head.pending = Some(Instant::now()),
-                        Err(e) => tracing::warn!("{}: entrega do quadro: {e}", head.name),
+                        Err(e) => {
+                            tracing::warn!("{}: entrega do quadro: {e}", head.name);
+                            // The GPU refused how the planes were arranged: the next frame
+                            // shows less straight from the apps' buffers, and comes now.
+                            if !head.scanout.is_empty() {
+                                head.scanout = if head.scanout.contains(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT) || head.scanout.contains(FrameFlags::ALLOW_OVERLAY_PLANE_SCANOUT) { FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT } else { FrameFlags::empty() };
+                                tracing::warn!("{}: sem mostrar buffers direto ({:?})", head.name, head.scanout);
+                            }
+                            head.needs_frame = true;
+                            refused = true;
+                        }
                     }
                 }
             }
@@ -822,6 +837,17 @@ pub fn render_drm(data: &mut CalloopData) {
     // screen, nothing changes) but no frame went to any screen, so no vblank will come to
     // ask for the next one: without this the animation stood still until the next event
     // and then jumped to the end (seen with no window open).
+    // A frame refused by the GPU: no vblank comes for it; one more try soon.
+    if refused && !*retry {
+        *retry = true;
+        let _ = state.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, data| {
+            if let Backend::Drm(drm) = &mut data.backend {
+                drm.retry = false;
+            }
+            render_drm(data);
+            TimeoutAction::Drop
+        });
+    }
     let animating = state.chrome.dock_hide_anim.is_some() || state.chrome.dock_zoom_anim.is_some() || state.chrome.peek_anim.is_some() || !state.min_anims.is_empty();
     if state.dirty && animating && !*retry && heads.iter().all(|h| h.pending.is_none()) {
         *retry = true;
@@ -829,12 +855,17 @@ pub fn render_drm(data: &mut CalloopData) {
             if let Backend::Drm(drm) = &mut data.backend {
                 drm.retry = false;
             }
-            if data.state.dirty {
-                render_drm(data);
-            }
+            // Also a screen whose frame the GPU refused (it waits with `needs_frame`).
+            render_drm(data);
             TimeoutAction::Drop
         });
     }
+}
+
+/// What the screens may show straight from the apps' buffers at first.
+/// GLOVE_NO_SCANOUT=1: nothing (every frame composed).
+fn scanout_flags() -> FrameFlags {
+    if std::env::var_os("GLOVE_NO_SCANOUT").is_some() { FrameFlags::empty() } else { FrameFlags::DEFAULT }
 }
 
 #[cfg(test)]
