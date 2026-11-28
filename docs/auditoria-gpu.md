@@ -156,3 +156,16 @@ Conferência na sessão oculta (com `GLOVE_GPU_PAINT_SOFTWARE=1`, que força o c
 mesmo emulada): as capturas do Arquivos (rolando, selecionando, buscando), do Editor (rolando,
 digitando, selecionando) e de Calculadora, Preferências, Notas, Música, Sobre, Caracteres, Fontes
 e Mail saíram iguais às do caminho pela CPU.
+
+## Depois da etapa 27.7 (a placa do compositor pinta as peças)
+
+Menus, barra de menus, Busca Rápida e títulos das janelas são gravados como lista e desenhados
+pelo GLES do compositor direto na textura de cada peça. Pintar contra gravar um menu de 10 itens
+(teste `bench_menu` do `glove-paint`): ×1 ~0,91 → ~0,31 ms; ×1,25 ~1,15 → ~0,17 ms. A textura
+deixa de ser enviada inteira a cada item sob o mouse, e a sombra fica guardada na placa.
+
+Na sessão oculta (placa emulada) o compositor volta sozinho à CPU; forçando a placa
+(`GLOVE_GPU_PAINT_SOFTWARE=1`), as capturas de título, barra, menu aberto, menu com item aceso,
+Busca Rápida e menu de um extra da barra saíram iguais às do caminho pela CPU. A auditoria nesse
+modo forçado mostra o preparo dos menus de ~3,6 → ~2,8 ms; o desenho em si custa caro lá porque o
+llvmpipe é a própria CPU (na placa de verdade fica com ela).

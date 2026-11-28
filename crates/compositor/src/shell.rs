@@ -44,6 +44,8 @@ const RESIZE_CORNER: i32 = 18;
 /// na memória é descartada logo em seguida (nada fica duplicado na RAM).
 pub struct Tex {
     pending: RefCell<Option<Canvas>>,
+    /// Recorded for the GPU (PLANO, Fase 27.7): drawn straight into the texture.
+    cmds: RefCell<Option<Vec<glove_paint::gpu::GCmd>>>,
     gpu: RefCell<Option<TextureBuffer<GlesTexture>>>,
     pub size: Size<i32, Logical>,
     /// Tamanho real em pixels.
@@ -53,6 +55,18 @@ pub struct Tex {
 impl Tex {
     /// Envia para a GPU (se ainda não foi) e devolve a textura.
     pub fn upload(&self, renderer: &mut GlesRenderer) -> Option<TextureBuffer<GlesTexture>> {
+        if let Some(cmds) = self.cmds.borrow_mut().take() {
+            match crate::gpuchrome::render(renderer, &cmds, self.px) {
+                Some(t) => *self.gpu.borrow_mut() = Some(t),
+                None => {
+                    // No GPU painter: the list played on the CPU, and sent as pixels.
+                    if let Some(mut c) = Canvas::new(self.px.0 as f32, self.px.1 as f32, 1.0) {
+                        glove_paint::gpu::replay(&cmds, &mut c.pm);
+                        *self.pending.borrow_mut() = Some(c);
+                    }
+                }
+            }
+        }
         if let Some(c) = self.pending.borrow_mut().take() {
             match TextureBuffer::from_memory(renderer, c.data(), Fourcc::Abgr8888, self.px, false, 1, Transform::Normal, None) {
                 Ok(t) => *self.gpu.borrow_mut() = Some(t),
@@ -77,10 +91,15 @@ pub fn fixed_size(w: &Window) -> bool {
     min.w > 0 && min == max
 }
 
-pub fn to_tex(c: Canvas) -> Tex {
+pub fn to_tex(mut c: Canvas) -> Tex {
     let size = (c.w.round() as i32, c.h.round() as i32).into();
     let px = (c.px_width() as i32, c.px_height() as i32);
-    Tex { pending: RefCell::new(Some(c)), gpu: RefCell::new(None), size, px }
+    if c.gpu_on() {
+        // Recorded for the GPU: only the list is kept (the canvas has no pixels).
+        let cmds = c.take_gpu();
+        return Tex { pending: RefCell::new(None), cmds: RefCell::new(Some(cmds)), gpu: RefCell::new(None), size, px };
+    }
+    Tex { pending: RefCell::new(Some(c)), cmds: RefCell::new(None), gpu: RefCell::new(None), size, px }
 }
 
 // ---------------------------------------------------------------------------

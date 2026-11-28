@@ -2117,12 +2117,21 @@ Editor), não o Dock. A ordem passou a ser esta:
   (gravar + enviar) em vez de ~4,5–5 ms (pintar + copiar para a `wl_shm`). Na sessão oculta,
   Arquivos, Editor e mais 8 apps saíram com os mesmos pixels nos dois caminhos.
   `GLOVE_NO_GPU_WINDOW=1` volta a janela à CPU (os blocos continuam pela placa).
-- [ ] 27.7 Peças do compositor como cena da placa: menus, barra, títulos e painéis desenhados no
-  GLES do compositor; o Dock por último (já é barato).
+- [x] 27.7 Peças do compositor pela placa (Glove OS 0.15.33): menus (com o bico e o de som),
+  barra de menus (em todos os monitores), Busca Rápida e títulos das janelas são gravados como
+  lista de comandos e desenhados direto numa textura pelo GLES do compositor (o mesmo desenhista
+  dos apps, agora no `glove-paint`): a CPU não pinta nem envia os pixels deles. A sombra dos menus
+  fica guardada na placa (comando novo "imagem guardada", enviada uma vez). Um menu: ~0,9–1,15 ms
+  pintando → ~0,17–0,31 ms gravando. Com a placa emulada (llvmpipe) ou sem GLES, volta sozinho à
+  CPU; `GLOVE_NO_GPU_CHROME=1` força. O Dock já era montado pela placa (ícones como texturas).
   - [x] Primeiro passo: as sombras dos menus e da Busca Rápida ficam prontas (eram desfocadas de
     novo a cada item sob o mouse): abrir menus ~3,5–5 → ~2,5 ms, pior caso ~9 → ~3,8 ms.
+  - Lição: o smithay desenha com instâncias e deixa um divisor num atributo de vértice; quem usa o
+    contexto dele precisa zerar os divisores (sem isso, as letras saíam como blocos).
 - [ ] 27.8 Reserva pela CPU: sem GLES 3.0, kit e compositor voltam sozinhos ao desenho pelo
   processador; uma opção nas Preferências força a reserva.
   - [x] No kit (27.5/27.6): sem EGL, com a placa emulada (llvmpipe) ou se a placa falhar, os blocos
     e a janela voltam sozinhos à CPU; `GLOVE_NO_GPU_PAINT=1` e `GLOVE_NO_GPU_WINDOW=1` forçam.
+  - [x] No compositor (27.7): as peças voltam sozinhas à CPU nos mesmos casos;
+    `GLOVE_NO_GPU_CHROME=1` força.
 - [ ] 27.9 Medir na máquina real (memória por app, bateria, fluidez) e ajustar.

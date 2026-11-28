@@ -2,6 +2,7 @@
 
 mod prof;
 mod grabs;
+mod gpuchrome;
 mod handlers;
 mod input;
 mod pilha;
@@ -145,6 +146,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     glove_config::tune_memory();
+    gpuchrome::init();
 
     if std::env::args().any(|a| a == "--displays") {
         return udev::probe(&glove_config::Config::load());
