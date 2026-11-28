@@ -2139,3 +2139,9 @@ Editor), não o Dock. A ordem passou a ser esta:
     abertos depois (a placa é aberta uma vez por app). Se a placa falhou, desligar a opção não
     a religa.
 - [ ] 27.9 Medir na máquina real (memória por app, bateria, fluidez) e ajustar.
+  - [x] Memória por app (placa Intel ADL, fora da tela): abrir a placa custava ~21 MB privados por
+    app (o driver ~9, o contexto ~2, compilar o shader ~10: o compilador de GLSL fica carregado).
+    O programa compilado agora fica guardado em `~/.cache/glove/gpu-program-*.bin` (chave: placa,
+    driver e shaders); dos apps seguintes em diante a placa custa ~12 MB. A libLLVM do Mesa
+    (~36 MB limpos) é dividida com o compositor, que já a carrega.
+  - [ ] Bateria e fluidez na sessão de verdade, com os apps do dia a dia.

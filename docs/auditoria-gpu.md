@@ -178,3 +178,25 @@ Preferências ▸ Aparência ▸ "Desenhar sem a placa de vídeo" (`appearance.c
 compositor ela vale na hora: menus, barra e títulos são repintados pela CPU. Nos apps vale para os
 abertos depois, porque cada app abre a placa uma vez só. As variáveis `GLOVE_NO_GPU_PAINT`,
 `GLOVE_NO_GPU_WINDOW` e `GLOVE_NO_GPU_CHROME` continuam servindo para separar uma parte da outra.
+
+## Etapa 27.9 (memória por app)
+
+Medido fora da tela na placa Intel ADL (`GPU_BENCH_MEM=1 cargo run --release --example gpu_bench`),
+contando a memória privada suja de cada processo. A parte limpa das bibliotecas é dividida com os
+outros processos que as usam, e o compositor já carrega o mesmo driver.
+
+| Etapa | Antes | Com o programa guardado |
+|---|---|---|
+| Abrir o driver (eglInitialize) | +9 MB | +9 MB |
+| Criar o contexto | +2 MB | +2 MB |
+| Preparar o programa | +10,4 MB (compilar) | +1,7 MB (carregar) |
+| **Total por app** | **~21 MB** | **~12 MB** |
+
+Os ~10 MB da compilação vêm do compilador de GLSL, que fica carregado no processo, e o cache de
+shaders do próprio Mesa não os evita. O `malloc_trim` também não os devolve, porque essa memória
+continua em uso. Agora o primeiro app guarda o programa compilado (`glGetProgramBinary`) em
+`~/.cache/glove/gpu-program-*.bin` e os seguintes o carregam (`glProgramBinary`), sem chegar a abrir
+o compilador. A chave do arquivo inclui a placa, a versão do driver e o texto dos shaders, então
+uma atualização do Mesa gera outro arquivo. `GLOVE_GPU_NO_BINARY=1` volta a compilar sempre.
+Sobram ~5,5 MB das realocações da libLLVM (o Mesa a carrega mesmo para a placa Intel) e ~5 MB do
+estado do driver.
