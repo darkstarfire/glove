@@ -135,3 +135,24 @@ A medida é a de `cargo run --release --example gpu_bench` (no `ui/`), que pinta
 (Placa: Mesa Intel ADL GT2. "Diferença": o maior desvio de um canal, de 0 a 255, entre o que a
 placa desenhou e a pintura pela CPU.) A CPU gasta de 2 a 3,5 vezes menos por bloco, e o desenho
 em si fica com a placa: com a CPU ocupada por outra coisa, a rolagem não espera por ela.
+
+## Depois da etapa 27.6 (a placa pinta a janela)
+
+A janela inteira dos apps passa a ser gravada em modo placa e pintada pelo OpenGL ES por cima do
+quadro que o buffer guarda (só as áreas que mudaram, mais as que o buffer ainda não tem). Na placa
+de verdade (`gpu_bench`, Intel ADL), uma janela de 1280×800 parecida com o Arquivos (barra com
+degradê, lateral, 44 linhas):
+
+| Janela | CPU: pintar + copiar para a wl_shm | Placa: gravar + enviar (CPU) | Placa terminou | Comandos |
+|---|---|---|---|---|
+| ×1 | 4,45 ms | 0,60 + 0,38 ms | 1,38 ms | 2185 |
+| ×1,25 | 5,12 ms | 0,69 + 0,37 ms | 1,81 ms | 1853 |
+
+Por parte (gravar contra pintar, 1280×800): as letras de 44 linhas ~1,5 → ~0,3 ms; o fundo liso
+~0,3 ms → quase nada; o degradê da barra ~0,76 → ~0,03 ms (pela CPU) / ~0,005 ms (pela placa);
+os ícones (caminhos pequenos) continuam pela CPU, ~0,28 ms.
+
+Conferência na sessão oculta (com `GLOVE_GPU_PAINT_SOFTWARE=1`, que força o caminho da placa
+mesmo emulada): as capturas do Arquivos (rolando, selecionando, buscando), do Editor (rolando,
+digitando, selecionando) e de Calculadora, Preferências, Notas, Música, Sobre, Caracteres, Fontes
+e Mail saíram iguais às do caminho pela CPU.

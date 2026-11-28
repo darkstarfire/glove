@@ -2106,12 +2106,23 @@ Editor), não o Dock. A ordem passou a ser esta:
     caminho de antes; `GLOVE_NO_GPU_PAINT=1` força a CPU.
   - [x] 27.5.4 Medido na placa de verdade (`examples/gpu_bench.rs`, Intel ADL): a CPU gasta por bloco
     ~0,42–0,55 ms no Editor (era ~1,2–1,9 ms) e ~0,51–0,66 ms no Arquivos (era ~0,9–1,6 ms).
-- [ ] 27.6 Superfície dos apps pela placa: EGL (`wayland-egl`) no lugar do `wl_shm`, dano pela
-  idade do buffer.
+- [x] 27.6 A janela dos apps pela placa (Glove OS 0.15.32): a janela inteira em modo placa, como
+  os blocos. Cada quadro passa pela anotação (o que mudou) e grava só essas áreas; o OpenGL ES
+  pinta por cima do buffer, que guarda os quadros anteriores (idade do buffer: o que mudou desde o
+  quadro que ele tem também é pintado), e só as áreas que mudaram vão ao compositor
+  (`eglSwapBuffersWithDamage`). Dois comandos novos: apagar uma área (o buraco dos blocos de
+  rolagem) e máscara (os cantos arredondados). Os degradês verticais e horizontais em retângulos
+  viraram faixas de uma cor só (de ~0,76 ms para ~0,03 ms numa barra de 1280×60, também para quem
+  pinta pela CPU). Medido na placa de verdade: uma janela inteira de 1280×800 custa à CPU ~1 ms
+  (gravar + enviar) em vez de ~4,5–5 ms (pintar + copiar para a `wl_shm`). Na sessão oculta,
+  Arquivos, Editor e mais 8 apps saíram com os mesmos pixels nos dois caminhos.
+  `GLOVE_NO_GPU_WINDOW=1` volta a janela à CPU (os blocos continuam pela placa).
 - [ ] 27.7 Peças do compositor como cena da placa: menus, barra, títulos e painéis desenhados no
   GLES do compositor; o Dock por último (já é barato).
   - [x] Primeiro passo: as sombras dos menus e da Busca Rápida ficam prontas (eram desfocadas de
     novo a cada item sob o mouse): abrir menus ~3,5–5 → ~2,5 ms, pior caso ~9 → ~3,8 ms.
 - [ ] 27.8 Reserva pela CPU: sem GLES 3.0, kit e compositor voltam sozinhos ao desenho pelo
   processador; uma opção nas Preferências força a reserva.
+  - [x] No kit (27.5/27.6): sem EGL, com a placa emulada (llvmpipe) ou se a placa falhar, os blocos
+    e a janela voltam sozinhos à CPU; `GLOVE_NO_GPU_PAINT=1` e `GLOVE_NO_GPU_WINDOW=1` forçam.
 - [ ] 27.9 Medir na máquina real (memória por app, bateria, fluidez) e ajustar.
