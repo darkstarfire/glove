@@ -60,9 +60,9 @@ struct Head {
     pending: Option<Instant>,
     /// Algo mudou desde o último quadro desta tela.
     needs_frame: bool,
-    /// O que a placa aceita mostrar direto do buffer de um app, sem compor: começa com
-    /// tudo; a cada quadro recusado pela placa perde um passo (só o cursor, depois nada).
-    /// Sem isto, o mesmo arranjo era tentado de novo a cada quadro e a tela parava.
+    /// What this screen may show straight from an app's buffer, without composing: all at
+    /// first; each frame the GPU refuses takes one step away (only the cursor, then nothing).
+    /// Without this the same arrangement was tried again every frame and the screen froze.
     scanout: FrameFlags,
 }
 
