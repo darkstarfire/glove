@@ -1,6 +1,6 @@
-//! glove-browser: abre o navegador. O do Glove (a Jangada, com o motor do Chromium)
-//! vem primeiro; sem ele, o que cabe na máquina: abaixo de 1 GB de RAM, o NetSurf
-//! (leve); acima, o Firefox (com o perfil de sempre do usuário).
+//! glove-browser: abre o navegador. O Firefox (com o perfil de sempre do usuário) é o
+//! padrão; abaixo de 1 GB de RAM, o NetSurf (leve). A Jangada (o navegador do Glove, em
+//! desenvolvimento) só sem eles, ou escolhida nas Preferências (navegador = "jangada").
 //! A escolha das Preferências (navegador = "...") vale antes de tudo.
 //! O processo vira o navegador (exec), com os endereços passados adiante.
 
@@ -28,17 +28,16 @@ pub fn choose(mem_mb: u64, preferred: &str, has: &dyn Fn(&str) -> bool) -> Optio
     if !preferred.is_empty() && has(preferred) {
         return Some((preferred.to_string(), preferred == "firefox"));
     }
-    // O navegador do Glove (a Jangada; glove-web era o nome de antes).
-    if let Some(j) = ["jangada", "glove-web"].iter().find(|n| has(n)) {
-        return Some((j.to_string(), false));
-    }
     let netsurf = NETSURF.iter().find(|n| has(n)).map(|n| (n.to_string(), false));
     let firefox = has("firefox").then(|| ("firefox".to_string(), true));
+    // The Glove's own (the Jangada; glove-web was its name before): after the others, while
+    // it is developed (sites still break in it).
+    let jangada = || ["jangada", "glove-web"].iter().find(|n| has(n)).map(|n| (n.to_string(), false));
     let other = || OTHERS.iter().find(|n| has(n)).map(|n| (n.to_string(), false));
     if mem_mb > 0 && mem_mb < 1024 {
-        netsurf.or(firefox).or_else(other)
+        netsurf.or(firefox).or_else(jangada).or_else(other)
     } else {
-        firefox.or(netsurf).or_else(other)
+        firefox.or(netsurf).or_else(jangada).or_else(other)
     }
 }
 
@@ -85,9 +84,11 @@ mod tests {
         assert_eq!(choose(512, "", &only_firefox), Some(("firefox".into(), true)));
         assert_eq!(choose(512, "", &|_| false), None);
         assert_eq!(mem_total_mb("MemTotal:        8034516 kB\nMemFree: 1 kB\n"), 7846);
-        // O do Glove vem antes dos outros (menos se a pessoa escolheu outro).
         let com_web = |p: &str| matches!(p, "jangada" | "firefox");
-        assert_eq!(choose(4096, "", &com_web), Some(("jangada".into(), false)));
+        // The Firefox first; the Jangada only without the others or when chosen.
+        assert_eq!(choose(4096, "", &com_web), Some(("firefox".into(), true)));
+        assert_eq!(choose(4096, "jangada", &com_web), Some(("jangada".into(), false)));
+        assert_eq!(choose(4096, "", &|p: &str| p == "jangada"), Some(("jangada".into(), false)));
         assert_eq!(choose(4096, "firefox", &com_web), Some(("firefox".into(), true)));
     }
 }

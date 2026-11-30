@@ -127,19 +127,11 @@ pub fn window_info(w: &Window) -> (String, String) {
     (title, canonical_app_id(id))
 }
 
-/// A Jangada (o navegador do Glove) está instalada.
-pub fn jangada_instalada() -> bool {
-    static J: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *J.get_or_init(|| {
-        std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("jangada").is_file() || d.join("glove-web").is_file()))
-    })
-}
-
-/// Sem a Jangada, os navegadores que o glove-browser abre no lugar dela contam como
-/// o "Navegador" do Dock. Com ela, o Firefox (se alguém instalar) é um app como outro.
+/// The browsers the glove-browser opens (the Firefox, the default; the NetSurf with little
+/// memory) count as the "Navegador" of the Dock.
 pub fn canonical_app_id(id: String) -> String {
     match id.to_ascii_lowercase().as_str() {
-        "firefox" | "firefox_firefox" | "org.mozilla.firefox" | "netsurf" | "netsurf-gtk" | "netsurf-gtk3" if !jangada_instalada() => "glove.Browser".into(),
+        "firefox" | "firefox-esr" | "firefox_firefox" | "org.mozilla.firefox" | "netsurf" | "netsurf-gtk" | "netsurf-gtk3" => "glove.Browser".into(),
         _ => id,
     }
 }
@@ -234,7 +226,7 @@ pub(crate) fn pretty_app_name(app_id: &str) -> String {
         "glove.Chess" => return tr!("Xadrez").into(),
         "glove.Archive" => return tr!("Utilitário de Arquivo").into(),
         "glove.Auth" => return tr!("Autenticação").into(),
-        "glove.Browser" => return if jangada_instalada() { "Jangada".into() } else { tr!("Navegador").into() },
+        "glove.Browser" => return tr!("Navegador").into(),
         "glove.Music" => return tr!("Música").into(),
         "glove.Contacts" => return tr!("Contatos").into(),
         "glove.Calendar" => return tr!("Agenda").into(),
