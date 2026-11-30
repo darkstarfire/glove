@@ -811,8 +811,8 @@ impl Glove {
             out.extend(mem_alpha(renderer, p, t, sc, Some(self.mesas.hud_alpha)));
         }
         // Aviso de volume/brilho por cima de tudo (menos o cursor).
-        if let Some(t) = self.extras.osd.as_ref().and_then(|o| o.tex.as_ref()) {
-            out.extend(mem(renderer, self.osd_pos(), t, sc));
+        if let Some((t, a)) = self.extras.osd.as_ref().and_then(|o| Some((o.tex.as_ref()?, o.alpha))) {
+            out.extend(mem_alpha(renderer, self.osd_pos(), t, sc, Some(a)));
         }
         if self.search.open {
             if let Some(t) = &self.search.tex {

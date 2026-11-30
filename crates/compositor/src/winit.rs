@@ -21,9 +21,11 @@ pub fn init(
     state: &mut Glove,
     dh: &DisplayHandle,
 ) -> Result<(WinitGraphicsBackend<GlesRenderer>, Output), Box<dyn std::error::Error>> {
+    // GLOVE_WINIT_SIZE=1920x1080: another size for the window (tests of big screens).
+    let (w, h) = std::env::var("GLOVE_WINIT_SIZE").ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse::<f64>().ok()?, h.parse::<f64>().ok()?)))).unwrap_or((1280.0, 800.0));
     let attrs = WindowAttributes::default()
         .with_title("Glove")
-        .with_inner_size(LogicalSize::new(1280.0, 800.0));
+        .with_inner_size(LogicalSize::new(w, h));
     let (mut backend, winit) = winit::init_from_attributes::<GlesRenderer>(attrs)?;
     crate::dmabuf::init(state, dh, backend.renderer(), None);
 

@@ -120,6 +120,10 @@ impl Glove {
     }
 
     pub fn prepare_startup(&mut self) {
+        // While it shows, every frame of the screen (the timer only runs its steps).
+        if self.startup.is_some() {
+            self.dirty = true;
+        }
         let sc = self.scale() as f32;
         let tgen = self.theme_gen;
         let Some(s) = &mut self.startup else { return };

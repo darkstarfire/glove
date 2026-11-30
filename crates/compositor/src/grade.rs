@@ -677,7 +677,8 @@ impl Glove {
         self.dirty = true;
     }
 
-    /// Redesenha a ~30 quadros por segundo enquanto houver animação.
+    /// Keeps the animation going when no frame goes out (each frame already asks for the
+    /// next one in `prepare_grade`).
     fn grade_tick(&mut self) {
         if self.grade.ticking {
             return;
@@ -1451,6 +1452,9 @@ impl Glove {
             self.grade.grid_tex = self.draw_grade_grid(&l, &slots, caret).map(|c| (key, to_tex(c)));
         }
         if animating {
+            // The next frame right after this one, at the screen's own pace (60 Hz, 120 Hz…);
+            // the tick only keeps it going when no frame goes out.
+            self.dirty = true;
             self.grade_tick();
         }
         // Bolinhas das páginas, numa imagem à parte.

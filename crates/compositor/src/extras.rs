@@ -74,8 +74,10 @@ pub struct Osd {
     level: f32,
     muted: bool,
     shown: Instant,
-    key: Option<(u32, bool, i32, u64)>,
+    key: Option<(u32, bool, u64)>,
     pub tex: Option<Tex>,
+    /// How much it shows while fading out (applied by the GPU; the picture stays).
+    pub alpha: f32,
 }
 
 #[derive(Default)]
@@ -851,7 +853,7 @@ impl Glove {
     // -----------------------------------------------------------------------
 
     fn show_osd(&mut self, kind: OsdKind, level: f32, muted: bool) {
-        self.extras.osd = Some(Osd { kind, level, muted, shown: Instant::now(), key: None, tex: None });
+        self.extras.osd = Some(Osd { kind, level, muted, shown: Instant::now(), key: None, tex: None, alpha: 1.0 });
         self.dirty = true;
         if !self.extras.osd_timer {
             self.extras.osd_timer = true;
@@ -886,12 +888,17 @@ impl Glove {
         let tgen = self.theme_gen;
         if let Some(o) = &mut self.extras.osd {
             let t = o.shown.elapsed();
-            let alpha = if t < OSD_HOLD { 1.0 } else { 1.0 - (t - OSD_HOLD).as_secs_f32() / OSD_FADE.as_secs_f32() };
-            let a = (alpha.clamp(0.0, 1.0) * 10.0).round() as i32;
-            let key = ((o.level * 1000.0) as u32, o.muted, a, tgen);
+            let fading = t >= OSD_HOLD;
+            o.alpha = if fading { (1.0 - (t - OSD_HOLD).as_secs_f32() / OSD_FADE.as_secs_f32()).clamp(0.0, 1.0) } else { 1.0 };
+            // Painted once per level; the fade is the GPU's (it used to be painted again in
+            // ten steps, at the timer's 20 frames per second).
+            let key = ((o.level * 1000.0) as u32, o.muted, tgen);
             if o.key != Some(key) {
-                o.tex = chrome::osd(o.kind, o.level, o.muted, a as f32 / 10.0, sc).map(to_tex);
+                o.tex = chrome::osd(o.kind, o.level, o.muted, 1.0, sc).map(to_tex);
                 o.key = Some(key);
+            }
+            if fading && o.alpha > 0.0 {
+                self.dirty = true;
             }
         }
         if self.extras.slider.is_some() {

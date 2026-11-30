@@ -2152,4 +2152,11 @@ Editor), não o Dock. A ordem passou a ser esta:
     do app direto num plano (912 vezes "Page flip commit failed", EINVAL), e o mesmo arranjo era
     tentado a cada quadro. Agora, a cada recusa, a tela mostra menos direto dos buffers (só o
     cursor, depois nada) e o quadro é refeito na hora. `GLOVE_NO_SCANOUT=1` compõe sempre.
+  - [x] Animações no ritmo da tela (30/11/2026): Todos os Apps (modo de edição, arrastar,
+    ícones deslizando) e o painel de início andavam por um relógio de 33 ms (30 quadros por
+    segundo numa tela de 60 Hz), e o aviso de volume/brilho sumia em 10 passos a 20 por
+    segundo, repintado pela CPU a cada passo. Agora cada quadro pede o seguinte (no vblank;
+    o relógio só segura a animação quando nenhum quadro sai) e o aviso some pela opacidade
+    da placa. Na sessão oculta o modo de edição saiu de ~30 fps (preso ao relógio) para o
+    limite da placa emulada. `GLOVE_WINIT_SIZE=1920x1080` muda o tamanho da janela de teste.
   - [ ] Bateria.
