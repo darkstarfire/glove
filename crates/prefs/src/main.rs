@@ -2699,7 +2699,7 @@ impl Prefs {
         });
         // Navegador do app Navegador (Automático = pela memória do computador).
         let mut browsers: Vec<(String, String)> = vec![(String::new(), tr!("Automático (pela memória)").into())];
-        for (cmd, name) in [("firefox", "Firefox"), ("netsurf-gtk3", "NetSurf"), ("chromium", "Chromium"), ("chromium-browser", "Chromium"), ("google-chrome", "Google Chrome"), ("brave-browser", "Brave"), ("epiphany", tr!("Web (GNOME)")), ("falkon", "Falkon")] {
+        for (cmd, name) in [("firefox", "Firefox"), ("jangada", "Jangada"), ("netsurf-gtk3", "NetSurf"), ("chromium", "Chromium"), ("chromium-browser", "Chromium"), ("google-chrome", "Google Chrome"), ("brave-browser", "Brave"), ("epiphany", tr!("Web (GNOME)")), ("falkon", "Falkon")] {
             if in_path(cmd) {
                 browsers.push((cmd.into(), name.into()));
             }
