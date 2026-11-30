@@ -67,6 +67,10 @@ pub enum AudioMsg {
     Outputs(Option<Vec<Port>>),
     /// An output was chosen (worked or not): read the volume and outputs again.
     Selected,
+    /// The volume read in another thread (`wpctl` takes up to a few hundred ms).
+    Volume(Option<(f32, bool)>),
+    /// The Wi-Fi read in another thread (`nmcli`, up to three times).
+    Wifi(Option<(bool, Option<u8>)>),
 }
 
 pub struct Osd {
@@ -131,7 +135,7 @@ pub fn parse_wpctl(out: &str) -> Option<(f32, bool)> {
 }
 
 pub(crate) fn read_volume() -> Option<(f32, bool)> {
-    // Com limite: é chamado da linha principal (a cada minuto), que não pode ficar presa.
+    // In another thread (`refresh_extras`, `read_volume_later`), with a limit all the same.
     let out = glove_config::comando::output_within(Command::new("wpctl").args(["get-volume", SINK]), Duration::from_secs(2))?;
     parse_wpctl(&String::from_utf8_lossy(&out.stdout))
 }
@@ -230,19 +234,24 @@ pub fn distinct_modes(modes: &[String]) -> Vec<(u32, u32, u32, String)> {
 // ---------------------------------------------------------------------------
 
 impl Glove {
-    /// Relê volume e bateria (na partida e uma vez por minuto).
+    /// Relê volume e bateria (na partida e uma vez por minuto). The volume and the Wi-Fi
+    /// come from programs (`wpctl`, `nmcli`) that take from tens to hundreds of ms each:
+    /// read in another thread, they arrive by `audio_arrived` (waited for here, the whole
+    /// screen stood still once a minute while scrolling, typing…).
     pub fn refresh_extras(&mut self) {
-        let vol = read_volume();
+        let tx = self.audio_sender();
+        let greeter = self.greeter;
+        std::thread::spawn(move || {
+            let _ = tx.send(AudioMsg::Volume(read_volume()));
+            if !greeter {
+                let _ = tx.send(AudioMsg::Wifi(read_wifi()));
+            }
+        });
         let bat = glove_power::read();
         self.extras.battery_times = match &bat {
             Some(b) => self.extras.battery_estimate.update(b, Instant::now()),
             None => (None, None),
         };
-        let wifi = if self.greeter { None } else { read_wifi() };
-        if wifi != self.extras.wifi {
-            self.extras.wifi = wifi;
-            self.dirty = true;
-        }
         // Saiu da tomada: o brilho baixa um pouco; voltou: volta ao de antes.
         let was_ac = self.extras.battery.as_ref().map(|b| b.on_ac);
         if let (Some(was), Some(now)) = (was_ac, bat.as_ref().map(|b| b.on_ac)) {
@@ -250,8 +259,7 @@ impl Glove {
                 self.dim_for_battery(!now);
             }
         }
-        if vol != self.extras.volume || bat != self.extras.battery {
-            self.extras.volume = vol;
+        if bat != self.extras.battery {
             self.extras.battery = bat;
             self.dirty = true;
         }
@@ -343,7 +351,7 @@ impl Glove {
         match kind {
             ExtraKind::Volume => {
                 self.close_menu();
-                self.extras.volume = read_volume().or(self.extras.volume);
+                self.read_volume_later();
                 self.refresh_outputs();
                 let w = chrome::sound_menu_size(&self.fonts, &self.sound_info()).0 as i32;
                 let x = self.chrome.extra_ranges.get(k).map(|r| r.0).unwrap_or(0.0) as i32;
@@ -370,7 +378,11 @@ impl Glove {
                 self.show_menu(BarTarget::Extra(k), nodes);
             }
             ExtraKind::Wifi => {
-                self.extras.wifi = read_wifi().or(self.extras.wifi);
+                // Read again in another thread (`nmcli`); the menu opens with what is known.
+                let tx = self.audio_sender();
+                std::thread::spawn(move || {
+                    let _ = tx.send(AudioMsg::Wifi(read_wifi()));
+                });
                 let nodes = self.wifi_menu();
                 self.show_menu(BarTarget::Extra(k), nodes);
             }
@@ -663,10 +675,11 @@ impl Glove {
     }
 
     pub fn step_volume(&mut self, dir: f32) {
-        if self.extras.volume.is_none() {
-            self.extras.volume = read_volume();
-        }
-        let Some((level, _)) = self.extras.volume else { return };
+        // Not read yet (it is read at startup): read it, the next press steps.
+        let Some((level, _)) = self.extras.volume else {
+            self.read_volume_later();
+            return;
+        };
         // Arredonda para o passo, para os quadradinhos andarem um por vez.
         let next = ((level / STEP).round() + dir) * STEP;
         self.set_volume(next, true);
@@ -764,11 +777,31 @@ impl Glove {
                 self.fit_sound_menu();
             }
             AudioMsg::Selected => {
-                self.extras.volume = read_volume().or(self.extras.volume);
+                self.read_volume_later();
                 self.refresh_outputs();
+            }
+            AudioMsg::Volume(v) => {
+                if v.is_none() || v == self.extras.volume {
+                    return;
+                }
+                self.extras.volume = v;
+            }
+            AudioMsg::Wifi(w) => {
+                if w == self.extras.wifi {
+                    return;
+                }
+                self.extras.wifi = w;
             }
         }
         self.dirty = true;
+    }
+
+    /// The volume read again in another thread (it arrives as `AudioMsg::Volume`).
+    fn read_volume_later(&mut self) {
+        let tx = self.audio_sender();
+        std::thread::spawn(move || {
+            let _ = tx.send(AudioMsg::Volume(read_volume()));
+        });
     }
 
     /// The menu got wider with the outputs: keep it inside the screen.
