@@ -815,7 +815,11 @@ impl Glove {
             if w.surface_under(pos - render_loc.to_f64(), WindowSurfaceType::ALL).is_some() {
                 return Hit::Client(w.clone());
             }
-            if ssd {
+            // The border to resize, just outside the window: also for the windows that draw
+            // their own title bar (the Jangada, apps without the GTK frame), which had no way
+            // to be resized. A frame drawn by the app with its shadow is part of its surface
+            // and was answered above.
+            if !fixed_size(w) {
                 let frame = Rectangle::new((geo.loc.x, geo.loc.y - top).into(), (geo.size.w, geo.size.h + top).into());
                 let b = RESIZE_BORDER as f64;
                 let f = frame.to_f64();
