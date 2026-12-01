@@ -22,6 +22,8 @@ use crate::{
 };
 
 const BTN_LEFT: u32 = 0x110;
+/// The arrow hidden while typing comes back this long after the last key.
+const TYPING_HIDE: std::time::Duration = std::time::Duration::from_secs(3);
 const BTN_RIGHT: u32 = 0x111;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -498,6 +500,7 @@ impl Glove {
                 }
             }
             InputEvent::PointerAxis { event, .. } => {
+                self.show_after_typing();
                 if self.note_input() || self.locked() {
                     return;
                 }
@@ -577,6 +580,14 @@ impl Glove {
                     return FilterResult::Intercept(None);
                 }
                 return FilterResult::Forward;
+            }
+            // Typing text (a letter, digit, space, Backspace, Enter; no Ctrl, Alt or Super)
+            // hides the arrow until the mouse moves; shortcuts and arrows keep it.
+            let sym = handle.modified_sym();
+            let text_key = sym.key_char().is_some_and(|c| !c.is_control() || c == '\r' || c == '\x08')
+                || matches!(sym.raw(), 0xff08 | 0xff0d | 0xff8d | 0xffff);
+            if text_key && !mods.ctrl && !mods.alt && !mods.logo && !st.pointer_held() {
+                st.hide_for_typing();
             }
             // Ctrl+Alt+F1…F12 (o xkb já entrega como XF86Switch_VT_N).
             let vt = handle.modified_sym().raw();
@@ -1114,8 +1125,46 @@ impl Glove {
         }
     }
 
+    /// A mouse button is down (a drag, a selection): the arrow stays.
+    fn pointer_held(&self) -> bool {
+        self.seat.get_pointer().is_some_and(|p| p.is_grabbed())
+    }
+
+    /// Typing: the arrow goes away; it comes back a while after the last key (or at once
+    /// with the mouse, `show_after_typing`).
+    fn hide_for_typing(&mut self) {
+        self.last_typed = std::time::Instant::now();
+        if !self.typing_hide {
+            self.typing_hide = true;
+            self.dirty = true;
+        }
+        if !self.typing_timer {
+            self.typing_timer = true;
+            use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+            let _ = self.loop_handle.insert_source(Timer::from_duration(TYPING_HIDE), |_, _, data| {
+                let st = &mut data.state;
+                let left = TYPING_HIDE.saturating_sub(st.last_typed.elapsed());
+                if st.typing_hide && !left.is_zero() {
+                    return TimeoutAction::ToDuration(left);
+                }
+                st.typing_timer = false;
+                st.show_after_typing();
+                TimeoutAction::Drop
+            });
+        }
+    }
+
+    /// The arrow back (the mouse moved, a click or a scroll, or the time ran out).
+    pub fn show_after_typing(&mut self) {
+        if self.typing_hide {
+            self.typing_hide = false;
+            self.dirty = true;
+        }
+    }
+
     fn on_motion(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.note_input();
+        self.show_after_typing();
         // Into another monitor with the login or the lock screen: they go there now.
         if (self.greeter || self.lock.is_some()) && self.output_rect_at(pos) != self.output_rect_at(self.pointer_pos) {
             self.dirty = true;
@@ -1205,6 +1254,7 @@ impl Glove {
     }
 
     fn on_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        self.show_after_typing();
         if self.ending_screen_shown() {
             return;
         }

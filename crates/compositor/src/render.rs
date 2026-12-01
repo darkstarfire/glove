@@ -1253,6 +1253,10 @@ impl Glove {
     /// Cursor numa tela que começa em `origin` (lógico).
     fn cursor_elements_at(&self, renderer: &mut GlesRenderer, sc: f64, origin: Point<i32, Logical>, out: &mut Vec<GloveElement>) {
         use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
+        // Hidden while typing (`typing_hide`).
+        if self.typing_hide {
+            return;
+        }
         let pos = self.pointer_pos - origin.to_f64();
         // App sem responder sob o mouse: cursor de espera, girando.
         if self.wait_cursor.shown {

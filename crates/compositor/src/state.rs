@@ -148,6 +148,11 @@ pub struct Glove {
     /// Painel Forçar Encerrar aberto.
     pub force_quit: Option<crate::forcequit::ForceQuit>,
     pub wait_cursor: crate::forcequit::WaitCursor,
+    /// The arrow hidden while typing (it sat over the text): back on moving the mouse, a
+    /// click, a scroll or a while after the last key.
+    pub typing_hide: bool,
+    pub last_typed: std::time::Instant,
+    pub typing_timer: bool,
     /// Volume, bateria, controle de volume e aviso na tela.
     pub extras: crate::extras::Extras,
     /// Tela bloqueada (painel de senha).
@@ -345,6 +350,9 @@ impl Glove {
             pinger: Default::default(),
             force_quit: None,
             wait_cursor: Default::default(),
+            typing_hide: false,
+            last_typed: std::time::Instant::now(),
+            typing_timer: false,
             extras: Default::default(),
             lock: None,
             sleep_hold: None,
