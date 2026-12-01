@@ -2186,6 +2186,11 @@ mesmo app.
     citação, "``` " código; "**x**", "*x*", "~~x~~" e "`x`" viram o estilo ao fechar. O botão direito,
     o menu Inserir, Ctrl+B e Ctrl+I agem na visualização quando ela tem o teclado. O endereço dos
     links e o caminho das imagens ficam guardados no documento (`CharStyle.link`, `Image.src`).
+  - [x] Visualização "ao vivo", como no Obsidian e no Typora (0.15.48, no lugar da conversão
+    imediata da 0.15.47): a linha do cursor mostra o Markdown cru (para ver e editar as marcas); ao
+    sair dela, vira o que o Markdown quer dizer (`md::live_preview`). Enter num item de lista começa
+    o próximo com o marcador (o número seguinte, a caixa de tarefa); Enter num item vazio termina a
+    lista. A linha crua vai ao código como foi escrita; o PDF sai do código.
   - [x] O zoom da barra de baixo vale também para a visualização.
   - [x] Tabelas com o texto cortado nas células (visualização e Texto Rico): cada faixa da tela
     procurava o primeiro parágrafo visível voltando um só; numa linha de tabela as células começam

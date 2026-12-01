@@ -153,6 +153,8 @@ struct MdMode {
     visual: bool,
     /// The version of the preview when it was made or last written back to the source.
     pver: u64,
+    /// The document of the PDF and the printer (made from the source).
+    export: Doc,
 }
 
 impl MdMode {
@@ -160,7 +162,7 @@ impl MdMode {
         let mut preview = DocView::new();
         preview.page_mode = false;
         preview.layer = 0xd0d;
-        Self { layout: md::Layout::Split, preview, pdoc: Doc::new(), built: u64::MAX, visual: false, pver: 0 }
+        Self { layout: md::Layout::Split, preview, pdoc: Doc::new(), built: u64::MAX, visual: false, pver: 0, export: Doc::new() }
     }
 }
 
@@ -270,9 +272,12 @@ impl Editor {
     /// The rich document that goes to the PDF and the printer: the preview in the Markdown mode.
     fn doc_for_pdf(&mut self) -> &Doc {
         if self.md.is_some() {
-            self.md_preview();
-            if let Some(m) = &self.md {
-                return &m.pdoc;
+            // Made from the source (the preview may have a line raw, being written).
+            let base = self.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
+            let d = md::to_doc(&self.doc.plain_text(), base.as_deref());
+            if let Some(m) = self.md.as_mut() {
+                m.export = d;
+                return &m.export;
             }
         }
         &self.doc
@@ -284,84 +289,19 @@ impl Editor {
         if self.md.as_ref().is_some_and(|m| m.visual) && self.md_insert_visual(id) {
             return;
         }
-        let Some((pre, post, alone)) = md::snippet(id) else { return };
-        let sel = self.doc.selected_text();
-        let (a, _) = self.doc.selection();
-        let line = self.doc.paras[a.p].text.clone();
-        let mut lead = "";
-        if md::starts_line(id) && !self.doc.has_selection() {
-            if matches!(id, "md-codeblock" | "md-table" | "md-rule") {
-                // A block of its own: after the line, with an empty line before it.
-                if !line.trim().is_empty() {
-                    let end = rich::Pos::new(a.p, line.len());
-                    self.doc.set_cursor(end, false);
-                    lead = "\n\n";
-                }
-            } else if !line.is_empty() {
-                // A title, list item or quote: the mark at the start of this line.
-                self.doc.set_cursor(rich::Pos::new(a.p, 0), false);
-                self.doc.insert_text(pre);
-                return;
-            }
-        }
-        let middle = if sel.is_empty() { alone } else { sel.as_str() };
-        let start = self.doc.offset_of(self.doc.selection().0) + lead.len() + pre.len();
-        let text = format!("{lead}{pre}{middle}{post}");
-        self.doc.insert_text(&text);
-        if sel.is_empty() && !alone.is_empty() {
-            let a = self.doc.pos_of_offset(start);
-            let b = self.doc.pos_of_offset(start + alone.len());
-            self.doc.set_cursor(a, false);
-            self.doc.set_cursor(b, true);
-        }
+        md::insert_snippet(&mut self.doc, id);
     }
 
     /// Insert while writing in the preview: the style straight in it (a title, a list, bold…),
     /// as the shortcuts do. False for what it does not make there (written in the source).
     fn md_insert_visual(&mut self, id: &str) -> bool {
+        // Blocks of several lines go in the source (the preview is made again from it).
+        if matches!(id, "md-table" | "md-codeblock" | "md-rule") {
+            return false;
+        }
         let Some(m) = self.md.as_mut() else { return false };
-        let d = &mut m.pdoc;
-        let line_mark = match id {
-            "md-h1" => Some("# "),
-            "md-h2" => Some("## "),
-            "md-h3" => Some("### "),
-            "md-list" => Some("- "),
-            "md-numbered" => Some("1. "),
-            "md-task" => Some("[] "),
-            "md-quote" => Some("> "),
-            "md-codeblock" => Some("``` "),
-            _ => None,
-        };
-        if let Some(mark) = line_mark {
-            // The mark at the start of the line, then the shortcut makes it the style.
-            let p = d.selection().0.p;
-            d.set_cursor(rich::Pos::new(p, 0), false);
-            d.insert_text(mark);
-            md::apply_shortcuts(d);
-            return true;
-        }
-        let toggle = |d: &mut Doc, get: fn(&CharStyle) -> bool, set: fn(&mut CharStyle, bool)| {
-            let on = view::common(d, get) == Some(true);
-            d.set_char_style(&|s| set(s, !on));
-        };
-        match id {
-            "md-bold" => toggle(d, |s| s.bold, |s, v| s.bold = v),
-            "md-italic" => toggle(d, |s| s.italic, |s, v| s.italic = v),
-            "md-strike" => toggle(d, |s| s.strike, |s, v| s.strike = v),
-            "md-code" => {
-                let on = view::common(d, |s| s.family == md::MONO) == Some(true);
-                d.set_char_style(&|s| {
-                    if on {
-                        s.family = rich::DEFAULT_FAMILY.into();
-                        s.highlight = None;
-                    } else {
-                        s.family = md::MONO.into();
-                        s.highlight = Some([238, 238, 241, 255]);
-                    }
-                });
-            }
-            _ => return false,
-        }
+        // The line of the cursor is raw: the Markdown goes in it, as in the source.
+        md::insert_snippet(&mut m.pdoc, id);
         true
     }
 
@@ -1521,9 +1461,10 @@ impl Editor {
                             }
                             ui.context_menu(at, &Self::md_items());
                         }
-                        // What was written in it: the shortcuts of Markdown, then the source.
+                        // The line of the cursor raw, the others rendered (every frame: moving
+                        // the cursor changes it too); what was written goes to the source.
+                        md::live_preview(&mut m.pdoc, enabled && visual);
                         if m.pdoc.version != m.pver {
-                            md::apply_shortcuts(&mut m.pdoc);
                             let text = md::to_markdown(&m.pdoc);
                             if text != self.doc.plain_text() {
                                 self.doc = md::source_doc(&text);

@@ -577,18 +577,6 @@ fn is_rule(p: &Para) -> bool {
     p.text == "— — —" && p.style.align == Align::Center
 }
 
-/// The marks the Markdown would mean here, escaped (only where they would be read).
-fn escape(t: &str) -> String {
-    let mut out = String::with_capacity(t.len());
-    for c in t.chars() {
-        if matches!(c, '\\' | '*' | '_' | '`' | '[' | ']' | '~') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
-}
-
 /// The text of a paragraph with the inline marks: bold, italic, struck, code, links, images.
 fn inline(p: &Para) -> String {
     inline_with(p, false, false)
@@ -597,7 +585,14 @@ fn inline(p: &Para) -> String {
 /// As `inline`, without the bold (or the italic) that is the style of the block itself (a
 /// title, the head of a table).
 fn inline_with(p: &Para, no_bold: bool, no_italic: bool) -> String {
+    inline_map(p, no_bold, no_italic).0
+}
+
+/// `inline_with`, and where each byte of the paragraph's text went in the Markdown (to keep
+/// the cursor in its place when a line is shown raw).
+fn inline_map(p: &Para, no_bold: bool, no_italic: bool) -> (String, Vec<usize>) {
     let mut out = String::new();
+    let mut map = vec![0usize; p.text.len() + 1];
     let mut open_link: Option<Rc<str>> = None;
     let spans: Vec<(usize, usize, Rc<CharStyle>)> = p.spans().filter(|s| s.1 > s.0).map(|s| (s.0, s.1, s.2.clone())).collect();
     for (a, b, st) in spans {
@@ -613,21 +608,33 @@ fn inline_with(p: &Para, no_bold: bool, no_italic: bool) -> String {
         }
         if let Some(img) = &st.image {
             let src = img.src.as_deref().unwrap_or("imagem.png");
+            for m in map.iter_mut().take(b).skip(a) {
+                *m = out.len();
+            }
             out.push_str(&format!("![]({src})"));
             continue;
         }
         if st.family == MONO && st.highlight.is_some() {
             let ticks = if text.contains('`') { "``" } else { "`" };
-            out.push_str(&format!("{ticks}{text}{ticks}"));
+            out.push_str(ticks);
+            for k in 0..text.len() {
+                map[a + k] = out.len() + k;
+            }
+            out.push_str(text);
+            out.push_str(ticks);
             continue;
         }
         // The marks go around the words, not the spaces at the ends.
         let core = text.trim();
         if core.is_empty() {
+            for k in 0..text.len() {
+                map[a + k] = out.len() + k;
+            }
             out.push_str(text);
             continue;
         }
-        let (lead, trail) = (&text[..text.len() - text.trim_start().len()], &text[text.trim_end().len()..]);
+        let lead_len = text.len() - text.trim_start().len();
+        let (lead, trail) = (&text[..lead_len], &text[text.trim_end().len()..]);
         let mut marks = String::new();
         if st.bold && !no_bold {
             marks.push_str("**");
@@ -639,16 +646,33 @@ fn inline_with(p: &Para, no_bold: bool, no_italic: bool) -> String {
             marks.push_str("~~");
         }
         let close: String = marks.chars().rev().collect();
+        for k in 0..lead.len() {
+            map[a + k] = out.len() + k;
+        }
         out.push_str(lead);
         out.push_str(&marks);
-        out.push_str(&escape(core));
+        let core_at = a + lead_len;
+        for (k, c) in core.char_indices() {
+            if matches!(c, '\\' | '*' | '_' | '`' | '[' | ']' | '~') {
+                out.push('\\');
+            }
+            for j in 0..c.len_utf8() {
+                map[core_at + k + j] = out.len() + j;
+            }
+            out.push(c);
+        }
+        let trail_at = core_at + core.len();
         out.push_str(&close);
+        for k in 0..trail.len() {
+            map[trail_at + k] = out.len() + k;
+        }
         out.push_str(trail);
     }
     if let Some(url) = open_link {
         out.push_str(&format!("]({url})"));
     }
-    out
+    map[p.text.len()] = out.len();
+    (out, map)
 }
 
 /// The rich document of the preview written back as Markdown (what the visual editing
@@ -659,6 +683,14 @@ pub fn to_markdown(doc: &Doc) -> String {
     let mut i = 0;
     while i < paras.len() {
         let p = &paras[i];
+        // The line being written in the preview: as it is (unless it is part of a list).
+        if is_raw(p) && !is_list_line(&p.text) {
+            if !p.text.trim().is_empty() {
+                blocks.push(p.text.clone());
+            }
+            i += 1;
+            continue;
+        }
         // A table: its cells by row and column.
         if let Some(c) = p.style.cell {
             let mut grid: Vec<Vec<String>> = Vec::new();
@@ -710,13 +742,21 @@ pub fn to_markdown(doc: &Doc) -> String {
             blocks.push(t);
             continue;
         }
-        // A list: its items one after the other (no empty line between them).
-        if p.style.list.is_some() {
+        // A list: its items one after the other (no empty line between them); the item being
+        // written in the preview goes in it as it is.
+        let in_list = |q: &Para| q.style.cell.is_none() && (q.style.list.is_some() || (is_raw(q) && is_list_line(&q.text)));
+        if in_list(p) {
             let mut t = String::new();
             // The counters of the numbered items, by level.
             let mut counters = [0u32; 9];
-            while i < paras.len() && paras[i].style.list.is_some() && paras[i].style.cell.is_none() {
+            while i < paras.len() && in_list(&paras[i]) {
                 let q = &paras[i];
+                if is_raw(q) {
+                    t.push_str(&q.text);
+                    t.push('\n');
+                    i += 1;
+                    continue;
+                }
                 let l = q.style.list.unwrap();
                 let lv = (l.level as usize).min(8);
                 for c in counters.iter_mut().skip(lv + 1) {
@@ -779,167 +819,212 @@ pub fn to_markdown(doc: &Doc) -> String {
     out
 }
 
-/// The shortcuts of Markdown while writing in the preview (as in Notion): "# " at the start
-/// of a line makes a title, "- " a list, "1. " a numbered one, "[] " a task, "> " a quote,
-/// "``` " a line of code; "**word**", "*word*", "~~word~~" and "`word`" style themselves
-/// when closed. True if one was applied.
-pub fn apply_shortcuts(doc: &mut Doc) -> bool {
-    if doc.has_selection() {
-        return false;
-    }
-    let mut any = false;
-    // A mark at the start of the line (typed slowly or fast: the paragraph starts with it).
-    if line_shortcut(doc) {
-        any = true;
-    }
-    // Marks closed inside the paragraph (several, if typed at once).
-    for _ in 0..8 {
-        if !inline_shortcut(doc) {
-            break;
-        }
-        any = true;
-    }
-    any
+/// The mark of the line shown raw in the preview (an impossible tab stop: it goes with the
+/// paragraph through Enter and is never in a real document).
+const RAW_TAB: f32 = -7777.0;
+
+fn is_raw(p: &Para) -> bool {
+    p.style.tabs.first() == Some(&RAW_TAB)
 }
 
-/// "# ", "- ", "1. ", "[] ", "> ", "``` " at the start of the paragraph being written.
-fn line_shortcut(doc: &mut Doc) -> bool {
-    let pos = doc.cursor;
-    let Some(p) = doc.paras.get(pos.p) else { return false };
-    let plain_para = p.style.list.is_none() && p.style.cell.is_none() && heading_level(p) == 0 && p.style.role != Role::Quote && !is_code_line(p);
-    if !plain_para {
-        return false;
-    }
-    let text = p.text.clone();
-    // The mark goes; the cursor keeps its place in the text.
-    let strip = |doc: &mut Doc, n: usize| {
-        doc.delete_range(crate::rich::Pos::new(pos.p, 0), crate::rich::Pos::new(pos.p, n));
-        doc.set_cursor(crate::rich::Pos::new(pos.p, pos.o.saturating_sub(n)), false);
-    };
-    for level in (1..=6).rev() {
-        let mark = format!("{} ", "#".repeat(level));
-        if text.starts_with(&mark) && pos.o >= mark.len() {
-            strip(doc, mark.len());
-            let (size, italic) = heading_letter(level);
-            doc.set_para_style(&|ps| heading_para(level, ps));
-            set_whole_para_letter(doc, pos.p, &|s| {
-                s.size = size;
-                s.bold = true;
-                s.italic = italic;
-            });
-            return true;
-        }
-    }
-    let marks: [(&str, u8); 11] = [("- [ ] ", 2), ("- [] ", 2), ("[ ] ", 2), ("[] ", 2), ("- ", 0), ("* ", 0), ("+ ", 0), ("1. ", 1), ("1) ", 1), ("> ", 3), ("``` ", 4)];
-    for (mark, kind) in marks {
-        if !text.starts_with(mark) || pos.o < mark.len() {
-            continue;
-        }
-        strip(doc, mark.len());
-        match kind {
-            0 => doc.set_list(Some(false)),
-            1 => doc.set_list(Some(true)),
-            2 => {
-                doc.set_list(Some(false));
-                let keep = doc.cursor;
-                doc.set_cursor(crate::rich::Pos::new(pos.p, 0), false);
-                doc.insert_text("☐ ");
-                doc.set_cursor(crate::rich::Pos::new(pos.p, keep.o + "☐ ".len()), false);
-            }
-            3 => {
-                doc.set_para_style(&|ps| {
-                    ps.role = Role::Quote;
-                    ps.left_indent = 22.0;
-                });
-                set_whole_para_letter(doc, pos.p, &|s| s.color = GRAY);
-            }
-            _ => {
-                doc.set_para_style(&|ps| {
-                    ps.space_after = 0.0;
-                    ps.line_spacing = 1.0;
-                });
-                set_whole_para_letter(doc, pos.p, &|s| {
-                    s.family = MONO.into();
-                    s.size = 10.5;
-                    s.highlight = Some(CODE_BG);
-                });
-            }
-        }
+fn raw_para_style() -> ParaStyle {
+    ParaStyle { tabs: vec![RAW_TAB], ..body_para() }
+}
+
+/// A line of a list item in Markdown ("- ", "* ", "+ ", "1. ", after its indent).
+fn is_list_line(t: &str) -> bool {
+    let t = t.trim_start();
+    if t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ") || t == "-" {
         return true;
     }
-    false
+    let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
+    digits > 0 && (t[digits..].starts_with(". ") || t[digits..].starts_with(") ") || &t[digits..] == ".")
 }
 
-/// One pair of marks closed in the paragraph being written ("**x**", "~~x~~", "`x`", "*x*"):
-/// the marks go and the inside gets the style.
-fn inline_shortcut(doc: &mut Doc) -> bool {
-    let pos = doc.cursor;
-    let Some(p) = doc.paras.get(pos.p) else { return false };
-    if is_code_line(p) {
-        return false;
+/// The Markdown of one paragraph (the line it is), its length before the text, and where
+/// each byte of the text went in it.
+fn para_markdown(p: &Para) -> (String, Vec<usize>) {
+    let level = heading_level(p);
+    let (body, map) = if level > 0 { inline_map(p, true, level == 6) } else { inline_map(p, false, false) };
+    let prefix = if level > 0 {
+        format!("{} ", "#".repeat(level))
+    } else if let Some(l) = p.style.list {
+        let indent = "    ".repeat(l.level as usize);
+        let marker = if l.numbered { "1. " } else { "- " };
+        // A task: its box written as "[ ]" / "[x]" (the box is the start of the text).
+        format!("{indent}{marker}")
+    } else if p.style.role == Role::Quote {
+        "> ".to_string()
+    } else {
+        String::new()
+    };
+    let mut line = format!("{prefix}{body}");
+    let mut map: Vec<usize> = map.into_iter().map(|m| m + prefix.len()).collect();
+    if let Some(rest) = line.strip_prefix(&format!("{prefix}☑ ")) {
+        let shift = "☑ ".len() as isize - "[x] ".len() as isize;
+        line = format!("{prefix}[x] {rest}");
+        map = map.into_iter().map(|m| (m as isize - shift).max(prefix.len() as isize) as usize).collect();
+    } else if let Some(rest) = line.strip_prefix(&format!("{prefix}☐ ")) {
+        let shift = "☐ ".len() as isize - "[ ] ".len() as isize;
+        line = format!("{prefix}[ ] {rest}");
+        map = map.into_iter().map(|m| (m as isize - shift).max(prefix.len() as isize) as usize).collect();
     }
-    let text = p.text.clone();
-    for (mark, apply) in [("**", 0u8), ("~~", 2), ("`", 3), ("*", 1)] {
-        let mut from = 0;
-        while let Some(rel) = text[from..].find(mark) {
-            let open = from + rel;
-            let inner_start = open + mark.len();
-            let Some(rel2) = text[inner_start..].find(mark) else { break };
-            let close = inner_start + rel2;
-            let inner = &text[inner_start..close];
-            // "*" that is half of "**" does not count, and the inside is words (no empty, no
-            // spaces at its ends).
-            let half_bold = mark == "*" && (text[..open].ends_with('*') || text[close + 1..].starts_with('*') || inner.starts_with('*'));
-            if inner.is_empty() || inner.starts_with(' ') || inner.ends_with(' ') || half_bold {
-                from = open + mark.len();
-                continue;
+    if is_rule(p) {
+        return ("---".into(), vec![0; p.text.len() + 1]);
+    }
+    (line, map)
+}
+
+/// Can this paragraph be shown raw (not code, not a table cell, not the caption of code)?
+fn can_be_raw(p: &Para) -> bool {
+    p.style.cell.is_none() && !is_code_line(p) && !is_code_caption(p)
+}
+
+/// Shows paragraph `k` raw: its Markdown, with the marks, in the plain letter.
+fn make_raw(doc: &mut Doc, k: usize) {
+    let (line, map) = para_markdown(&doc.paras[k]);
+    let cursor = doc.cursor;
+    let at = if cursor.p == k { map.get(cursor.o).copied().unwrap_or(line.len()).min(line.len()) } else { 0 };
+    let len = doc.paras[k].text.len();
+    doc.set_cursor(crate::rich::Pos::new(k, 0), false);
+    doc.set_cursor(crate::rich::Pos::new(k, len), true);
+    doc.replace_selection(vec![Para::new(&line, Rc::new(body_style()), raw_para_style())], false);
+    doc.set_para_styles(k, k, vec![raw_para_style()]);
+    doc.set_cursor(crate::rich::Pos::new(k, at), false);
+    doc.typing = None;
+}
+
+/// Turns the raw paragraph `k` back into what its Markdown means. Returns how many
+/// paragraphs it became.
+fn render_raw(doc: &mut Doc, k: usize) -> usize {
+    let text = doc.paras[k].text.clone();
+    let cursor = doc.cursor;
+    let indent = text.len() - text.trim_start().len();
+    let list = is_list_line(&text);
+    // A list item keeps its level (by the indent); anything else is read from its first letter
+    // (four spaces would make it code).
+    let src = text.trim_start();
+    let mut new: Vec<Para> = if src.trim().is_empty() { vec![Para::new("", Rc::new(body_style()), body_para())] } else { to_doc(src, None).paras };
+    if new.is_empty() {
+        new.push(Para::new("", Rc::new(body_style()), body_para()));
+    }
+    if list {
+        let level = (indent.div_ceil(4)).min(8) as u8;
+        for p in new.iter_mut() {
+            if let Some(l) = p.style.list.as_mut() {
+                l.level = level;
+                p.style.left_indent = LIST_INDENT * (level as f32 + 1.0);
             }
-            // Already in the style (a literal mark of the text, written back escaped): skip.
-            let a = crate::rich::Pos::new(pos.p, open);
-            doc.delete_range(crate::rich::Pos::new(pos.p, close), crate::rich::Pos::new(pos.p, close + mark.len()));
-            doc.delete_range(a, crate::rich::Pos::new(pos.p, inner_start));
-            let b = crate::rich::Pos::new(pos.p, open + inner.len());
-            doc.set_cursor(a, false);
-            doc.set_cursor(b, true);
-            doc.set_char_style(&|s| match apply {
-                0 => s.bold = true,
-                1 => s.italic = true,
-                2 => s.strike = true,
-                _ => {
-                    s.family = MONO.into();
-                    s.highlight = Some(CODE_BG);
-                }
-            });
-            // The cursor back where it was (minus the marks taken before it).
-            let removed = if pos.o >= close + mark.len() { 2 * mark.len() } else if pos.o > inner_start { mark.len() } else { 0 };
-            let o = pos.o.saturating_sub(removed).min(doc.paras[pos.p].text.len());
-            doc.set_cursor(crate::rich::Pos::new(pos.p, o), false);
-            // What is typed next, right after the styled word, is plain again.
-            if o == open + inner.len() {
-                doc.typing = Some(Rc::new(CharStyle { link: None, ..body_style() }));
-            }
-            return true;
+        }
+        if let Some(last) = new.last_mut() {
+            last.style.space_after = 3.0;
         }
     }
-    false
+    let styles: Vec<ParaStyle> = new.iter().map(|p| p.style.clone()).collect();
+    let n = new.len();
+    doc.set_cursor(crate::rich::Pos::new(k, 0), false);
+    doc.set_cursor(crate::rich::Pos::new(k, text.len()), true);
+    doc.replace_selection(new, false);
+    doc.set_para_styles(k, k + n - 1, styles);
+    // The cursor where it was (after the paragraphs this one became, if it was below).
+    let p = if cursor.p > k { cursor.p + n - 1 } else { cursor.p };
+    let p = p.min(doc.paras.len() - 1);
+    doc.set_cursor(crate::rich::Pos::new(p, cursor.o.min(doc.paras[p].text.len())), false);
+    n
 }
 
-/// The letter of a whole paragraph changed (and of what is typed in it).
-fn set_whole_para_letter(doc: &mut Doc, p: usize, f: &dyn Fn(&mut CharStyle)) {
-    let end = doc.paras[p].text.len();
-    let keep = doc.cursor;
-    doc.set_cursor(crate::rich::Pos::new(p, 0), false);
-    doc.set_cursor(crate::rich::Pos::new(p, end), true);
-    if end == 0 {
-        // Nothing written yet: what is typed next gets the letter.
-        doc.set_cursor(keep, false);
-        let mut cs = (*doc.typing_style()).clone();
-        f(&mut cs);
-        doc.typing = Some(Rc::new(cs));
-        return;
+/// The live preview, as in Obsidian and Typora: the line of the cursor shows its Markdown (to
+/// see and edit the marks); the others are what it means. `active`: the preview has the
+/// keyboard (otherwise every line is shown as what it means). True if something changed.
+pub fn live_preview(doc: &mut Doc, active: bool) -> bool {
+    if doc.paras.is_empty() {
+        return false;
     }
-    doc.set_char_style(f);
-    doc.set_cursor(keep, false);
+    let mut changed = false;
+    let mut cur = doc.cursor.p.min(doc.paras.len() - 1);
+    // Enter in a list item: the next one starts with its marker; Enter in an empty one ends
+    // the list.
+    if active && cur > 0 && is_raw(&doc.paras[cur]) && is_raw(&doc.paras[cur - 1]) && doc.paras[cur].text.is_empty() && doc.cursor.o == 0 {
+        let prev = doc.paras[cur - 1].text.clone();
+        if is_list_line(&prev) {
+            let indent: String = prev.chars().take_while(|c| *c == ' ').collect();
+            let t = prev.trim_start();
+            let (marker, rest) = match t.split_once(' ') {
+                Some((m, r)) => (m.to_string(), r),
+                None => (t.to_string(), ""),
+            };
+            let task = rest.starts_with("[ ] ") || rest.starts_with("[x] ") || rest == "[ ]" || rest == "[x]";
+            let content = if task { rest.get(4..).unwrap_or("") } else { rest };
+            if content.trim().is_empty() {
+                // An empty item: it goes, and the line is plain.
+                doc.set_cursor(crate::rich::Pos::new(cur - 1, 0), false);
+                doc.set_cursor(crate::rich::Pos::new(cur, 0), true);
+                doc.delete_selection();
+                cur -= 1;
+            } else {
+                let next = match marker.trim_end_matches(['.', ')']).parse::<u32>() {
+                    Ok(n) => format!("{}{}", n + 1, &marker[marker.len() - 1..]),
+                    Err(_) => marker,
+                };
+                let mark = format!("{indent}{next} {}", if task { "[ ] " } else { "" });
+                doc.insert_text(&mark);
+            }
+            changed = true;
+        }
+    }
+    // The raw lines that are not the cursor's become what they mean (from the end, so the
+    // indexes before stay).
+    for k in (0..doc.paras.len()).rev() {
+        if is_raw(&doc.paras[k]) && !(active && k == cur) {
+            let n = render_raw(doc, k);
+            if k < cur {
+                cur += n - 1;
+            }
+            changed = true;
+        }
+    }
+    // The cursor's line shows its Markdown.
+    if active {
+        let cur = doc.cursor.p.min(doc.paras.len() - 1);
+        if !is_raw(&doc.paras[cur]) && can_be_raw(&doc.paras[cur]) {
+            make_raw(doc, cur);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Insert (the menu, the right click): the Markdown around the selection, or with a
+/// placeholder, selected so that typing replaces it.
+pub fn insert_snippet(doc: &mut Doc, id: &str) {
+    let Some((pre, post, alone)) = snippet(id) else { return };
+    let sel = doc.selected_text();
+    let (a, _) = doc.selection();
+    let line = doc.paras[a.p].text.clone();
+    let mut lead = "";
+    if starts_line(id) && !doc.has_selection() {
+        if matches!(id, "md-codeblock" | "md-table" | "md-rule") {
+            if !line.trim().is_empty() {
+                let end = crate::rich::Pos::new(a.p, line.len());
+                doc.set_cursor(end, false);
+                lead = "\n\n";
+            }
+        } else if !line.is_empty() {
+            doc.set_cursor(crate::rich::Pos::new(a.p, 0), false);
+            doc.insert_text(pre);
+            return;
+        }
+    }
+    let middle = if sel.is_empty() { alone } else { sel.as_str() };
+    let start = doc.offset_of(doc.selection().0) + lead.len() + pre.len();
+    let text = format!("{lead}{pre}{middle}{post}");
+    doc.insert_text(&text);
+    if sel.is_empty() && !alone.is_empty() {
+        let a = doc.pos_of_offset(start);
+        let b = doc.pos_of_offset(start + alone.len());
+        doc.set_cursor(a, false);
+        doc.set_cursor(b, true);
+    }
 }
 
 #[cfg(test)]
@@ -1007,42 +1092,44 @@ mod tests {
         assert_eq!(to_markdown(&to_doc(&back, None)), back);
     }
 
-    /// The shortcuts while writing in the preview.
+    /// The live preview: the cursor's line raw, the others rendered.
     #[test]
-    fn shortcuts_as_in_notion() {
-        let typed = |text: &str| {
-            let mut d = to_doc("", None);
-            for ch in text.chars() {
-                d.insert_text(&ch.to_string());
-                apply_shortcuts(&mut d);
-            }
-            d
-        };
-        let d = typed("# Oi");
+    fn live_preview_as_in_obsidian() {
+        let mut d = to_doc("", None);
+        live_preview(&mut d, true);
+        assert!(is_raw(&d.paras[0]));
+        d.insert_text("# Oi");
+        live_preview(&mut d, true);
+        // Still the cursor's line: the marks are seen.
+        assert_eq!(d.paras[0].text, "# Oi");
+        d.insert_text("\n");
+        live_preview(&mut d, true);
+        // Out of it: a title.
         assert_eq!(d.paras[0].text, "Oi");
         assert_eq!(heading_level(&d.paras[0]), 1);
-        let d = typed("- item");
-        assert_eq!((d.paras[0].text.as_str(), d.paras[0].style.list.map(|l| l.numbered)), ("item", Some(false)));
-        let d = typed("1. um");
-        assert_eq!(d.paras[0].style.list.map(|l| l.numbered), Some(true));
-        let d = typed("[] tarefa");
-        assert_eq!(d.paras[0].text, "☐ tarefa");
-        let d = typed("bem **forte** aqui");
-        let p = &d.paras[0];
-        assert_eq!(p.text, "bem forte aqui");
-        let bold: String = p.spans().filter(|s| s.2.bold).map(|s| p.text[s.0..s.1].to_string()).collect();
-        assert_eq!(bold, "forte");
-        let d = typed("um *leve* e `cod` fim");
-        assert_eq!(d.paras[0].text, "um leve e cod fim");
-        assert_eq!(to_markdown(&d), "um *leve* e `cod` fim\n");
-        // Markdown out of what was written visually.
-        assert_eq!(to_markdown(&typed("# Oi")), "# Oi\n");
-        // Typed at once (fast, or pasted): the same.
-        let mut d = to_doc("", None);
-        d.insert_text("- item com **forte** e *leve* aqui");
-        apply_shortcuts(&mut d);
-        assert_eq!(to_markdown(&d), "- item com **forte** e *leve* aqui\n");
-        assert_eq!(d.paras[0].text, "item com forte e leve aqui");
+        assert!(is_raw(&d.paras[1]));
+        // A list: Enter starts the next item, Enter on an empty one ends the list.
+        d.insert_text("- um **forte**");
+        live_preview(&mut d, true);
+        d.insert_text("\n");
+        live_preview(&mut d, true);
+        assert_eq!(d.paras[2].text, "- ");
+        d.insert_text("dois");
+        d.insert_text("\n");
+        live_preview(&mut d, true);
+        d.insert_text("\n");
+        live_preview(&mut d, true);
+        d.insert_text("fim");
+        assert_eq!(to_markdown(&d), "# Oi\n\n- um **forte**\n- dois\n\nfim\n");
+        // Going back up to the title: it shows its Markdown again, cursor in the same word.
+        d.set_cursor(crate::rich::Pos::new(0, 1), false);
+        live_preview(&mut d, true);
+        assert_eq!(d.paras[0].text, "# Oi");
+        assert_eq!(d.cursor.o, 3);
+        // Without the keyboard: everything rendered.
+        live_preview(&mut d, false);
+        assert!(d.paras.iter().all(|p| !is_raw(p)));
+        assert_eq!(to_markdown(&d), "# Oi\n\n- um **forte**\n- dois\n\nfim\n");
     }
 
     #[test]
