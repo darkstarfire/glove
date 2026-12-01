@@ -149,6 +149,10 @@ struct MdMode {
     pdoc: Doc,
     /// The version of the source the preview was made from.
     built: u64,
+    /// Writing in the preview (it has the keyboard), as in Notion; otherwise in the source.
+    visual: bool,
+    /// The version of the preview when it was made or last written back to the source.
+    pver: u64,
 }
 
 impl MdMode {
@@ -156,7 +160,7 @@ impl MdMode {
         let mut preview = DocView::new();
         preview.page_mode = false;
         preview.layer = 0xd0d;
-        Self { layout: md::Layout::Split, preview, pdoc: Doc::new(), built: u64::MAX }
+        Self { layout: md::Layout::Split, preview, pdoc: Doc::new(), built: u64::MAX, visual: false, pver: 0 }
     }
 }
 
@@ -259,6 +263,7 @@ impl Editor {
         {
             m.pdoc = md::to_doc(&self.doc.plain_text(), base.as_deref());
             m.built = self.doc.version;
+            m.pver = m.pdoc.version;
         }
     }
 
@@ -276,6 +281,9 @@ impl Editor {
     /// Insert (menu or right click) in the Markdown mode: the syntax around the selection,
     /// or with a placeholder, selected so that typing replaces it.
     fn md_insert(&mut self, id: &str) {
+        if self.md.as_ref().is_some_and(|m| m.visual) && self.md_insert_visual(id) {
+            return;
+        }
         let Some((pre, post, alone)) = md::snippet(id) else { return };
         let sel = self.doc.selected_text();
         let (a, _) = self.doc.selection();
@@ -306,6 +314,55 @@ impl Editor {
             self.doc.set_cursor(a, false);
             self.doc.set_cursor(b, true);
         }
+    }
+
+    /// Insert while writing in the preview: the style straight in it (a title, a list, bold…),
+    /// as the shortcuts do. False for what it does not make there (written in the source).
+    fn md_insert_visual(&mut self, id: &str) -> bool {
+        let Some(m) = self.md.as_mut() else { return false };
+        let d = &mut m.pdoc;
+        let line_mark = match id {
+            "md-h1" => Some("# "),
+            "md-h2" => Some("## "),
+            "md-h3" => Some("### "),
+            "md-list" => Some("- "),
+            "md-numbered" => Some("1. "),
+            "md-task" => Some("[] "),
+            "md-quote" => Some("> "),
+            "md-codeblock" => Some("``` "),
+            _ => None,
+        };
+        if let Some(mark) = line_mark {
+            // The mark at the start of the line, then the shortcut makes it the style.
+            let p = d.selection().0.p;
+            d.set_cursor(rich::Pos::new(p, 0), false);
+            d.insert_text(mark);
+            md::apply_shortcuts(d);
+            return true;
+        }
+        let toggle = |d: &mut Doc, get: fn(&CharStyle) -> bool, set: fn(&mut CharStyle, bool)| {
+            let on = view::common(d, get) == Some(true);
+            d.set_char_style(&|s| set(s, !on));
+        };
+        match id {
+            "md-bold" => toggle(d, |s| s.bold, |s, v| s.bold = v),
+            "md-italic" => toggle(d, |s| s.italic, |s, v| s.italic = v),
+            "md-strike" => toggle(d, |s| s.strike, |s, v| s.strike = v),
+            "md-code" => {
+                let on = view::common(d, |s| s.family == md::MONO) == Some(true);
+                d.set_char_style(&|s| {
+                    if on {
+                        s.family = rich::DEFAULT_FAMILY.into();
+                        s.highlight = None;
+                    } else {
+                        s.family = md::MONO.into();
+                        s.highlight = Some([238, 238, 241, 255]);
+                    }
+                });
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// What Insert offers in the Markdown mode (the menu and the right click).
@@ -566,6 +623,15 @@ impl Editor {
         // The Markdown mode: Bold and Italic write the Markdown around the selection.
         if self.md.is_some() {
             match action {
+                // Writing in the preview: the style itself (written back as Markdown).
+                Some("bold") if self.md.as_ref().is_some_and(|m| m.visual) => {
+                    self.md_insert_visual("md-bold");
+                    return;
+                }
+                Some("italic") if self.md.as_ref().is_some_and(|m| m.visual) => {
+                    self.md_insert_visual("md-italic");
+                    return;
+                }
                 Some("bold") => return self.md_insert("md-bold"),
                 Some("italic") => return self.md_insert("md-italic"),
                 Some("strike") => return self.md_insert("md-strike"),
@@ -1399,10 +1465,29 @@ impl Editor {
                     md::Layout::Split => (Some(Rect::new(0.0, top, half - 1.0, area.h)), Some(Rect::new(half, top, w - half, area.h))),
                     md::Layout::Preview => (None, Some(area)),
                 };
+                // Who has the keyboard: the side clicked (the only one shown, if one).
+                if let Some(m) = self.md.as_mut() {
+                    match (src, pre) {
+                        (Some(_), None) => m.visual = false,
+                        (None, Some(_)) => m.visual = true,
+                        (Some(s), Some(p)) => {
+                            if ui.mouse_pressed() || ui.right_clicked(p) || ui.right_clicked(s) {
+                                let at = ui.pointer();
+                                if p.contains(at) {
+                                    m.visual = true;
+                                } else if s.contains(at) {
+                                    m.visual = false;
+                                }
+                            }
+                        }
+                        (None, None) => {}
+                    }
+                }
+                let visual = self.md.as_ref().is_some_and(|m| m.visual);
                 if let Some(r) = src {
-                    self.view.ui(ui, &mut self.doc, &self.fb, r, enabled);
+                    self.view.ui(ui, &mut self.doc, &self.fb, r, enabled && !visual);
                     // Right click on the source: the elements to insert.
-                    if enabled && ui.right_clicked(r) {
+                    if enabled && !visual && ui.right_clicked(r) {
                         let at = ui.pointer();
                         // The cursor goes where it was clicked (unless on the selection: then
                         // the elements go around it).
@@ -1422,9 +1507,31 @@ impl Editor {
                         ui.c.fill_rect(r.x - 1.0, r.y, 1.0, r.h, &solid(line));
                     }
                     let fb = self.fb.clone();
+                    let zoom = self.view.zoom;
                     if let Some(m) = self.md.as_mut() {
-                        // Only to read: it scrolls, but takes no typing.
-                        m.preview.ui(ui, &mut m.pdoc, &fb, r, false);
+                        // The zoom of the status bar is for both sides.
+                        m.preview.zoom = zoom;
+                        // Written in as in Notion when it has the keyboard.
+                        m.preview.ui(ui, &mut m.pdoc, &fb, r, enabled && visual);
+                        if enabled && visual && ui.right_clicked(r) {
+                            let at = ui.pointer();
+                            let pos = m.preview.pos_at_screen(&m.pdoc, &fb, at);
+                            if !m.pdoc.has_selection() {
+                                m.pdoc.set_cursor(pos, false);
+                            }
+                            ui.context_menu(at, &Self::md_items());
+                        }
+                        // What was written in it: the shortcuts of Markdown, then the source.
+                        if m.pdoc.version != m.pver {
+                            md::apply_shortcuts(&mut m.pdoc);
+                            let text = md::to_markdown(&m.pdoc);
+                            if text != self.doc.plain_text() {
+                                self.doc = md::source_doc(&text);
+                                self.doc.modified = true;
+                            }
+                            m.built = self.doc.version;
+                            m.pver = m.pdoc.version;
+                        }
                     }
                 }
             }

@@ -81,7 +81,8 @@ struct Builder {
     bold: u32,
     italic: u32,
     strike: u32,
-    link: u32,
+    /// The addresses of the open links (the innermost last).
+    links: Vec<Rc<str>>,
     heading: Option<HeadingLevel>,
     quote: u32,
     /// The open lists: numbered or not.
@@ -103,14 +104,7 @@ impl Builder {
     fn char_style(&self) -> CharStyle {
         let mut cs = body_style();
         if let Some(h) = self.heading {
-            let (size, italic) = match h {
-                HeadingLevel::H1 => (24.0, false),
-                HeadingLevel::H2 => (19.0, false),
-                HeadingLevel::H3 => (15.0, false),
-                HeadingLevel::H4 => (13.0, false),
-                HeadingLevel::H5 => (12.0, false),
-                HeadingLevel::H6 => (12.0, true),
-            };
+            let (size, italic) = heading_letter(h as usize);
             cs.size = size;
             cs.bold = true;
             cs.italic = italic;
@@ -127,9 +121,10 @@ impl Builder {
         if self.quote > 0 {
             cs.color = GRAY;
         }
-        if self.link > 0 {
+        if let Some(url) = self.links.last() {
             cs.color = LINK;
             cs.underline = true;
+            cs.link = Some(url.clone());
         }
         if self.table_head {
             cs.bold = true;
@@ -141,6 +136,9 @@ impl Builder {
     fn para_style(&self) -> ParaStyle {
         let mut ps = body_para();
         ps.left_indent = 22.0 * self.quote as f32;
+        if self.quote > 0 {
+            ps.role = Role::Quote;
+        }
         if !self.lists.is_empty() {
             let level = (self.lists.len() - 1) as u8;
             ps.left_indent += LIST_INDENT * (level as f32 + 1.0);
@@ -279,15 +277,7 @@ impl Builder {
             Tag::Heading { level, .. } => {
                 self.heading = Some(level);
                 let mut ps = self.para_style();
-                let (before, after, role) = match level {
-                    HeadingLevel::H1 => (18.0, 8.0, Role::Chapter),
-                    HeadingLevel::H2 => (16.0, 6.0, Role::Section),
-                    HeadingLevel::H3 => (12.0, 4.0, Role::Subsection),
-                    _ => (10.0, 4.0, Role::Body),
-                };
-                ps.space_before = before;
-                ps.space_after = after;
-                ps.role = role;
+                heading_para(level as usize, &mut ps);
                 self.start(ps);
             }
             Tag::BlockQuote(_) => {
@@ -342,7 +332,7 @@ impl Builder {
             Tag::Emphasis => self.italic += 1,
             Tag::Strong => self.bold += 1,
             Tag::Strikethrough => self.strike += 1,
-            Tag::Link { .. } => self.link += 1,
+            Tag::Link { dest_url, .. } => self.links.push(Rc::from(dest_url.as_ref())),
             Tag::Image { dest_url, title, .. } => {
                 self.image += 1;
                 match self.load_image(&dest_url) {
@@ -438,7 +428,9 @@ impl Builder {
             TagEnd::Emphasis => self.italic = self.italic.saturating_sub(1),
             TagEnd::Strong => self.bold = self.bold.saturating_sub(1),
             TagEnd::Strikethrough => self.strike = self.strike.saturating_sub(1),
-            TagEnd::Link => self.link = self.link.saturating_sub(1),
+            TagEnd::Link => {
+                self.links.pop();
+            }
             TagEnd::Image => self.image = self.image.saturating_sub(1),
             _ => {}
         }
@@ -455,7 +447,7 @@ impl Builder {
         let img = Image::from_bytes(std::fs::read(path).ok()?)?;
         // At most the width of a page column (about 16 cm).
         let (w, h) = img.fit(450.0, 600.0);
-        Some(Image { w, h, ..img })
+        Some(Image { w, h, src: Some(Rc::from(url)), ..img })
     }
 }
 
@@ -524,6 +516,432 @@ pub fn starts_line(id: &str) -> bool {
     matches!(id, "md-h1" | "md-h2" | "md-h3" | "md-list" | "md-numbered" | "md-task" | "md-quote" | "md-codeblock" | "md-table" | "md-rule")
 }
 
+/// The letter of a title of `level` (1 to 6): size and italic (always bold).
+fn heading_letter(level: usize) -> (f32, bool) {
+    match level {
+        1 => (24.0, false),
+        2 => (19.0, false),
+        3 => (15.0, false),
+        4 => (13.0, false),
+        5 => (12.5, false),
+        _ => (12.0, true),
+    }
+}
+
+/// The paragraph of a title of `level`: the space around it and its role (the outline).
+fn heading_para(level: usize, ps: &mut ParaStyle) {
+    let (before, after, role) = match level {
+        1 => (18.0, 8.0, Role::Chapter),
+        2 => (16.0, 6.0, Role::Section),
+        3 => (12.0, 4.0, Role::Subsection),
+        _ => (10.0, 4.0, Role::Body),
+    };
+    ps.space_before = before;
+    ps.space_after = after;
+    ps.role = role;
+}
+
+/// The level of a title paragraph (0 = not a title): by its role, or a whole bold
+/// paragraph of the sizes of the titles 4 to 6.
+fn heading_level(p: &Para) -> usize {
+    match p.style.role {
+        Role::Chapter => return 1,
+        Role::Section => return 2,
+        Role::Subsection => return 3,
+        _ => {}
+    }
+    let st: Vec<&CharStyle> = p.spans().filter(|s| s.1 > s.0).map(|s| s.2.as_ref()).collect();
+    if p.style.list.is_some() || p.style.cell.is_some() || st.is_empty() || !st.iter().all(|s| s.bold) {
+        return 0;
+    }
+    match st[0].size {
+        x if (x - 13.0).abs() < 0.01 => 4,
+        x if (x - 12.5).abs() < 0.01 => 5,
+        x if (x - 12.0).abs() < 0.01 && st.iter().all(|s| s.italic) => 6,
+        _ => 0,
+    }
+}
+
+/// A line of code (all of it in the monospace letter on the gray band).
+fn is_code_line(p: &Para) -> bool {
+    p.style.cell.is_none() && p.spans().filter(|s| s.1 > s.0).all(|s| s.2.family == MONO && s.2.highlight.is_some()) && p.spans().any(|s| s.1 > s.0)
+}
+
+/// The small gray caption with the language of a code block.
+fn is_code_caption(p: &Para) -> bool {
+    let st: Vec<&CharStyle> = p.spans().filter(|s| s.1 > s.0).map(|s| s.2.as_ref()).collect();
+    !st.is_empty() && st.iter().all(|s| s.family == MONO && s.highlight.is_none() && (s.size - 9.0).abs() < 0.01)
+}
+
+fn is_rule(p: &Para) -> bool {
+    p.text == "— — —" && p.style.align == Align::Center
+}
+
+/// The marks the Markdown would mean here, escaped (only where they would be read).
+fn escape(t: &str) -> String {
+    let mut out = String::with_capacity(t.len());
+    for c in t.chars() {
+        if matches!(c, '\\' | '*' | '_' | '`' | '[' | ']' | '~') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The text of a paragraph with the inline marks: bold, italic, struck, code, links, images.
+fn inline(p: &Para) -> String {
+    inline_with(p, false, false)
+}
+
+/// As `inline`, without the bold (or the italic) that is the style of the block itself (a
+/// title, the head of a table).
+fn inline_with(p: &Para, no_bold: bool, no_italic: bool) -> String {
+    let mut out = String::new();
+    let mut open_link: Option<Rc<str>> = None;
+    let spans: Vec<(usize, usize, Rc<CharStyle>)> = p.spans().filter(|s| s.1 > s.0).map(|s| (s.0, s.1, s.2.clone())).collect();
+    for (a, b, st) in spans {
+        let text = &p.text[a..b];
+        if open_link.as_deref() != st.link.as_deref() {
+            if let Some(url) = open_link.take() {
+                out.push_str(&format!("]({url})"));
+            }
+            if let Some(url) = &st.link {
+                out.push('[');
+                open_link = Some(url.clone());
+            }
+        }
+        if let Some(img) = &st.image {
+            let src = img.src.as_deref().unwrap_or("imagem.png");
+            out.push_str(&format!("![]({src})"));
+            continue;
+        }
+        if st.family == MONO && st.highlight.is_some() {
+            let ticks = if text.contains('`') { "``" } else { "`" };
+            out.push_str(&format!("{ticks}{text}{ticks}"));
+            continue;
+        }
+        // The marks go around the words, not the spaces at the ends.
+        let core = text.trim();
+        if core.is_empty() {
+            out.push_str(text);
+            continue;
+        }
+        let (lead, trail) = (&text[..text.len() - text.trim_start().len()], &text[text.trim_end().len()..]);
+        let mut marks = String::new();
+        if st.bold && !no_bold {
+            marks.push_str("**");
+        }
+        if st.italic && !no_italic {
+            marks.push('*');
+        }
+        if st.strike {
+            marks.push_str("~~");
+        }
+        let close: String = marks.chars().rev().collect();
+        out.push_str(lead);
+        out.push_str(&marks);
+        out.push_str(&escape(core));
+        out.push_str(&close);
+        out.push_str(trail);
+    }
+    if let Some(url) = open_link {
+        out.push_str(&format!("]({url})"));
+    }
+    out
+}
+
+/// The rich document of the preview written back as Markdown (what the visual editing
+/// changed goes to the source).
+pub fn to_markdown(doc: &Doc) -> String {
+    let mut blocks: Vec<String> = Vec::new();
+    let paras = &doc.paras;
+    let mut i = 0;
+    while i < paras.len() {
+        let p = &paras[i];
+        // A table: its cells by row and column.
+        if let Some(c) = p.style.cell {
+            let mut grid: Vec<Vec<String>> = Vec::new();
+            while i < paras.len() && paras[i].style.cell.is_some_and(|x| x.table == c.table) {
+                let cell = paras[i].style.cell.unwrap();
+                let (r, col) = (cell.row as usize, cell.col as usize);
+                while grid.len() <= r {
+                    grid.push(Vec::new());
+                }
+                while grid[r].len() <= col {
+                    grid[r].push(String::new());
+                }
+                let t = inline_with(&paras[i], r == 0, false).replace('|', "\\|");
+                let cell_text = &mut grid[r][col];
+                if !cell_text.is_empty() {
+                    cell_text.push(' ');
+                }
+                cell_text.push_str(t.trim());
+                i += 1;
+            }
+            let cols = grid.iter().map(Vec::len).max().unwrap_or(1).max(1);
+            let mut t = String::new();
+            for (r, row) in grid.iter().enumerate() {
+                let cells: Vec<String> = (0..cols).map(|k| row.get(k).cloned().unwrap_or_default()).collect();
+                t.push_str(&format!("| {} |\n", cells.join(" | ")));
+                if r == 0 {
+                    t.push_str(&format!("|{}\n", " --- |".repeat(cols)));
+                }
+            }
+            blocks.push(t.trim_end().to_string());
+            continue;
+        }
+        // A block of code (with the caption of its language, if any).
+        if is_code_caption(p) && paras.get(i + 1).is_some_and(is_code_line) || is_code_line(p) {
+            let lang = if is_code_caption(p) {
+                i += 1;
+                p.text.clone()
+            } else {
+                String::new()
+            };
+            let mut t = format!("```{lang}\n");
+            while i < paras.len() && is_code_line(&paras[i]) {
+                let line = &paras[i].text;
+                t.push_str(if line == " " { "" } else { line });
+                t.push('\n');
+                i += 1;
+            }
+            t.push_str("```");
+            blocks.push(t);
+            continue;
+        }
+        // A list: its items one after the other (no empty line between them).
+        if p.style.list.is_some() {
+            let mut t = String::new();
+            // The counters of the numbered items, by level.
+            let mut counters = [0u32; 9];
+            while i < paras.len() && paras[i].style.list.is_some() && paras[i].style.cell.is_none() {
+                let q = &paras[i];
+                let l = q.style.list.unwrap();
+                let lv = (l.level as usize).min(8);
+                for c in counters.iter_mut().skip(lv + 1) {
+                    *c = 0;
+                }
+                let indent = "    ".repeat(lv);
+                let mut text = inline(q);
+                let task = if let Some(rest) = text.strip_prefix("☑ ") {
+                    text = rest.to_string();
+                    "[x] "
+                } else if let Some(rest) = text.strip_prefix("☐ ") {
+                    text = rest.to_string();
+                    "[ ] "
+                } else {
+                    ""
+                };
+                let marker = if l.numbered {
+                    counters[lv] += 1;
+                    format!("{}. ", counters[lv])
+                } else {
+                    "- ".to_string()
+                };
+                t.push_str(&format!("{indent}{marker}{task}{text}\n"));
+                i += 1;
+            }
+            blocks.push(t.trim_end().to_string());
+            continue;
+        }
+        let level = heading_level(p);
+        let text = if level > 0 { inline_with(p, true, level == 6) } else { inline(p) };
+        let line = if level > 0 {
+            format!("{} {}", "#".repeat(level), text.trim())
+        } else if is_rule(p) {
+            "---".to_string()
+        } else if p.style.role == Role::Quote {
+            // The quotes one after the other make one quote.
+            let mut t = format!("> {text}");
+            while paras.get(i + 1).is_some_and(|n| n.style.role == Role::Quote && n.style.list.is_none() && n.style.cell.is_none()) {
+                i += 1;
+                t.push_str(&format!("\n>\n> {}", inline(&paras[i])));
+            }
+            t
+        } else if text.trim().is_empty() {
+            i += 1;
+            continue;
+        } else {
+            // A paragraph that would start like a mark of Markdown keeps its first letter plain.
+            let starts = ["#", "-", "+", ">", "|"];
+            if starts.iter().any(|m| text.starts_with(m)) || text.split_once(". ").is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())) {
+                format!("\\{text}")
+            } else {
+                text
+            }
+        };
+        blocks.push(line);
+        i += 1;
+    }
+    let mut out = blocks.join("\n\n");
+    out.push('\n');
+    out
+}
+
+/// The shortcuts of Markdown while writing in the preview (as in Notion): "# " at the start
+/// of a line makes a title, "- " a list, "1. " a numbered one, "[] " a task, "> " a quote,
+/// "``` " a line of code; "**word**", "*word*", "~~word~~" and "`word`" style themselves
+/// when closed. True if one was applied.
+pub fn apply_shortcuts(doc: &mut Doc) -> bool {
+    if doc.has_selection() {
+        return false;
+    }
+    let mut any = false;
+    // A mark at the start of the line (typed slowly or fast: the paragraph starts with it).
+    if line_shortcut(doc) {
+        any = true;
+    }
+    // Marks closed inside the paragraph (several, if typed at once).
+    for _ in 0..8 {
+        if !inline_shortcut(doc) {
+            break;
+        }
+        any = true;
+    }
+    any
+}
+
+/// "# ", "- ", "1. ", "[] ", "> ", "``` " at the start of the paragraph being written.
+fn line_shortcut(doc: &mut Doc) -> bool {
+    let pos = doc.cursor;
+    let Some(p) = doc.paras.get(pos.p) else { return false };
+    let plain_para = p.style.list.is_none() && p.style.cell.is_none() && heading_level(p) == 0 && p.style.role != Role::Quote && !is_code_line(p);
+    if !plain_para {
+        return false;
+    }
+    let text = p.text.clone();
+    // The mark goes; the cursor keeps its place in the text.
+    let strip = |doc: &mut Doc, n: usize| {
+        doc.delete_range(crate::rich::Pos::new(pos.p, 0), crate::rich::Pos::new(pos.p, n));
+        doc.set_cursor(crate::rich::Pos::new(pos.p, pos.o.saturating_sub(n)), false);
+    };
+    for level in (1..=6).rev() {
+        let mark = format!("{} ", "#".repeat(level));
+        if text.starts_with(&mark) && pos.o >= mark.len() {
+            strip(doc, mark.len());
+            let (size, italic) = heading_letter(level);
+            doc.set_para_style(&|ps| heading_para(level, ps));
+            set_whole_para_letter(doc, pos.p, &|s| {
+                s.size = size;
+                s.bold = true;
+                s.italic = italic;
+            });
+            return true;
+        }
+    }
+    let marks: [(&str, u8); 11] = [("- [ ] ", 2), ("- [] ", 2), ("[ ] ", 2), ("[] ", 2), ("- ", 0), ("* ", 0), ("+ ", 0), ("1. ", 1), ("1) ", 1), ("> ", 3), ("``` ", 4)];
+    for (mark, kind) in marks {
+        if !text.starts_with(mark) || pos.o < mark.len() {
+            continue;
+        }
+        strip(doc, mark.len());
+        match kind {
+            0 => doc.set_list(Some(false)),
+            1 => doc.set_list(Some(true)),
+            2 => {
+                doc.set_list(Some(false));
+                let keep = doc.cursor;
+                doc.set_cursor(crate::rich::Pos::new(pos.p, 0), false);
+                doc.insert_text("☐ ");
+                doc.set_cursor(crate::rich::Pos::new(pos.p, keep.o + "☐ ".len()), false);
+            }
+            3 => {
+                doc.set_para_style(&|ps| {
+                    ps.role = Role::Quote;
+                    ps.left_indent = 22.0;
+                });
+                set_whole_para_letter(doc, pos.p, &|s| s.color = GRAY);
+            }
+            _ => {
+                doc.set_para_style(&|ps| {
+                    ps.space_after = 0.0;
+                    ps.line_spacing = 1.0;
+                });
+                set_whole_para_letter(doc, pos.p, &|s| {
+                    s.family = MONO.into();
+                    s.size = 10.5;
+                    s.highlight = Some(CODE_BG);
+                });
+            }
+        }
+        return true;
+    }
+    false
+}
+
+/// One pair of marks closed in the paragraph being written ("**x**", "~~x~~", "`x`", "*x*"):
+/// the marks go and the inside gets the style.
+fn inline_shortcut(doc: &mut Doc) -> bool {
+    let pos = doc.cursor;
+    let Some(p) = doc.paras.get(pos.p) else { return false };
+    if is_code_line(p) {
+        return false;
+    }
+    let text = p.text.clone();
+    for (mark, apply) in [("**", 0u8), ("~~", 2), ("`", 3), ("*", 1)] {
+        let mut from = 0;
+        while let Some(rel) = text[from..].find(mark) {
+            let open = from + rel;
+            let inner_start = open + mark.len();
+            let Some(rel2) = text[inner_start..].find(mark) else { break };
+            let close = inner_start + rel2;
+            let inner = &text[inner_start..close];
+            // "*" that is half of "**" does not count, and the inside is words (no empty, no
+            // spaces at its ends).
+            let half_bold = mark == "*" && (text[..open].ends_with('*') || text[close + 1..].starts_with('*') || inner.starts_with('*'));
+            if inner.is_empty() || inner.starts_with(' ') || inner.ends_with(' ') || half_bold {
+                from = open + mark.len();
+                continue;
+            }
+            // Already in the style (a literal mark of the text, written back escaped): skip.
+            let a = crate::rich::Pos::new(pos.p, open);
+            doc.delete_range(crate::rich::Pos::new(pos.p, close), crate::rich::Pos::new(pos.p, close + mark.len()));
+            doc.delete_range(a, crate::rich::Pos::new(pos.p, inner_start));
+            let b = crate::rich::Pos::new(pos.p, open + inner.len());
+            doc.set_cursor(a, false);
+            doc.set_cursor(b, true);
+            doc.set_char_style(&|s| match apply {
+                0 => s.bold = true,
+                1 => s.italic = true,
+                2 => s.strike = true,
+                _ => {
+                    s.family = MONO.into();
+                    s.highlight = Some(CODE_BG);
+                }
+            });
+            // The cursor back where it was (minus the marks taken before it).
+            let removed = if pos.o >= close + mark.len() { 2 * mark.len() } else if pos.o > inner_start { mark.len() } else { 0 };
+            let o = pos.o.saturating_sub(removed).min(doc.paras[pos.p].text.len());
+            doc.set_cursor(crate::rich::Pos::new(pos.p, o), false);
+            // What is typed next, right after the styled word, is plain again.
+            if o == open + inner.len() {
+                doc.typing = Some(Rc::new(CharStyle { link: None, ..body_style() }));
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// The letter of a whole paragraph changed (and of what is typed in it).
+fn set_whole_para_letter(doc: &mut Doc, p: usize, f: &dyn Fn(&mut CharStyle)) {
+    let end = doc.paras[p].text.len();
+    let keep = doc.cursor;
+    doc.set_cursor(crate::rich::Pos::new(p, 0), false);
+    doc.set_cursor(crate::rich::Pos::new(p, end), true);
+    if end == 0 {
+        // Nothing written yet: what is typed next gets the letter.
+        doc.set_cursor(keep, false);
+        let mut cs = (*doc.typing_style()).clone();
+        f(&mut cs);
+        doc.typing = Some(Rc::new(cs));
+        return;
+    }
+    doc.set_char_style(f);
+    doc.set_cursor(keep, false);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -577,6 +995,54 @@ mod tests {
         let fb = crate::fontbook::FontBook::new();
         let pdf = crate::view::export_pdf(&d, &fb, "Relatório");
         assert!(pdf.starts_with(b"%PDF") && pdf.len() > 2000, "{} bytes", pdf.len());
+    }
+
+    /// Markdown → preview → Markdown keeps what was written.
+    #[test]
+    fn round_trip() {
+        let src = "# Título\n\nUm **forte**, *leve*, ~~fora~~, `x` e [link](https://a.b).\n\n## Lista\n\n- um\n- [x] feita\n    1. sub\n    2. sub2\n\n> dito\n\n```rust\nfn a() {}\n\nlet b;\n```\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n---\n\nFim.\n";
+        let back = to_markdown(&to_doc(src, None));
+        assert_eq!(back, src, "\n--- got ---\n{back}");
+        // And again: the same.
+        assert_eq!(to_markdown(&to_doc(&back, None)), back);
+    }
+
+    /// The shortcuts while writing in the preview.
+    #[test]
+    fn shortcuts_as_in_notion() {
+        let typed = |text: &str| {
+            let mut d = to_doc("", None);
+            for ch in text.chars() {
+                d.insert_text(&ch.to_string());
+                apply_shortcuts(&mut d);
+            }
+            d
+        };
+        let d = typed("# Oi");
+        assert_eq!(d.paras[0].text, "Oi");
+        assert_eq!(heading_level(&d.paras[0]), 1);
+        let d = typed("- item");
+        assert_eq!((d.paras[0].text.as_str(), d.paras[0].style.list.map(|l| l.numbered)), ("item", Some(false)));
+        let d = typed("1. um");
+        assert_eq!(d.paras[0].style.list.map(|l| l.numbered), Some(true));
+        let d = typed("[] tarefa");
+        assert_eq!(d.paras[0].text, "☐ tarefa");
+        let d = typed("bem **forte** aqui");
+        let p = &d.paras[0];
+        assert_eq!(p.text, "bem forte aqui");
+        let bold: String = p.spans().filter(|s| s.2.bold).map(|s| p.text[s.0..s.1].to_string()).collect();
+        assert_eq!(bold, "forte");
+        let d = typed("um *leve* e `cod` fim");
+        assert_eq!(d.paras[0].text, "um leve e cod fim");
+        assert_eq!(to_markdown(&d), "um *leve* e `cod` fim\n");
+        // Markdown out of what was written visually.
+        assert_eq!(to_markdown(&typed("# Oi")), "# Oi\n");
+        // Typed at once (fast, or pasted): the same.
+        let mut d = to_doc("", None);
+        d.insert_text("- item com **forte** e *leve* aqui");
+        apply_shortcuts(&mut d);
+        assert_eq!(to_markdown(&d), "- item com **forte** e *leve* aqui\n");
+        assert_eq!(d.paras[0].text, "item com forte e leve aqui");
     }
 
     #[test]

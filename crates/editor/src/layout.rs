@@ -445,7 +445,7 @@ mod tests {
         let fb = FontBook::new();
         let data = Rc::new(ImageData { id: 1, bytes: Vec::new(), jpeg: false, px: (100, 50) });
         let base = Rc::new(CharStyle::default());
-        let img = Rc::new(CharStyle { image: Some(Image { data, w: 400.0, h: 200.0 }), ..CharStyle::default() });
+        let img = Rc::new(CharStyle { image: Some(Image { data, w: 400.0, h: 200.0, src: None }), ..CharStyle::default() });
         let mut p = Para::new("a", base.clone(), ParaStyle::default());
         p.text.push(NOTE_CHAR);
         p.text.push('b');

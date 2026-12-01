@@ -28,6 +28,8 @@ pub struct CharStyle {
     pub note: Option<u32>,
     /// Imagem no meio do texto: o caractere (`NOTE_CHAR`) é a imagem.
     pub image: Option<Image>,
+    /// The address of a link (the Markdown mode keeps it to write it back).
+    pub link: Option<Rc<str>>,
 }
 
 /// Os bytes de uma imagem do documento (PNG ou JPEG, como estavam no arquivo).
@@ -47,6 +49,8 @@ pub struct Image {
     pub data: Rc<ImageData>,
     pub w: f32,
     pub h: f32,
+    /// Where it came from (the path of a Markdown image, written back as it was).
+    pub src: Option<Rc<str>>,
 }
 
 impl PartialEq for Image {
@@ -66,7 +70,7 @@ impl Image {
         };
         let px = image_size(&bytes, jpeg)?;
         let (w, h) = (px.0 as f32 * 0.75, px.1 as f32 * 0.75);
-        Some(Image { data: Rc::new(ImageData { id: next(), bytes, jpeg, px }), w, h })
+        Some(Image { data: Rc::new(ImageData { id: next(), bytes, jpeg, px }), w, h, src: None })
     }
 
     /// O mesmo tamanho, cabendo em `max_w` × `max_h` (sem deformar).
@@ -118,7 +122,7 @@ pub const DEFAULT_SIZE: f32 = 12.0;
 
 impl Default for CharStyle {
     fn default() -> Self {
-        Self { family: DEFAULT_FAMILY.into(), size: DEFAULT_SIZE, bold: false, italic: false, underline: false, strike: false, color: [0, 0, 0, 255], highlight: None, script: 0, note: None, image: None }
+        Self { family: DEFAULT_FAMILY.into(), size: DEFAULT_SIZE, bold: false, italic: false, underline: false, strike: false, color: [0, 0, 0, 255], highlight: None, script: 0, note: None, image: None, link: None }
     }
 }
 

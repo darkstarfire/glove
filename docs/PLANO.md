@@ -2179,7 +2179,20 @@ mesmo app.
     ou com um texto de exemplo já escolhido; Ctrl+B e Ctrl+I escrevem o Markdown.
   - [x] Exportar como PDF (pela visualização, com o exportador do Editor) e como HTML (uma página
     só, com estilo próprio, claro e escuro); Imprimir sai da visualização.
+  - [x] Escrever direto na visualização, como no Notion (0.15.47): ela é editável (clicar nela dá
+    o teclado a ela; no "só a visualização" ela é a área de edição) e o que se escreve volta ao
+    código como Markdown na hora (`md::to_markdown`, ida e volta exatas nos testes). Atalhos ao
+    digitar: "# " a "###### " viram título, "- " lista, "1. " lista numerada, "[] " tarefa, "> "
+    citação, "``` " código; "**x**", "*x*", "~~x~~" e "`x`" viram o estilo ao fechar. O botão direito,
+    o menu Inserir, Ctrl+B e Ctrl+I agem na visualização quando ela tem o teclado. O endereço dos
+    links e o caminho das imagens ficam guardados no documento (`CharStyle.link`, `Image.src`).
+  - [x] O zoom da barra de baixo vale também para a visualização.
+  - [x] Tabelas com o texto cortado nas células (visualização e Texto Rico): cada faixa da tela
+    procurava o primeiro parágrafo visível voltando um só; numa linha de tabela as células começam
+    na mesma altura e só a última era desenhada na faixa de baixo. Agora volta à primeira célula da
+    linha (`row_start`); e a faixa é redesenhada quando o número de linhas de um parágrafo muda.
   - [ ] A visualização acompanhar a rolagem do código.
+  - [ ] Clicar na caixinha de uma tarefa para marcá-la.
   - [ ] Imagens da internet na visualização (hoje mostram o nome entre colchetes).
 - [ ] 28.3 OpenDocument (.odt): abrir e salvar no Texto Rico (o pacote zip com content.xml e
   styles.xml), com estilos de parágrafo, listas, tabelas e imagens.

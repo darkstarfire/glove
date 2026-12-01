@@ -1687,6 +1687,9 @@ fn debug_keycode(k: &str) -> (u32, bool) {
         "=" => return (13, false),
         "/" => return (53, false),
         "|" => return (43, true),
+        // Shift+3 and Shift+8 (the same in the US and the ABNT2 layouts).
+        "#" => return (4, true),
+        "*" => return (9, true),
         "f2" => return (60, false),
         "f9" => return (67, false),
         "f10" => return (68, false),

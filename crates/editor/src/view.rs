@@ -974,7 +974,7 @@ impl DocView {
             use std::hash::{Hash, Hasher};
             let mut k = std::collections::hash_map::DefaultHasher::new();
             base.hash(&mut k);
-            let first = me.lys.partition_point(|ys| ys.first().is_some_and(|&t| t * z - top < 0.0)).saturating_sub(1);
+            let first = row_start(docr, me.lys.partition_point(|ys| ys.first().is_some_and(|&t| t * z - top < 0.0)).saturating_sub(1));
             for pi in first..docr.paras.len().min(me.lys.len()) {
                 let ys = &me.lys[pi];
                 if ys.first().is_some_and(|&t| t * z - top > h) {
@@ -982,6 +982,9 @@ impl DocView {
                 }
                 let p = &docr.paras[pi];
                 (p.id, p.ver, ys.first().map(|y| y.to_bits()), me.para_x.get(pi).map(|v| v.to_bits()), me.para_w.get(pi).map(|v| v.to_bits()), me.labels.get(pi)).hash(&mut k);
+                // How many lines and where the last one is (an estimated layout replaced by
+                // the real one changes them, not the paragraph: the tile was left cut).
+                (ys.len(), ys.last().map(|y| y.to_bits()), me.cache.get(&p.id).map(|l| l.estimated)).hash(&mut k);
                 if has_sel && pi >= sel_a.p && pi <= sel_b.p {
                     ((sel_a.p == pi).then_some(sel_a.o), (sel_b.p == pi).then_some(sel_b.o)).hash(&mut k);
                 }
@@ -1409,7 +1412,7 @@ impl DocView {
             c.fill_rect(0.0, 0.0, view_w, view_h, &solid(rgba(255, 255, 255, 255)));
         }
         // Primeiro parágrafo visível.
-        let first = self.lys.partition_point(|ys| ys.first().is_some_and(|&t| t * z - scroll < 0.0)).saturating_sub(1);
+        let first = row_start(doc, self.lys.partition_point(|ys| ys.first().is_some_and(|&t| t * z - scroll < 0.0)).saturating_sub(1));
         for pi in first..doc.paras.len() {
             let ys = &self.lys[pi];
             if ys.first().is_some_and(|&t| t * z - scroll > view_h) {
@@ -1512,6 +1515,17 @@ impl DocView {
 }
 
 /// Estilo comum de um pedaço do documento (para os menus marcarem Negrito etc.).
+/// The first paragraph to look at from `k`: in a table, the first cell of its row (the
+/// cells of a row sit side by side from the same top; only the last of them was found, and
+/// the others, going down into the next tile, were left out of it: text cut in the cells).
+fn row_start(doc: &Doc, mut k: usize) -> usize {
+    let Some(c) = doc.paras.get(k).and_then(|p| p.style.cell) else { return k };
+    while k > 0 && doc.paras[k - 1].style.cell.is_some_and(|x| x.table == c.table && x.row == c.row) {
+        k -= 1;
+    }
+    k
+}
+
 pub fn common<T: PartialEq + Clone>(doc: &Doc, f: impl Fn(&crate::rich::CharStyle) -> T) -> Option<T> {
     if !doc.has_selection() {
         return Some(f(&doc.typing_style()));
