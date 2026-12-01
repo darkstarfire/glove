@@ -2196,6 +2196,12 @@ mesmo app.
     procurava o primeiro parágrafo visível voltando um só; numa linha de tabela as células começam
     na mesma altura e só a última era desenhada na faixa de baixo. Agora volta à primeira célula da
     linha (`row_start`); e a faixa é redesenhada quando o número de linhas de um parágrafo muda.
+  - [x] Formatação do Notion (0.15.49): sublinhado (`<u>`, Ctrl+U), marca-texto (`<mark>`),
+    destaques (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`, com fundo de
+    cor), equações (`$x$` e `$$ … $$`), a linha divisória como linha de verdade (tela e PDF). Atalhos
+    numa linha: `[ ]`/`[]`/`[x]` no começo viram tarefa, `" ` vira citação, `> [!NOTE] texto` vira
+    destaque.
+  - [ ] Do Notion ainda: blocos recolhíveis (toggle), cores de texto, colunas, menções e datas.
   - [ ] A visualização acompanhar a rolagem do código.
   - [ ] Clicar na caixinha de uma tarefa para marcá-la.
   - [ ] Imagens da internet na visualização (hoje mostram o nome entre colchetes).

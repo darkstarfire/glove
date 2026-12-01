@@ -1430,6 +1430,13 @@ impl DocView {
                 }
             }
             let px = off.0 + self.para_x[pi] * z;
+            // A divider: a thin line across the column, in the middle of its line.
+            if p.style.tabs.first() == Some(&crate::rich::RULE_TAB) {
+                let mid = (ys[0] + l.lines[0].h / 2.0) * z - scroll;
+                let w = (self.para_w[pi] - p.style.left_indent - p.style.right_indent).max(0.0) * z;
+                c.fill_rect(px + p.style.left_indent * z, mid.round(), w, (z).max(1.0).round(), &solid(rgba(206, 206, 212, 255)));
+                continue;
+            }
             // Marcador da lista, no recuo antes do texto (na primeira linha).
             if let Some(Some(label)) = self.labels.get(pi) {
                 let ln = &l.lines[0];

@@ -296,7 +296,7 @@ impl Editor {
     /// as the shortcuts do. False for what it does not make there (written in the source).
     fn md_insert_visual(&mut self, id: &str) -> bool {
         // Blocks of several lines go in the source (the preview is made again from it).
-        if matches!(id, "md-table" | "md-codeblock" | "md-rule") {
+        if matches!(id, "md-table" | "md-codeblock" | "md-rule" | "md-callout" | "md-mathblock") {
             return false;
         }
         let Some(m) = self.md.as_mut() else { return false };
@@ -315,7 +315,10 @@ impl Editor {
             MenuItem::new("md-bold", tr!("Negrito"), ""),
             MenuItem::new("md-italic", tr!("Itálico"), ""),
             MenuItem::new("md-strike", tr!("Riscado"), ""),
+            MenuItem::new("md-underline", tr!("Sublinhado"), "Ctrl+U"),
+            MenuItem::new("md-mark", tr!("Marca-texto"), ""),
             MenuItem::new("md-code", tr!("Código"), ""),
+            MenuItem::new("md-math", tr!("Equação"), ""),
             MenuItem::new("md-link", tr!("Link"), ""),
             MenuItem::new("md-image", tr!("Imagem"), ""),
             MenuItem::Separator,
@@ -323,6 +326,8 @@ impl Editor {
             MenuItem::new("md-numbered", tr!("Lista Numerada"), ""),
             MenuItem::new("md-task", tr!("Lista de Tarefas"), ""),
             MenuItem::new("md-quote", tr!("Citação"), ""),
+            MenuItem::new("md-callout", tr!("Destaque"), ""),
+            MenuItem::new("md-mathblock", tr!("Bloco de Equação"), ""),
             MenuItem::new("md-codeblock", tr!("Bloco de Código"), ""),
             MenuItem::new("md-table", tr!("Tabela"), ""),
             MenuItem::new("md-rule", tr!("Linha Divisória"), ""),
@@ -572,6 +577,11 @@ impl Editor {
                     self.md_insert_visual("md-italic");
                     return;
                 }
+                Some("underline") if self.md.as_ref().is_some_and(|m| m.visual) => {
+                    self.md_insert_visual("md-underline");
+                    return;
+                }
+                Some("underline") => return self.md_insert("md-underline"),
                 Some("bold") => return self.md_insert("md-bold"),
                 Some("italic") => return self.md_insert("md-italic"),
                 Some("strike") => return self.md_insert("md-strike"),
@@ -1451,6 +1461,10 @@ impl Editor {
                     if let Some(m) = self.md.as_mut() {
                         // The zoom of the status bar is for both sides.
                         m.preview.zoom = zoom;
+                        // Backspace at the start of a styled line: its mark comes back as text.
+                        if enabled && visual && ui.keys().iter().any(|k| k.key == glove_ui::ui::Key::Backspace && !k.combo.contains("Ctrl") && !k.combo.contains("Alt")) {
+                            md::backspace_mark(&mut m.pdoc);
+                        }
                         // Written in as in Notion when it has the keyboard.
                         m.preview.ui(ui, &mut m.pdoc, &fb, r, enabled && visual);
                         if enabled && visual && ui.right_clicked(r) {

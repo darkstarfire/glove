@@ -1690,6 +1690,13 @@ fn debug_keycode(k: &str) -> (u32, bool) {
         // Shift+3 and Shift+8 (the same in the US and the ABNT2 layouts).
         "#" => return (4, true),
         "*" => return (9, true),
+        // The marks of Markdown (ABNT2 layout, as the hidden session has).
+        "[" => return (27, false),
+        "]" => return (43, false),
+        ">" => return (52, true),
+        "\"" => return (41, true),
+        "$" => return (5, true),
+        "!" => return (2, true),
         "f2" => return (60, false),
         "f9" => return (67, false),
         "f10" => return (68, false),

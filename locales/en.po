@@ -6698,3 +6698,12 @@ msgstr "Heading 3"
 
 msgid "Visualização"
 msgstr "Preview"
+
+msgid "Equação"
+msgstr "Equation"
+
+msgid "Destaque"
+msgstr "Callout"
+
+msgid "Bloco de Equação"
+msgstr "Equation Block"

@@ -43,6 +43,9 @@ const PANE_GAP: f32 = 6.0;
 const ROW_H: f32 = 18.0;
 /// Pasta com mola: quanto tempo segurar em cima até ela abrir.
 const SPRING_MS: u64 = 900;
+/// The folder under what is being dragged is marked after this long (the drop goes in it
+/// at once all the same).
+const MARK_MS: u64 = 180;
 const COL_W: f32 = 200.0;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -665,6 +668,8 @@ struct Files {
     bare: bool,
     /// Pasta com mola: a pasta sob o que está sendo arrastado e desde quando.
     spring: Option<(PathBuf, std::time::Instant)>,
+    /// The folder under what is being dragged, and since when (marked after `MARK_MS`).
+    drop_since: Option<(PathBuf, std::time::Instant)>,
     /// Pasta Rede: quando foi lida e o que achou (nome, endereço); a busca roda numa thread.
     network: Arc<std::sync::Mutex<(Option<std::time::Instant>, bool, Vec<(String, String)>)>>,
     /// Pendrives montados (relidos a cada 2 s para a barra lateral).
@@ -725,6 +730,7 @@ impl Files {
             abas: Vec::new(),
             aba: 0,
             spring: None,
+            drop_since: None,
             bare: false,
             network: Arc::new(std::sync::Mutex::new((None, false, Vec::new()))),
         }
@@ -907,7 +913,23 @@ impl Files {
     /// Pasta com mola (como no Tiger): segurar o arrastado sobre uma pasta por um
     /// instante abre a pasta, e dá para continuar descendo até soltar.
     fn spring_folder(&mut self, ui: &mut Ui, dropped: bool) {
-        let target = self.drop_target.clone().filter(|_| self.dnd_hover && !dropped).filter(|t| t.is_dir() && *t != self.current());
+        // The mark of the folder under the mouse, after a moment (in every view).
+        let under = self.drop_target.clone().filter(|_| self.dnd_hover && !dropped);
+        match (&self.drop_since, &under) {
+            (Some((p, _)), Some(u)) if p == u => {}
+            (_, Some(u)) => self.drop_since = Some((u.clone(), std::time::Instant::now())),
+            (_, None) => self.drop_since = None,
+        }
+        // Until the mark shows: wake up when it is due (an earlier wake may come first).
+        if let Some((_, t)) = &self.drop_since {
+            let due = std::time::Duration::from_millis(MARK_MS);
+            if t.elapsed() < due {
+                ui.wake_after(due - t.elapsed() + std::time::Duration::from_millis(5));
+            }
+        }
+        // Opening it while dragging over it only in the icons (in the list and the columns
+        // the folder is marked and the drop goes in it).
+        let target = under.filter(|_| self.view == View::Icons).filter(|t| t.is_dir() && *t != self.current());
         match (&self.spring, target) {
             (Some((p, t)), Some(tg)) if *p == tg => {
                 if t.elapsed() >= std::time::Duration::from_millis(SPRING_MS) {
@@ -924,6 +946,12 @@ impl Files {
             }
             (_, None) => self.spring = None,
         }
+    }
+
+    /// The folder marked as the place of the drop (the one under the dragged thing, after
+    /// `MARK_MS`).
+    fn drop_mark(&self) -> Option<PathBuf> {
+        self.drop_since.as_ref().filter(|(_, t)| self.dnd_hover && t.elapsed() >= std::time::Duration::from_millis(MARK_MS)).map(|(p, _)| p.clone())
     }
 
     /// Arrastar: depois de 5 pontos vira um arrastar do sistema (o ícone segue o
@@ -1785,6 +1813,8 @@ impl Files {
             let h = ui.hit(row);
             if h.hover && self.dnd_hover {
                 self.drop_target = Some(path.clone());
+            }
+            if self.drop_mark().as_ref() == Some(&path) {
                 ui.c.stroke(rrect(row.x + 2.0, row.y + 1.0, row.w - 4.0, row.h - 2.0, 4.0), &solid(ui.theme.accent), 2.0);
             }
             if here && modern {
@@ -1939,7 +1969,7 @@ impl Files {
         }
         let accent = ui.theme.accent;
         let extra = self.extra.clone();
-        let target = self.drop_target.clone();
+        let target = self.drop_mark();
         let show_ext = self.cfg.show_extensions;
         ui.clipped(ci as u64 * 7919 + 1, Rect::new(r.x, r.y, r.w - 1.0, r.h), |c, fonts| {
             c.clear(Color::WHITE);
@@ -2267,6 +2297,13 @@ impl Files {
                 self.drop_target = Some(entries[i as usize].path.clone());
             }
         }
+        // The folder that will get what is being dragged: marked on its row.
+        if let Some(i) = self.drop_mark().and_then(|m| entries.iter().position(|e| e.path == m)) {
+            let y = row_top(i);
+            if y >= area.y + glove_ui::TABLE_HEADER_H - 1.0 && y + ROW_H <= area.y + area.h + 1.0 {
+                ui.c.stroke(rrect(area.x + 2.0, y + 0.5, area.w - 4.0 - glove_ui::SCROLLBAR_W, ROW_H - 1.0, 4.0), &solid(ui.theme.accent), 2.0);
+            }
+        }
         let action = r.pressed.map(|i| (entries[i].clone(), r.double == Some(i)));
         if let Some((e, double)) = action {
             let m = ui.mods();
@@ -2388,7 +2425,7 @@ impl Files {
         let sel = self.selected.clone();
         let extra = self.extra.clone();
         let accent = ui.theme.accent;
-        let target = self.drop_target.clone();
+        let target = self.drop_mark();
         let bg = cfg.background_rgb().map(|(r, g, b)| rgba(r, g, b, 255)).unwrap_or(Color::WHITE);
         // Nome claro sobre fundo escuro.
         let dark_bg = cfg.background_rgb().is_some_and(|(r, g, b)| (r as u32 * 3 + g as u32 * 6 + b as u32) / 10 < 110);

@@ -484,6 +484,10 @@ pub struct Note {
 /// O caractere que marca uma nota no texto (aparece como o número dela).
 pub const NOTE_CHAR: char = '\u{FFFC}';
 
+/// The mark of a divider paragraph (an impossible tab stop): an empty paragraph drawn as a
+/// thin line across the column, as `<hr>` (the Markdown "---").
+pub const RULE_TAB: f32 = -8888.0;
+
 /// Um trecho de `len` bytes com o mesmo estilo.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
@@ -1334,6 +1338,20 @@ impl Doc {
         f(self);
         if self.undo.len() > n + 1 {
             let steps: Vec<Step> = self.undo.drain(n..).collect();
+            let edits = steps.into_iter().flat_map(|s| s.edits).collect();
+            self.undo.push(Step { edits, before, after: (self.cursor, self.anchor) });
+        }
+        self.coalesce = false;
+    }
+
+    /// Like `group`, and the step before goes in it too: what `f` does is undone with the
+    /// last thing done (the style a mark of Markdown gives goes with the space typed after it).
+    pub fn amend_last(&mut self, f: impl FnOnce(&mut Self)) {
+        let n = self.undo.len();
+        f(self);
+        if n > 0 && self.undo.len() > n {
+            let steps: Vec<Step> = self.undo.drain(n - 1..).collect();
+            let before = steps[0].before;
             let edits = steps.into_iter().flat_map(|s| s.edits).collect();
             self.undo.push(Step { edits, before, after: (self.cursor, self.anchor) });
         }

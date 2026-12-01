@@ -287,6 +287,15 @@ impl DocView {
             for (pi, p) in doc.paras.iter().enumerate() {
                 let l = self.lay(p);
                 let x0 = self.col_x + self.para_x[pi] - px;
+                // A divider: a thin line across the column.
+                if p.style.tabs.first() == Some(&crate::rich::RULE_TAB) {
+                    let ly = self.lys[pi][0];
+                    if on_page(ly) {
+                        let w0 = (self.para_w[pi] - p.style.left_indent - p.style.right_indent).max(0.0);
+                        Writer::rect(&mut out, x0 + p.style.left_indent, y(ly + l.lines[0].h / 2.0), w0, 0.6, [206, 206, 212, 255]);
+                    }
+                    continue;
+                }
                 for (li, ln) in l.lines.iter().enumerate() {
                     let ly = self.lys[pi][li];
                     if !on_page(ly) {
