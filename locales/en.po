@@ -6632,3 +6632,69 @@ msgstr "Everything painted by the processor, if the screen shows glitches."
 
 msgid "Vale para os apps abertos depois."
 msgstr "Applies to apps opened afterwards."
+
+msgid "Abrir Documento…"
+msgstr "Open Document…"
+
+msgid "Bloco de Código"
+msgstr "Code Block"
+
+msgid "Código e Visualização"
+msgstr "Code and Preview"
+
+msgid "Código e visualização lado a lado"
+msgstr "Code and preview side by side"
+
+msgid "Dividido"
+msgstr "Split"
+
+msgid "Folhas, estilos e imagens (RTF)"
+msgstr "Pages, styles and images (RTF)"
+
+msgid "Em breve"
+msgstr "Coming soon"
+
+msgid "Exportar como HTML…"
+msgstr "Export as HTML…"
+
+msgid "Linha Divisória"
+msgstr "Horizontal Rule"
+
+msgid "Link"
+msgstr "Link"
+
+msgid "Lista Numerada"
+msgstr "Numbered List"
+
+msgid "Lista de Tarefas"
+msgstr "Task List"
+
+msgid "Novo Documento"
+msgstr "New Document"
+
+msgid "Riscado"
+msgstr "Strikethrough"
+
+msgid "Sem título.md"
+msgstr "Untitled.md"
+
+msgid "Só a Visualização"
+msgstr "Preview Only"
+
+msgid "Só o Código"
+msgstr "Code Only"
+
+msgid "Texto Rico"
+msgstr "Rich Text"
+
+msgid "Título 1"
+msgstr "Heading 1"
+
+msgid "Título 2"
+msgstr "Heading 2"
+
+msgid "Título 3"
+msgstr "Heading 3"
+
+msgid "Visualização"
+msgstr "Preview"

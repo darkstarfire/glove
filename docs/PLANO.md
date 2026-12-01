@@ -2160,3 +2160,28 @@ Editor), não o Dock. A ordem passou a ser esta:
     da placa. Na sessão oculta o modo de edição saiu de ~30 fps (preso ao relógio) para o
     limite da placa emulada. `GLOVE_WINIT_SIZE=1920x1080` muda o tamanho da janela de teste.
   - [ ] Bateria.
+
+## Fase 28 — Editor de Texto que cresce: um "Writer" com vários tipos de documento (pedido de 01/12/2026)
+
+O Editor de Texto passa a ser um processador de texto que cresce, como o Writer do LibreOffice.
+Aberto sem arquivo, mostra uma grade para escolher o tipo do documento novo; cada tipo é um modo do
+mesmo app.
+
+- [x] 28.1 Tela de início: uma grade com Texto Rico, Markdown, OpenDocument e Word (os dois últimos
+  marcados "Em breve") e Abrir Documento…. Uma aba nova e "Novo" (Ctrl+N) também começam por ela.
+- [x] 28.2 Modo Markdown (`crates/editor/src/md.rs`): o código editado como texto, em letra
+  monoespaçada, e a visualização montada no mesmo documento rico que o Editor desenha (títulos,
+  negrito, itálico, riscado, código, listas com níveis, tarefas, citações, blocos de código, tabelas,
+  links, imagens do computador, linha divisória). Arquivos .md abrem nele.
+  - [x] Três arranjos: só o código, código à esquerda e visualização à direita, e só a visualização
+    (na barra do modo, no menu Visualizar e em Ctrl+Alt+1/2/3).
+  - [x] Botão direito no código (e o menu Inserir): os elementos do Markdown, em volta da seleção
+    ou com um texto de exemplo já escolhido; Ctrl+B e Ctrl+I escrevem o Markdown.
+  - [x] Exportar como PDF (pela visualização, com o exportador do Editor) e como HTML (uma página
+    só, com estilo próprio, claro e escuro); Imprimir sai da visualização.
+  - [ ] A visualização acompanhar a rolagem do código.
+  - [ ] Imagens da internet na visualização (hoje mostram o nome entre colchetes).
+- [ ] 28.3 OpenDocument (.odt): abrir e salvar no Texto Rico (o pacote zip com content.xml e
+  styles.xml), com estilos de parágrafo, listas, tabelas e imagens.
+- [ ] 28.4 Word (.docx): abrir e salvar (document.xml e o resto do pacote OOXML), na mesma medida.
+- [ ] 28.5 Exportar o Texto Rico como HTML e o Markdown como ODT/DOCX, quando os dois acima existirem.

@@ -4,6 +4,7 @@ mod abnt;
 mod bar;
 mod fontbook;
 mod layout;
+mod md;
 mod notes;
 mod pages;
 mod para;
@@ -134,6 +135,47 @@ struct Editor {
     tab_top: f32,
     /// Arquivo aberto pelo Abrir…: vai para uma aba nova.
     open_in_tab: Option<PathBuf>,
+    /// The Markdown mode (the source here, the preview at its side).
+    md: Option<MdMode>,
+    /// Opened without a file: the grid to choose the kind of the new document.
+    start: bool,
+}
+
+/// The Markdown mode: what the window shows, and the preview (a rich document made from
+/// the source, again when it changes).
+struct MdMode {
+    layout: md::Layout,
+    preview: DocView,
+    pdoc: Doc,
+    /// The version of the source the preview was made from.
+    built: u64,
+}
+
+impl MdMode {
+    fn new() -> Self {
+        let mut preview = DocView::new();
+        preview.page_mode = false;
+        preview.layer = 0xd0d;
+        Self { layout: md::Layout::Split, preview, pdoc: Doc::new(), built: u64::MAX }
+    }
+}
+
+/// A text broken into lines that fit `max_w` (by words).
+fn wrap(ui: &Ui, text: &str, px: f32, max_w: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut cur = String::new();
+    for word in text.split_whitespace() {
+        let tryit = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+        if ui.fonts.measure(&tryit, px, false) <= max_w || cur.is_empty() {
+            cur = tryit;
+        } else {
+            lines.push(std::mem::replace(&mut cur, word.to_string()));
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
 }
 
 fn home() -> PathBuf {
@@ -169,18 +211,24 @@ impl Editor {
     }
 
     fn new(path: Option<PathBuf>, fb: Rc<FontBook>) -> Self {
-        let mut ed = Self { doc: Doc::new(), view: DocView::new(), fb, path: None, sheet: Sheet::None, last_title: String::new(), ruler: true, find: None, fonts: FontPanel::new(rich::DEFAULT_FAMILY, rich::DEFAULT_SIZE), colors: ColorPanel::new((0, 0, 0)), color_target: ColorTarget::Text, panel_sync: None, bar_end: 0.0, words: (u64::MAX, 0), ruler_drag: None, plain: false, pending_toc: None, tab_top: 0.0, open_in_tab: None };
+        let mut ed = Self { doc: Doc::new(), view: DocView::new(), fb, path: None, sheet: Sheet::None, last_title: String::new(), ruler: true, find: None, fonts: FontPanel::new(rich::DEFAULT_FAMILY, rich::DEFAULT_SIZE), colors: ColorPanel::new((0, 0, 0)), color_target: ColorTarget::Text, panel_sync: None, bar_end: 0.0, words: (u64::MAX, 0), ruler_drag: None, plain: false, pending_toc: None, tab_top: 0.0, open_in_tab: None, md: None, start: path.is_none() };
         if let Some(p) = path {
             match load(&p) {
                 Ok((doc, plain)) => {
                     ed.doc = doc;
                     ed.plain = plain;
+                    if md::is_md_path(&p) {
+                        ed.become_md();
+                    }
                     ed.path = Some(p);
                 }
 
                 // Arquivo novo: começa vazio e salva nesse caminho.
                 Err(_) if !p.exists() => {
                     ed.plain = is_plain_path(&p);
+                    if md::is_md_path(&p) {
+                        ed.become_md();
+                    }
                     ed.path = Some(p);
                 }
                 Err(e) => ed.sheet = Sheet::Error(tr!("Não consegui abrir “{}”: {}", p.display(), e)),
@@ -189,6 +237,218 @@ impl Editor {
         // Documento rico em folhas; texto simples ajustado à janela.
         ed.view.page_mode = !ed.plain;
         ed
+    }
+
+    /// The document is Markdown: the source in the monospace letter, the preview at its side.
+    fn become_md(&mut self) {
+        let text = self.doc.plain_text();
+        let modified = self.doc.modified;
+        self.doc = md::source_doc(&text);
+        self.doc.modified = modified;
+        self.plain = true;
+        self.view = DocView::new();
+        self.view.page_mode = false;
+        self.md = Some(MdMode::new());
+    }
+
+    /// The preview, made again if the source changed.
+    fn md_preview(&mut self) {
+        let base = self.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
+        if let Some(m) = self.md.as_mut()
+            && m.built != self.doc.version
+        {
+            m.pdoc = md::to_doc(&self.doc.plain_text(), base.as_deref());
+            m.built = self.doc.version;
+        }
+    }
+
+    /// The rich document that goes to the PDF and the printer: the preview in the Markdown mode.
+    fn doc_for_pdf(&mut self) -> &Doc {
+        if self.md.is_some() {
+            self.md_preview();
+            if let Some(m) = &self.md {
+                return &m.pdoc;
+            }
+        }
+        &self.doc
+    }
+
+    /// Insert (menu or right click) in the Markdown mode: the syntax around the selection,
+    /// or with a placeholder, selected so that typing replaces it.
+    fn md_insert(&mut self, id: &str) {
+        let Some((pre, post, alone)) = md::snippet(id) else { return };
+        let sel = self.doc.selected_text();
+        let (a, _) = self.doc.selection();
+        let line = self.doc.paras[a.p].text.clone();
+        let mut lead = "";
+        if md::starts_line(id) && !self.doc.has_selection() {
+            if matches!(id, "md-codeblock" | "md-table" | "md-rule") {
+                // A block of its own: after the line, with an empty line before it.
+                if !line.trim().is_empty() {
+                    let end = rich::Pos::new(a.p, line.len());
+                    self.doc.set_cursor(end, false);
+                    lead = "\n\n";
+                }
+            } else if !line.is_empty() {
+                // A title, list item or quote: the mark at the start of this line.
+                self.doc.set_cursor(rich::Pos::new(a.p, 0), false);
+                self.doc.insert_text(pre);
+                return;
+            }
+        }
+        let middle = if sel.is_empty() { alone } else { sel.as_str() };
+        let start = self.doc.offset_of(self.doc.selection().0) + lead.len() + pre.len();
+        let text = format!("{lead}{pre}{middle}{post}");
+        self.doc.insert_text(&text);
+        if sel.is_empty() && !alone.is_empty() {
+            let a = self.doc.pos_of_offset(start);
+            let b = self.doc.pos_of_offset(start + alone.len());
+            self.doc.set_cursor(a, false);
+            self.doc.set_cursor(b, true);
+        }
+    }
+
+    /// What Insert offers in the Markdown mode (the menu and the right click).
+    fn md_items() -> Vec<MenuItem> {
+        vec![
+            MenuItem::new("md-h1", tr!("Título 1"), ""),
+            MenuItem::new("md-h2", tr!("Título 2"), ""),
+            MenuItem::new("md-h3", tr!("Título 3"), ""),
+            MenuItem::Separator,
+            MenuItem::new("md-bold", tr!("Negrito"), ""),
+            MenuItem::new("md-italic", tr!("Itálico"), ""),
+            MenuItem::new("md-strike", tr!("Riscado"), ""),
+            MenuItem::new("md-code", tr!("Código"), ""),
+            MenuItem::new("md-link", tr!("Link"), ""),
+            MenuItem::new("md-image", tr!("Imagem"), ""),
+            MenuItem::Separator,
+            MenuItem::new("md-list", tr!("Lista"), ""),
+            MenuItem::new("md-numbered", tr!("Lista Numerada"), ""),
+            MenuItem::new("md-task", tr!("Lista de Tarefas"), ""),
+            MenuItem::new("md-quote", tr!("Citação"), ""),
+            MenuItem::new("md-codeblock", tr!("Bloco de Código"), ""),
+            MenuItem::new("md-table", tr!("Tabela"), ""),
+            MenuItem::new("md-rule", tr!("Linha Divisória"), ""),
+        ]
+    }
+
+    /// The kinds of document of the start grid: (id, mark, name, what it is, ready).
+    fn start_kinds() -> [(&'static str, &'static str, &'static str, &'static str, bool); 4] {
+        [
+            ("kind-rich", "Aa", tr!("Texto Rico"), tr!("Folhas, estilos e imagens (RTF)"), true),
+            ("kind-md", "M↓", "Markdown", tr!("Código e visualização lado a lado"), true),
+            ("kind-odt", "ODT", "OpenDocument", tr!("Em breve"), false),
+            ("kind-docx", "DOCX", "Word", tr!("Em breve"), false),
+        ]
+    }
+
+    /// The start grid (a window without a file): the kinds of document, and Open.
+    fn draw_start(&mut self, ui: &mut Ui) -> Option<&'static str> {
+        let (w, h) = (ui.c.w, ui.c.h);
+        let top = self.tab_top;
+        let dark = ui.theme.dark;
+        let ink = if dark { rgba(236, 236, 240, 255) } else { rgba(28, 28, 32, 255) };
+        let gray = if dark { rgba(160, 160, 168, 255) } else { rgba(110, 110, 118, 255) };
+        ui.c.fill_rect(0.0, top, w, h - top, &solid(if dark { rgba(40, 40, 44, 255) } else { rgba(244, 244, 246, 255) }));
+        let title = tr!("Novo Documento");
+        let tw = ui.fonts.measure(title, 20.0, true);
+        let kinds = Self::start_kinds();
+        // Four in a row when they fit; two by two otherwise.
+        let (card_w, card_h, gap) = (150.0, 168.0, 16.0);
+        let per_row = if w >= 4.0 * card_w + 5.0 * gap { 4 } else { 2 };
+        let rows = kinds.len().div_ceil(per_row);
+        let grid_w = per_row as f32 * card_w + (per_row as f32 - 1.0) * gap;
+        let grid_h = rows as f32 * card_h + (rows as f32 - 1.0) * gap;
+        let block = 34.0 + grid_h + 54.0;
+        let y0 = (top + ((h - top) - block) / 2.0).max(top + 16.0);
+        ui.fonts.draw(ui.c, title, ((w - tw) / 2.0).round(), y0 + 20.0, 20.0, true, ink);
+        let gx = ((w - grid_w) / 2.0).round();
+        let gy = y0 + 40.0;
+        let mut chosen = None;
+        for (i, (id, mark, name, about, ready)) in kinds.iter().enumerate() {
+            let (cx, cy) = ((i % per_row) as f32, (i / per_row) as f32);
+            let r = Rect::new(gx + cx * (card_w + gap), gy + cy * (card_h + gap), card_w, card_h);
+            let (hover, clicked) = if *ready {
+                let h = ui.hit(r);
+                (h.hover, h.clicked)
+            } else {
+                (false, false)
+            };
+            let card = if dark { rgba(56, 56, 62, 255) } else { rgba(255, 255, 255, 255) };
+            ui.c.fill(rrect(r.x, r.y, r.w, r.h, 10.0), &solid(card));
+            let border = if hover { ui.theme.accent } else if dark { rgba(80, 80, 88, 255) } else { rgba(206, 206, 212, 255) };
+            ui.c.stroke(rrect(r.x + 0.5, r.y + 0.5, r.w - 1.0, r.h - 1.0, 10.0), &solid(border), if hover { 2.0 } else { 1.0 });
+            // The mark of the kind, on a tile.
+            let tile = Rect::new(r.x + (r.w - 72.0) / 2.0, r.y + 18.0, 72.0, 72.0);
+            let tint = if *ready { ui.theme.accent } else { gray };
+            ui.c.fill(rrect(tile.x, tile.y, tile.w, tile.h, 14.0), &solid(with_alpha(tint, if *ready { 0.16 } else { 0.12 })));
+            let size = if mark.chars().count() > 2 { 20.0 } else { 30.0 };
+            let mw = ui.fonts.measure(mark, size, true);
+            ui.fonts.draw(ui.c, mark, tile.x + (tile.w - mw) / 2.0, tile.y + tile.h / 2.0 + size * 0.36, size, true, tint);
+            let nw = ui.fonts.measure(name, 13.0, true);
+            ui.fonts.draw(ui.c, name, r.x + (r.w - nw) / 2.0, r.y + 112.0, 13.0, true, if *ready { ink } else { gray });
+            // What it is, in up to two lines.
+            let lines = wrap(ui, about, 11.0, r.w - 20.0);
+            for (k, l) in lines.iter().take(2).enumerate() {
+                let lw = ui.fonts.measure(l, 11.0, false);
+                ui.fonts.draw(ui.c, l, r.x + (r.w - lw) / 2.0, r.y + 132.0 + k as f32 * 14.0, 11.0, false, gray);
+            }
+            if clicked {
+                chosen = Some(*id);
+            }
+        }
+        let by = gy + grid_h + 22.0;
+        let mut open = false;
+        ui.area(Rect::new(((w - 170.0) / 2.0).round(), by, 170.0, 24.0), |ui| open = ui.button(tr!("Abrir Documento…")));
+        if open {
+            chosen = Some("open");
+        }
+        chosen
+    }
+
+    /// A kind chosen in the start grid.
+    fn choose_kind(&mut self, k: &str, ui: &mut Ui) {
+        match k {
+            "kind-rich" => {
+                self.start = false;
+                self.doc = Doc::new();
+                self.plain = false;
+                self.view = DocView::new();
+                self.view.page_mode = true;
+            }
+            "kind-md" => {
+                self.start = false;
+                self.doc = md::source_doc("");
+                self.become_md();
+            }
+            "open" => self.run_action(Some("open"), ui),
+            _ => {}
+        }
+        ui.redraw = true;
+    }
+
+    /// The bar of the Markdown mode: what the window shows (source, both, preview).
+    fn draw_md_bar(&mut self, ui: &mut Ui, top: f32) {
+        let w = ui.c.w;
+        let dark = ui.theme.dark;
+        ui.c.fill_rect(0.0, top, w, bar::BAR_H, &solid(if dark { rgba(48, 48, 52, 255) } else { rgba(236, 236, 238, 255) }));
+        ui.c.fill_rect(0.0, top + bar::BAR_H - 1.0, w, 1.0, &solid(if dark { rgba(30, 30, 34, 255) } else { rgba(190, 190, 196, 255) }));
+        let Some(cur) = self.md.as_ref().map(|m| m.layout) else { return };
+        let labels = [tr!("Código"), tr!("Dividido"), tr!("Visualização")];
+        let sel = match cur {
+            md::Layout::Source => 0,
+            md::Layout::Split => 1,
+            md::Layout::Preview => 2,
+        };
+        let seg_h = 22.0;
+        let mut picked = None;
+        ui.area(Rect::new(0.0, top + ((bar::BAR_H - seg_h) / 2.0).round(), w, seg_h), |ui| picked = ui.segmented_text(&labels, Some(sel)));
+        let label = "Markdown";
+        let ink = if dark { rgba(170, 170, 176, 255) } else { rgba(110, 110, 116, 255) };
+        ui.fonts.draw(ui.c, label, 12.0, top + bar::BAR_H / 2.0 + 4.0, 11.0, true, ink);
+        if let (Some(i), Some(m)) = (picked, self.md.as_mut()) {
+            m.layout = [md::Layout::Source, md::Layout::Split, md::Layout::Preview][i];
+        }
     }
 
     fn name(&self) -> String {
@@ -207,7 +467,7 @@ impl Editor {
                 Err(e) => self.sheet = Sheet::Error(tr!("Não consegui salvar “{}”: {}", p.display(), e)),
             },
             None => {
-                let name = if self.plain { tr!("Sem título.txt") } else { tr!("Sem título.rtf") };
+                let name = if self.md.is_some() { tr!("Sem título.md") } else if self.plain { tr!("Sem título.txt") } else { tr!("Sem título.rtf") };
                 self.sheet = Sheet::SaveAs { fb: FileBrowser::save(Some(documents_dir()), name), then_close };
             }
         }
@@ -221,11 +481,16 @@ impl Editor {
     fn open(&mut self, p: PathBuf) -> Result<(), String> {
         let (doc, plain) = load(&p)?;
         // Documento atual vazio e intocado: abre aqui; senão, numa janela nova.
-        if self.doc.is_empty() && !self.doc.modified && self.path.is_none() {
+        if self.start || (self.doc.is_empty() && !self.doc.modified && self.path.is_none()) {
+            self.start = false;
             self.doc = doc;
             self.plain = plain;
+            self.md = None;
             self.view = DocView::new();
             self.view.page_mode = !plain;
+            if md::is_md_path(&p) {
+                self.become_md();
+            }
             self.path = Some(p);
         } else {
             self.open_in_tab = Some(p);
@@ -298,7 +563,30 @@ impl Editor {
     }
 
     fn run_action(&mut self, action: Option<&str>, ui: &mut Ui) {
+        // The Markdown mode: Bold and Italic write the Markdown around the selection.
+        if self.md.is_some() {
+            match action {
+                Some("bold") => return self.md_insert("md-bold"),
+                Some("italic") => return self.md_insert("md-italic"),
+                Some("strike") => return self.md_insert("md-strike"),
+                _ => {}
+            }
+        }
         match action {
+            Some("layout-source" | "layout-split" | "layout-preview") => {
+                if let Some(m) = self.md.as_mut() {
+                    m.layout = match action {
+                        Some("layout-source") => md::Layout::Source,
+                        Some("layout-split") => md::Layout::Split,
+                        _ => md::Layout::Preview,
+                    };
+                }
+            }
+            Some("export-html") => {
+                let dir = self.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)).or_else(|| Some(documents_dir()));
+                let stem = self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| tr!("Sem título").into());
+                self.sheet = Sheet::Export { fb: FileBrowser::save(dir, &format!("{stem}.html")), kind: "html" };
+            }
             Some("new") => spawn_self(None),
             Some("open") => {
                 let dir = self.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_else(documents_dir);
@@ -376,10 +664,11 @@ impl Editor {
             }
             Some("print") => {
                 // Documento rico: o PDF com as folhas, cabeçalho, rodapé e notas.
-                let content = if self.plain {
+                let content = if self.plain && self.md.is_none() {
                     glove_ui::print::PrintContent::Text(self.doc.plain_text())
                 } else {
-                    let pdf = view::export_pdf(&self.doc, &self.fb, &self.name());
+                    let (name, fb) = (self.name(), self.fb.clone());
+                    let pdf = view::export_pdf(self.doc_for_pdf(), &fb, &name);
                     let path = std::env::temp_dir().join(format!("glove-print-{}.pdf", std::process::id()));
                     match std::fs::write(&path, pdf) {
                         Ok(()) => glove_ui::print::PrintContent::Pdf(path),
@@ -833,8 +1122,16 @@ impl Editor {
                 self.save(then_close, ui);
             }
             (Sheet::Export { kind: "pdf", .. }, Choice::Picked(p)) => {
-                let pdf = view::export_pdf(&self.doc, &self.fb, &self.name());
+                let (name, fb) = (self.name(), self.fb.clone());
+                let pdf = view::export_pdf(self.doc_for_pdf(), &fb, &name);
                 if let Err(e) = save_bytes(&p, &pdf) {
+                    self.sheet = Sheet::Error(tr!("Não consegui exportar “{}”: {}", p.display(), e));
+                }
+            }
+            (Sheet::Export { kind: "html", .. }, Choice::Picked(p)) => {
+                let title = self.path.as_ref().and_then(|q| q.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| self.name());
+                let html = md::to_html(&self.doc.plain_text(), &title);
+                if let Err(e) = save_bytes(&p, html.as_bytes()) {
                     self.sheet = Sheet::Error(tr!("Não consegui exportar “{}”: {}", p.display(), e));
                 }
             }
@@ -925,6 +1222,9 @@ impl Editor {
                     "Ctrl+Shift+P" => action = Some("page-setup"),
                     "Ctrl+Alt+N" => action = Some("footnote"),
                     "Ctrl+Shift+W" => action = Some("page-mode"),
+                    "Ctrl+Alt+1" => action = Some("layout-source"),
+                    "Ctrl+Alt+2" => action = Some("layout-split"),
+                    "Ctrl+Alt+3" => action = Some("layout-preview"),
                     "Ctrl+0" | "Ctrl+KP_0" => action = Some("zoom-100"),
                     "Ctrl+Shift+greater" | "Ctrl+Shift+period" | "Ctrl+greater" => action = Some("zoom-in"),
                     "Ctrl+Shift+less" | "Ctrl+Shift+comma" | "Ctrl+less" => action = Some("zoom-out"),
@@ -1012,6 +1312,12 @@ impl Editor {
                         menu_action = Some(a);
                     }
                     "replace-all" => self.replace_all(),
+                    a if a.starts_with("md-") && self.md.is_some() => self.md_insert(a),
+                    "md-view-source" | "md-view-split" | "md-view-preview" => {}
+                    "export-html" => menu_action = Some("export-html"),
+                    "layout-source" => menu_action = Some("layout-source"),
+                    "layout-split" => menu_action = Some("layout-split"),
+                    "layout-preview" => menu_action = Some("layout-preview"),
                     _ => {}
                 }
             }
@@ -1030,10 +1336,25 @@ impl Editor {
             self.last_title = title;
         }
 
+        // Without a file: the grid of the kinds of document (and Open).
+        if self.start {
+            ui.set_enabled(!sheet_open);
+            if let Some(k) = self.draw_start(ui) {
+                self.choose_kind(k, ui);
+            }
+            ui.set_enabled(true);
+            self.sheet(ui);
+            return;
+        }
+
         // Régua e barra de Localizar no alto; o resto é o documento.
         ui.set_enabled(!sheet_open);
         let (w, h) = (ui.c.w, ui.c.h);
         let mut top = self.tab_top;
+        if self.md.is_some() {
+            self.draw_md_bar(ui, top);
+            top += bar::BAR_H;
+        }
         if self.ruler && !self.plain {
             self.draw_format_bar(ui, top);
             top += bar::BAR_H;
@@ -1065,7 +1386,49 @@ impl Editor {
                 }
             }
         }
-        self.view.ui(ui, &mut self.doc, &self.fb, Rect::new(0.0, top, w, h - top - bar::STATUS_H), enabled);
+        let area = Rect::new(0.0, top, w, h - top - bar::STATUS_H);
+        match self.md.as_ref().map(|m| m.layout) {
+            None => {
+                self.view.ui(ui, &mut self.doc, &self.fb, area, enabled);
+            }
+            Some(layout) => {
+                // The source (left, or the whole window) and the preview (right, or whole).
+                let half = (w / 2.0).round();
+                let (src, pre) = match layout {
+                    md::Layout::Source => (Some(area), None),
+                    md::Layout::Split => (Some(Rect::new(0.0, top, half - 1.0, area.h)), Some(Rect::new(half, top, w - half, area.h))),
+                    md::Layout::Preview => (None, Some(area)),
+                };
+                if let Some(r) = src {
+                    self.view.ui(ui, &mut self.doc, &self.fb, r, enabled);
+                    // Right click on the source: the elements to insert.
+                    if enabled && ui.right_clicked(r) {
+                        let at = ui.pointer();
+                        // The cursor goes where it was clicked (unless on the selection: then
+                        // the elements go around it).
+                        let pos = self.view.pos_at_screen(&self.doc, &self.fb, at);
+                        let (a, b) = self.doc.selection();
+                        let on_sel = self.doc.has_selection() && self.doc.offset_of(a) <= self.doc.offset_of(pos) && self.doc.offset_of(pos) <= self.doc.offset_of(b);
+                        if !on_sel {
+                            self.doc.set_cursor(pos, false);
+                        }
+                        ui.context_menu(at, &Self::md_items());
+                    }
+                }
+                if let Some(r) = pre {
+                    self.md_preview();
+                    if src.is_some() {
+                        let line = if ui.theme.dark { rgba(70, 70, 76, 255) } else { rgba(200, 200, 206, 255) };
+                        ui.c.fill_rect(r.x - 1.0, r.y, 1.0, r.h, &solid(line));
+                    }
+                    let fb = self.fb.clone();
+                    if let Some(m) = self.md.as_mut() {
+                        // Only to read: it scrolls, but takes no typing.
+                        m.preview.ui(ui, &mut m.pdoc, &fb, r, false);
+                    }
+                }
+            }
+        }
         self.draw_status_bar(ui, h - bar::STATUS_H);
         // Sumário pedido: agora a paginação está pronta.
         if let Some(update) = self.pending_toc.take() {
@@ -1104,7 +1467,7 @@ impl Editor {
     /// mudou durante o quadro, o quadro já saiu certo e não precisa da segunda passada.
     /// None = não dá para garantir (Localizar aberto, folha aberta).
     fn chrome_sig(&self) -> Option<String> {
-        if self.find.is_some() || !matches!(self.sheet, Sheet::None) {
+        if self.find.is_some() || !matches!(self.sheet, Sheet::None) || self.start || self.md.is_some() {
             return None;
         }
         let d = &self.doc;
@@ -1151,7 +1514,7 @@ impl Editor {
         let script = view::common(&self.doc, |s| s.script);
         let hl = view::common(&self.doc, |s| s.highlight);
         let sel = self.doc.has_selection();
-        vec![
+        let mut menus = vec![
             Menu::new(
                 tr!("Arquivo"),
                 vec![
@@ -1169,7 +1532,8 @@ impl Editor {
                     MenuItem::Separator,
                     MenuItem::new("page-setup", tr!("Configurar Página…"), "Ctrl+Shift+P").enabled(!self.plain),
                     MenuItem::Separator,
-                    MenuItem::new("export-pdf", tr!("Exportar como PDF…"), "").enabled(!self.plain),
+                    MenuItem::new("export-pdf", tr!("Exportar como PDF…"), "").enabled(!self.plain || self.md.is_some()),
+                    MenuItem::new("export-html", tr!("Exportar como HTML…"), "").enabled(self.md.is_some()),
                     MenuItem::new("print", tr!("Imprimir…"), "Ctrl+P"),
                 ],
             ),
@@ -1300,7 +1664,11 @@ impl Editor {
             Menu::new(
                 tr!("Visualizar"),
                 vec![
-                    MenuItem::new("page-mode", tr!("Modo Página"), "Ctrl+Shift+W").checked(self.view.page_mode),
+                    MenuItem::new("layout-source", tr!("Só o Código"), "Ctrl+Alt+1").checked(self.md.as_ref().is_some_and(|m| m.layout == md::Layout::Source)).enabled(self.md.is_some()),
+                    MenuItem::new("layout-split", tr!("Código e Visualização"), "Ctrl+Alt+2").checked(self.md.as_ref().is_some_and(|m| m.layout == md::Layout::Split)).enabled(self.md.is_some()),
+                    MenuItem::new("layout-preview", tr!("Só a Visualização"), "Ctrl+Alt+3").checked(self.md.as_ref().is_some_and(|m| m.layout == md::Layout::Preview)).enabled(self.md.is_some()),
+                    MenuItem::Separator,
+                    MenuItem::new("page-mode", tr!("Modo Página"), "Ctrl+Shift+W").checked(self.view.page_mode).enabled(self.md.is_none()),
                     MenuItem::submenu(
                         tr!("Zoom"),
                         vec![
@@ -1320,7 +1688,14 @@ impl Editor {
                     ),
                 ],
             ),
-        ]
+        ];
+        // The Markdown mode: Insert puts the Markdown (the elements of the right click).
+        if self.md.is_some() {
+            if let Some(i) = menus.iter().position(|m| m.title == tr!("Inserir")) {
+                menus[i] = Menu::new(tr!("Inserir"), Self::md_items());
+            }
+        }
+        menus
     }
 
 }
@@ -1431,6 +1806,7 @@ pub fn main() {
     if abnt_new {
         ed.doc = abnt::new_doc();
         ed.view.page_mode = true;
+        ed.start = false;
     }
     let title = ed.name();
     let opts = WindowOptions { title, app_id: "glove.TextEditor".into(), size: (760, 620), fixed: false, min_size: None };

@@ -16,3 +16,5 @@ glove-ui = { path = "../../ui/crates/ui" }
 # Ler as fontes para embutir no PDF e comprimir o PDF (as mesmas da glove-ui).
 ab_glyph = "0.2.32"
 miniz_oxide = "0.8"
+# Ler o Markdown (o modo Markdown: pré-visualização, PDF e HTML).
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }

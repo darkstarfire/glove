@@ -56,6 +56,9 @@ thread_local! {
 }
 
 pub struct DocView {
+    /// The key of its scrolling layer (two views in one window, as the source and the
+    /// preview of the Markdown mode, each need their own).
+    pub layer: u64,
     /// Rolagem (pixels da tela) e zoom (pixels por ponto).
     pub scroll: f32,
     /// Rolagem para os lados (folha mais larga que a janela).
@@ -175,7 +178,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, page_x: GAP, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
+        Self { layer: 0xd0c, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, page_x: GAP, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -985,7 +988,7 @@ impl DocView {
             }
             k.finish()
         };
-        ui.scroll_layer(0xd0c_u64, inner, scroll, me.content_h().max(inner.h), 128, content_key, |c: &mut Canvas, _: &glove_ui::paint::Fonts, top: f32, h: f32| {
+        ui.scroll_layer(me.layer, inner, scroll, me.content_h().max(inner.h), 128, content_key, |c: &mut Canvas, _: &glove_ui::paint::Fonts, top: f32, h: f32| {
             me.draw(c, docr, fb, (hscroll, top), inner.w, h, active, false);
         });
         if show_caret && !has_sel {
