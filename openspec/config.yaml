@@ -1,0 +1,41 @@
+schema: spec-driven
+
+context: |
+  Language: pt-BR
+  All artifacts must be written in pt-BR.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Projeto: Glove, um compositor Wayland no estilo do Mac OS X Tiger e a distro Glove OS
+  (Debian), em Rust. O kit de interface glove-ui fica no submódulo ui/. O roteiro das fases
+  fica em docs/PLANO.md.
+  - Código, identificadores, nomes de arquivos, serviços e opções de linha de comando em
+    inglês; textos para o usuário em português, com tradução em locales/en.po (e
+    ui/locales/en.po no kit).
+  - Testes visuais só na sessão oculta (Xvfb + backend winit + GLOVE_DEBUG_CTL), nunca na
+    tela do usuário. Não há sudo.
+  - Cada versão sai como commit "Glove OS X.Y.Z" + tag vX.Y.Z, que publica release, apt e
+    ISO; os pacotes do sistema vêm do debian/ e do CI.
+  - O usuário revisa as propostas: escreva o comportamento do ponto de vista dele, com
+    cenários verificáveis.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing
