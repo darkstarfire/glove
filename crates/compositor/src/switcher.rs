@@ -69,8 +69,7 @@ impl Glove {
             if apps.iter().any(|a| a.0 == pid) {
                 continue;
             }
-            let app_id = window_info(&w).1;
-            let icon = Icon::from_name(&glove_config::app_icon_name(&self.config.dock_apps, &app_id));
+            let icon = Icon::from_name(&self.window_icon_name(&w));
             apps.push((pid, icon, app_display_name(&w)));
         }
         let rank = |pid: u32| self.app_mru.iter().position(|p| *p == pid).unwrap_or(usize::MAX);

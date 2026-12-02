@@ -16,7 +16,7 @@ use smithay::{
 };
 
 use crate::{
-    shell::{app_display_name, to_tex, window_info, Tex},
+    shell::{app_display_name, to_tex, Tex},
     state::Glove,
 };
 
@@ -210,8 +210,7 @@ impl Glove {
                 r.hung |= hung;
                 continue;
             }
-            let app_id = window_info(&w).1;
-            let icon = Icon::from_name(&glove_config::app_icon_name(&self.config.dock_apps, &app_id));
+            let icon = Icon::from_name(&self.window_icon_name(&w));
             rows.push((pid, ForceQuitRow { icon, name: app_display_name(&w), hung }));
         }
         rows.sort_by(|a, b| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()));

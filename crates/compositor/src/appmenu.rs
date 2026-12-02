@@ -36,6 +36,21 @@ impl Glove {
         client.get_credentials(&self.display_handle).ok().map(|c| c.pid as u32)
     }
 
+    /// The name of the icon of the app of window `w`: the one of its app_id (Glove apps, the
+    /// Dock, the .desktop with that name or StartupWMClass); when nothing has it, the one of
+    /// the .desktop that starts its program or a program above it (the Eclipse windows say
+    /// only "java", started by /opt/…/SpringToolsForEclipse). "window" when nothing is found.
+    pub fn window_icon_name(&self, w: &Window) -> String {
+        let app_id = crate::shell::window_info(w).1;
+        let by_id = glove_config::app_icon_name(&self.config.dock_apps, &app_id);
+        if by_id != "window" {
+            return by_id;
+        }
+        self.window_pid(w)
+            .and_then(|pid| program_chain(pid).iter().find_map(|exe| glove_config::desktop_icon_for_exe(exe)))
+            .unwrap_or(by_id)
+    }
+
     /// A janela não tem moldura de ninguém e o Glove dá a sombra e os cantos: os alertas e
     /// as janelas sem barra (`bare_dialog`), e as janelas sem a barra do Glove de um app que
     /// pediu a moldura dele pelo canal dos menus (MOLDURA glove: as do GTK, que guardam em
@@ -281,5 +296,71 @@ mod tests {
         assert_eq!(super::with_article("Preferências"), "as Preferências");
         assert_eq!(super::with_article("Editor de Texto"), "o Editor de Texto");
         assert_eq!(super::with_article("Xadrez"), "o Xadrez");
+    }
+}
+
+/// The programs of process `pid` and of the processes above it that may be the app (a
+/// launcher that started a runtime, as the Eclipse one starting its Java). Stops at a shell
+/// (an app opened from the Terminal is not the Terminal), at a Glove program and at Glove
+/// itself.
+fn program_chain(pid: u32) -> Vec<std::path::PathBuf> {
+    let me = std::process::id();
+    let mut out = Vec::new();
+    let mut p = pid;
+    for _ in 0..6 {
+        if p <= 1 || p == me {
+            break;
+        }
+        let Ok(exe) = std::fs::read_link(format!("/proc/{p}/exe")) else { break };
+        if !may_be_the_app(&exe) {
+            break;
+        }
+        out.push(exe);
+        let Some(parent) = std::fs::read_to_string(format!("/proc/{p}/stat")).ok().and_then(|s| parent_pid(&s)) else { break };
+        p = parent;
+    }
+    out
+}
+
+/// The parent in a /proc/PID/stat line (the name in parentheses may hold spaces and ")").
+fn parent_pid(stat: &str) -> Option<u32> {
+    stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Whether a program above a window can be its app: not a shell, nor a Glove program.
+fn may_be_the_app(exe: &std::path::Path) -> bool {
+    let name = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = name.strip_suffix(" (deleted)").unwrap_or(&name);
+    !matches!(name, "sh" | "bash" | "dash" | "zsh" | "fish" | "ksh" | "tcsh" | "csh" | "systemd" | "init" | "sudo" | "env" | "xdg-open" | "gio") && !name.starts_with("glove")
+}
+
+#[cfg(test)]
+mod chain_tests {
+    #[test]
+    fn parent_of_stat_line() {
+        assert_eq!(super::parent_pid("25097 (java) S 25095 25094 25094 0 -1"), Some(25095));
+        assert_eq!(super::parent_pid("7 (a b) c) S 3 7 7"), Some(3));
+        assert_eq!(super::parent_pid("garbage"), None);
+    }
+
+    /// GLOVE_TEST_PID=<pid of a window's process>: prints the programs above it and the icon
+    /// found (checked by hand against a running app; nothing is changed).
+    #[test]
+    #[ignore]
+    fn icon_of_a_running_process() {
+        let pid: u32 = std::env::var("GLOVE_TEST_PID").unwrap().parse().unwrap();
+        let chain = super::program_chain(pid);
+        println!("chain: {chain:?}");
+        println!("icon: {:?}", chain.iter().find_map(|e| glove_config::desktop_icon_for_exe(e)));
+    }
+
+    #[test]
+    fn shells_and_glove_are_not_the_app() {
+        use std::path::Path;
+        assert!(super::may_be_the_app(Path::new("/opt/sts-5.4.0.RELEASE/SpringToolsForEclipse")));
+        assert!(super::may_be_the_app(Path::new("/usr/lib/jvm/bin/java")));
+        assert!(!super::may_be_the_app(Path::new("/usr/bin/bash")));
+        assert!(!super::may_be_the_app(Path::new("/usr/bin/glove-apps")));
+        assert!(!super::may_be_the_app(Path::new("/usr/bin/glove (deleted)")));
     }
 }
