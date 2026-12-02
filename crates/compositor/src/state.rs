@@ -262,6 +262,8 @@ impl Glove {
         );
         let fractional_scale_state = FractionalScaleManagerState::new::<Self>(&dh);
         let cursor_shape = smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Self>(&dh);
+        // The gestures of the touchpad for the apps (the pinch zooms in them).
+        let _ = smithay::wayland::pointer_gestures::PointerGesturesState::new::<Self>(&dh);
         let viewporter_state = ViewporterState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);

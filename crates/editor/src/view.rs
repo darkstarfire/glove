@@ -65,6 +65,8 @@ pub struct DocView {
     pub hscroll: f32,
     /// Largura do documento (pontos): a folha com a mesa em volta, ou a área.
     doc_w: f32,
+    /// Enter in a table cell goes to the row below (the Markdown preview), not a new line in it.
+    pub enter_next_row: bool,
     pub zoom: f32,
     cache: HashMap<u64, ParaLayout>,
     /// Modo página (folhas com margens) ou ajustado à janela.
@@ -178,7 +180,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, page_x: GAP, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, page_x: GAP, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -711,6 +713,12 @@ impl DocView {
             let pt = ui.pointer();
             self.zoom_around(self.zoom * k, (pt.0 - r.x, pt.1 - r.y));
         }
+        // The pinch of two fingers on the touchpad: opening zooms in, closing zooms out.
+        let pinch = ui.pinch_in(r);
+        if pinch != 1.0 {
+            let pt = ui.pointer();
+            self.zoom_around(self.zoom * pinch, (pt.0 - r.x, pt.1 - r.y));
+        }
         if self.page_mode && self.fit_width {
             self.zoom = ((r.w - sb_w) / (doc.page.width + 2.0 * GAP)).clamp(ZOOM_MIN, ZOOM_MAX);
         }
@@ -1134,6 +1142,24 @@ impl DocView {
                             }
                         }
                         None => {}
+                    }
+                    self.want_x = None;
+                    self.reveal = true;
+                }
+                // Enter in a cell (when asked, as in a spreadsheet): the first cell of the row
+                // below; on the last row, a new one.
+                Key::Enter if !ctrl && !shift && self.enter_next_row && !doc.has_selection() && doc.paras[doc.cursor.p].style.cell.is_some() => {
+                    let p = doc.cursor.p;
+                    if let Some((_, a, b)) = crate::table::block(doc, p) {
+                        let row = doc.paras[p].style.cell.unwrap().row;
+                        let below = |doc: &Doc| crate::table::block(doc, doc.cursor.p).and_then(|(_, a, b)| (a..b).find(|&q| doc.paras[q].style.cell.is_some_and(|c| c.row == row + 1)));
+                        let _ = (a, b);
+                        if below(doc).is_none() {
+                            crate::table::add_row(doc, true);
+                        }
+                        if let Some(q) = below(doc) {
+                            doc.set_cursor(Pos::new(q, 0), false);
+                        }
                     }
                     self.want_x = None;
                     self.reveal = true;

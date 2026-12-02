@@ -51,10 +51,22 @@ const GRAY: [u8; 4] = [100, 100, 106, 255];
 /// path come from there).
 pub fn to_doc(src: &str, base: Option<&Path>) -> Doc {
     let mut b = Builder { base: base.map(Path::to_path_buf), ..Builder::default() };
-    for ev in Parser::new_ext(src, options()) {
+    let src = boxes_apart(src);
+    for ev in Parser::new_ext(&src, options()) {
         b.event(ev);
     }
     b.flush();
+    // A box alone at the start of a paragraph ("[ ] text", not in a list): a checkbox.
+    for p in b.paras.iter_mut() {
+        if p.style.list.is_none() && p.style.cell.is_none() && !is_code_line(p) {
+            for (m, on) in [("[ ] ", false), ("[] ", false), ("[x] ", true), ("[X] ", true)] {
+                if p.text.starts_with(m) {
+                    replace_start(p, m.len(), if on { BOX_ON } else { BOX_OFF });
+                    break;
+                }
+            }
+        }
+    }
     let mut doc = Doc::new();
     if !b.paras.is_empty() {
         doc.paras = b.paras;
@@ -62,6 +74,54 @@ pub fn to_doc(src: &str, base: Option<&Path>) -> Doc {
     doc.tables = b.tables;
     doc.body = (Rc::new(body_style()), body_para());
     doc
+}
+
+/// The lines that start with a box ("[ ] text") are paragraphs of their own (a blank line
+/// before them), out of the blocks of code.
+fn boxes_apart(src: &str) -> String {
+    let mut out = String::with_capacity(src.len() + 16);
+    let mut fence: Option<&str> = None;
+    let mut prev_blank = true;
+    for line in src.split('\n') {
+        let t = line.trim_start();
+        if let Some(f) = fence {
+            if t.starts_with(f) {
+                fence = None;
+            }
+        } else if t.starts_with("```") {
+            fence = Some("```");
+        } else if t.starts_with("~~~") {
+            fence = Some("~~~");
+        } else if !prev_blank && line.len() - t.len() <= 3 && ["[ ] ", "[] ", "[x] ", "[X] "].iter().any(|m| t.starts_with(m)) {
+            out.push('\n');
+        }
+        prev_blank = line.trim().is_empty();
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.pop();
+    out
+}
+
+/// Puts `new` in place of the first `n` bytes of the paragraph (in the style of its start).
+fn replace_start(p: &mut Para, n: usize, new: &str) {
+    let rest = p.text[n..].to_string();
+    let mut cut = n;
+    let mut runs = Vec::new();
+    for r in &p.runs {
+        if cut >= r.len {
+            cut -= r.len;
+            continue;
+        }
+        runs.push(Run { len: r.len - cut, style: r.style.clone() });
+        cut = 0;
+    }
+    let first = p.runs.first().map(|r| r.style.clone()).unwrap_or_default();
+    runs.insert(0, Run { len: new.len(), style: first });
+    runs.retain(|r| r.len > 0);
+    p.text = format!("{new}{rest}");
+    p.runs = runs;
+    p.restyle(0, 0, &|_| {});
 }
 
 fn body_style() -> CharStyle {
@@ -931,6 +991,10 @@ pub fn to_markdown(doc: &Doc) -> String {
         } else if text.trim().is_empty() {
             i += 1;
             continue;
+        } else if let Some(rest) = text.strip_prefix(BOX_OFF) {
+            format!("[ ] {rest}")
+        } else if let Some(rest) = text.strip_prefix(BOX_ON) {
+            format!("[x] {rest}")
         } else {
             // A paragraph that would start like a mark of Markdown keeps its first letter plain.
             let starts = ["#", "-", "+", ">", "|"];
@@ -971,7 +1035,8 @@ fn raw_prefix(p: &Para) -> String {
 
 /// The box of a task line (checked or not) and its length in the text.
 fn raw_box(p: &Para) -> Option<(bool, usize)> {
-    if !is_list_line(&raw_prefix(p)) {
+    let prefix = raw_prefix(p);
+    if !prefix.is_empty() && !is_list_line(&prefix) {
         return None;
     }
     if p.text.starts_with(BOX_OFF) {
@@ -1062,10 +1127,10 @@ fn split_prefix(line: &str) -> (String, Option<bool>, usize) {
         }
         return (prefix, None, at);
     } else if indent <= 3 {
-        // The shortcut of Notion: a box alone is a task.
+        // A box alone: a checkbox (without the bullet of an item).
         for (m, done) in [("[ ] ", false), ("[] ", false), ("[x] ", true), ("[X] ", true)] {
             if src.starts_with(m) {
-                return (format!("{}- ", &line[..indent]), Some(done), indent + m.len());
+                return (String::new(), Some(done), indent + m.len());
             }
         }
         return (String::new(), None, 0);
@@ -1183,7 +1248,7 @@ fn shortcut_line(t: &str) -> String {
             && !rest.starts_with('(')
             && !rest.starts_with('[')
         {
-            return format!("{indent}- [{}] {}", if done { "x" } else { " " }, rest.trim_start());
+            return format!("{indent}[{}] {}", if done { "x" } else { " " }, rest.trim_start());
         }
     }
     if let Some(rest) = src.strip_prefix("\" ") {
@@ -1432,11 +1497,11 @@ fn after_enter(doc: &mut Doc, cur: usize) -> bool {
         return false;
     }
     let (prev, now) = (raw_prefix(&doc.paras[cur - 1]), raw_prefix(&doc.paras[cur]));
-    if prev.is_empty() || prev != now {
+    let prev_box = raw_box(&doc.paras[cur - 1]);
+    if (prev.is_empty() && prev_box.is_none()) || prev != now {
         return false;
     }
     ENTERED.with(|e| e.set(id));
-    let prev_box = raw_box(&doc.paras[cur - 1]);
     let prev_empty = doc.paras[cur - 1].text[prev_box.map_or(0, |b| b.1)..].trim().is_empty();
     let now_empty = doc.paras[cur].text.trim().is_empty();
     let title = prev.trim_start().starts_with('#');
@@ -1468,6 +1533,99 @@ fn after_enter(doc: &mut Doc, cur: usize) -> bool {
         }
     });
     true
+}
+
+/// The line an item should be, if the view changed its level (Tab, Shift+Tab) or took it out of
+/// the list (Enter on an empty item): its mark with the indent of the level.
+fn list_level_changed(p: &Para) -> Option<String> {
+    let prefix = raw_prefix(p);
+    if !is_list_line(&prefix) {
+        return None;
+    }
+    let level = (prefix.len() - prefix.trim_start().len()).div_ceil(4);
+    let line = raw_line(p);
+    let rest = &line[prefix.len()..];
+    match p.style.list {
+        None => Some(rest.to_string()),
+        Some(l) if l.level as usize != level => Some(format!("{}{}{rest}", "    ".repeat(l.level as usize), prefix.trim_start())),
+        _ => None,
+    }
+}
+
+/// Clicking a checkbox (in the text or on a rendered line) marks it, or takes the mark off.
+/// `pos`: where it was clicked. True if it did.
+pub fn toggle_box(doc: &mut Doc, pos: crate::rich::Pos) -> bool {
+    let Some(p) = doc.paras.get(pos.p) else { return false };
+    let on = if p.text.starts_with(BOX_OFF) {
+        false
+    } else if p.text.starts_with(BOX_ON) {
+        true
+    } else {
+        return false;
+    };
+    let glyph = '☐'.len_utf8();
+    if pos.o > glyph {
+        return false;
+    }
+    let cursor = doc.cursor;
+    doc.group(|d| {
+        d.set_cursor(crate::rich::Pos::new(pos.p, 0), false);
+        d.set_cursor(crate::rich::Pos::new(pos.p, glyph), true);
+        d.insert_text(if on { "☐" } else { "☑" });
+        d.set_cursor(if cursor.p == pos.p { crate::rich::Pos::new(pos.p, BOX_OFF.len().max(cursor.o)) } else { cursor }, false);
+    });
+    true
+}
+
+/// Insert a block of several lines in the preview, at the cursor (after its line): a table
+/// (ready to fill, the cursor in its first cell), a block of code or an equation (raw until the
+/// cursor leaves it), a callout, a divider.
+pub fn insert_block(doc: &mut Doc, id: &str) {
+    let k = doc.cursor.p.min(doc.paras.len() - 1);
+    if id == "md-table" {
+        let len = doc.paras[k].text.len();
+        doc.set_cursor(crate::rich::Pos::new(k, len), false);
+        crate::table::insert(doc, 2, 2);
+        // The head: the names of the columns.
+        let p0 = doc.cursor.p;
+        doc.group(|d| {
+            for (i, name) in ["Coluna 1", "Coluna 2"].iter().enumerate() {
+                d.set_cursor(crate::rich::Pos::new(p0 + i, 0), false);
+                d.insert_text(name);
+            }
+            d.set_cursor(crate::rich::Pos::new(p0 + 2, 0), false);
+        });
+        return;
+    }
+    let (lines, at, sel): (Vec<(&str, &str)>, usize, bool) = match id {
+        "md-codeblock" => (vec![("", "```"), ("", "código"), ("", "```")], 1, true),
+        "md-mathblock" => (vec![("", "$$"), ("", "E = mc^2"), ("", "$$")], 1, true),
+        "md-callout" => (vec![("> [!NOTE] ", "texto do destaque")], 0, true),
+        "md-rule" => (vec![("", "---"), ("", "")], 1, false),
+        _ => return,
+    };
+    let empty = doc.paras[k].text.is_empty() && raw_prefix(&doc.paras[k]).is_empty();
+    doc.group(|d| {
+        let first = if empty {
+            k
+        } else {
+            let len = d.paras[k].text.len();
+            d.set_cursor(crate::rich::Pos::new(k, len), false);
+            d.insert_text("\n");
+            k + 1
+        };
+        d.set_cursor(crate::rich::Pos::new(first, d.paras[first].text.len()), false);
+        let text: Vec<&str> = lines.iter().map(|l| l.1).collect();
+        d.insert_text(&text.join("\n"));
+        let styles: Vec<ParaStyle> = lines.iter().map(|l| raw_para_style(l.0, false)).collect();
+        d.set_para_styles(first, first + lines.len() - 1, styles);
+        let p = first + at;
+        let len = d.paras[p].text.len();
+        d.set_cursor(crate::rich::Pos::new(p, 0), false);
+        if sel {
+            d.set_cursor(crate::rich::Pos::new(p, len), true);
+        }
+    });
 }
 
 /// Backspace at the start of a line styled as its block: the mark comes back as text (the
@@ -1548,6 +1706,17 @@ pub fn live_preview(doc: &mut Doc, active: bool) -> bool {
         if !is_raw(&doc.paras[cur]) && can_be_raw(&doc.paras[cur]) {
             // The cursor's line shows its Markdown.
             make_raw(doc, cur);
+            changed = true;
+        } else if is_raw(&doc.paras[cur]) && !in_block && let Some(line) = list_level_changed(&doc.paras[cur]) {
+            // Tab / Shift+Tab (or Enter on an empty item) changed the level of the item: its mark
+            // follows (four spaces a level; out of the list, no mark).
+            let p = &doc.paras[cur];
+            let at = match raw_box(p) {
+                Some((_, n)) if doc.cursor.o >= n => line.len() - (p.text.len() - n),
+                _ => line.len() - p.text.len() + doc.cursor.o,
+            };
+            let at = at.min(line.len());
+            doc.amend_last(|d| set_raw_line(d, cur, &line, at));
             changed = true;
         } else if is_raw(&doc.paras[cur]) && !in_block {
             // A block mark just completed (its space typed): hidden, the line styled as it.
@@ -1760,26 +1929,51 @@ mod tests {
     fn line_shortcuts() {
         let mut d = to_doc("", None);
         live_preview(&mut d, true);
+        // A box alone: a checkbox, without the bullet of an item.
         type_in(&mut d, "[ ] ");
-        assert_eq!((d.paras[0].text.as_str(), raw_prefix(&d.paras[0]).as_str()), ("☐ ", "- "));
-        assert!(d.paras[0].style.list.is_some());
+        assert_eq!((d.paras[0].text.as_str(), raw_prefix(&d.paras[0]).as_str()), ("☐ ", ""));
+        assert!(d.paras[0].style.list.is_none());
         type_in(&mut d, "tarefa 1\n");
         assert_eq!(d.paras[0].text, "☐ tarefa 1");
-        // Enter after it: the next task.
+        assert!(d.paras[0].style.list.is_none());
+        // Enter after it: the next checkbox.
         assert_eq!(d.paras[1].text, "☐ ");
-        // Backspace after the box: the box is "[ ]" again, without the space (an item).
+        // Backspace after the box: "[ ]" again, without the space (plain text).
         backspace(&mut d);
-        assert_eq!((d.paras[1].text.as_str(), raw_prefix(&d.paras[1]).as_str()), ("[ ]", "- "));
-        type_in(&mut d, " dois\n\n[]três\n---\n> [!tip] Use isto\n\n\" dito\n");
+        assert_eq!((d.paras[1].text.as_str(), raw_prefix(&d.paras[1]).as_str()), ("[ ]", ""));
+        type_in(&mut d, " dois\n\n- [ ] item\n\n[]três\n---\n> [!tip] Use isto\n\n\" dito\n");
         live_preview(&mut d, false);
-        assert_eq!(to_markdown(&d), "- [ ] tarefa 1\n- [ ] dois\n- [ ] três\n\n---\n\n> [!TIP]\n> Use isto\n>\n> dito\n");
+        assert_eq!(to_markdown(&d), "[ ] tarefa 1\n\n[ ] dois\n\n- [ ] item\n\n[ ] três\n\n---\n\n> [!TIP]\n> Use isto\n>\n> dito\n");
         assert!(d.paras.iter().any(is_rule));
+        // A click on a box marks it.
+        assert!(toggle_box(&mut d, crate::rich::Pos::new(0, 0)));
+        assert!(to_markdown(&d).starts_with("[x] tarefa 1\n"));
         // Back on the callout: its text, with its kind hidden.
         let k = d.paras.iter().position(|p| callout_of(p).is_some()).unwrap();
         d.set_cursor(crate::rich::Pos::new(k, d.paras[k].text.len()), false);
         live_preview(&mut d, true);
         assert_eq!((d.paras[k].text.as_str(), raw_prefix(&d.paras[k]).as_str()), ("Use isto", "> [!TIP] "));
         assert_eq!(d.cursor.o, d.paras[k].text.len());
+    }
+
+    /// Tab on an item makes it a level deeper, and Enter keeps the level.
+    #[test]
+    fn nested_items_keep_their_level() {
+        let mut d = to_doc("", None);
+        live_preview(&mut d, true);
+        type_in(&mut d, "- texto\n");
+        // Tab at the start of the item (the view deepens the list).
+        d.shift_list(1);
+        live_preview(&mut d, true);
+        assert_eq!(raw_prefix(&d.paras[1]), "    - ");
+        type_in(&mut d, "texto\n");
+        assert_eq!(raw_prefix(&d.paras[2]), "    - ");
+        type_in(&mut d, "mais");
+        live_preview(&mut d, false);
+        assert_eq!(to_markdown(&d), "- texto\n    - texto\n    - mais\n");
+        // A checkbox paragraph read from Markdown, between other lines.
+        let d = to_doc("Lista:\n[ ] um\n[x] dois\n", None);
+        assert_eq!(to_markdown(&d), "Lista:\n\n[ ] um\n\n[x] dois\n");
     }
 
     /// The blocks of several lines stay raw while written: code (its lines are not titles or

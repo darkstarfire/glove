@@ -296,10 +296,12 @@ impl Editor {
     /// as the shortcuts do. False for what it does not make there (written in the source).
     fn md_insert_visual(&mut self, id: &str) -> bool {
         // Blocks of several lines go in the source (the preview is made again from it).
-        if matches!(id, "md-table" | "md-codeblock" | "md-rule" | "md-callout" | "md-mathblock") {
-            return false;
-        }
         let Some(m) = self.md.as_mut() else { return false };
+        // Blocks of several lines: after the line of the cursor, in the preview.
+        if matches!(id, "md-table" | "md-codeblock" | "md-rule" | "md-callout" | "md-mathblock") {
+            md::insert_block(&mut m.pdoc, id);
+            return true;
+        }
         // The line of the cursor is raw: the Markdown goes in it, as in the source.
         md::insert_snippet(&mut m.pdoc, id);
         true
@@ -1466,7 +1468,17 @@ impl Editor {
                             md::backspace_mark(&mut m.pdoc);
                         }
                         // Written in as in Notion when it has the keyboard.
+                        m.preview.enter_next_row = true;
                         m.preview.ui(ui, &mut m.pdoc, &fb, r, enabled && visual);
+                        // Ctrl + wheel or the pinch zoomed the preview: the status bar follows.
+                        if (m.preview.zoom - zoom).abs() > 1e-4 {
+                            self.view.zoom = m.preview.zoom;
+                        }
+                        // A click on a checkbox marks it.
+                        if enabled && visual && ui.mouse_pressed() && r.contains(ui.pointer()) {
+                            let pos = m.preview.pos_at_screen(&m.pdoc, &fb, ui.pointer());
+                            md::toggle_box(&mut m.pdoc, pos);
+                        }
                         if enabled && visual && ui.right_clicked(r) {
                             let at = ui.pointer();
                             let pos = m.preview.pos_at_screen(&m.pdoc, &fb, at);

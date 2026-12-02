@@ -480,6 +480,18 @@ impl Glove {
             }
             // Mouse e touchpad de verdade (sessão própria): movimento relativo.
             InputEvent::PointerMotion { event, .. } => {
+                // Hidden while typing: a real move brings the arrow back, not the jitter of a
+                // finger resting on the touchpad.
+                if self.typing_hide {
+                    let d = event.delta();
+                    let moved = TYPING_MOVED.get() + (d.x * d.x + d.y * d.y).sqrt();
+                    TYPING_MOVED.set(moved);
+                    if moved < 12.0 {
+                        let pos = self.clamp_to_outputs(self.pointer_pos + d);
+                        self.pointer_moved_quietly(pos, event.time_msec());
+                        return;
+                    }
+                }
                 // Pode passar de um monitor para o outro; nunca sai de todos.
                 let pos = self.clamp_to_outputs(self.pointer_pos + event.delta());
                 self.on_motion(pos, event.time_msec());
@@ -490,9 +502,34 @@ impl Glove {
             InputEvent::GestureSwipeBegin { event } => self.gesture_begin(crate::gestos::Kind::Swipe, event.fingers()),
             InputEvent::GestureSwipeUpdate { event } => self.gesture_swipe(event.delta_x(), event.delta_y()),
             InputEvent::GestureSwipeEnd { event } => self.gesture_end(event.cancelled()),
-            InputEvent::GesturePinchBegin { event } => self.gesture_begin(crate::gestos::Kind::Pinch, event.fingers()),
-            InputEvent::GesturePinchUpdate { event } => self.gesture_pinch(event.delta_x(), event.delta_y(), event.scale()),
-            InputEvent::GesturePinchEnd { event } => self.gesture_end(event.cancelled()),
+            // A pinch the system does not take (two fingers) goes to the window under the
+            // pointer: zoom in the apps.
+            InputEvent::GesturePinchBegin { event } => {
+                self.gesture_begin(crate::gestos::Kind::Pinch, event.fingers());
+                if self.gesto.is_none()
+                    && !self.locked()
+                    && let Some(p) = self.seat.get_pointer()
+                {
+                    PINCH_TO_APP.set(true);
+                    p.gesture_pinch_begin(self, &smithay::input::pointer::GesturePinchBeginEvent { serial: SERIAL_COUNTER.next_serial(), time: event.time_msec(), fingers: event.fingers() });
+                }
+            }
+            InputEvent::GesturePinchUpdate { event } => {
+                self.gesture_pinch(event.delta_x(), event.delta_y(), event.scale());
+                if PINCH_TO_APP.get()
+                    && let Some(p) = self.seat.get_pointer()
+                {
+                    p.gesture_pinch_update(self, &smithay::input::pointer::GesturePinchUpdateEvent { time: event.time_msec(), delta: (event.delta_x(), event.delta_y()).into(), scale: event.scale(), rotation: event.rotation() });
+                }
+            }
+            InputEvent::GesturePinchEnd { event } => {
+                if PINCH_TO_APP.replace(false)
+                    && let Some(p) = self.seat.get_pointer()
+                {
+                    p.gesture_pinch_end(self, &smithay::input::pointer::GesturePinchEndEvent { serial: SERIAL_COUNTER.next_serial(), time: event.time_msec(), cancelled: event.cancelled() });
+                }
+                self.gesture_end(event.cancelled());
+            }
             InputEvent::SwitchToggle { event } => {
                 use smithay::backend::input::{Switch, SwitchState, SwitchToggleEvent};
                 if event.switch() == Some(Switch::Lid) {
@@ -745,6 +782,19 @@ impl Glove {
             if st.pilha.is_some() && st.chrome.menu.is_none() && name == "escape" {
                 st.suppressed_keys.push(code);
                 return FilterResult::Intercept(Some(KeyAction::StackClose));
+            }
+            // A menu open: the shortcuts of screenshots and recordings still work (the menu
+            // goes in the picture, as on the Mac).
+            if st.chrome.menu.is_some() {
+                let capture = st
+                    .bindings
+                    .iter()
+                    .find_map(|b| (b.key == name && b.ctrl == mods.ctrl && b.shift == mods.shift && b.logo == mods.logo && b.alt == mods.alt).then_some(b.action))
+                    .filter(|a| matches!(a, KeyAction::Screenshot | KeyAction::ScreenshotArea | KeyAction::RecordScreen | KeyAction::RecordArea | KeyAction::RecordToggle));
+                if capture.is_some() {
+                    st.suppressed_keys.push(code);
+                    return FilterResult::Intercept(capture);
+                }
             }
             // Menu aberto: as teclas são dele (setas, Enter, Esc).
             if st.chrome.menu.is_some() {
@@ -1134,6 +1184,7 @@ impl Glove {
     /// with the mouse, `show_after_typing`).
     fn hide_for_typing(&mut self) {
         self.last_typed = std::time::Instant::now();
+        TYPING_MOVED.set(0.0);
         if !self.typing_hide {
             self.typing_hide = true;
             self.dirty = true;
@@ -1152,6 +1203,17 @@ impl Glove {
                 TimeoutAction::Drop
             });
         }
+    }
+
+    /// A small move while the arrow is hidden for typing: the pointer goes there (apps see it),
+    /// the arrow stays hidden.
+    fn pointer_moved_quietly(&mut self, pos: Point<f64, Logical>, time: u32) {
+        self.pointer_pos = pos;
+        let Some(pointer) = self.seat.get_pointer() else { return };
+        let under = self.surface_under(pos);
+        let serial = SERIAL_COUNTER.next_serial();
+        pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
+        pointer.frame(self);
     }
 
     /// The arrow back (the mouse moved, a click or a scroll, or the time ran out).
@@ -1712,4 +1774,11 @@ fn debug_keycode(k: &str) -> (u32, bool) {
     let lower = k.to_lowercase();
     let shift = k.chars().count() == 1 && k != lower;
     ROW.iter().find(|(n, _)| *n == lower).map(|(_, c)| (*c, shift)).unwrap_or((0, false))
+}
+
+thread_local! {
+    /// How far the mouse moved since the arrow was hidden for typing.
+    static TYPING_MOVED: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    /// The pinch going on goes to the window under the pointer (not taken by the system).
+    static PINCH_TO_APP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }

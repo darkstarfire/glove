@@ -237,6 +237,7 @@ delegate_fractional_scale!(Glove);
 // Formato do cursor pedido pelo app (mãozinha nos links, barra nos textos).
 impl smithay::wayland::tablet_manager::TabletSeatHandler for Glove {}
 smithay::delegate_cursor_shape!(Glove);
+smithay::delegate_pointer_gestures!(Glove);
 delegate_viewporter!(Glove);
 
 impl Glove {

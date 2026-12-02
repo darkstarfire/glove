@@ -43,7 +43,6 @@ impl Glove {
         if self.locked() {
             return;
         }
-        self.close_menu();
         // O próximo quadro fotografa a tela como está (sem a película) e só então a
         // seleção começa, sobre a imagem parada.
         self.region_pending = Some((open, window));
@@ -54,6 +53,8 @@ impl Glove {
     pub fn begin_region(&mut self, frozen: Option<Frozen>) {
         let Some((open, window)) = self.region_pending.take() else { return };
         self.freeze = frozen;
+        // The menu that was open is in the frozen screen; the live one closes.
+        self.close_menu();
         let gravar = std::mem::take(&mut self.region_gravar);
         self.region = Some(RegionSel { start: None, cur: self.pointer_pos, open, window, gravar });
         self.dirty = true;

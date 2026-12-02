@@ -2203,7 +2203,7 @@ mesmo app.
     destaque.
   - [ ] Do Notion ainda: blocos recolhíveis (toggle), cores de texto, colunas, menções e datas.
   - [ ] A visualização acompanhar a rolagem do código.
-  - [ ] Clicar na caixinha de uma tarefa para marcá-la.
+  - [x] Clicar na caixinha de uma tarefa para marcá-la (0.15.50); "[ ] texto" é só a caixinha, "- [ ] texto" é item com caixinha.
   - [ ] Imagens da internet na visualização (hoje mostram o nome entre colchetes).
 - [ ] 28.3 OpenDocument (.odt): abrir e salvar no Texto Rico (o pacote zip com content.xml e
   styles.xml), com estilos de parágrafo, listas, tabelas e imagens.
