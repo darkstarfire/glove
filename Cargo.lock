@@ -1166,9 +1166,10 @@ dependencies = [
 
 [[package]]
 name = "glove"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "bitflags 2.13.2",
+ "glove-apptheme",
  "glove-config",
  "glove-paint",
  "glove-power",
@@ -1185,7 +1186,7 @@ dependencies = [
 
 [[package]]
 name = "glove-about"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1193,7 +1194,7 @@ dependencies = [
 
 [[package]]
 name = "glove-appcenter"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1201,10 +1202,11 @@ dependencies = [
 
 [[package]]
 name = "glove-apps"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-about",
  "glove-appcenter",
+ "glove-apptheme",
  "glove-archive",
  "glove-auth",
  "glove-backup",
@@ -1246,8 +1248,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "glove-apptheme"
+version = "0.15.55"
+dependencies = [
+ "glove-config",
+ "glove-paint",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "glove-archive"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1255,7 +1267,7 @@ dependencies = [
 
 [[package]]
 name = "glove-art"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-paint",
  "png 0.17.16",
@@ -1263,7 +1275,7 @@ dependencies = [
 
 [[package]]
 name = "glove-auth"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "async-io",
  "glove-config",
@@ -1274,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "glove-backup"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1286,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "glove-browser"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1294,7 +1306,7 @@ dependencies = [
 
 [[package]]
 name = "glove-calc"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1302,7 +1314,7 @@ dependencies = [
 
 [[package]]
 name = "glove-calendar"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1311,7 +1323,7 @@ dependencies = [
 
 [[package]]
 name = "glove-chars"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1320,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "glove-chess"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1329,7 +1341,7 @@ dependencies = [
 
 [[package]]
 name = "glove-clock"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1337,7 +1349,7 @@ dependencies = [
 
 [[package]]
 name = "glove-config"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-i18n",
  "libc",
@@ -1348,7 +1360,7 @@ dependencies = [
 
 [[package]]
 name = "glove-console"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1356,7 +1368,7 @@ dependencies = [
 
 [[package]]
 name = "glove-contacts"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1364,7 +1376,7 @@ dependencies = [
 
 [[package]]
 name = "glove-dictionary"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "flate2",
  "glove-config",
@@ -1373,7 +1385,7 @@ dependencies = [
 
 [[package]]
 name = "glove-disks"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1384,7 +1396,7 @@ dependencies = [
 
 [[package]]
 name = "glove-edit"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "ab_glyph",
  "glove-config",
@@ -1395,7 +1407,7 @@ dependencies = [
 
 [[package]]
 name = "glove-files"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1404,7 +1416,7 @@ dependencies = [
 
 [[package]]
 name = "glove-find"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1413,7 +1425,7 @@ dependencies = [
 
 [[package]]
 name = "glove-fonts"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1421,7 +1433,7 @@ dependencies = [
 
 [[package]]
 name = "glove-help"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1429,11 +1441,11 @@ dependencies = [
 
 [[package]]
 name = "glove-i18n"
-version = "0.15.54"
+version = "0.15.55"
 
 [[package]]
 name = "glove-info"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1441,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "glove-installer"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1451,7 +1463,7 @@ dependencies = [
 
 [[package]]
 name = "glove-keychain"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1460,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "glove-login"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1468,7 +1480,7 @@ dependencies = [
 
 [[package]]
 name = "glove-logout"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1476,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "glove-mail"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "base64",
  "glove-config",
@@ -1491,7 +1503,7 @@ dependencies = [
 
 [[package]]
 name = "glove-messages"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1506,7 +1518,7 @@ dependencies = [
 
 [[package]]
 name = "glove-monitor"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1515,7 +1527,7 @@ dependencies = [
 
 [[package]]
 name = "glove-music"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1524,7 +1536,7 @@ dependencies = [
 
 [[package]]
 name = "glove-netutil"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1533,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "glove-notes"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1542,7 +1554,7 @@ dependencies = [
 
 [[package]]
 name = "glove-paint"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "ab_glyph",
  "glove-i18n",
@@ -1556,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "glove-photos"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1565,16 +1577,18 @@ dependencies = [
 
 [[package]]
 name = "glove-portal"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
+ "glove-apptheme",
  "glove-config",
+ "glove-paint",
  "glove-ui",
  "zbus",
 ]
 
 [[package]]
 name = "glove-power"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "libc",
  "serde_json",
@@ -1582,7 +1596,7 @@ dependencies = [
 
 [[package]]
 name = "glove-prefs"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-paint",
@@ -1594,7 +1608,7 @@ dependencies = [
 
 [[package]]
 name = "glove-recorder"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "libc",
@@ -1602,7 +1616,7 @@ dependencies = [
 
 [[package]]
 name = "glove-screenrec"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1610,7 +1624,7 @@ dependencies = [
 
 [[package]]
 name = "glove-shot"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1619,7 +1633,7 @@ dependencies = [
 
 [[package]]
 name = "glove-term"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "alacritty_terminal",
  "glove-config",
@@ -1629,7 +1643,7 @@ dependencies = [
 
 [[package]]
 name = "glove-ui"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glib-unix",
  "glove-config",
@@ -1647,7 +1661,7 @@ dependencies = [
 
 [[package]]
 name = "glove-video"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1656,7 +1670,7 @@ dependencies = [
 
 [[package]]
 name = "glove-view"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1664,7 +1678,7 @@ dependencies = [
 
 [[package]]
 name = "glove-voicerec"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",
@@ -1673,7 +1687,7 @@ dependencies = [
 
 [[package]]
 name = "glove-welcome"
-version = "0.15.54"
+version = "0.15.55"
 dependencies = [
  "glove-config",
  "glove-ui",

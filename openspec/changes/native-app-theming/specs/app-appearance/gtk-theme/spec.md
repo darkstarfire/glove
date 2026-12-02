@@ -93,14 +93,21 @@ o Glove SHALL devolver essa configuração e MUST NOT mexer mais no tema GTK.
 - **THEN** o tema GTK dos apps não muda
 
 ### Requirement: Cores do visual nos apps GTK 4
-Com a opção ligada, o Glove SHALL aplicar aos apps GTK 4/libadwaita a cor de destaque, a cor de fundo das janelas
-e a cor do texto do visual escolhido, sem mudar a forma dos controles, que o libadwaita não
-deixa trocar.
+Com a opção ligada, o Glove SHALL aplicar aos apps GTK 4/libadwaita a cor de destaque do visual
+escolhido, sem mudar a forma dos controles, que o libadwaita não deixa trocar. O fundo, o texto e
+as seleções SHALL vir só do claro/escuro do portal, e nunca de cores fixas no `gtk.css` do GTK 4:
+o GTK 4 lê esse arquivo uma vez, ao abrir o app, e uma cor fixa ali deixaria um app aberto metade
+claro e metade escuro depois da troca.
 
 #### Scenario: App GTK 4 aberto depois da troca
 - **GIVEN** o visual escolhido é Grafite
 - **WHEN** o usuário abre o Editor de Texto do GNOME
 - **THEN** os botões de destaque e as seleções aparecem no cinza do Grafite
+
+#### Scenario: App GTK 4 aberto durante a troca de claro para escuro
+- **GIVEN** a Calculadora do GNOME está aberta no visual Claro
+- **WHEN** o usuário escolhe Moderno Escuro
+- **THEN** a janela inteira fica escura (cabeçalho, visor e teclado), sem partes claras
 
 #### Scenario: Estilo GTK 4 do usuário
 - **GIVEN** o usuário tem um `~/.config/gtk-4.0/gtk.css` com regras escritas por ele

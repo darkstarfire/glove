@@ -686,7 +686,8 @@ FIM
         echo "Installed-Size: $(size_kb "$tmp")"
         # glove-mide-icons and jangada (the browser) are Depends (not Recommends) so
         # that updates install them.
-        echo "Depends: glove (>= $version), base-files, glove-mide-icons, jangada"
+        # qt-style-kvantum: the Qt apps drawn with the theme of the visual (Fase 29).
+        echo "Depends: glove (>= $version), base-files, glove-mide-icons, jangada, qt-style-kvantum"
         echo "Recommends: plymouth, plymouth-label"
         # The gel wallpapers (glove-papeis, 0.12.58 and 0.12.59) were withdrawn: this
         # removes them on the next update.

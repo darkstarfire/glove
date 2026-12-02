@@ -1,0 +1,14 @@
+[package]
+name = "glove-apptheme"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The themes of the apps from outside Glove (GTK 3, GTK 4, Qt with Kvantum, KDE), made from
+# the colors and drawings of each Glove visual.
+[dependencies]
+glove-config = { path = "../../ui/crates/config" }
+glove-paint = { path = "../../ui/crates/paint" }
+serde = { version = "1", features = ["derive"] }
+toml = "1.1.8"

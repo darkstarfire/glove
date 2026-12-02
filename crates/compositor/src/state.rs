@@ -475,12 +475,42 @@ impl Glove {
     }
 
     /// Relê a configuração (as Preferências mudaram algo) e aplica. Devolve se mudou.
+    /// Puts the look of the chosen visual on the apps from outside Glove (GTK, Qt, KDE), or
+    /// gives back what they had with "Usar a aparência nos apps GTK e Qt" off. Done by the
+    /// glove-apptheme program (it draws the controls of every visual: in its own process the
+    /// look of Glove is never touched, and a crash there takes nothing down), one at a time.
+    /// A test session (nested) does it only with GLOVE_APPTHEME_TEST, and then never in the
+    /// GSettings of the real session.
+    pub fn apply_app_theme(&self) {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let nested = self.nested;
+        if nested && std::env::var_os("GLOVE_APPTHEME_TEST").is_none() {
+            return;
+        }
+        let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-apptheme"))).filter(|p| p.exists()).unwrap_or_else(|| "glove-apptheme".into());
+        std::thread::spawn(move || {
+            let _one_at_a_time = LOCK.lock();
+            let mut cmd = std::process::Command::new(&exe);
+            if nested {
+                cmd.env("GLOVE_APPTHEME_KEYFILE", "1");
+            }
+            match cmd.status() {
+                Ok(s) if s.success() => tracing::info!("aparência dos apps GTK e Qt aplicada"),
+                Ok(s) => tracing::warn!("aparência dos apps GTK e Qt: glove-apptheme saiu com {s}"),
+                Err(e) => tracing::warn!("aparência dos apps GTK e Qt: {e}"),
+            }
+        });
+    }
+
     pub fn reload_config(&mut self) -> bool {
         let new = Config::load();
         if new == self.config {
             return false;
         }
         let old = std::mem::replace(&mut self.config, new);
+        if (&old.theme, &old.appearance.highlight, old.appearance.app_theming) != (&self.config.theme, &self.config.appearance.highlight, self.config.appearance.app_theming) && !self.greeter {
+            self.apply_app_theme();
+        }
         glove_paint::icons::set_theme(&self.config.appearance.icon_theme);
         self.screen_theme = Theme::new(Variant::from_config(&self.config.screen_theme(glove_config::Screen::Session)));
         if old.theme != self.config.theme || old.wallpaper != self.config.wallpaper || old.appearance.icon_theme != self.config.appearance.icon_theme || old.appearance.system_theme != self.config.appearance.system_theme || old.appearance.screen_session != self.config.appearance.screen_session {
@@ -747,6 +777,12 @@ impl Glove {
             .env("SDL_VIDEODRIVER", "wayland,x11")
             .env("MOZ_ENABLE_WAYLAND", "1")
             .env("GLOVE_MENU_SOCKET", self.menu_socket.clone().unwrap_or_default());
+        // Qt apps in the Kvantum theme of the visual (only with the option on and the plugin
+        // installed; a value of the user's own stays).
+        let plugin = glove_apptheme::kvantum::plugin_present(&glove_apptheme::kvantum::plugin_dirs(std::env::var_os("QT_PLUGIN_PATH").as_deref()));
+        if let Some(style) = glove_apptheme::kvantum::style_override(std::env::var_os("QT_STYLE_OVERRIDE").as_deref(), self.config.appearance.app_theming && !self.greeter, plugin) {
+            cmd.env("QT_STYLE_OVERRIDE", style);
+        }
         // The login app: the wallpaper behind is drawn here, on every monitor.
         if self.greeter {
             cmd.env("GLOVE_GREETER", "1");
@@ -807,7 +843,6 @@ pub fn export_session_env(wayland: &std::ffi::OsStr, xdisplay: Option<u32>) {
             // elas, a barra lateral do Arquivos não mostra os atalhos de sempre.
             let _ = std::process::Command::new("xdg-user-dirs-update").status();
             gtk_window_buttons();
-            write_portals_conf();
             // Portais de uma sessão anterior (o systemd do usuário continua de pé
             // entre logins) guardam a tela velha: saem e voltam sob demanda.
             let _ = std::process::Command::new("systemctl")
@@ -854,7 +889,13 @@ fn setup_portal_dir() -> Option<std::path::PathBuf> {
             }
         }
     }
-    let _ = std::fs::write(dir.join("glove.portal"), "[portal]\nDBusName=org.freedesktop.impl.portal.desktop.glove\nInterfaces=org.freedesktop.impl.portal.FileChooser;\nUseIn=Glove\n");
+    // With XDG_DESKTOP_PORTAL_DIR set, xdg-desktop-portal reads portals.conf only from this
+    // folder, not from ~/.config: without a copy here it takes glove.portal alone for the
+    // settings (by UseIn) and the GTK apps lose the theme the GTK portal gives them.
+    if let Some(conf) = write_portals_conf() {
+        let _ = std::fs::copy(conf, dir.join("glove-portals.conf"));
+    }
+    let _ = std::fs::write(dir.join("glove.portal"), "[portal]\nDBusName=org.freedesktop.impl.portal.desktop.glove\nInterfaces=org.freedesktop.impl.portal.FileChooser;org.freedesktop.impl.portal.Settings;\nUseIn=Glove\n");
     let services = data.join("dbus-1/services");
     std::fs::create_dir_all(&services).ok()?;
     let _ = std::fs::write(
@@ -900,14 +941,15 @@ fn gtk_window_buttons() {
 /// How a `glove-portals.conf` written by Glove starts.
 const PORTALS_MARK: &str = "# Generated by Glove";
 /// The same up to Glove 0.15.1. A file that starts like this is still one of ours: it is
-/// only written again when it lacks the Glove portal, so the old mark stays on disk for good.
+/// only written again when it lacks a Glove portal, so the old mark stays on disk for good.
 const OLD_PORTALS_MARK: &str = "# Gerado pelo Glove";
 
 /// Whether Glove may write over a `glove-portals.conf` with this text: only over one it
-/// wrote itself (it starts with the mark, today's or the old one) before there was the
-/// Glove portal for choosing files. Anything else belongs to the user, who edited it.
+/// wrote itself (it starts with the mark, today's or the old one) before the Glove portal
+/// answered the settings (light or dark, accent). Anything else belongs to the user, who
+/// edited it.
 fn may_rewrite_portals_conf(existing: &str) -> bool {
-    (existing.starts_with(PORTALS_MARK) || existing.starts_with(OLD_PORTALS_MARK)) && !existing.contains("FileChooser")
+    (existing.starts_with(PORTALS_MARK) || existing.starts_with(OLD_PORTALS_MARK)) && !existing.contains("impl.portal.Settings")
 }
 
 /// The `glove-portals.conf` Glove writes: `gtk` and `keyring` say whether the system has
@@ -916,6 +958,8 @@ fn portals_conf_text(gtk: bool, keyring: bool) -> String {
     let mut text = format!("{PORTALS_MARK}. You can edit it: Glove does not write over it.\n[preferred]\n");
     text.push_str(if gtk { "default=gtk;\n" } else { "default=*;\n" });
     text.push_str("org.freedesktop.impl.portal.FileChooser=glove;gtk;\n");
+    // Glove answers light or dark and the accent; the GTK portal the other settings.
+    text.push_str("org.freedesktop.impl.portal.Settings=glove;gtk;\n");
     if keyring {
         text.push_str("org.freedesktop.impl.portal.Secret=gnome-keyring;\n");
     }
@@ -924,21 +968,21 @@ fn portals_conf_text(gtk: bool, keyring: bool) -> String {
 
 /// Quais portais o Glove usa (`glove-portals.conf`): o Glove para escolher arquivo,
 /// o do GTK para o resto (escolher app…) e o chaveiro do GNOME para senhas.
-fn write_portals_conf() {
-    let Some(base) = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))) else { return };
+fn write_portals_conf() -> Option<std::path::PathBuf> {
+    let Some(base) = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))) else { return None };
     let dir = base.join("xdg-desktop-portal");
     let file = dir.join("glove-portals.conf");
     // O arquivo é do usuário se ele editou (sem a marca do Glove ou já com o portal novo).
     if let Ok(old) = std::fs::read_to_string(&file) {
         if !may_rewrite_portals_conf(&old) {
-            return;
+            return Some(file);
         }
     }
     let portals = std::path::Path::new("/usr/share/xdg-desktop-portal/portals");
     let text = portals_conf_text(portals.join("gtk.portal").exists(), portals.join("gnome-keyring.portal").exists());
-    if std::fs::create_dir_all(&dir).is_ok() {
-        let _ = std::fs::write(file, text);
-    }
+    std::fs::create_dir_all(&dir).ok()?;
+    std::fs::write(&file, text).ok()?;
+    Some(file)
 }
 
 /// Para onde vai uma janela quando os monitores mudam (ver `Glove::rescue_windows`).
@@ -1100,8 +1144,10 @@ mod stored_names_tests {
         // Written by Glove before it had its own portal: written again, with either mark.
         assert!(may_rewrite_portals_conf("# Gerado pelo Glove. Pode editar: ele não grava por cima.\n[preferred]\ndefault=gtk;\n"));
         assert!(may_rewrite_portals_conf("# Generated by Glove. You can edit it: Glove does not write over it.\n[preferred]\ndefault=gtk;\n"));
-        // Already with the Glove portal (the one of 0.15.1 too): left as it is.
-        assert!(!may_rewrite_portals_conf("# Gerado pelo Glove. Pode editar: ele não grava por cima.\n[preferred]\ndefault=gtk;\norg.freedesktop.impl.portal.FileChooser=glove;gtk;\n"));
+        // With the file chooser of Glove but not its settings (0.15.1 to 0.15.54): written again.
+        assert!(may_rewrite_portals_conf("# Gerado pelo Glove. Pode editar: ele não grava por cima.\n[preferred]\ndefault=gtk;\norg.freedesktop.impl.portal.FileChooser=glove;gtk;\n"));
+        // Already with the settings: left as it is.
+        assert!(!may_rewrite_portals_conf("# Generated by Glove. You can edit it: Glove does not write over it.\n[preferred]\ndefault=gtk;\norg.freedesktop.impl.portal.FileChooser=glove;gtk;\norg.freedesktop.impl.portal.Settings=glove;gtk;\n"));
         // The user's own file, with or without the mark further down, and an empty one.
         assert!(!may_rewrite_portals_conf("[preferred]\ndefault=kde;\n"));
         assert!(!may_rewrite_portals_conf("[preferred]\n# Generated by Glove\n"));
@@ -1113,8 +1159,8 @@ mod stored_names_tests {
         let text = portals_conf_text(true, true);
         assert!(text.starts_with("# Generated by Glove. "));
         assert!(!text.contains("Gerado"));
-        assert_eq!(text.lines().skip(1).collect::<Vec<_>>(), ["[preferred]", "default=gtk;", "org.freedesktop.impl.portal.FileChooser=glove;gtk;", "org.freedesktop.impl.portal.Secret=gnome-keyring;"]);
-        assert_eq!(portals_conf_text(false, false).lines().skip(1).collect::<Vec<_>>(), ["[preferred]", "default=*;", "org.freedesktop.impl.portal.FileChooser=glove;gtk;"]);
+        assert_eq!(text.lines().skip(1).collect::<Vec<_>>(), ["[preferred]", "default=gtk;", "org.freedesktop.impl.portal.FileChooser=glove;gtk;", "org.freedesktop.impl.portal.Settings=glove;gtk;", "org.freedesktop.impl.portal.Secret=gnome-keyring;"]);
+        assert_eq!(portals_conf_text(false, false).lines().skip(1).collect::<Vec<_>>(), ["[preferred]", "default=*;", "org.freedesktop.impl.portal.FileChooser=glove;gtk;", "org.freedesktop.impl.portal.Settings=glove;gtk;"]);
         // What Glove writes today is never written again: from then on the file is the user's.
         assert!(!may_rewrite_portals_conf(&text));
     }

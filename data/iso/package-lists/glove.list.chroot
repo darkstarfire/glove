@@ -36,6 +36,9 @@ exfatprogs
 ntfs-3g
 btrfs-progs
 
+# Apps Qt com o tema do visual do Glove (o Glove gera os temas do Kvantum)
+qt-style-kvantum
+
 # Rede
 network-manager
 wpasupplicant

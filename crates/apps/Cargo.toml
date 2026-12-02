@@ -14,6 +14,7 @@ build = "build.rs"
 
 [dependencies]
 glove-about = { path = "../about" }
+glove-apptheme = { path = "../apptheme" }
 glove-calendar = { path = "../calendar" }
 glove-help = { path = "../help" }
 glove-archive = { path = "../archive" }

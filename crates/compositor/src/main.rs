@@ -182,6 +182,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !greeter && matches!(backend, Backend::Drm(_)) {
         state::export_session_env(&state.socket_name, None);
     }
+    // The apps from outside Glove with the look of the chosen visual.
+    if !greeter {
+        state.apply_app_theme();
+    }
     // Visualizador, Editor, Vídeo… em "Abrir com" (fora da tela de login).
     if !greeter {
         if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {

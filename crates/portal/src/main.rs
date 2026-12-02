@@ -2,6 +2,8 @@
 //! pela janela Abrir/Salvar do Glove. Navegadores e outros apps pedem ao
 //! xdg-desktop-portal, que repassa para cá (glove-portals.conf).
 
+mod settings;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -200,7 +202,11 @@ fn main() -> zbus::Result<()> {
     let chooser = zbus::blocking::connection::Builder::session()?
         .name("org.freedesktop.impl.portal.desktop.glove")
         .and_then(|b| b.serve_at("/org/freedesktop/portal/desktop", FileChooser))
+        .and_then(|b| b.serve_at(settings::PATH, settings::Settings))
         .and_then(|b| b.build());
+    if let Ok(c) = &chooser {
+        settings::watch(c.clone());
+    }
     let manager = zbus::blocking::connection::Builder::session()?
         .name("org.freedesktop.FileManager1")
         .and_then(|b| b.serve_at("/org/freedesktop/FileManager1", FileManager))

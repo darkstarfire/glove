@@ -959,13 +959,22 @@ impl Prefs {
                 self.save();
                 self.aplicar_telas();
             }
-            ui.small(tr!("Abertura e desligamento, tela de login, bloqueio e saída. Cada uma pode ter outro tema em Telas do Sistema."));
+            ui.small_wrapped(tr!("Abertura e desligamento, tela de login, bloqueio e saída. Cada uma pode ter outro tema em Telas do Sistema."));
             self.tema_sistema.andamento(ui);
             if self.tema_sistema.ocupado() {
                 ui.small(tr!("Aplicando ao sistema… (pode levar um minuto)"));
             } else if let Some(m) = self.tema_sistema.msg.clone() {
                 ui.small(&m);
             }
+        });
+        ui.space(2.0);
+        let mut apps = self.config.appearance.app_theming;
+        ui.form_row("", LW, |ui| {
+            if ui.checkbox(&mut apps, tr!("Usar a aparência nos apps GTK e Qt")) {
+                self.config.appearance.app_theming = apps;
+                self.save();
+            }
+            ui.small_wrapped(tr!("GIMP, LibreOffice, Kate e outros apps de fora ficam com o visual escolhido. Desligada, eles voltam ao tema que tinham antes."));
         });
         ui.space(4.0);
         let names: Vec<String> = glove_config::HIGHLIGHTS.iter().map(|h| tr(h.1).to_string()).collect();

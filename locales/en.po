@@ -6707,3 +6707,9 @@ msgstr "Callout"
 
 msgid "Bloco de Equação"
 msgstr "Equation Block"
+
+msgid "Usar a aparência nos apps GTK e Qt"
+msgstr "Use the appearance in GTK and Qt apps"
+
+msgid "GIMP, LibreOffice, Kate e outros apps de fora ficam com o visual escolhido. Desligada, eles voltam ao tema que tinham antes."
+msgstr "GIMP, LibreOffice, Kate and other outside apps take the chosen look. When off, they go back to the theme they had before."

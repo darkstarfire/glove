@@ -62,17 +62,18 @@ contraste alto) enquanto não houver opção de contraste alto nas Preferências
 - **THEN** a resposta é 0
 
 ### Requirement: Mesma resposta para quem lê o GSettings
-O Glove SHALL manter as chaves `color-scheme` e `accent-color` de
-`org.gnome.desktop.interface` coerentes com o visual escolhido, para os apps que leem o
-GSettings direto em vez do portal. Como essa `accent-color` só aceita nomes, vale o nome mais
+Com a opção "Usar a aparência nos apps GTK e Qt" ligada, o Glove SHALL manter as chaves
+`color-scheme` e `accent-color` de `org.gnome.desktop.interface` coerentes com o visual
+escolhido, para os apps que leem o GSettings direto em vez do portal. Desligada, elas voltam
+ao que eram antes. Como essa `accent-color` só aceita nomes, vale o nome mais
 próximo da cor de destaque.
 
 #### Scenario: App que lê o GSettings
-- **GIVEN** o visual escolhido é Moderno Escuro
+- **GIVEN** a opção está ligada e o visual escolhido é Moderno Escuro
 - **WHEN** se lê `gsettings get org.gnome.desktop.interface color-scheme`
 - **THEN** o valor é `prefer-dark`
 
 #### Scenario: Cor de destaque por nome
-- **GIVEN** o visual escolhido é Grafite
+- **GIVEN** a opção está ligada e o visual escolhido é Grafite
 - **WHEN** se lê `gsettings get org.gnome.desktop.interface accent-color`
 - **THEN** o valor é `slate`

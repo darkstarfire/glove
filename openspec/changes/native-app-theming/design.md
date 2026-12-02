@@ -53,10 +53,13 @@
    `gtk-theme` do `org.gnome.desktop.interface` e troca na hora quando ele muda; o
    `settings.ini` cobre os apps pelo XWayland, que leem ao abrir. O Glove grava os dois.
 
-4. **GTK 4: um bloco marcado no `~/.config/gtk-4.0/gtk.css`.** As cores entram entre
-   `/* Glove: begin */` e `/* Glove: end */` (variáveis de cor do libadwaita); o resto do
-   arquivo é do usuário e fica intacto. O claro/escuro e o destaque vêm pelo portal (troca na
-   hora); as cores do bloco valem para os apps abertos depois.
+4. **GTK 4: um bloco marcado no `~/.config/gtk-4.0/gtk.css`, só com o destaque.** A cor de
+   destaque entra entre `/* Glove: begin */` e `/* Glove: end */` (variáveis do libadwaita); o
+   resto do arquivo é do usuário e fica intacto. O claro/escuro vem pelo portal (troca na hora).
+   *Revisto na implementação:* a primeira versão do bloco fixava também fundo e texto; na sessão
+   oculta, a Calculadora aberta durante a troca Moderno Escuro → Claro ficou com o visor claro e
+   o teclado escuro, porque o GTK 4.18 lê o arquivo uma vez e não tem `@media
+   (prefers-color-scheme)`. Fundo, texto e seleção ficam com o libadwaita.
 
 5. **Portal: `org.freedesktop.impl.portal.Settings` no `glove-portal`.** Ele responde
    `color-scheme`, `accent-color` e `contrast` de `org.freedesktop.appearance` a partir da
@@ -118,3 +121,21 @@
 
 - Quais elementos do Kvantum valem a pena desenhar com PNG e quais bastam como cor lisa
   (decidido no teste de viabilidade, sem mudar a especificação).
+
+## Findings from implementation
+
+- **Kvantum (teste 4.1, qt6ct na sessão oculta):** botões, abas, combos e botões de
+  ferramenta saem com o gel do Glove em qualquer tamanho (imagem em nove partes). Ficam como cor
+  lisa: fundo da janela (sem listras nem metal), menus, campos de texto, molduras e grupos,
+  itens de lista, cabeçalhos de lista, barra de progresso, caixas de marcar e rádios. Sem a
+  seção `[GroupBox]` o Kvantum desenha uma moldura preta grossa: ela é gerada.
+- **Portais:** com `XDG_DESKTOP_PORTAL_DIR` definido (como a sessão do Glove faz), o
+  xdg-desktop-portal só lê o `portals.conf` dessa pasta. Sem uma cópia ali, o `glove.portal`
+  ficava sozinho no Settings (pela chave `UseIn`) e os apps GTK 3 perdiam o `gtk-theme` que o
+  portal GTK entrega. A sessão agora copia o `glove-portals.conf` para a pasta de portais.
+- **Seleção:** a cor de seleção do Glove é clara também no Moderno Escuro, então o texto
+  selecionado é preto em todos os visuais (GTK 3, Kvantum e kdeglobals), escolhido pela
+  claridade da cor.
+- **Testes sem tocar o dconf real:** o GSettings em arquivo (keyfile) não avisa o portal GTK
+  das mudanças; para ver a troca ao vivo no GTK 3, o teste usa um D-Bus privado com um dconf
+  próprio no HOME de teste.
