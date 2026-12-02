@@ -292,6 +292,94 @@ impl Editor {
         md::insert_snippet(&mut self.doc, id);
     }
 
+    /// The rows and columns of a table in the preview (the menu of the right click).
+    fn md_table_action(&mut self, id: &str) -> bool {
+        let Some(m) = self.md.as_mut() else { return false };
+        let d = &mut m.pdoc;
+        if d.paras.get(d.cursor.p).is_none_or(|p| p.style.cell.is_none()) {
+            return false;
+        }
+        match id {
+            "md-row-above" => table::add_row(d, false),
+            "md-row-below" => table::add_row(d, true),
+            "md-col-left" => table::add_col(d, false),
+            "md-col-right" => table::add_col(d, true),
+            "md-row-del" => table::del_row(d),
+            "md-col-del" => table::del_col(d),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The + buttons of the table under the mouse in the preview: at the left and the right of
+    /// the column under it (above the head of the table), and under the last row.
+    fn table_buttons(ui: &mut Ui, view: &mut DocView, doc: &mut Doc, r: Rect) {
+        let pt = ui.pointer();
+        if !r.contains(pt) {
+            return;
+        }
+        enum Act {
+            Col(usize, usize, bool),
+            Row(usize),
+        }
+        let mut act = None;
+        for t in view.tables_on_screen() {
+            let (x0, x1) = (t.xs[0], t.xs[t.xs.len() - 1]);
+            let (top, bottom) = (t.rows[0].0, t.rows[t.rows.len() - 1].1);
+            if pt.0 < x0 - 16.0 || pt.0 > x1 + 16.0 || pt.1 < top - 28.0 || pt.1 > bottom + 26.0 {
+                continue;
+            }
+            let cols = t.xs.len() - 1;
+            let col = (0..cols).find(|&c| pt.0 >= t.xs[c] && pt.0 < t.xs[c + 1]).unwrap_or(if pt.0 < x0 { 0 } else { cols - 1 });
+            let button = |ui: &mut Ui, cx: f32, cy: f32| -> bool {
+                let b = Rect::new(cx - 8.0, cy - 8.0, 16.0, 16.0);
+                let hot = b.contains(pt);
+                let fill = if hot { ui.theme.accent } else if ui.theme.dark { rgba(90, 90, 98, 255) } else { rgba(170, 170, 178, 255) };
+                ui.c.fill(rrect(b.x, b.y, b.w, b.h, 8.0), &solid(fill));
+                ui.c.fill_rect(cx - 4.0, cy - 0.75, 8.0, 1.5, &solid(rgba(255, 255, 255, 255)));
+                ui.c.fill_rect(cx - 0.75, cy - 4.0, 1.5, 8.0, &solid(rgba(255, 255, 255, 255)));
+                if hot {
+                    ui.tooltip(b, tr!("Adicionar"));
+                }
+                hot && ui.mouse_pressed()
+            };
+            // A column at the left or at the right of the one under the mouse.
+            for (right, x) in [(false, t.xs[col]), (true, t.xs[col + 1])] {
+                if button(ui, x, top - 12.0) {
+                    act = Some(Act::Col(t.first, col, right));
+                }
+            }
+            // A row at the end.
+            if button(ui, (x0 + x1) / 2.0, bottom + 12.0) {
+                act = Some(Act::Row(t.end));
+            }
+        }
+        match act {
+            Some(Act::Col(first, col, right)) => {
+                let end = table::block(doc, first).map_or(first + 1, |b| b.2);
+                if let Some(q) = (first..end).find(|&q| doc.paras[q].style.cell.is_some_and(|c| c.col as usize <= col && col < (c.col + c.span.max(1)) as usize)) {
+                    doc.set_cursor(rich::Pos::new(q, 0), false);
+                    table::add_col(doc, right);
+                }
+            }
+            Some(Act::Row(end)) => {
+                doc.set_cursor(rich::Pos::new(end - 1, 0), false);
+                table::add_row(doc, true);
+                // The cursor in the first cell of the new row.
+                if let Some((_, a, b)) = table::block(doc, doc.cursor.p) {
+                    let row = doc.paras[b - 1].style.cell.map_or(0, |c| c.row);
+                    if let Some(q) = (a..b).find(|&q| doc.paras[q].style.cell.is_some_and(|c| c.row == row)) {
+                        doc.set_cursor(rich::Pos::new(q, 0), false);
+                    }
+                }
+            }
+            None => {}
+        }
+        if act.is_some() {
+            view.reveal = true;
+        }
+    }
+
     /// Insert while writing in the preview: the style straight in it (a title, a list, bold…),
     /// as the shortcuts do. False for what it does not make there (written in the source).
     fn md_insert_visual(&mut self, id: &str) -> bool {
@@ -1330,6 +1418,7 @@ impl Editor {
                         menu_action = Some(a);
                     }
                     "replace-all" => self.replace_all(),
+                    a if a.starts_with("md-") && self.md.is_some() && self.md_table_action(a) => {}
                     a if a.starts_with("md-") && self.md.is_some() => self.md_insert(a),
                     "md-view-source" | "md-view-split" | "md-view-preview" => {}
                     "export-html" => menu_action = Some("export-html"),
@@ -1485,7 +1574,27 @@ impl Editor {
                             if !m.pdoc.has_selection() {
                                 m.pdoc.set_cursor(pos, false);
                             }
-                            ui.context_menu(at, &Self::md_items());
+                            // Over a table: adding and taking out rows and columns first.
+                            let mut items = Vec::new();
+                            if m.pdoc.paras.get(m.pdoc.cursor.p).is_some_and(|p| p.style.cell.is_some()) {
+                                items.extend([
+                                    MenuItem::new("md-row-above", tr!("Inserir Linha Acima"), ""),
+                                    MenuItem::new("md-row-below", tr!("Inserir Linha Abaixo"), ""),
+                                    MenuItem::new("md-col-left", tr!("Inserir Coluna à Esquerda"), ""),
+                                    MenuItem::new("md-col-right", tr!("Inserir Coluna à Direita"), ""),
+                                    MenuItem::Separator,
+                                    MenuItem::new("md-row-del", tr!("Apagar Linha"), ""),
+                                    MenuItem::new("md-col-del", tr!("Apagar Coluna"), ""),
+                                    MenuItem::Separator,
+                                ]);
+                            }
+                            items.extend(Self::md_items());
+                            ui.context_menu(at, &items);
+                        }
+                        // The buttons of a table under the mouse: + at the sides of a column
+                        // (above the head) and + under the last row.
+                        if enabled && visual {
+                            Self::table_buttons(ui, &mut m.preview, &mut m.pdoc, r);
                         }
                         // The line of the cursor raw, the others rendered (every frame: moving
                         // the cursor changes it too); what was written goes to the source.

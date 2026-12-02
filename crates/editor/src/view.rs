@@ -171,6 +171,15 @@ impl Default for DocView {
 }
 
 /// Uma posição na tela: x, topo da linha e altura do texto (pontos).
+/// A table as it is on the screen (pixels of the window): its paragraphs, the x of the borders
+/// of its columns, and the top and bottom of each row.
+pub struct TableScreen {
+    pub first: usize,
+    pub end: usize,
+    pub xs: Vec<f32>,
+    pub rows: Vec<(f32, f32)>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Caret {
     pub x: f32,
@@ -596,6 +605,21 @@ impl DocView {
     /// Largura da coluna de texto do parágrafo (pontos).
     pub fn width_at(&self, p: usize) -> f32 {
         self.para_w.get(p).copied().unwrap_or(self.width).max(20.0)
+    }
+
+    /// The tables as they are on the screen now (after `ui`).
+    pub fn tables_on_screen(&self) -> Vec<TableScreen> {
+        let z = self.zoom;
+        self.tables
+            .iter()
+            .filter(|t| !t.rows.is_empty() && t.bounds.len() >= 2)
+            .map(|t| TableScreen {
+                first: t.first,
+                end: t.end,
+                xs: t.bounds.iter().map(|b| self.origin.0 + (self.col_x + b) * z).collect(),
+                rows: t.rows.iter().map(|(top, h, _)| (self.origin.1 + top * z - self.scroll, self.origin.1 + (top + h) * z - self.scroll)).collect(),
+            })
+            .collect()
     }
 
     /// Posição no documento de um ponto da janela (pixels).

@@ -2205,7 +2205,35 @@ mesmo app.
   - [ ] A visualização acompanhar a rolagem do código.
   - [x] Clicar na caixinha de uma tarefa para marcá-la (0.15.50); "[ ] texto" é só a caixinha, "- [ ] texto" é item com caixinha.
   - [ ] Imagens da internet na visualização (hoje mostram o nome entre colchetes).
+  - [x] Tabelas (0.15.51): botões + ao passar o mouse (coluna à esquerda e à direita da coluna sob
+    o mouse, acima do cabeçalho; linha nova embaixo); botão direito numa célula com inserir linha
+    acima/abaixo, coluna à esquerda/direita, apagar linha e coluna.
 - [ ] 28.3 OpenDocument (.odt): abrir e salvar no Texto Rico (o pacote zip com content.xml e
   styles.xml), com estilos de parágrafo, listas, tabelas e imagens.
 - [ ] 28.4 Word (.docx): abrir e salvar (document.xml e o resto do pacote OOXML), na mesma medida.
 - [ ] 28.5 Exportar o Texto Rico como HTML e o Markdown como ODT/DOCX, quando os dois acima existirem.
+
+## Fase 29 — Os apps GTK e Qt com a cara do Glove (pedido de 02/12/2026; não começado)
+
+Hoje os apps de fora usam o padrão de cada biblioteca: GTK 3 e GTK 4 no Adwaita, Qt/KDE no Fusion,
+e nenhum acompanha o claro/escuro do Glove. A decisão: um estilo próprio para cada visual do
+Glove (Clássico/Aqua, Listras, Grafite, Moderno, Moderno Escuro), trocado na hora em que se
+escolhe o tema nas Preferências.
+
+- [ ] 29.1 Portal: `org.freedesktop.appearance` (color-scheme claro/escuro, accent-color, contraste)
+  no portal do Glove, com o sinal SettingChanged ao trocar o tema. GTK 4/libadwaita, Qt 6 e o
+  Firefox seguem o modo e a cor de destaque.
+- [ ] 29.2 Tema GTK 3 "Glove-<visual>" gerado pelo código (o gtk.css a partir das mesmas cores e
+  desenhos do glove-paint: botões aqua, abas, barras de rolagem, listas listradas, menus), em
+  ~/.local/share/themes; as Preferências escrevem gtk-theme-name no settings.ini e no gsettings, e
+  os apps abertos trocam pela xsettings/portal.
+- [ ] 29.3 GTK 4 / libadwaita: não aceita tema; o que der por gtk-4.0/gtk.css (cores com
+  @define-color e a cor de destaque) e o claro/escuro pelo portal.
+- [ ] 29.4 Qt: um estilo próprio (plugin QStyle "glove", Qt 5 e Qt 6) que desenha com as cores e
+  as formas de cada visual, mais um platformtheme que lê o tema do Glove (paleta, fontes, ícones,
+  claro/escuro) e avisa os apps abertos quando ele muda; a sessão exporta QT_QPA_PLATFORMTHEME e
+  QT_STYLE_OVERRIDE.
+- [ ] 29.5 Apps KDE: kdeglobals com a paleta do visual (cores das janelas, seleção, botões), para
+  os que leem dali.
+- [ ] 29.6 Teste com GIMP, Inkscape, LibreOffice (VCL gtk3/qt), Kate, Dolphin, um app libadwaita.
+
