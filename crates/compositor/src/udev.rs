@@ -64,6 +64,9 @@ struct Head {
     /// first; each frame the GPU refuses takes one step away (only the cursor, then nothing).
     /// Without this the same arrangement was tried again every frame and the screen froze.
     scanout: FrameFlags,
+    /// Frames the GPU refused one after the other (logged and recovered from, not retried
+    /// the same way forever).
+    refusals: u32,
 }
 
 pub struct Drm {
@@ -420,7 +423,7 @@ impl Drm {
         };
         state.space.map_output(&output, p.pos);
         tracing::info!("monitor {} em {} (escala {}, posição {},{})", c.name, mode_string(&p.mode), p.scale, p.pos.0, p.pos.1);
-        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, scanout: scanout_flags() })
+        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, scanout: scanout_flags(), refusals: 0 })
     }
 
     pub fn output(&self) -> Option<&Output> {
@@ -811,9 +814,33 @@ pub fn render_drm(data: &mut CalloopData) {
             Ok(r) => {
                 if !r.is_empty {
                     match head.compositor.queue_frame(()) {
-                        Ok(()) => head.pending = Some(Instant::now()),
+                        Ok(()) => {
+                            head.pending = Some(Instant::now());
+                            if head.refusals > 0 {
+                                tracing::info!("{}: quadros entregues de novo, depois de {} recusados", head.name, head.refusals);
+                                head.refusals = 0;
+                            }
+                        }
                         Err(e) => {
-                            tracing::warn!("{}: entrega do quadro: {e}", head.name);
+                            head.refusals += 1;
+                            // Logged the first time and then now and again (a GPU that keeps
+                            // refusing wrote thousands of lines a minute).
+                            if head.refusals.is_power_of_two() {
+                                tracing::warn!("{}: entrega do quadro ({}ª recusa seguida): {e}", head.name, head.refusals);
+                            }
+                            // Refused again with everything composed: the buffers of the screen
+                            // are made again, and then the screen is set up from scratch (as
+                            // after coming back from another console).
+                            if head.scanout.is_empty() && head.refusals >= 3 {
+                                head.compositor.reset_buffers();
+                                if head.refusals % 8 == 0 {
+                                    if let Err(e) = head.compositor.reset_state() {
+                                        tracing::warn!("{}: reiniciar a tela: {e}", head.name);
+                                    } else if head.refusals.is_power_of_two() {
+                                        tracing::warn!("{}: tela reiniciada depois de {} recusas", head.name, head.refusals);
+                                    }
+                                }
+                            }
                             // The GPU refused how the planes were arranged: the next frame
                             // shows less straight from the apps' buffers, and comes now.
                             if !head.scanout.is_empty() {
