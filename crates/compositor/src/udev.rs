@@ -64,9 +64,47 @@ struct Head {
     /// first; each frame the GPU refuses takes one step away (only the cursor, then nothing).
     /// Without this the same arrangement was tried again every frame and the screen froze.
     scanout: FrameFlags,
-    /// Frames the GPU refused one after the other (logged and recovered from, not retried
-    /// the same way forever).
+    /// Frames the GPU refused in the current trouble (logged and recovered from, not
+    /// retried the same way forever). Not reset by one frame that goes through: a GPU that
+    /// refuses most frames and takes some stutters without ever refusing many in a row.
     refusals: u32,
+    /// When the GPU last refused a frame of this screen: the trouble is over after
+    /// `CALM` without refusals.
+    last_refusal: Option<Instant>,
+    /// When this screen was last set up from scratch because of refusals.
+    rebuilt: Option<Instant>,
+}
+
+/// Time without refused frames after which a screen counts as well again.
+const CALM: Duration = Duration::from_secs(10);
+/// Refusals in one trouble after which the screen is set up from scratch (as at login).
+const REBUILD_AFTER: u32 = 24;
+/// Least time between two set-ups from scratch of the same screen.
+const REBUILD_GAP: Duration = Duration::from_secs(5);
+
+/// What to do about the `n`th frame the GPU refused in one trouble.
+#[derive(Debug, PartialEq, Eq)]
+enum Recovery {
+    /// Try again (with less shown straight from the apps' buffers, if any still is).
+    Retry,
+    /// Make the buffers of the screen again.
+    NewBuffers,
+    /// Also forget what the screen is thought to show (the next frame sets it all).
+    ResetState,
+    /// Set the screen up from scratch: a new surface and a full mode set, as at login.
+    Rebuild,
+}
+
+fn recovery(n: u32, since_rebuild: Option<Duration>) -> Recovery {
+    if n >= REBUILD_AFTER && since_rebuild.is_none_or(|d| d >= REBUILD_GAP) {
+        Recovery::Rebuild
+    } else if n >= 8 && n % 8 == 0 {
+        Recovery::ResetState
+    } else if n >= 3 {
+        Recovery::NewBuffers
+    } else {
+        Recovery::Retry
+    }
 }
 
 pub struct Drm {
@@ -384,13 +422,6 @@ impl Drm {
     /// Liga um monitor novo.
     fn start_head(&mut self, p: &Plan, state: &mut Glove, dh: &DisplayHandle) -> Option<Head> {
         let c = &p.c;
-        let surface = match self.drm.create_surface(p.crtc, p.mode, &[c.handle]) {
-            Ok(s) => s,
-            Err(e) => {
-                tracing::warn!("{}: {e}", c.name);
-                return None;
-            }
-        };
         let output = Output::new(
             c.name.clone(),
             PhysicalProperties { size: (c.size_mm.0 as i32, c.size_mm.1 as i32).into(), subpixel: Subpixel::Unknown, make: "Glove".into(), model: c.name.clone() },
@@ -400,20 +431,7 @@ impl Drm {
         output.change_current_state(Some(omode), Some(Transform::Normal), Some(Scale::Fractional(p.scale)), Some(p.pos.into()));
         output.set_preferred(omode);
 
-        let allocator = GbmAllocator::new(self.gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
-        let exporter = GbmFramebufferExporter::new(self.gbm.clone(), None);
-        let formats = self.renderer.egl_context().dmabuf_render_formats().clone();
-        let compositor = match DrmCompositor::new(
-            &output,
-            surface,
-            None,
-            allocator,
-            exporter,
-            [Fourcc::Xrgb8888, Fourcc::Argb8888],
-            formats,
-            self.cursor_size.into(),
-            Some(self.gbm.clone()),
-        ) {
+        let compositor = match self.new_compositor(p.crtc, p.mode, c.handle, &output) {
             Ok(c) => c,
             Err(e) => {
                 tracing::warn!("{}: não consegui ligar a tela: {e}", c.name);
@@ -423,7 +441,40 @@ impl Drm {
         };
         state.space.map_output(&output, p.pos);
         tracing::info!("monitor {} em {} (escala {}, posição {},{})", c.name, mode_string(&p.mode), p.scale, p.pos.0, p.pos.1);
-        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, scanout: scanout_flags(), refusals: 0 })
+        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, scanout: scanout_flags(), refusals: 0, last_refusal: None, rebuilt: None })
+    }
+
+    /// The part of a screen that talks to the GPU: a surface on `crtc` (its first frame
+    /// sets the mode in full) and the compositor that puts frames on it.
+    fn new_compositor(&mut self, crtc: crtc::Handle, mode: DrmMode, connector: connector::Handle, output: &Output) -> Result<GbmDrmCompositor, String> {
+        let surface = self.drm.create_surface(crtc, mode, &[connector]).map_err(|e| e.to_string())?;
+        let allocator = GbmAllocator::new(self.gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+        let exporter = GbmFramebufferExporter::new(self.gbm.clone(), None);
+        let formats = self.renderer.egl_context().dmabuf_render_formats().clone();
+        DrmCompositor::new(output, surface, None, allocator, exporter, [Fourcc::Xrgb8888, Fourcc::Argb8888], formats, self.cursor_size.into(), Some(self.gbm.clone()))
+            .map_err(|e| e.to_string())
+    }
+
+    /// Sets screen `i` up from scratch, keeping its output (the apps and the windows on it
+    /// notice nothing but a blink): what logging out and in again did when the GPU kept
+    /// refusing its frames. When it cannot be set up again it is left out, and its output
+    /// and global come back to be taken off the desk.
+    fn rebuild_head(&mut self, i: usize) -> Result<(), (Output, GlobalId)> {
+        let head = self.heads.remove(i);
+        // The old surface goes first: it holds the planes of the controller (and turns it off).
+        drop(head.compositor);
+        match self.new_compositor(head.crtc, head.mode, head.connector, &head.output) {
+            Ok(compositor) => {
+                tracing::warn!("{}: tela ligada de novo do zero depois de {} recusas", head.name, head.refusals);
+                let now = Instant::now();
+                self.heads.insert(i, Head { compositor, pending: None, needs_frame: true, last_refusal: Some(now), rebuilt: Some(now), ..head });
+                Ok(())
+            }
+            Err(e) => {
+                tracing::warn!("{}: não consegui ligar a tela de novo: {e}", head.name);
+                Err((head.output, head.global))
+            }
+        }
     }
 
     pub fn output(&self) -> Option<&Output> {
@@ -755,7 +806,7 @@ pub fn config_changed(data: &mut CalloopData) {
 
 /// Desenha um quadro em cada tela livre (sem quadro esperando o vblank) que precise.
 pub fn render_drm(data: &mut CalloopData) {
-    let CalloopData { state, backend, .. } = data;
+    let CalloopData { state, backend, display_handle: data_dh, .. } = data;
     let Backend::Drm(drm) = backend else { return };
     if !drm.active || drm.heads.is_empty() {
         return;
@@ -789,8 +840,9 @@ pub fn render_drm(data: &mut CalloopData) {
         }
     }
     let mirror = drm.mirror;
-    let Drm { heads, renderer, retry, .. } = &mut **drm;
+    let Drm { heads, renderer, .. } = &mut **drm;
     let mut refused = false;
+    let mut rebuild = Vec::new();
     for (i, head) in heads.iter_mut().enumerate() {
         if head.pending.is_some() || !head.needs_frame {
             continue;
@@ -816,36 +868,41 @@ pub fn render_drm(data: &mut CalloopData) {
                     match head.compositor.queue_frame(()) {
                         Ok(()) => {
                             head.pending = Some(Instant::now());
-                            if head.refusals > 0 {
+                            if head.refusals > 0 && head.last_refusal.is_none_or(|t| t.elapsed() >= CALM) {
                                 tracing::info!("{}: quadros entregues de novo, depois de {} recusados", head.name, head.refusals);
                                 head.refusals = 0;
                             }
                         }
                         Err(e) => {
+                            // A refusal long after the last one starts a new trouble.
+                            if head.last_refusal.is_some_and(|t| t.elapsed() >= CALM) {
+                                head.refusals = 0;
+                            }
                             head.refusals += 1;
+                            head.last_refusal = Some(Instant::now());
                             // Logged the first time and then now and again (a GPU that keeps
                             // refusing wrote thousands of lines a minute).
                             if head.refusals.is_power_of_two() {
-                                tracing::warn!("{}: entrega do quadro ({}ª recusa seguida): {e}", head.name, head.refusals);
-                            }
-                            // Refused again with everything composed: the buffers of the screen
-                            // are made again, and then the screen is set up from scratch (as
-                            // after coming back from another console).
-                            if head.scanout.is_empty() && head.refusals >= 3 {
-                                head.compositor.reset_buffers();
-                                if head.refusals % 8 == 0 {
-                                    if let Err(e) = head.compositor.reset_state() {
-                                        tracing::warn!("{}: reiniciar a tela: {e}", head.name);
-                                    } else if head.refusals.is_power_of_two() {
-                                        tracing::warn!("{}: tela reiniciada depois de {} recusas", head.name, head.refusals);
-                                    }
-                                }
+                                tracing::warn!("{}: entrega do quadro ({}ª recusa): {e}", head.name, head.refusals);
                             }
                             // The GPU refused how the planes were arranged: the next frame
                             // shows less straight from the apps' buffers, and comes now.
                             if !head.scanout.is_empty() {
                                 head.scanout = if head.scanout.contains(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT) || head.scanout.contains(FrameFlags::ALLOW_OVERLAY_PLANE_SCANOUT) { FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT } else { FrameFlags::empty() };
                                 tracing::warn!("{}: sem mostrar buffers direto ({:?})", head.name, head.scanout);
+                            }
+                            // Refused again: the buffers are made again, then the screen state
+                            // is forgotten, and at last the screen is set up from scratch.
+                            match recovery(head.refusals, head.rebuilt.map(|t| t.elapsed())) {
+                                Recovery::Retry => {}
+                                Recovery::NewBuffers => head.compositor.reset_buffers(),
+                                Recovery::ResetState => {
+                                    head.compositor.reset_buffers();
+                                    if let Err(e) = head.compositor.reset_state() {
+                                        tracing::warn!("{}: reiniciar a tela: {e}", head.name);
+                                    }
+                                }
+                                Recovery::Rebuild => rebuild.push(i),
                             }
                             head.needs_frame = true;
                             refused = true;
@@ -860,6 +917,17 @@ pub fn render_drm(data: &mut CalloopData) {
             render::after_frame(state, renderer, &output);
         }
     }
+    // Screens the GPU keeps refusing: set up from scratch (the next try draws on them).
+    for &i in rebuild.iter().rev() {
+        if let Err((output, global)) = drm.rebuild_head(i) {
+            state.space.unmap_output(&output);
+            data_dh.remove_global::<Glove>(global);
+            state.primary_output = drm.heads.first().map(|h| h.output.name());
+            state.rescue_windows();
+            state.keep_pointer_inside();
+        }
+    }
+    let Drm { heads, retry, .. } = &mut **drm;
     // Something still animates (the Dock coming up: its first frames are still out of the
     // screen, nothing changes) but no frame went to any screen, so no vblank will come to
     // ask for the next one: without this the animation stood still until the next event
@@ -911,6 +979,23 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn recovery_steps() {
+        use super::{recovery, Recovery::*, REBUILD_AFTER, REBUILD_GAP};
+        use std::time::Duration;
+        assert_eq!(recovery(1, None), Retry);
+        assert_eq!(recovery(2, None), Retry);
+        assert_eq!(recovery(3, None), NewBuffers);
+        assert_eq!(recovery(8, None), ResetState);
+        assert_eq!(recovery(9, None), NewBuffers);
+        assert_eq!(recovery(16, None), ResetState);
+        assert_eq!(recovery(REBUILD_AFTER, None), Rebuild);
+        // Set up from scratch just now: not again before the gap, the lighter steps go on.
+        assert_eq!(recovery(REBUILD_AFTER + 1, Some(Duration::from_secs(1))), NewBuffers);
+        assert_eq!(recovery(32, Some(Duration::from_secs(1))), ResetState);
+        assert_eq!(recovery(500, Some(REBUILD_GAP)), Rebuild);
+    }
 
     #[test]
     fn nomes_de_tela() {
