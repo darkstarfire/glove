@@ -34,6 +34,8 @@ pub struct CharStyle {
     pub link: Option<Rc<str>>,
     /// A preserved element: the character (`NOTE_CHAR`) stands for it.
     pub foreign: Option<Rc<Foreign>>,
+    /// The named character style (`Doc.styles`) the values came from, if any.
+    pub style: Option<Rc<str>>,
     /// Character properties the Editor does not model, written back as they came.
     pub residue: Option<Rc<Residue>>,
 }
@@ -128,7 +130,7 @@ pub const DEFAULT_SIZE: f32 = 12.0;
 
 impl Default for CharStyle {
     fn default() -> Self {
-        Self { family: DEFAULT_FAMILY.into(), size: DEFAULT_SIZE, bold: false, italic: false, underline: false, strike: false, color: [0, 0, 0, 255], highlight: None, script: 0, note: None, image: None, link: None, foreign: None, residue: None }
+        Self { family: DEFAULT_FAMILY.into(), size: DEFAULT_SIZE, bold: false, italic: false, underline: false, strike: false, color: [0, 0, 0, 255], highlight: None, script: 0, note: None, image: None, link: None, foreign: None, style: None, residue: None }
     }
 }
 
@@ -301,13 +303,15 @@ pub struct ParaStyle {
     pub cell: Option<Cell>,
     /// A preserved block element (a whole paragraph stands for it; its text is empty).
     pub foreign: Option<Rc<Foreign>>,
+    /// The named paragraph style (`Doc.styles`); `None` = the role's standard style.
+    pub style: Option<Rc<str>>,
     /// Paragraph properties the Editor does not model, written back as they came.
     pub residue: Option<Rc<Residue>>,
 }
 
 impl Default for ParaStyle {
     fn default() -> Self {
-        Self { align: Align::Left, first_indent: 0.0, left_indent: 0.0, right_indent: 0.0, line_spacing: 1.0, space_before: 0.0, space_after: 0.0, tabs: Vec::new(), role: Role::Body, list: None, page_break_before: false, cell: None, foreign: None, residue: None }
+        Self { align: Align::Left, first_indent: 0.0, left_indent: 0.0, right_indent: 0.0, line_spacing: 1.0, space_before: 0.0, space_after: 0.0, tabs: Vec::new(), role: Role::Body, list: None, page_break_before: false, cell: None, foreign: None, style: None, residue: None }
     }
 }
 
@@ -751,6 +755,9 @@ pub struct Doc {
     coalesce: bool,
     /// Muda a cada alteração (para refazer o que depende do documento inteiro).
     pub version: u64,
+    /// Named styles with inheritance (the roles' standard ones in a new document).
+    #[allow(dead_code)] // read by the readers and writers (tasks 3–6)
+    pub styles: crate::styles::StyleSheet,
     /// The ODT or DOCX file it was opened from, for saving back in the same format.
     #[allow(dead_code)] // read by the writers (tasks 4 and 6)
     pub origin: Option<Rc<Origin>>,
@@ -768,7 +775,7 @@ impl Doc {
     }
 
     pub fn with_style(style: Rc<CharStyle>, pstyle: ParaStyle) -> Self {
-        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next(), origin: None }
+        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next(), styles: crate::styles::StyleSheet::standard(), origin: None }
     }
 
     /// Documento de texto simples, todo num estilo.
@@ -1271,6 +1278,8 @@ impl Doc {
                     let mut ps = p.style.clone();
                     let mut cs = CharStyle::default();
                     role.apply(&mut cs, &mut ps);
+                    // The role's standard style from now on.
+                    ps.style = None;
                     ps
                 })
                 .collect();

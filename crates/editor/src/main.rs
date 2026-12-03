@@ -12,6 +12,7 @@ mod para;
 mod preserve;
 mod rich;
 mod rtf;
+mod styles;
 mod table;
 mod view;
 

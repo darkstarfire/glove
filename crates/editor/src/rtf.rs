@@ -1390,6 +1390,26 @@ mod tests {
     }
 
     #[test]
+    fn saved_and_reopened_rtf_does_not_change() {
+        let mut d = Doc::from_plain("Título\nCapítulo 1\nTexto com negrito\nitem um\nitem dois\nCitação longa\nfim", Rc::new(CharStyle::default()), ParaStyle::default());
+        d.set_cursor(Pos::new(0, 0), false);
+        d.apply_role(Role::Title);
+        d.set_cursor(Pos::new(1, 0), false);
+        d.apply_role(Role::Chapter);
+        d.anchor = Pos::new(2, 10);
+        d.cursor = Pos::new(2, 17);
+        d.set_char_style(&|c| c.bold = true);
+        d.anchor = Pos::new(3, 0);
+        d.cursor = Pos::new(4, 0);
+        d.set_list(Some(false));
+        d.set_cursor(Pos::new(5, 0), false);
+        d.apply_role(Role::Quote);
+        let first = write(&d);
+        let again = write(&read_doc(first.as_bytes()).unwrap());
+        assert_eq!(first, again);
+    }
+
+    #[test]
     fn le_lista_do_word() {
         let src = br#"{\rtf1\ansi{\fonttbl{\f0 Arial;}}{\stylesheet{\s0 Normal;}{\s1 heading 1;}}
 \pard\s1 Intro\par

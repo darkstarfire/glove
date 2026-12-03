@@ -64,7 +64,7 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   Também copiar, colar, apagar e desfazer levando o estrangeiro junto. Verificar com testes do
   modelo: apagar um trecho com estrangeiro e desfazer devolve o mesmo `Rc`; apagar o início de um
   par apaga o fim.
-- [ ] 2.3 `StyleSheet`: estilos de parágrafo, caractere, tabela e lista, com herança, e marcação
+- [x] 2.3 `StyleSheet`: estilos de parágrafo, caractere, tabela e lista, com herança, e marcação
   do que é herdado e do que é direto. Os seis `Role` viram estilos padrão com nome. Verificar:
   - os testes atuais do Editor e do RTF continuam passando;
   - resolver uma cadeia de três estilos dá os valores esperados;
