@@ -18,24 +18,39 @@ context: |
   - O usuário revisa as propostas: escreva o comportamento do ponto de vista dele, com
     cenários verificáveis.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  proposal:
+    - Liste as fontes de referência da mudança (normas, documentação oficial, código de
+      referência, ferramentas de verificação) e onde ficam, num arquivo resources.md na pasta
+      da mudança; confira os endereços antes de citá-los.
+    - Defina o que é "pronto" com critérios objetivos e medíveis (testes, validadores, metas
+      numéricas, comparação com uma referência), nunca só "funciona".
+    - Diga o que fica fora do escopo.
+  specs:
+    - Inclua um requisito com as metas de "pronto" quando a mudança depender de qualidade
+      medida (compatibilidade, desempenho, fidelidade).
+  design:
+    - Diga quem julga o resultado (ferramenta ou referência independente do código novo) e
+      como as metas são medidas.
+    - Aponte para o resources.md em vez de repetir as fontes.
+  tasks:
+    - O primeiro grupo monta a medição (testes, validadores, corpus, relatório) antes do
+      código que ela mede, quando a mudança tiver metas medidas.
+    - Termine cada etapa publicável com a verificação das metas dela.
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - O usuário autorizou de forma permanente seguir direto da proposta para a implementação
+        quando ele pede uma funcionalidade; não pare para pedir "aplica".
+      - Siga as tarefas na ordem, testando cada uma (testes visuais só na sessão oculta).
+      - Ao fim de cada etapa publicável e ao fim da mudança, com os testes passando, publique
+        a versão do Glove OS (commit "Glove OS X.Y.Z" + tag vX.Y.Z, e o kit antes se mudou)
+        sem perguntar, acompanhe a CI e avise o usuário.
+      - Se uma meta se mostrar fora de alcance ou a spec conflitar com o que se descobriu,
+        corrija a spec e o design e conte ao usuário; só pare para perguntar quando a decisão
+        mudar o que ele recebe.
+  archive:
+    guidance:
+      - Com todas as tarefas feitas, testadas e publicadas, arquive a mudança sem perguntar
+        (openspec archive <nome>) e conte o resultado ao usuário.
