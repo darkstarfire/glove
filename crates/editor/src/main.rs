@@ -38,6 +38,38 @@ struct Find {
     message: String,
 }
 
+/// Entry points for the office-conformance tool (`examples/office_conformance`), which measures
+/// ODT and DOCX compatibility; not an API for anything else.
+#[doc(hidden)]
+pub mod conformance {
+    /// Open an RTF document in the Editor's model and write it back, as "Save" would.
+    pub fn rtf_roundtrip(src: &[u8]) -> Result<Vec<u8>, String> {
+        let d = crate::rtf::read_doc(src)?;
+        Ok(crate::rtf::write(&d).into_bytes())
+    }
+
+    /// The fonts the PDF export needs; made once and reused for many documents.
+    pub struct Fonts(crate::fontbook::FontBook);
+
+    impl Fonts {
+        pub fn new() -> Self {
+            Fonts(crate::fontbook::FontBook::new())
+        }
+    }
+
+    impl Default for Fonts {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    /// The Editor's own PDF (its page layout) of an RTF document.
+    pub fn rtf_to_pdf(src: &[u8], fonts: &Fonts, title: &str) -> Result<Vec<u8>, String> {
+        let d = crate::rtf::read_doc(src)?;
+        Ok(crate::view::export_pdf(&d, &fonts.0, title))
+    }
+}
+
 /// Começos (bytes) de todas as ocorrências de `q` em `text`, sem ou com
 /// diferença de maiúsculas.
 pub fn find_all(text: &str, q: &str, case: bool) -> Vec<(usize, usize)> {

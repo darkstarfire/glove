@@ -183,8 +183,19 @@ fn own_props(n: &Node) -> Props {
     for c in n.els() {
         if c.name.ends_with("-properties") {
             for (k, v) in &c.attrs {
-                if !ignored_prop(k) {
-                    p.insert(k.clone(), v.clone());
+                if ignored_prop(k) {
+                    continue;
+                }
+                // Shorthands become their four sides: writers differ in which they use.
+                match k.as_str() {
+                    "fo:padding" | "fo:border" | "fo:margin" | "style:border-line-width" => {
+                        for side in ["top", "bottom", "left", "right"] {
+                            p.insert(format!("{k}-{side}"), v.clone());
+                        }
+                    }
+                    _ => {
+                        p.insert(k.clone(), v.clone());
+                    }
                 }
             }
             for g in c.els() {

@@ -33,7 +33,7 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   normalizados (estilos automáticos resolvidos, atributos ordenados) e comparados em texto,
   estrutura e propriedades efetivas. Verificar com teste: o mesmo arquivo comparado consigo dá
   "equivalente"; o arquivo com uma palavra em negrito trocada dá exatamente essa diferença.
-- [ ] 1.5 Juízes visual e de paginação:
+- [x] 1.5 Juízes visual e de paginação:
   - LibreOffice → PDF → `pdftoppm -r 60` → `compare -metric AE -fuzz 10%`, por página;
   - PDF do Editor contra PDF do LibreOffice por `pdftotext -bbox-layout` (páginas e primeira e
     última palavra de cada uma).

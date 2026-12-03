@@ -15,6 +15,10 @@
 //!                       LibreOffice and validate them
 //!   compare <a> <b>     the semantic judge: both through LibreOffice to flat ODT, normalized
 //!                       and compared in text, structure and effective properties
+//!   visual <a> <b>      LibreOffice's look of two documents (or PDFs), page by page
+//!   run [--own] [--corpus] [--only <text>] [--limit <n>] [--jobs <n>] [--no-original-check]
+//!                       open and save every document, judge it, write the report to
+//!                       target/office-conformance/ (report.md, report.html)
 //!   validate [--original] <file>...
 //!                       run the validator of each file's format: ODF 1.3 conformance or the
 //!                       Open XML SDK; --original allows the extensions of the program that made
@@ -25,12 +29,15 @@
 
 mod corpus;
 mod fixtures;
+mod report;
+mod run;
 mod semantic;
 mod soffice;
 mod tools;
+mod visual;
 
 fn usage() -> ! {
-    eprintln!("usage: office-conformance setup | tools | fetch | fixtures | compare <a> <b> | validate [--original] <file>...");
+    eprintln!("usage: office-conformance setup | tools | fetch | fixtures | compare <a> <b> | visual <a> <b> | run [options] | validate [--original] <file>...");
     std::process::exit(2);
 }
 
@@ -42,6 +49,8 @@ fn main() {
         "tools" => tools::show(),
         "fetch" => corpus::fetch(),
         "fixtures" => fixtures::make(),
+        "visual" if args.len() == 3 => run::visual_command(std::path::Path::new(&args[1]), std::path::Path::new(&args[2])),
+        "run" => run::run(&args[1..]),
         "compare" if args.len() == 3 => semantic::command(std::path::Path::new(&args[1]), std::path::Path::new(&args[2])),
         "validate" if args.len() > 1 => {
             let original = args.iter().any(|a| a == "--original");
