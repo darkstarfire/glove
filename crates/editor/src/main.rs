@@ -6,6 +6,7 @@ mod fontbook;
 mod layout;
 mod md;
 mod notes;
+mod office;
 mod pages;
 mod para;
 mod rich;

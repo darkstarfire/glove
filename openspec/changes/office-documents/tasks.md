@@ -47,7 +47,7 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
 
 ## 2. Núcleo de pacote, XML e modelo ampliado
 
-- [ ] 2.1 Dependências `zip` (com `deflate`) e `quick-xml` no `glove-edit`; módulo
+- [x] 2.1 Dependências `zip` (com `deflate`) e `quick-xml` no `glove-edit`; módulo
   `src/office/`:
   - pacote (partes, relações, tipos de conteúdo, manifesto);
   - escritor de XML com escape;
