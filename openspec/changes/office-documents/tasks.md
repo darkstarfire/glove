@@ -24,7 +24,7 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   - hash errado → recusado e relatado;
   - segunda execução sem rede → usa o cache sem erro;
   - total abaixo de 200 MB.
-- [ ] 1.3 Documentos próprios em `crates/editor/tests/docs/`: 30–50 arquivos pequenos, um por
+- [x] 1.3 Documentos próprios em `crates/editor/tests/docs/`: 30–50 arquivos pequenos, um por
   recurso das specs (estilos, listas multinível, tabelas mescladas, seções, cabeçalhos por tipo
   de página, notas, imagens na linha e flutuantes, campos, comentários, alterações controladas,
   caixa de texto), feitos no Writer e exportados em ODT e DOCX, com um `README` dizendo o que

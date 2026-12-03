@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+ <office:meta><dc:title>Imagem na linha</dc:title><meta:generator>Glove fixtures</meta:generator></office:meta>
+ <office:font-face-decls>
+  <style:font-face style:name="Liberation Serif" svg:font-family="&apos;Liberation Serif&apos;" style:font-family-generic="roman" style:font-pitch="variable"/>
+  <style:font-face style:name="Liberation Sans" svg:font-family="&apos;Liberation Sans&apos;" style:font-family-generic="swiss" style:font-pitch="variable"/>
+  <style:font-face style:name="Liberation Mono" svg:font-family="&apos;Liberation Mono&apos;" style:font-family-generic="modern" style:font-pitch="fixed"/>
+  <style:font-face style:name="Noto Sans Arabic" svg:font-family="&apos;Noto Sans Arabic&apos;" style:font-pitch="variable"/>
+  <style:font-face style:name="Noto Sans CJK SC" svg:font-family="&apos;Noto Sans CJK SC&apos;" style:font-pitch="variable"/>
+ </office:font-face-decls>
+ <office:styles>
+  <style:default-style style:family="paragraph"><style:paragraph-properties fo:orphans="2" fo:widows="2" style:tab-stop-distance="1.25cm"/><style:text-properties style:font-name="Liberation Serif" fo:font-size="12pt" fo:language="pt" fo:country="BR"/></style:default-style>
+  <style:default-style style:family="table"/>
+  <style:style style:name="Standard" style:family="paragraph" style:class="text"/>
+  <style:style style:name="Text_20_body" style:display-name="Text body" style:family="paragraph" style:parent-style-name="Standard" style:class="text"><style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0.247cm" fo:line-height="115%"/></style:style>
+  <style:style style:name="Heading" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Text_20_body" style:class="text"><style:paragraph-properties fo:margin-top="0.423cm" fo:margin-bottom="0.212cm" fo:keep-with-next="always"/><style:text-properties style:font-name="Liberation Sans" fo:font-size="14pt"/></style:style>
+  <style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Text_20_body" style:default-outline-level="1" style:class="text"><style:text-properties fo:font-size="130%" fo:font-weight="bold"/></style:style>
+  <style:style style:name="Heading_20_2" style:display-name="Heading 2" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Text_20_body" style:default-outline-level="2" style:class="text"><style:text-properties fo:font-size="115%" fo:font-weight="bold"/></style:style>
+  <style:style style:name="Heading_20_3" style:display-name="Heading 3" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Text_20_body" style:default-outline-level="3" style:class="text"><style:text-properties fo:font-size="101%" fo:font-weight="bold"/></style:style>
+  <style:style style:name="Title" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Text_20_body" style:class="chapter"><style:paragraph-properties fo:text-align="center"/><style:text-properties fo:font-size="28pt" fo:font-weight="bold"/></style:style>
+  <style:style style:name="Table_20_Contents" style:display-name="Table Contents" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>
+  <style:style style:name="Footnote" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"><style:paragraph-properties fo:margin-left="0.6cm" fo:text-indent="-0.6cm"/><style:text-properties fo:font-size="10pt"/></style:style>
+  <style:style style:name="Endnote" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"><style:paragraph-properties fo:margin-left="0.6cm" fo:text-indent="-0.6cm"/><style:text-properties fo:font-size="10pt"/></style:style>
+  <style:style style:name="Header" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>
+  <style:style style:name="Footer" style:family="paragraph" style:parent-style-name="Standard" style:class="extra"/>
+  <style:style style:name="Footnote_20_Symbol" style:display-name="Footnote Symbol" style:family="text"/>
+  <style:style style:name="Footnote_20_anchor" style:display-name="Footnote anchor" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>
+  <style:style style:name="Endnote_20_Symbol" style:display-name="Endnote Symbol" style:family="text"/>
+  <style:style style:name="Endnote_20_anchor" style:display-name="Endnote anchor" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style>
+  <style:style style:name="Internet_20_link" style:display-name="Internet link" style:family="text"><style:text-properties fo:color="#000080" style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color"/></style:style>
+  <style:style style:name="Strong_20_Emphasis" style:display-name="Strong Emphasis" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>
+  <style:style style:name="Emphasis" style:family="text"><style:text-properties fo:font-style="italic"/></style:style>
+  <text:notes-configuration text:note-class="footnote" text:citation-style-name="Footnote_20_Symbol" text:citation-body-style-name="Footnote_20_anchor" style:num-format="1" text:start-value="0" text:footnotes-position="page" text:start-numbering-at="document"/>
+  <text:notes-configuration text:note-class="endnote" text:citation-style-name="Endnote_20_Symbol" text:citation-body-style-name="Endnote_20_anchor" style:num-format="i" text:start-value="0"/>
+
+ </office:styles>
+ <office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21.001cm" fo:page-height="29.7cm" style:print-orientation="portrait" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="2cm" fo:margin-right="2cm" style:writing-mode="lr-tb"/></style:page-layout><style:style style:name="fr1" style:family="graphic"><style:graphic-properties style:vertical-pos="top" style:vertical-rel="baseline"/></style:style>
+ </office:automatic-styles>
+ <office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/></office:master-styles>
+ <office:body><office:text>
+<text:p text:style-name="Text_20_body">Antes <draw:frame draw:style-name="fr1" draw:name="Imagem1" text:anchor-type="as-char" svg:width="3cm" svg:height="2cm" draw:z-index="0"><draw:image><office:binary-data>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
+QmCC
+</office:binary-data></draw:image><svg:desc>Círculo branco sobre degradê</svg:desc></draw:frame> depois.</text:p>
+ </office:text></office:body>
+</office:document>

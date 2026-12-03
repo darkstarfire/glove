@@ -11,6 +11,8 @@
 //!   tools               show which tools are ready
 //!   fetch               download the corpus (crates/editor/tests/corpus.toml) to the cache,
 //!                       checking each file's SHA-256; files already there are not fetched again
+//!   fixtures            remake tests/docs/*.odt and *.docx from tests/docs/src/*.fodt with
+//!                       LibreOffice and validate them
 //!   validate [--original] <file>...
 //!                       run the validator of each file's format: ODF 1.3 conformance or the
 //!                       Open XML SDK; --original allows the extensions of the program that made
@@ -20,10 +22,12 @@
 //! sudo, and nothing here is used at run time by the Editor.
 
 mod corpus;
+mod fixtures;
+mod soffice;
 mod tools;
 
 fn usage() -> ! {
-    eprintln!("usage: office-conformance setup | tools | fetch | validate [--original] <file>...");
+    eprintln!("usage: office-conformance setup | tools | fetch | fixtures | validate [--original] <file>...");
     std::process::exit(2);
 }
 
@@ -34,6 +38,7 @@ fn main() {
         "setup" => tools::setup(),
         "tools" => tools::show(),
         "fetch" => corpus::fetch(),
+        "fixtures" => fixtures::make(),
         "validate" if args.len() > 1 => {
             let original = args.iter().any(|a| a == "--original");
             let level = if original { tools::OdfLevel::Extended } else { tools::OdfLevel::Conformance };
