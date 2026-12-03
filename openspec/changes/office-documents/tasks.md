@@ -40,7 +40,7 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   Relatório Markdown e HTML em `target/office-conformance/`, com metas, falhas por recurso e
   páginas lado a lado. Verificar: um documento comparado consigo dá 0% de diferença; um com a
   margem alterada aparece reprovado, com as páginas lado a lado.
-- [ ] 1.6 Primeira execução, a linha de base: rodar `office-conformance run` sobre o corpus com o
+- [x] 1.6 Primeira execução, a linha de base: rodar `office-conformance run` sobre o corpus com o
   que já existe (RTF via LibreOffice como passo intermediário só para medir o desenho atual) e
   gravar o resultado em `docs/office-formats/baseline.md`. Verificar: o relatório sai completo.
   Se alguma meta da spec parecer fora de alcance, levar ao usuário antes de seguir.
