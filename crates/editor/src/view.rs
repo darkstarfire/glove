@@ -21,7 +21,7 @@ use crate::layout::{estimate_para, hit_line, layout_para, line_of, note_label, x
 const BIG_CHANGE: usize = 40_000;
 /// The time given each frame to the paragraphs still estimated.
 const LAYOUT_SLICE: std::time::Duration = std::time::Duration::from_millis(12);
-use crate::rich::{CharStyle, Doc, Frag, HeaderFooter, PageSetup, Para, ParaStyle, Pos};
+use crate::rich::{BorderStyle, CharStyle, Doc, Frag, HeaderFooter, PageSetup, Para, ParaStyle, Pos, TableProps, VAlign, VMerge};
 
 /// Margens do texto no modo "ajustar à janela" (pontos).
 const MARGIN_X: f32 = 24.0;
@@ -41,13 +41,31 @@ const TABLE_AFTER: f32 = 6.0;
 /// Onde uma tabela ficou: colunas (x a partir da coluna de texto) e linhas.
 struct TableGeo {
     id: u32,
-    borders: bool,
     bounds: Vec<f32>,
     /// (topo, altura, células: (coluna, quantas colunas)).
     rows: Vec<(f32, f32, Vec<(usize, usize)>)>,
     /// Parágrafos da tabela.
     first: usize,
     end: usize,
+    /// The table's properties (cell shading and borders).
+    props: TableProps,
+    /// Every cell drawn, with its whole height (a vertical merge spans rows).
+    boxes: Vec<CellBox>,
+    /// Header rows (paragraphs `first..header_end`) drawn again this far down, on each page
+    /// the table goes on to.
+    repeats: Vec<f32>,
+    header_end: usize,
+}
+
+/// A cell as drawn: its row and grid column (for its properties), columns spanned, top and
+/// height.
+#[derive(Clone, Copy, Debug)]
+struct CellBox {
+    row: u16,
+    col: usize,
+    span: usize,
+    top: f32,
+    h: f32,
 }
 
 thread_local! {
@@ -249,7 +267,7 @@ impl DocView {
             let cols = doc.paras[i..end].iter().filter_map(|p| p.style.cell.map(|c| (c.col + c.span.max(1)) as usize)).max().unwrap_or(1);
             let props = doc.tables.get(&c0.table).cloned().unwrap_or_default();
             let fr = props.fractions(cols);
-            let mut bounds = vec![0.0f32];
+            let mut bounds = vec![props.indent];
             for f in &fr {
                 let last = *bounds.last().unwrap();
                 bounds.push(last + f * width);
@@ -258,10 +276,11 @@ impl DocView {
                 let c = doc.paras[k].style.cell.unwrap();
                 let x0 = bounds[(c.col as usize).min(cols)];
                 let x1 = bounds[((c.col + c.span.max(1)) as usize).min(cols)];
-                self.para_x[k] = x0 + CELL_PAD;
-                self.para_w[k] = (x1 - x0 - 2.0 * CELL_PAD).max(12.0);
+                let (ml, mr) = props.cell(c.row, c.col).and_then(|p| p.margins).map_or((CELL_PAD, CELL_PAD), |m| (m[3], m[1]));
+                self.para_x[k] = x0 + ml;
+                self.para_w[k] = (x1 - x0 - ml - mr).max(12.0);
             }
-            self.tables.push(TableGeo { id: c0.table, borders: props.borders, bounds, rows: Vec::new(), first: i, end });
+            self.tables.push(TableGeo { id: c0.table, bounds, rows: Vec::new(), first: i, end, props, boxes: Vec::new(), repeats: Vec::new(), header_end: i });
             i = end;
         }
         let stale: Vec<usize> = (0..n)
@@ -405,43 +424,129 @@ impl DocView {
             // Tabela: linha a linha (a linha inteira na mesma folha).
             if p.style.cell.is_some() && ti < self.tables.len() && self.tables[ti].first == i {
                 let end = self.tables[ti].end;
-                let mut rows: Vec<(f32, f32, Vec<(usize, usize)>)> = Vec::new();
+                let props = self.tables[ti].props.clone();
+                // Rows and their cells: (grid column, columns, paragraphs, vertical merge).
+                struct RowM {
+                    row: u16,
+                    cells: Vec<(usize, usize, Vec<usize>, VMerge)>,
+                    h: f32,
+                }
+                let pads = |row: u16, col: usize| props.cell(row, col as u16).and_then(|c| c.margins).map_or((CELL_PAD, CELL_PAD), |m| (m[0], m[2]));
+                let mut rm: Vec<RowM> = Vec::new();
                 let mut k = i;
                 while k < end {
                     let row = doc.paras[k].style.cell.unwrap().row;
                     let rend = (k..end).find(|&q| doc.paras[q].style.cell.unwrap().row != row).unwrap_or(end);
-                    // Células da linha e a altura de cada uma.
-                    let mut cells: Vec<(usize, usize, Vec<usize>)> = Vec::new();
+                    let mut cells: Vec<(usize, usize, Vec<usize>, VMerge)> = Vec::new();
                     for q in k..rend {
                         let c = doc.paras[q].style.cell.unwrap();
                         match cells.last_mut() {
                             Some(cl) if cl.0 == c.col as usize => cl.2.push(q),
-                            _ => cells.push((c.col as usize, c.span.max(1) as usize, vec![q])),
+                            _ => cells.push((c.col as usize, c.span.max(1) as usize, vec![q], c.vmerge)),
                         }
                     }
-                    let content = cells.iter().map(|cl| cl.2.iter().map(|q| self.cache[&doc.paras[*q].id].h).sum::<f32>()).fold(0.0f32, f32::max);
-                    let row_h = content + 2.0 * CELL_PAD;
+                    rm.push(RowM { row, cells, h: 0.0 });
+                    k = rend;
+                }
+                let content = |q: &[usize]| q.iter().map(|q| self.cache[&doc.paras[*q].id].h).sum::<f32>();
+                // Natural heights: the cells that stay in their row.
+                for r in rm.iter_mut() {
+                    let mut h = r.cells.iter().filter(|c| c.3 == VMerge::None).map(|c| {
+                        let (t, b) = pads(r.row, c.0);
+                        content(&c.2) + t + b
+                    }).fold(2.0 * CELL_PAD, f32::max);
+                    if let Some(rp) = props.row(r.row) {
+                        if let Some(min) = rp.height {
+                            h = if rp.exact { min } else { h.max(min) };
+                        }
+                    }
+                    r.h = h;
+                }
+                // How many rows each vertical merge spans; the last of them grows to fit it.
+                let span_rows = |rm: &[RowM], ri: usize, col: usize| 1 + rm[ri + 1..].iter().take_while(|r| r.cells.iter().any(|c| c.0 == col && c.3 == VMerge::Continue)).count();
+                for ri in 0..rm.len() {
+                    for ci in 0..rm[ri].cells.len() {
+                        let (col, _, ref q, vm) = rm[ri].cells[ci];
+                        if vm != VMerge::Start {
+                            continue;
+                        }
+                        let (t, b) = pads(rm[ri].row, col);
+                        let n = span_rows(&rm, ri, col);
+                        // What the cells going on from it hold is stacked under its text.
+                        let below: f32 = rm[ri + 1..ri + n].iter().flat_map(|r| r.cells.iter().filter(|c| c.0 == col)).map(|c| content(&c.2)).sum();
+                        let need = content(q) + below + t + b;
+                        let have: f32 = rm[ri..ri + n].iter().map(|r| r.h).sum();
+                        if need > have && !props.row(rm[ri + n - 1].row).is_some_and(|r| r.exact) {
+                            rm[ri + n - 1].h += need - have;
+                        }
+                    }
+                }
+                // Header rows: those marked at the top, drawn again on every new page.
+                let n_header = rm.iter().take_while(|r| props.row(r.row).is_some_and(|p| p.header)).count();
+                let header_h: f32 = rm[..n_header].iter().map(|r| r.h).sum();
+                let header_end = rm.get(n_header).and_then(|r| r.cells.first()).map_or(end, |c| c.2[0]);
+                let mut header_top = 0.0f32;
+                let mut repeats = Vec::new();
+                let mut rows: Vec<(f32, f32, Vec<(usize, usize)>)> = Vec::new();
+                let mut boxes = Vec::new();
+                // Where the text of a vertical merge has got to, by grid column.
+                let mut merge_y: HashMap<usize, f32> = HashMap::new();
+                for ri in 0..rm.len() {
+                    let row_h = rm[ri].h;
                     if paged && y + row_h > room && y > 0.0 {
                         page += 1;
                         y = 0.0;
                         notes_h = 0.0;
                         page_notes.push(Vec::new());
+                        if n_header > 0 && ri >= n_header && header_h + row_h <= room {
+                            repeats.push(top(page) - header_top);
+                            y += header_h;
+                        }
                     }
                     let row_top = top(page) + y;
-                    for cl in &cells {
-                        let mut cy = row_top + CELL_PAD;
-                        for q in &cl.2 {
+                    if ri == 0 {
+                        header_top = row_top;
+                    }
+                    for (col, span, q, vm) in &rm[ri].cells {
+                        let full: f32 = if *vm == VMerge::Start { rm[ri..ri + span_rows(&rm, ri, *col)].iter().map(|r| r.h).sum() } else { row_h };
+                        let (t, b) = pads(rm[ri].row, *col);
+                        let free = (full - content(q) - t - b).max(0.0);
+                        let below: f32 = if *vm == VMerge::Start { rm[ri + 1..ri + span_rows(&rm, ri, *col)].iter().flat_map(|r| r.cells.iter().filter(|c| c.0 == *col)).map(|c| content(&c.2)).sum() } else { 0.0 };
+                        let free = (free - below).max(0.0);
+                        let shift = match props.cell(rm[ri].row, *col as u16).map(|c| c.valign).unwrap_or_default() {
+                            VAlign::Top => 0.0,
+                            VAlign::Middle => free / 2.0,
+                            VAlign::Bottom => free,
+                        };
+                        let mut cy = match vm {
+                            VMerge::Continue => merge_y.get(col).copied().unwrap_or(row_top + t),
+                            _ => row_top + t + shift,
+                        };
+                        for q in q {
                             let l = &self.cache[&doc.paras[*q].id];
                             self.lys[*q] = l.lines.iter().map(|ln| cy + ln.y).collect();
                             self.para_page[*q] = page;
                             cy += l.h;
                         }
+                        match vm {
+                            VMerge::None => {
+                                merge_y.remove(col);
+                            }
+                            _ => {
+                                merge_y.insert(*col, cy);
+                            }
+                        }
+                        if *vm != VMerge::Continue {
+                            boxes.push(CellBox { row: rm[ri].row, col: *col, span: *span, top: row_top, h: full });
+                        }
                     }
-                    rows.push((row_top, row_h, cells.iter().map(|cl| (cl.0, cl.1)).collect()));
+                    rows.push((row_top, row_h, rm[ri].cells.iter().map(|cl| (cl.0, cl.1)).collect()));
                     y += row_h;
-                    k = rend;
                 }
                 self.tables[ti].rows = rows;
+                self.tables[ti].boxes = boxes;
+                self.tables[ti].repeats = repeats;
+                self.tables[ti].header_end = if n_header > 0 { header_end } else { i };
                 y += TABLE_AFTER;
                 ti += 1;
                 i = end;
@@ -1440,6 +1545,21 @@ impl DocView {
         } else {
             c.fill_rect(0.0, 0.0, view_w, view_h, &solid(rgba(255, 255, 255, 255)));
         }
+        // Cell shading, under the text (also under the header rows drawn again).
+        for t in &self.tables {
+            for dy in std::iter::once(0.0).chain(t.repeats.iter().copied()) {
+                for b in t.boxes.iter().filter(|b| dy == 0.0 || t.props.row(b.row).is_some_and(|r| r.header)) {
+                    let Some(color) = t.props.cell(b.row, b.col as u16).and_then(|c| c.shading) else { continue };
+                    let (y0, y1) = ((b.top + dy) * z - scroll, (b.top + dy + b.h) * z - scroll);
+                    if y1 < 0.0 || y0 > view_h {
+                        continue;
+                    }
+                    let x0 = off.0 + t.bounds[b.col.min(t.bounds.len() - 1)] * z;
+                    let x1 = off.0 + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)] * z;
+                    c.fill_rect(x0, y0, x1 - x0, y1 - y0, &solid(rgba(color[0], color[1], color[2], color[3])));
+                }
+            }
+        }
         // Primeiro parágrafo visível.
         let first = row_start(doc, self.lys.partition_point(|ys| ys.first().is_some_and(|&t| t * z - scroll < 0.0)).saturating_sub(1));
         for pi in first..doc.paras.len() {
@@ -1496,19 +1616,56 @@ impl DocView {
                 self.draw_line(c, p, ln, px, ly, fb);
             }
         }
-        // Bordas das tabelas (fios finos em volta de cada célula).
+        // Header rows again at the top of each page the table goes on to.
         for t in &self.tables {
-            for (top, h, cells) in &t.rows {
-                let (y0, y1) = (top * z - scroll, (top + h) * z - scroll);
-                if y1 < 0.0 || y0 > view_h {
-                    continue;
+            for dy in &t.repeats {
+                for pi in t.first..t.header_end {
+                    let p = &doc.paras[pi];
+                    let l = self.lay(p);
+                    let px = off.0 + self.para_x[pi] * z;
+                    for (li, ln) in l.lines.iter().enumerate() {
+                        let ly = (self.lys[pi][li] + dy) * z - scroll;
+                        if ly > view_h || ly + ln.h * z < 0.0 {
+                            continue;
+                        }
+                        self.draw_line(c, p, ln, px, ly, fb);
+                    }
                 }
-                for (col, span) in cells {
-                    let x0 = off.0 + t.bounds[*col] * z;
-                    let x1 = off.0 + t.bounds[(col + span).min(t.bounds.len() - 1)] * z;
-                    let ink = if t.borders { rgba(60, 60, 66, 255) } else { rgba(200, 205, 215, 255) };
-                    // Sem bordas: um tracejado claro só na tela (não imprime).
-                    c.stroke(rrect(x0.round() + 0.5, y0.round() + 0.5, (x1 - x0).round(), (y1 - y0).round(), 0.0), &solid(ink), 1.0);
+            }
+        }
+        // Bordas das tabelas: each side of each cell as the cell or the table says; a table
+        // without borders shows a light guide on the screen only (it does not print).
+        for t in &self.tables {
+            for dy in std::iter::once(0.0).chain(t.repeats.iter().copied()) {
+                for b in t.boxes.iter().filter(|b| dy == 0.0 || t.props.row(b.row).is_some_and(|r| r.header)) {
+                    let (y0, y1) = ((b.top + dy) * z - scroll, (b.top + dy + b.h) * z - scroll);
+                    if y1 < 0.0 || y0 > view_h {
+                        continue;
+                    }
+                    let x0 = off.0 + t.bounds[b.col.min(t.bounds.len() - 1)] * z;
+                    let x1 = off.0 + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)] * z;
+                    let sides = [(x0, y0, x1, y0), (x1, y0, x1, y1), (x0, y1, x1, y1), (x0, y0, x0, y1)];
+                    for (side, (ax, ay, bx, by)) in sides.into_iter().enumerate() {
+                        let (w, color, dashed) = match t.props.border(b.row, b.col as u16, side) {
+                            Some(bd) => ((bd.width * z).max(1.0), rgba(bd.color[0], bd.color[1], bd.color[2], bd.color[3]), matches!(bd.style, BorderStyle::Dashed | BorderStyle::Dotted)),
+                            None if !t.props.borders && t.props.cell(b.row, b.col as u16).is_none_or(|c| c.borders[side].is_none()) => (1.0, rgba(200, 205, 215, 255), false),
+                            None => continue,
+                        };
+                        let (ax, ay, bx, by) = (ax.round(), ay.round(), bx.round(), by.round());
+                        let horizontal = ay == by;
+                        let len = if horizontal { bx - ax } else { by - ay };
+                        let step = if dashed { 3.0 * w.max(1.0) } else { len.max(1.0) };
+                        let mut d = 0.0;
+                        while d < len {
+                            let seg = if dashed { (step * 0.6).min(len - d) } else { len };
+                            if horizontal {
+                                c.fill_rect(ax + d, ay - w / 2.0, seg, w, &solid(color));
+                            } else {
+                                c.fill_rect(ax - w / 2.0, ay + d, w, seg, &solid(color));
+                            }
+                            d += step;
+                        }
+                    }
                 }
             }
         }
@@ -1629,3 +1786,129 @@ mod perf_probe {
         }
     }
 }
+
+#[cfg(test)]
+mod table_layout {
+    use super::*;
+    use crate::rich::{CellProps, RowProps};
+
+    /// A table of `rows` × `cols` with the text of each cell, laid out on A4 pages.
+    fn table(rows: usize, cols: usize, text: &dyn Fn(usize, usize) -> String) -> Doc {
+        let mut d = Doc::new();
+        crate::table::insert(&mut d, rows, cols);
+        for r in (0..rows).rev() {
+            for c in (0..cols).rev() {
+                let t = text(r, c);
+                if !t.is_empty() {
+                    d.set_cursor(Pos::new(r * cols + c, 0), false);
+                    d.insert_text(&t);
+                }
+            }
+        }
+        d
+    }
+
+    fn laid(d: &Doc) -> DocView {
+        let fb = FontBook::new();
+        let mut v = DocView::new();
+        v.page_mode = true;
+        v.exact_only = true;
+        v.ensure(d, &fb, d.page.width + 2.0 * GAP);
+        v
+    }
+
+    fn set_vmerge(d: &mut Doc, para: usize, m: VMerge) {
+        d.paras[para].style.cell.as_mut().unwrap().vmerge = m;
+        d.paras[para].ver += 1;
+    }
+
+    #[test]
+    fn vertical_merge_spans_rows_and_grows_the_last() {
+        let long = "uma linha bem comprida que quebra em várias linhas dentro da célula estreita ".repeat(4);
+        let mut d = table(3, 2, &|r, c| if (r, c) == (0, 0) { long.clone() } else { format!("{r}{c}") });
+        set_vmerge(&mut d, 0, VMerge::Start);
+        set_vmerge(&mut d, 2, VMerge::Continue);
+        let v = laid(&d);
+        let t = &v.tables[0];
+        let (h0, h1, h2) = (t.rows[0].1, t.rows[1].1, t.rows[2].1);
+        let merged = t.boxes.iter().find(|b| b.row == 0 && b.col == 0).unwrap();
+        assert!((merged.h - (h0 + h1)).abs() < 0.01, "the merged cell covers rows 0 and 1");
+        assert!(!t.boxes.iter().any(|b| b.row == 1 && b.col == 0), "the cell going on from above is not drawn");
+        // Its text needs more than one plain row: the second row grew to hold it.
+        assert!(h1 > h2 + 1.0, "row 1 ({h1}) grew past a plain row ({h2})");
+        let needed: f32 = v.cache[&d.paras[0].id].h + 2.0 * CELL_PAD;
+        assert!(merged.h + 0.01 >= needed);
+    }
+
+    #[test]
+    fn horizontal_merge_and_cell_look() {
+        let mut d = table(2, 3, &|r, c| format!("{r}{c}"));
+        // Merge the first row's three cells.
+        d.anchor = Pos::new(0, 0);
+        d.cursor = Pos::new(2, 1);
+        crate::table::merge(&mut d);
+        let id = d.paras[0].style.cell.unwrap().table;
+        let p = d.tables.get_mut(&id).unwrap();
+        p.cells.insert((1, 1), CellProps { shading: Some([255, 230, 150, 255]), valign: VAlign::Bottom, ..CellProps::default() });
+        p.rows = vec![RowProps::default(), RowProps { height: Some(60.0), exact: true, ..RowProps::default() }];
+        let v = laid(&d);
+        let t = &v.tables[0];
+        let wide = t.boxes.iter().find(|b| b.row == 0).unwrap();
+        assert_eq!((wide.col, wide.span), (0, 3));
+        assert!((t.rows[1].1 - 60.0).abs() < 0.01, "exact row height");
+        // Bottom-aligned text sits low in its 60 pt row.
+        let q = (0..d.paras.len()).find(|&k| d.paras[k].style.cell.is_some_and(|c| c.row == 1 && c.col == 1)).unwrap();
+        let top_of_text = v.lys[q][0];
+        assert!(top_of_text > t.rows[1].0 + 30.0, "bottom aligned: {top_of_text} in a row from {}", t.rows[1].0);
+    }
+
+    #[test]
+    fn header_row_repeats_on_each_page() {
+        let mut d = table(80, 2, &|r, c| if r == 0 { ["Número", "Descrição"][c].to_string() } else { format!("linha {r}") });
+        let id = d.paras[0].style.cell.unwrap().table;
+        d.tables.get_mut(&id).unwrap().rows = vec![RowProps { header: true, ..RowProps::default() }];
+        let v = laid(&d);
+        let t = &v.tables[0];
+        assert!(v.pages >= 2);
+        assert_eq!(t.repeats.len(), v.pages - 1, "once on every page after the first");
+        // The first row on page 2 starts right below the repeated header.
+        let header_h = t.rows[0].1;
+        let page2_top = v.page_top(1) + d.page.margin_top;
+        let first_on_2 = t.rows.iter().find(|r| r.0 >= page2_top - 0.5).unwrap();
+        assert!((first_on_2.0 - (page2_top + header_h)).abs() < 0.01);
+        assert!((t.rows[0].0 + t.repeats[0] - page2_top).abs() < 0.01, "the header drawn at the top of page 2");
+    }
+
+    /// Writes a PDF of a table with both merges, shading and a header row to
+    /// `$GLOVE_TABLE_PDF`, to look at.
+    #[test]
+    #[ignore]
+    fn table_pdf_to_look_at() {
+        let Some(out) = std::env::var_os("GLOVE_TABLE_PDF") else { return };
+        let mut d = table(6, 3, &|r, c| match (r, c) {
+            (0, _) => ["Produto", "Detalhe", "Preço"][c].to_string(),
+            (1, 0) => "Mesclada na vertical por três linhas".into(),
+            (_, 2) => format!("{},00", r * 7),
+            _ => format!("linha {r} coluna {c}"),
+        });
+        set_vmerge(&mut d, 3, VMerge::Start);
+        set_vmerge(&mut d, 6, VMerge::Continue);
+        set_vmerge(&mut d, 9, VMerge::Continue);
+        d.anchor = Pos::new(15, 0);
+        d.cursor = Pos::new(16, 1);
+        crate::table::merge(&mut d);
+        let id = d.paras[0].style.cell.unwrap().table;
+        let t = d.tables.get_mut(&id).unwrap();
+        t.rows = vec![RowProps { header: true, ..RowProps::default() }];
+        for c in 0..3u16 {
+            t.cells.insert((0, c), CellProps { shading: Some([42, 96, 153, 255]), ..CellProps::default() });
+            for r in [2u16, 4] {
+                t.cells.insert((r, c), CellProps { shading: Some([222, 230, 239, 255]), ..CellProps::default() });
+            }
+        }
+        t.cells.insert((1, 0), CellProps { shading: Some([255, 240, 200, 255]), valign: VAlign::Middle, ..CellProps::default() });
+        let fb = FontBook::new();
+        std::fs::write(out, crate::view::export_pdf(&d, &fb, "Tabela")).unwrap();
+    }
+}
+

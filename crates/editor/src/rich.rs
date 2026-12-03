@@ -259,6 +259,85 @@ pub struct Cell {
     pub col: u16,
     /// Quantas colunas a célula ocupa (células juntadas).
     pub span: u16,
+    /// Vertical merge: this cell starts one that goes down, or goes on from the one above (its
+    /// paragraphs are an empty placeholder).
+    pub vmerge: VMerge,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VMerge {
+    #[default]
+    None,
+    Start,
+    Continue,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VAlign {
+    #[default]
+    Top,
+    Middle,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BorderStyle {
+    #[default]
+    Single,
+    Double,
+    Dashed,
+    Dotted,
+    /// Explicitly none (over the table's borders).
+    None,
+}
+
+/// One side's border: width (points), colour and style.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Border {
+    pub width: f32,
+    pub color: [u8; 4],
+    pub style: BorderStyle,
+}
+
+impl Border {
+    pub const NONE: Border = Border { width: 0.0, color: [0, 0, 0, 0], style: BorderStyle::None };
+
+    pub fn thin() -> Border {
+        Border { width: 0.5, color: [0, 0, 0, 255], style: BorderStyle::Single }
+    }
+
+    pub fn visible(&self) -> bool {
+        self.style != BorderStyle::None && self.width > 0.0 && self.color[3] > 0
+    }
+}
+
+/// A cell's own look; what is not set comes from the table.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CellProps {
+    pub shading: Option<[u8; 4]>,
+    /// Top, right, bottom, left; `None` = the table's.
+    pub borders: [Option<Border>; 4],
+    pub valign: VAlign,
+    /// Inner margins: top, right, bottom, left; `None` = the table's.
+    pub margins: Option<[f32; 4]>,
+    pub residue: Option<Rc<Residue>>,
+}
+
+impl CellProps {
+    pub fn is_default(&self) -> bool {
+        *self == CellProps::default()
+    }
+}
+
+/// A row's height (at least, or exactly), and whether it repeats as a header on every page
+/// and must not break across pages.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RowProps {
+    pub height: Option<f32>,
+    pub exact: bool,
+    pub header: bool,
+    pub cant_split: bool,
+    pub residue: Option<Rc<Residue>>,
 }
 
 /// Larguras das colunas (frações que somam 1) e se as células têm bordas.
@@ -266,6 +345,16 @@ pub struct Cell {
 pub struct TableProps {
     pub widths: Vec<f32>,
     pub borders: bool,
+    /// Each cell's own look, by (row, column of the grid where it starts).
+    pub cells: std::collections::HashMap<(u16, u16), CellProps>,
+    /// Each row's properties, by row.
+    pub rows: Vec<RowProps>,
+    /// Where the table sits between the margins, and its indent from the left one.
+    pub align: Align,
+    pub indent: f32,
+    /// The named table style, if any.
+    pub style: Option<String>,
+    pub residue: Option<Rc<Residue>>,
 }
 
 impl TableProps {
@@ -279,11 +368,28 @@ impl TableProps {
         }
         w
     }
+
+    pub fn cell(&self, row: u16, col: u16) -> Option<&CellProps> {
+        self.cells.get(&(row, col))
+    }
+
+    pub fn row(&self, row: u16) -> Option<&RowProps> {
+        self.rows.get(row as usize)
+    }
+
+    /// The border a cell draws on a side (0 top, 1 right, 2 bottom, 3 left): its own, else the
+    /// table's thin line when the table has borders.
+    pub fn border(&self, row: u16, col: u16, side: usize) -> Option<Border> {
+        match self.cell(row, col).and_then(|c| c.borders[side]) {
+            Some(b) => Some(b).filter(Border::visible),
+            None => self.borders.then(Border::thin),
+        }
+    }
 }
 
 impl Default for TableProps {
     fn default() -> Self {
-        Self { widths: Vec::new(), borders: true }
+        Self { widths: Vec::new(), borders: true, cells: Default::default(), rows: Vec::new(), align: Align::Left, indent: 0.0, style: None, residue: None }
     }
 }
 

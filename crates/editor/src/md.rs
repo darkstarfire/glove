@@ -225,7 +225,7 @@ impl Builder {
             }
         }
         if let Some((t, row, col)) = self.table {
-            ps.cell = Some(Cell { table: t, row, col, span: 1 });
+            ps.cell = Some(Cell { table: t, row, col, span: 1, vmerge: crate::rich::VMerge::None });
             ps.space_after = 2.0;
             ps.left_indent = 0.0;
         }

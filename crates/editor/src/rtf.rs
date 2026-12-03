@@ -605,7 +605,7 @@ impl Reader {
                 self.row = 0;
                 self.col = 0;
             }
-            ps.cell = Some(Cell { table: self.cur_table.unwrap(), row: self.row, col: self.col, span: 1 });
+            ps.cell = Some(Cell { table: self.cur_table.unwrap(), row: self.row, col: self.col, span: 1, vmerge: crate::rich::VMerge::None });
         } else {
             ps.cell = None;
             self.cur_table = None;
@@ -868,7 +868,7 @@ pub fn read(src: &[u8]) -> Result<Read, String> {
                 c.span = (b.saturating_sub(a)).max(1) as u16;
             }
         }
-        tables.insert(t, TableProps { widths, borders: r.table_borders.contains(&t) });
+        tables.insert(t, TableProps { widths, borders: r.table_borders.contains(&t), ..TableProps::default() });
     }
     let hf = |a: &[String; 4]| {
         let mut h = HeaderFooter { left: a[0].clone(), center: a[1].clone(), right: a[2].clone(), ..HeaderFooter::default() };

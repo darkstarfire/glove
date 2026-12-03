@@ -283,6 +283,36 @@ impl DocView {
             let px = self.page_x;
             let y = |yd: f32| ph - (yd - top);
             let on_page = |yd: f32| yd >= top - 0.5 && yd < top + ph;
+            // Cell shading, under the text.
+            for t in &self.tables {
+                for dy in std::iter::once(0.0).chain(t.repeats.iter().copied()) {
+                    for b in t.boxes.iter().filter(|b| dy == 0.0 || t.props.row(b.row).is_some_and(|r| r.header)) {
+                        let Some(color) = t.props.cell(b.row, b.col as u16).and_then(|c| c.shading) else { continue };
+                        if !on_page(b.top + dy) {
+                            continue;
+                        }
+                        let x0 = self.col_x + t.bounds[b.col.min(t.bounds.len() - 1)] - px;
+                        let x1 = self.col_x + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)] - px;
+                        Writer::rect(&mut out, x0, y(b.top + dy + b.h), x1 - x0, b.h, color);
+                    }
+                }
+            }
+            // Header rows drawn again where the table goes on to a new page.
+            for t in &self.tables {
+                for dy in &t.repeats {
+                    for pi in t.first..t.header_end {
+                        let p = &doc.paras[pi];
+                        let l = self.lay(p);
+                        let x0 = self.col_x + self.para_x[pi] - px;
+                        for (li, ln) in l.lines.iter().enumerate() {
+                            let ly = self.lys[pi][li] + dy;
+                            if on_page(ly) {
+                                self.pdf_line(&mut w, &mut out, p, ln, x0, ly, &y);
+                            }
+                        }
+                    }
+                }
+            }
             // Texto (parágrafos e células).
             for (pi, p) in doc.paras.iter().enumerate() {
                 let l = self.lay(p);
@@ -310,16 +340,26 @@ impl DocView {
                     self.pdf_line(&mut w, &mut out, p, ln, x0, ly, &y);
                 }
             }
-            // Bordas das tabelas.
-            for t in self.tables.iter().filter(|t| t.borders) {
-                for (rt, rh, cells) in &t.rows {
-                    if !on_page(*rt) {
-                        continue;
-                    }
-                    for (col, span) in cells {
-                        let x0 = self.col_x + t.bounds[*col] - px;
-                        let x1 = self.col_x + t.bounds[(col + span).min(t.bounds.len() - 1)] - px;
-                        let _ = writeln!(out, "0.24 0.24 0.26 RG 0.5 w {} {} {} {} re S", num(x0), num(y(rt + rh)), num(x1 - x0), num(*rh));
+            // Bordas das tabelas: each side as the cell or the table says.
+            for t in &self.tables {
+                for dy in std::iter::once(0.0).chain(t.repeats.iter().copied()) {
+                    for b in t.boxes.iter().filter(|b| dy == 0.0 || t.props.row(b.row).is_some_and(|r| r.header)) {
+                        if !on_page(b.top + dy) {
+                            continue;
+                        }
+                        let x0 = self.col_x + t.bounds[b.col.min(t.bounds.len() - 1)] - px;
+                        let x1 = self.col_x + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)] - px;
+                        let (y0, y1) = (y(b.top + dy), y(b.top + dy + b.h));
+                        let sides = [(x0, y0, x1, y0), (x1, y0, x1, y1), (x0, y1, x1, y1), (x0, y0, x0, y1)];
+                        for (side, (ax, ay, bx, by)) in sides.into_iter().enumerate() {
+                            let Some(bd) = t.props.border(b.row, b.col as u16, side) else { continue };
+                            let dash = match bd.style {
+                                crate::rich::BorderStyle::Dashed => format!("[{} {}] 0 d ", num(bd.width * 3.0), num(bd.width * 2.0)),
+                                crate::rich::BorderStyle::Dotted => format!("[{} {}] 0 d ", num(bd.width), num(bd.width * 1.5)),
+                                _ => String::new(),
+                            };
+                            let _ = writeln!(out, "{} RG {}{} w {} {} m {} {} l S []0 d", rgb(bd.color), dash, num(bd.width.max(0.25)), num(ax), num(ay), num(bx), num(by));
+                        }
                     }
                 }
             }

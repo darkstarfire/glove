@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use crate::rich::{Cell, CharStyle, Doc, Para, ParaStyle, Pos, Role, TableProps};
+use crate::rich::{Cell, CellProps, CharStyle, Doc, Para, ParaStyle, Pos, Role, TableProps, VMerge};
 
 /// O bloco da tabela do parágrafo `p`: (número da tabela, primeiro, fim exclusivo).
 pub fn block(doc: &Doc, p: usize) -> Option<(u32, usize, usize)> {
@@ -28,12 +28,62 @@ pub fn block(doc: &Doc, p: usize) -> Option<(u32, usize, usize)> {
 struct GridCell {
     span: u16,
     paras: Vec<Para>,
+    /// Its own look (shading, borders, alignment, margins).
+    props: CellProps,
+    vmerge: VMerge,
+}
+
+impl GridCell {
+    fn new(span: u16, paras: Vec<Para>) -> GridCell {
+        GridCell { span, paras, props: CellProps::default(), vmerge: VMerge::None }
+    }
+}
+
+/// Grid columns where each cell of a row starts.
+fn starts(row: &[GridCell]) -> Vec<u16> {
+    let mut at = 0u16;
+    row.iter()
+        .map(|c| {
+            let s = at;
+            at += c.span;
+            s
+        })
+        .collect()
+}
+
+/// Vertical merges that no longer hold together (after rows come and go) are undone: a cell
+/// that goes on from above needs a merge above it, and a merge needs a cell going on below.
+fn fix_vmerge(rows: &mut [Vec<GridCell>]) {
+    for r in 0..rows.len() {
+        let st = starts(&rows[r]);
+        for ci in 0..rows[r].len() {
+            let col = st[ci];
+            let above = r.checked_sub(1).and_then(|k| {
+                let sa = starts(&rows[k]);
+                sa.iter().position(|&c| c == col).map(|i| rows[k][i].vmerge)
+            });
+            if rows[r][ci].vmerge == VMerge::Continue && !matches!(above, Some(VMerge::Start | VMerge::Continue)) {
+                rows[r][ci].vmerge = VMerge::None;
+            }
+        }
+    }
+    for r in (0..rows.len()).rev() {
+        let st = starts(&rows[r]);
+        for ci in 0..rows[r].len() {
+            let col = st[ci];
+            let below = rows.get(r + 1).and_then(|row| starts(row).iter().position(|&c| c == col).map(|i| row[i].vmerge));
+            if rows[r][ci].vmerge == VMerge::Start && below != Some(VMerge::Continue) {
+                rows[r][ci].vmerge = VMerge::None;
+            }
+        }
+    }
 }
 
 /// A tabela em linhas de células (na ordem do documento).
 fn grid(doc: &Doc, a: usize, b: usize) -> Vec<Vec<GridCell>> {
     let mut rows: Vec<Vec<GridCell>> = Vec::new();
     let mut last: Option<(u16, u16)> = None;
+    let props = doc.paras.get(a).and_then(|p| p.style.cell).and_then(|c| doc.tables.get(&c.table));
     for p in &doc.paras[a..b] {
         let c = p.style.cell.expect("parágrafo de tabela");
         if last.map(|l| l.0) != Some(c.row) {
@@ -41,7 +91,8 @@ fn grid(doc: &Doc, a: usize, b: usize) -> Vec<Vec<GridCell>> {
         }
         let row = rows.last_mut().unwrap();
         if last != Some((c.row, c.col)) {
-            row.push(GridCell { span: c.span.max(1), paras: Vec::new() });
+            let own = props.and_then(|t| t.cell(c.row, c.col)).cloned().unwrap_or_default();
+            row.push(GridCell { span: c.span.max(1), paras: Vec::new(), props: own, vmerge: c.vmerge });
         }
         row.last_mut().unwrap().paras.push(p.clone());
         last = Some((c.row, c.col));
@@ -56,23 +107,31 @@ fn empty_like(like: &Para) -> Para {
 }
 
 /// Grava a grade de volta no lugar do bloco [a, b) (um passo só do Desfazer).
-fn put(doc: &mut Doc, id: u32, a: usize, b: usize, rows: Vec<Vec<GridCell>>, cursor: (usize, usize)) {
+fn put(doc: &mut Doc, id: u32, a: usize, b: usize, mut rows: Vec<Vec<GridCell>>, cursor: (usize, usize)) {
+    fix_vmerge(&mut rows);
     let mut out: Vec<Para> = Vec::new();
     let mut target = a;
+    let mut cells = std::collections::HashMap::new();
     for (r, row) in rows.iter().enumerate() {
         let mut col = 0u16;
         for (ci, cell) in row.iter().enumerate() {
             if (r, ci) == cursor {
                 target = a + out.len();
             }
+            if !cell.props.is_default() {
+                cells.insert((r as u16, col), cell.props.clone());
+            }
             for p in &cell.paras {
                 let mut p = p.clone();
-                p.style.cell = Some(Cell { table: id, row: r as u16, col, span: cell.span });
+                p.style.cell = Some(Cell { table: id, row: r as u16, col, span: cell.span, vmerge: cell.vmerge });
                 out.push(p);
             }
             col += cell.span;
         }
     }
+    let t = doc.tables.entry(id).or_default();
+    t.cells = cells;
+    t.rows.truncate(rows.len());
     if out.is_empty() {
         // Tabela apagada inteira: fica um parágrafo comum no lugar.
         let body = doc.body.clone();
@@ -124,7 +183,7 @@ pub fn insert(doc: &mut Doc, rows: usize, cols: usize) {
     let mut frag: Vec<Para> = Vec::new();
     for r in 0..rows {
         for c in 0..cols {
-            let ps = ParaStyle { cell: Some(Cell { table: id, row: r as u16, col: c as u16, span: 1 }), ..cell_ps.clone() };
+            let ps = ParaStyle { cell: Some(Cell { table: id, row: r as u16, col: c as u16, span: 1, vmerge: crate::rich::VMerge::None }), ..cell_ps.clone() };
             frag.push(Para::new("", cs.clone(), ps));
         }
     }
@@ -188,9 +247,23 @@ pub fn in_table(doc: &Doc) -> bool {
 pub fn add_row(doc: &mut Doc, below: bool) {
     let Some((id, a, b, r, c)) = here(doc) else { return };
     let mut rows = grid(doc, a, b);
-    let new: Vec<GridCell> = rows[r].iter().map(|cell| GridCell { span: cell.span, paras: vec![empty_like(&cell.paras[0])] }).collect();
     let at = if below { r + 1 } else { r };
+    // The new row looks like the one it came from; inside a vertical merge it goes on with it.
+    let next_cont = |ci: usize| rows.get(at).and_then(|row| row.get(ci)).is_some_and(|c| c.vmerge == VMerge::Continue);
+    let new: Vec<GridCell> = rows[r]
+        .iter()
+        .enumerate()
+        .map(|(ci, cell)| {
+            let vmerge = if next_cont(ci) && cell.vmerge != VMerge::None { VMerge::Continue } else { VMerge::None };
+            GridCell { span: cell.span, paras: vec![empty_like(&cell.paras[0])], props: cell.props.clone(), vmerge }
+        })
+        .collect();
     rows.insert(at, new);
+    let t = doc.tables.entry(id).or_default();
+    if t.rows.len() > r {
+        let like = crate::rich::RowProps { header: false, ..t.rows[r].clone() };
+        t.rows.insert(at.min(t.rows.len()), like);
+    }
     put(doc, id, a, b, rows, (at, c));
 }
 
@@ -211,7 +284,7 @@ pub fn add_col(doc: &mut Doc, right: bool) {
             acc += cell.span;
         }
         let like = row.get(idx.min(row.len() - 1)).map(|x| x.paras[0].clone()).unwrap();
-        row.insert(idx, GridCell { span: 1, paras: vec![empty_like(&like)] });
+        row.insert(idx, GridCell::new(1, vec![empty_like(&like)]));
     }
     let props = doc.tables.entry(id).or_default();
     let cols = rows.iter().map(|row| row.iter().map(|x| x.span as usize).sum::<usize>()).max().unwrap_or(1);
@@ -227,6 +300,11 @@ pub fn del_row(doc: &mut Doc) {
     let Some((id, a, b, r, _)) = here(doc) else { return };
     let mut rows = grid(doc, a, b);
     rows.remove(r);
+    if let Some(t) = doc.tables.get_mut(&id) {
+        if r < t.rows.len() {
+            t.rows.remove(r);
+        }
+    }
     let nr = r.min(rows.len().saturating_sub(1));
     put(doc, id, a, b, rows, (nr, 0));
 }
@@ -297,7 +375,7 @@ pub fn split(doc: &mut Doc) {
     rows[r][c].span = 1;
     let like = rows[r][c].paras[0].clone();
     for k in 0..span - 1 {
-        rows[r].insert(c + 1 + k as usize, GridCell { span: 1, paras: vec![empty_like(&like)] });
+        rows[r].insert(c + 1 + k as usize, GridCell::new(1, vec![empty_like(&like)]));
     }
     put(doc, id, a, b, rows, (r, c));
 }
