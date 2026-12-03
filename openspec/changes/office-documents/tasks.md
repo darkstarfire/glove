@@ -69,7 +69,7 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   - os testes atuais do Editor e do RTF continuam passando;
   - resolver uma cadeia de três estilos dá os valores esperados;
   - um documento RTF salvo e reaberto não muda.
-- [ ] 2.4 `ListDef` (nove níveis: formato, texto do número, recuo, início, reinício) e o
+- [x] 2.4 `ListDef` (nove níveis: formato, texto do número, recuo, início, reinício) e o
   desenho dos números no `layout.rs`. Verificar com testes dos formatos 1., a), i., I.,
   "1.1.1" e marcadores com fonte própria; reinício no meio; continuação depois de um parágrafo
   comum.

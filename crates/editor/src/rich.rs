@@ -241,6 +241,11 @@ pub struct List {
     pub numbered: bool,
     /// Nível (0 = o mais de fora).
     pub level: u8,
+    /// The list definition (`Doc.lists`) for lists read from a file; `None` = the Editor's own
+    /// (a number or a bullet per level).
+    pub def: Option<u32>,
+    /// Numbering starts over at this value here.
+    pub start: Option<u32>,
 }
 
 /// Recuo de cada nível de lista (pontos; o marcador fica antes dele).
@@ -755,6 +760,8 @@ pub struct Doc {
     coalesce: bool,
     /// Muda a cada alteração (para refazer o que depende do documento inteiro).
     pub version: u64,
+    /// List definitions of the lists read from a file (`List.def`).
+    pub lists: Vec<crate::lists::ListDef>,
     /// Named styles with inheritance (the roles' standard ones in a new document).
     #[allow(dead_code)] // read by the readers and writers (tasks 3–6)
     pub styles: crate::styles::StyleSheet,
@@ -775,7 +782,7 @@ impl Doc {
     }
 
     pub fn with_style(style: Rc<CharStyle>, pstyle: ParaStyle) -> Self {
-        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next(), styles: crate::styles::StyleSheet::standard(), origin: None }
+        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next(), lists: Vec::new(), styles: crate::styles::StyleSheet::standard(), origin: None }
     }
 
     /// Documento de texto simples, todo num estilo.
@@ -1322,7 +1329,7 @@ impl Doc {
         self.set_para_style(&|ps| match list {
             Some(numbered) => {
                 let level = ps.list.map_or(0, |l| l.level);
-                ps.list = Some(List { numbered, level });
+                ps.list = Some(List { numbered, level, def: None, start: None });
                 ps.left_indent = LIST_INDENT * (level as f32 + 1.0);
                 ps.first_indent = 0.0;
             }

@@ -151,7 +151,10 @@ pub fn layout_para(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums) -> Para
     let mut cur: Vec<Tok> = Vec::new();
     // Largura usada na linha atual (a partir do começo dela).
     let mut x = 0.0f32;
-    let line_start = |n: usize| left + if n == 0 { ps.first_indent } else { 0.0 };
+    // A list item's hanging indent holds its label (drawn apart): the text of the first line
+    // starts at the left indent, where the tab after the label goes.
+    let first = if ps.list.is_some() && ps.first_indent < 0.0 { 0.0 } else { ps.first_indent };
+    let line_start = |n: usize| left + if n == 0 { first } else { 0.0 };
     let avail = |n: usize| right - line_start(n);
     let has_word = |cur: &Vec<Tok>| cur.iter().any(|t| t.kind != Kind::Space);
     for mut t in toks {
@@ -457,5 +460,17 @@ mod tests {
         let ln = l.lines.iter().find(|ln| ln.segs.iter().any(|s| s.style.image.is_some())).unwrap();
         assert!(ln.base >= 100.0 - 0.01);
         assert!(ln.h >= 100.0);
+    }
+
+    #[test]
+    fn hanging_list_item_text_starts_at_the_indent() {
+        let fb = FontBook::new();
+        let st = Rc::new(CharStyle::default());
+        let list = Some(crate::rich::List { numbered: true, level: 0, def: Some(1), start: None });
+        let item = Para::new("item", st.clone(), ParaStyle { left_indent: 36.0, first_indent: -18.0, list, ..ParaStyle::default() });
+        let plain = Para::new("texto", st, ParaStyle { left_indent: 36.0, first_indent: -18.0, ..ParaStyle::default() });
+        let x0 = |p: &Para| layout_para(p, 300.0, &fb, &NoteNums::new()).lines[0].segs[0].x;
+        assert!((x0(&item) - 36.0).abs() < 0.01, "list text at the indent: {}", x0(&item));
+        assert!((x0(&plain) - 18.0).abs() < 0.01, "plain paragraph keeps its hanging first line");
     }
 }

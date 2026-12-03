@@ -221,7 +221,7 @@ impl Builder {
             ps.left_indent += LIST_INDENT * (level as f32 + 1.0);
             ps.space_after = 3.0;
             if self.item_marker {
-                ps.list = Some(List { numbered: *self.lists.last().unwrap_or(&false), level });
+                ps.list = Some(List { numbered: *self.lists.last().unwrap_or(&false), level, def: None, start: None });
             }
         }
         if let Some((t, row, col)) = self.table {
@@ -1813,8 +1813,8 @@ mod tests {
         assert_eq!(bold, "forte");
         let mono: String = p.spans().filter(|s| s.2.family == MONO).map(|s| p.text[s.0..s.1].to_string()).collect();
         assert_eq!(mono, "x");
-        assert_eq!(d.paras[2].style.list, Some(List { numbered: false, level: 0 }));
-        assert_eq!(d.paras[4].style.list, Some(List { numbered: true, level: 1 }));
+        assert_eq!(d.paras[2].style.list, Some(List { numbered: false, level: 0, def: None, start: None }));
+        assert_eq!(d.paras[4].style.list, Some(List { numbered: true, level: 1, def: None, start: None }));
         assert!(d.paras[5].style.left_indent > 0.0 && d.paras[5].runs[0].style.color == GRAY);
     }
 

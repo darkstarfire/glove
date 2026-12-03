@@ -712,7 +712,7 @@ pub fn read(src: &[u8]) -> Result<Read, String> {
                     let t = t.trim();
                     r.list_numbered = Some(t.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()));
                     if !r.glove_list {
-                        r.list = Some(List { numbered: r.list_numbered.unwrap_or(false), level: r.ilvl });
+                        r.list = Some(List { numbered: r.list_numbered.unwrap_or(false), level: r.ilvl, def: None, start: None });
                     }
                 }
                 // Fim de uma imagem: entra no texto (se for PNG ou JPEG).
@@ -913,7 +913,7 @@ fn control(r: &mut Reader, st: &mut State, word: &str, param: Option<i32>, first
             "glovelist" => {
                 st.dest = Dest::GloveList;
                 r.glove_list = true;
-                r.list = Some(List { numbered: false, level: 0 });
+                r.list = Some(List { numbered: false, level: 0, def: None, start: None });
                 return;
             }
             "gloveheader" | "glovefooter" => {
@@ -1114,7 +1114,7 @@ fn control(r: &mut Reader, st: &mut State, word: &str, param: Option<i32>, first
         }
         "ls" => {
             if !r.glove_list {
-                r.list = Some(List { numbered: r.list_numbered.unwrap_or(false), level: r.ilvl });
+                r.list = Some(List { numbered: r.list_numbered.unwrap_or(false), level: r.ilvl, def: None, start: None });
             }
         }
         "plain" => {
@@ -1384,8 +1384,8 @@ mod tests {
         assert_eq!(back.plain_text(), d.plain_text());
         assert_eq!(back.paras[0].style.role, Role::Chapter);
         assert!(back.paras[0].style_after(0).bold);
-        assert_eq!(back.paras[1].style.list, Some(List { numbered: true, level: 0 }));
-        assert_eq!(back.paras[3].style.list, Some(List { numbered: true, level: 1 }));
+        assert_eq!(back.paras[1].style.list, Some(List { numbered: true, level: 0, def: None, start: None }));
+        assert_eq!(back.paras[3].style.list, Some(List { numbered: true, level: 1, def: None, start: None }));
         assert_eq!(back.paras[4].style.list, None);
     }
 
@@ -1419,8 +1419,8 @@ mod tests {
         let d = read_doc(src).unwrap();
         assert_eq!(d.plain_text(), "Intro\num\ndois\ntexto");
         assert_eq!(d.paras[0].style.role, Role::Chapter);
-        assert_eq!(d.paras[1].style.list, Some(List { numbered: false, level: 0 }));
-        assert_eq!(d.paras[2].style.list, Some(List { numbered: true, level: 1 }));
+        assert_eq!(d.paras[1].style.list, Some(List { numbered: false, level: 0, def: None, start: None }));
+        assert_eq!(d.paras[2].style.list, Some(List { numbered: true, level: 1, def: None, start: None }));
         assert_eq!(d.paras[1].style.first_indent, 0.0);
         assert_eq!(d.paras[3].style.list, None);
     }

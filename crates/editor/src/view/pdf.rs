@@ -11,7 +11,7 @@ use ab_glyph::{Font, FontVec, GlyphId};
 use super::{DocView, CELL_PAD, NOTE_SEP};
 use crate::fontbook::FontBook;
 use crate::layout::{note_label, Line};
-use crate::rich::{CharStyle, Doc, Para, Role, LIST_INDENT};
+use crate::rich::{CharStyle, Doc, Para, Role};
 
 /// Uma face usada no PDF: o arquivo, a fonte lida e os glifos usados (para as
 /// larguras e para copiar o texto).
@@ -303,8 +303,8 @@ impl DocView {
                     }
                     if li == 0 {
                         if let Some(Some(label)) = self.labels.get(pi) {
-                            let st = &p.runs[0].style;
-                            w.text(&mut out, st, x0 + p.style.left_indent - LIST_INDENT + 4.0, y(ly + ln.base), label);
+                            let st = crate::lists::style_for(&p.runs[0].style, label);
+                            w.text(&mut out, &st, x0 + crate::lists::label_x(p.style.left_indent, p.style.first_indent), y(ly + ln.base), &label.text);
                         }
                     }
                     self.pdf_line(&mut w, &mut out, p, ln, x0, ly, &y);

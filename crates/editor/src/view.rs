@@ -105,7 +105,7 @@ pub struct DocView {
     /// Clique duplo no sumário: o editor abre as opções dele.
     pub edit_toc: bool,
     /// Marcador ou número de cada item de lista.
-    labels: Vec<Option<String>>,
+    labels: Vec<Option<crate::lists::Label>>,
     /// Folha em que cada parágrafo começa (modo página).
     para_page: Vec<usize>,
     /// Posição x e largura de cada parágrafo (células de tabela são mais estreitas).
@@ -291,29 +291,8 @@ impl DocView {
             }
         }
         self.note_lays.retain(|id, _| order.contains(id));
-        // Marcadores e números das listas (a numeração recomeça quando a lista para).
-        self.labels.clear();
-        let mut counters = [0usize; 9];
-        for p in &doc.paras {
-            match p.style.list {
-                Some(l) => {
-                    let lv = (l.level as usize).min(8);
-                    for c in counters.iter_mut().skip(lv + 1) {
-                        *c = 0;
-                    }
-                    if l.numbered {
-                        counters[lv] += 1;
-                        self.labels.push(Some(format!("{}.", counters[lv])));
-                    } else {
-                        self.labels.push(Some(["•", "◦", "▪"][lv % 3].to_string()));
-                    }
-                }
-                None => {
-                    counters = [0; 9];
-                    self.labels.push(None);
-                }
-            }
-        }
+        // Marcadores e números das listas.
+        self.labels = crate::lists::labels(doc);
         self.place(doc, area_w, &order);
         // A big paste: the paragraphs near the screen and the cursor are laid out now,
         // the rest a slice per frame (the estimates are placed meanwhile).
@@ -1490,11 +1469,11 @@ impl DocView {
             // Marcador da lista, no recuo antes do texto (na primeira linha).
             if let Some(Some(label)) = self.labels.get(pi) {
                 let ln = &l.lines[0];
-                let st = &p.runs[0].style;
-                let x = px + (p.style.left_indent - crate::rich::LIST_INDENT + 4.0) * z;
+                let st = crate::lists::style_for(&p.runs[0].style, label);
+                let x = px + crate::lists::label_x(p.style.left_indent, p.style.first_indent) * z;
                 let base = ys[0] * z - scroll + ln.base * z;
                 let color = rgba(st.color[0], st.color[1], st.color[2], st.color[3]);
-                fb.face(st).draw(c, label, x, base, FontBook::eff_size(st) * z, false, color);
+                fb.face(&st).draw(c, &label.text, x, base, FontBook::eff_size(&st) * z, false, color);
             }
             for (li, ln) in l.lines.iter().enumerate() {
                 let ly = ys[li] * z - scroll;
