@@ -1423,6 +1423,7 @@ dependencies = [
  "glove-ui",
  "miniz_oxide 0.8.9",
  "pulldown-cmark",
+ "quick-xml",
  "serde",
  "serde_json",
  "toml",

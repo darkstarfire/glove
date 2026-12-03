@@ -1,5 +1,6 @@
 //! LibreOffice as a converter: always headless, with its own profile in the cache, so it never
-//! touches (or waits on) the user's running LibreOffice.
+//! touches (or waits on) the user's running LibreOffice, and in English, so results never depend
+//! on the desktop's language.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,6 +16,10 @@ pub fn convert(files: &[PathBuf], filter: &str, ext: &str, outdir: &Path) -> Res
         .args(["-n", "19", "soffice"])
         .arg(format!("-env:UserInstallation=file://{}", profile.display()))
         .args(["--headless", "--norestore", "--convert-to", filter, "--outdir"])
+        // English user interface: LibreOffice writes built-in style names in the UI language
+        // (Table Contents becomes "Conteúdo da tabela" in DOCX under Portuguese).
+        .env("LC_ALL", "C.UTF-8")
+        .env("LANGUAGE", "en")
         .arg(outdir)
         .args(files)
         .output()

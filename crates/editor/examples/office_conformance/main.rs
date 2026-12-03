@@ -13,6 +13,8 @@
 //!                       checking each file's SHA-256; files already there are not fetched again
 //!   fixtures            remake tests/docs/*.odt and *.docx from tests/docs/src/*.fodt with
 //!                       LibreOffice and validate them
+//!   compare <a> <b>     the semantic judge: both through LibreOffice to flat ODT, normalized
+//!                       and compared in text, structure and effective properties
 //!   validate [--original] <file>...
 //!                       run the validator of each file's format: ODF 1.3 conformance or the
 //!                       Open XML SDK; --original allows the extensions of the program that made
@@ -23,11 +25,12 @@
 
 mod corpus;
 mod fixtures;
+mod semantic;
 mod soffice;
 mod tools;
 
 fn usage() -> ! {
-    eprintln!("usage: office-conformance setup | tools | fetch | fixtures | validate [--original] <file>...");
+    eprintln!("usage: office-conformance setup | tools | fetch | fixtures | compare <a> <b> | validate [--original] <file>...");
     std::process::exit(2);
 }
 
@@ -39,6 +42,7 @@ fn main() {
         "tools" => tools::show(),
         "fetch" => corpus::fetch(),
         "fixtures" => fixtures::make(),
+        "compare" if args.len() == 3 => semantic::command(std::path::Path::new(&args[1]), std::path::Path::new(&args[2])),
         "validate" if args.len() > 1 => {
             let original = args.iter().any(|a| a == "--original");
             let level = if original { tools::OdfLevel::Extended } else { tools::OdfLevel::Conformance };

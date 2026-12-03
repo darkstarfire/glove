@@ -29,7 +29,7 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   de página, notas, imagens na linha e flutuantes, campos, comentários, alterações controladas,
   caixa de texto), feitos no Writer e exportados em ODT e DOCX, com um `README` dizendo o que
   cada um testa. Verificar: o LibreOffice abre todos sem aviso e os validadores passam.
-- [ ] 1.4 Juiz semântico: o original e o gravado convertidos para ODT plano pelo `soffice`,
+- [x] 1.4 Juiz semântico: o original e o gravado convertidos para ODT plano pelo `soffice`,
   normalizados (estilos automáticos resolvidos, atributos ordenados) e comparados em texto,
   estrutura e propriedades efetivas. Verificar com teste: o mesmo arquivo comparado consigo dá
   "equivalente"; o arquivo com uma palavra em negrito trocada dá exatamente essa diferença.
