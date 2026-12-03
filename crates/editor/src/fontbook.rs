@@ -106,7 +106,68 @@ impl FontBook {
         self.files.borrow().get(&(s.family.clone(), s.bold, s.italic)).cloned()
     }
 
+    /// The width of the text as drawn: none when hidden, in capitals, small capitals and
+    /// letter spacing as the style says.
     pub fn measure(&self, s: &CharStyle, text: &str) -> f32 {
-        self.face(s).measure(text, Self::eff_size(s), false)
+        if s.hidden {
+            return 0.0;
+        }
+        let size = Self::eff_size(s);
+        let face = self.face(s);
+        let w = if !s.caps && !s.small_caps { face.measure(text, size, false) } else { cased(s, text).iter().map(|(t, k)| face.measure(t, size * k, false)).sum() };
+        w + if s.spacing != 0.0 { s.spacing * text.chars().count() as f32 } else { 0.0 }
     }
+
+    /// Draws the text as `measure` measures it, at `x` on the baseline `base` (pixels),
+    /// `z` pixels per point.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_text(&self, c: &mut glove_ui::paint::draw::Canvas, s: &CharStyle, text: &str, x: f32, base: f32, z: f32, color: glove_ui::paint::Color) {
+        if s.hidden || text.is_empty() {
+            return;
+        }
+        let size = Self::eff_size(s);
+        let face = self.face(s);
+        let mut x = x;
+        for (t, k) in cased(s, text) {
+            if s.spacing == 0.0 {
+                face.draw(c, &t, x, base, size * k * z, false, color);
+                x += face.measure(&t, size * k, false) * z;
+            } else {
+                // Spaced letters: one at a time.
+                let mut b = [0u8; 4];
+                for ch in t.chars() {
+                    let one = ch.encode_utf8(&mut b);
+                    face.draw(c, one, x, base, size * k * z, false, color);
+                    x += (face.measure(one, size * k, false) + s.spacing) * z;
+                }
+            }
+        }
+    }
+}
+
+/// Size of small capitals against the capitals.
+pub const SMALL_CAPS: f32 = 0.8;
+
+/// The text in the case it is drawn, in pieces with the size each is drawn at (1 = the
+/// style's): capitals for `caps`, and for small capitals the small letters as capitals at
+/// `SMALL_CAPS`.
+pub fn cased<'a>(s: &CharStyle, text: &'a str) -> Vec<(std::borrow::Cow<'a, str>, f32)> {
+    use std::borrow::Cow;
+    if s.caps {
+        return vec![(Cow::Owned(text.to_uppercase()), 1.0)];
+    }
+    if !s.small_caps {
+        return vec![(Cow::Borrowed(text), 1.0)];
+    }
+    let mut out: Vec<(Cow<str>, f32)> = Vec::new();
+    for ch in text.chars() {
+        let small = ch.is_lowercase();
+        let piece: String = if small { ch.to_uppercase().collect() } else { ch.to_string() };
+        let k = if small { SMALL_CAPS } else { 1.0 };
+        match out.last_mut() {
+            Some((t, lk)) if *lk == k => t.to_mut().push_str(&piece),
+            _ => out.push((Cow::Owned(piece), k)),
+        }
+    }
+    out
 }

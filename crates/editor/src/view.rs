@@ -91,6 +91,18 @@ struct LineAt {
     dx: f32,
 }
 
+/// A floating image where it is drawn: its paragraph and character, the image, its box
+/// (document points) and how the text goes around it.
+#[derive(Clone, Debug)]
+struct Float {
+    p: usize,
+    o: usize,
+    img: crate::rich::Image,
+    rect: (f32, f32, f32, f32),
+    wrap: crate::rich::Wrap,
+    dist: [f32; 4],
+}
+
 /// A note laid out: what it was laid out from (to know when to redo it), the width, its
 /// paragraphs and the whole height.
 struct NoteLay {
@@ -158,6 +170,10 @@ pub struct DocView {
     para_sec: Vec<usize>,
     /// Layouts of the header and footer paragraphs (by paragraph id).
     story_lays: HashMap<u64, ParaLayout>,
+    /// Floating images, where they are.
+    floats: Vec<Float>,
+    /// The page a field being drawn is on, counting from 1 (PAGE shows it).
+    page_ctx: std::cell::Cell<usize>,
     even_odd: bool,
     /// Notas: número de cada uma, a diagramação delas e quais vão em cada folha.
     nums: NoteNums,
@@ -266,7 +282,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -465,11 +481,103 @@ impl DocView {
         if self.finish_layout(doc, fb, slice) {
             self.place(doc, area_w, &order);
         }
+        // Floating images: placed, then the lines beside them laid out again around them,
+        // and placed again (a few rounds: moving the text moves what is anchored to it).
+        for _ in 0..3 {
+            self.place_floats(doc);
+            if !self.wrap_around_floats(doc, fb) {
+                break;
+            }
+            self.place(doc, area_w, &order);
+        }
         // Esquece os parágrafos que não existem mais (de vez em quando).
         if self.cache.len() > doc.paras.len() * 2 + 64 {
             let ids: std::collections::HashSet<u64> = doc.paras.iter().map(|p| p.id).collect();
             self.cache.retain(|k, _| ids.contains(k));
         }
+    }
+
+    /// Where each floating image goes, from its anchor and the place of its paragraph.
+    fn place_floats(&mut self, doc: &Doc) {
+        use crate::rich::{AnchorX, AnchorY};
+        self.floats.clear();
+        for (pi, p) in doc.paras.iter().enumerate() {
+            if !p.runs.iter().any(|r| r.style.image.as_ref().is_some_and(|i| i.anchor.is_some())) {
+                continue;
+            }
+            let Some(l) = self.cache.get(&p.id) else { continue };
+            if self.lys.get(pi).is_none_or(|v| v.is_empty()) {
+                continue;
+            }
+            for (a, _, st) in p.spans() {
+                let Some(img) = st.image.as_ref().filter(|i| i.anchor.is_some()) else { continue };
+                let an = img.anchor.as_ref().unwrap();
+                let li = line_of(l, a);
+                let para_top = self.lys[pi][0] - l.lines[0].y;
+                let col_left = self.col_x + self.dx(pi, li) + self.para_x[pi];
+                let sheet = self.lat[pi].get(li).and_then(|at| self.bands.get(at.band as usize)).and_then(|b| self.sheets.get(b.sheet));
+                let (x, y) = match sheet {
+                    Some(sh) if self.page_mode => (
+                        match an.from_x {
+                            AnchorX::Page => sh.x + an.x,
+                            AnchorX::Margin => sh.x + sh.setup.margin_left + an.x,
+                            AnchorX::Column => col_left + an.x,
+                        },
+                        match an.from_y {
+                            AnchorY::Page => sh.top + an.y,
+                            AnchorY::Margin => sh.top + sh.setup.margin_top + an.y,
+                            AnchorY::Paragraph => para_top + an.y,
+                        },
+                    ),
+                    _ => (col_left + an.x.max(0.0), para_top + an.y.max(0.0)),
+                };
+                self.floats.push(Float { p: pi, o: a, img: img.clone(), rect: (x, y, img.w, img.h), wrap: an.wrap, dist: an.dist });
+            }
+        }
+    }
+
+    /// Lays out again the paragraphs a floating image takes room from (and those it no
+    /// longer does). True if any changed.
+    fn wrap_around_floats(&mut self, doc: &Doc, fb: &FontBook) -> bool {
+        use crate::rich::Wrap;
+        let walls: Vec<(f32, f32, f32, f32, bool)> = self
+            .floats
+            .iter()
+            .filter(|f| matches!(f.wrap, Wrap::Square | Wrap::TopBottom))
+            .map(|f| {
+                let (x, y, w, h) = f.rect;
+                (x - f.dist[3], y - f.dist[0], x + w + f.dist[1], y + h + f.dist[2], f.wrap == Wrap::TopBottom)
+            })
+            .collect();
+        let mut changed = false;
+        for (pi, p) in doc.paras.iter().enumerate() {
+            let Some(l) = self.cache.get(&p.id) else { continue };
+            if l.estimated || p.style.cell.is_some() || self.lys.get(pi).is_none_or(|v| v.is_empty()) {
+                continue;
+            }
+            if walls.is_empty() && l.excl.is_empty() {
+                continue;
+            }
+            let top = self.lys[pi][0] - l.lines[0].y;
+            let left = self.col_x + self.dx(pi, 0) + self.para_x[pi];
+            let w = self.para_w[pi];
+            // The height it would have without the objects, so that a paragraph pushed down
+            // by one still sees it.
+            let bottom = top + l.h.max(l.lines.last().map_or(0.0, |ln| ln.y + ln.h));
+            let excl: Vec<crate::layout::Excl> = walls
+                .iter()
+                .filter(|(x0, y0, x1, y1, _)| *y0 < bottom && *y1 > top && *x1 > left && *x0 < left + w)
+                .map(|&(x0, y0, x1, y1, full)| crate::layout::Excl { y0: y0 - top, y1: y1 - top, x0: x0 - left, x1: x1 - left, full })
+                .collect();
+            let same = excl.len() == l.excl.len() && excl.iter().zip(&l.excl).all(|(a, b)| (a.y0 - b.y0).abs() < 0.5 && (a.y1 - b.y1).abs() < 0.5 && (a.x0 - b.x0).abs() < 0.5 && (a.x1 - b.x1).abs() < 0.5 && a.full == b.full);
+            if same {
+                continue;
+            }
+            let lay = crate::layout::layout_para_ex(p, w, fb, &self.nums, &excl);
+            self.cache.insert(p.id, lay);
+            changed = true;
+        }
+        changed
     }
 
     /// Lays out for real the paragraphs that are only estimated: always those near the
@@ -708,7 +816,75 @@ impl DocView {
                 continue;
             }
             let l = &self.cache[&p.id];
-            let first_y = l.lines.first().map_or(0.0, |ln| ln.y);
+            let mut first_y = l.lines.first().map_or(0.0, |ln| ln.y);
+            // No space between paragraphs of the same style that ask for it.
+            if let Some(q) = (i > 0).then(|| &doc.paras[i - 1]).filter(|q| q.style.cell.is_none() && q.style.style == p.style.style && q.style.role == p.style.role) {
+                if q.style.contextual && !f.at_top() {
+                    f.y -= q.style.space_after.min(f.y - f.band_top).max(0.0);
+                }
+                if p.style.contextual {
+                    first_y -= p.style.space_before.min(first_y);
+                }
+            }
+            // Kept with the next: this paragraph (and the others kept on with it) and the
+            // first lines of the one after go together to the next column if they do not fit.
+            if paged && p.style.keep_next && !f.at_top() {
+                let mut need = 0.0;
+                let mut k = i;
+                while k < n && doc.paras[k].style.keep_next && doc.paras[k].style.cell.is_none() && need <= f.room() {
+                    need += self.cache[&doc.paras[k].id].h;
+                    k += 1;
+                }
+                if let Some(q) = doc.paras.get(k) {
+                    let lq = &self.cache[&q.id];
+                    let m = (q.style.orphans.max(1) as usize).min(lq.lines.len());
+                    need += lq.lines.first().map_or(0.0, |ln| ln.y) + lq.lines[..m].iter().map(|ln| ln.h).sum::<f32>();
+                }
+                if !f.fits(need + f.notes_h) && need <= f.room() {
+                    f.next_column();
+                }
+            }
+            // Where the paragraph breaks: all on the next page (lines kept together, or too
+            // few left at the bottom), or earlier so that enough go on to the next one.
+            let mut forced = vec![false; l.lines.len()];
+            if paged && (p.style.keep_lines || p.style.widows > 1 || p.style.orphans > 1) {
+                let room = f.room();
+                let mut cur = f.limit() - f.y - f.notes_h - if f.at_top() { 0.0 } else { first_y };
+                let mut top = f.at_top();
+                let mut breaks = Vec::new();
+                for (li, ln) in l.lines.iter().enumerate() {
+                    if ln.h > cur && !top {
+                        breaks.push(li);
+                        cur = room;
+                    }
+                    cur -= ln.h;
+                    top = false;
+                }
+                let total: f32 = l.lines.iter().map(|ln| ln.h).sum();
+                if let Some(&b1) = breaks.first() {
+                    let nl = l.lines.len();
+                    if (p.style.keep_lines && total <= room) || b1 < p.style.orphans as usize {
+                        breaks = vec![0];
+                    } else if let Some(bl) = breaks.last_mut() {
+                        let w = p.style.widows as usize;
+                        if nl - *bl < w {
+                            let prev = if breaks.len() > 1 { breaks[breaks.len() - 2] } else { 0 };
+                            let to = nl.saturating_sub(w);
+                            let bl = breaks.last_mut().unwrap();
+                            if to >= prev + (p.style.orphans.max(1) as usize) {
+                                *bl = to;
+                            }
+                        }
+                    }
+                }
+                for b in breaks {
+                    forced[b] = true;
+                }
+                if forced[0] && !f.at_top() {
+                    f.next_column();
+                    forced[0] = false;
+                }
+            }
             // O espaço antes do parágrafo some no topo da folha (or of a column).
             if !f.at_top() || !paged {
                 f.adv(first_y);
@@ -716,7 +892,7 @@ impl DocView {
             let mut ys = Vec::with_capacity(l.lines.len());
             let mut ats = Vec::with_capacity(l.lines.len());
             let mut first_page = None;
-            for ln in &l.lines {
+            for (li, ln) in l.lines.iter().enumerate() {
                 // Notas que a linha traz: precisam caber no pé da mesma folha.
                 let mut new: Vec<u32> = Vec::new();
                 if paged {
@@ -729,7 +905,7 @@ impl DocView {
                     }
                 }
                 let add = |notes_h: f32| new.iter().map(|id| note_h(id, &self.note_lays)).sum::<f32>() + if notes_h == 0.0 && !new.is_empty() { NOTE_SEP } else { 0.0 };
-                if paged && !f.fits(ln.h + f.notes_h + add(f.notes_h)) && !f.at_top() {
+                if paged && (forced[li] || !f.fits(ln.h + f.notes_h + add(f.notes_h))) && !f.at_top() {
                     f.next_column();
                 }
                 ys.push(f.abs_y());
@@ -928,6 +1104,9 @@ impl DocView {
     pub fn image_rect(&self, doc: &Doc, pos: Pos) -> Option<(f32, f32, f32, f32)> {
         let p = doc.paras.get(pos.p)?;
         let img = p.style_after(pos.o).image.clone()?;
+        if img.anchor.is_some() {
+            return self.floats.iter().find(|f| f.p == pos.p && f.o == pos.o).map(|f| f.rect);
+        }
         let l = self.lay(p);
         for (li, ln) in l.lines.iter().enumerate() {
             if let Some(sg) = ln.segs.iter().find(|sg| sg.a == pos.o && sg.style.image.is_some()) {
@@ -940,6 +1119,10 @@ impl DocView {
 
     /// A imagem debaixo do ponto (pontos, no espaço do documento).
     fn image_at(&self, doc: &Doc, fb: &FontBook, x: f32, y: f32) -> Option<Pos> {
+        // Floating images first (the one in front: the last drawn).
+        if let Some(f) = self.floats.iter().rev().find(|f| x >= f.rect.0 && x <= f.rect.0 + f.rect.2 && y >= f.rect.1 && y <= f.rect.1 + f.rect.3) {
+            return Some(Pos::new(f.p, f.o));
+        }
         let pos = self.hit(doc, fb, x, y);
         let p = &doc.paras[pos.p];
         let prev = p.text[..pos.o].char_indices().next_back().map(|(i, _)| Pos::new(pos.p, i));
@@ -1294,6 +1477,9 @@ impl DocView {
                 (id, &l.key).hash(&mut h);
             }
             me.bands.len().hash(&mut h);
+            for f in &me.floats {
+                (f.rect.0.to_bits(), f.rect.1.to_bits(), f.rect.2.to_bits(), f.rect.3.to_bits()).hash(&mut h);
+            }
             h.finish()
         };
         let (sel_a, sel_b) = docr.selection();
@@ -1558,8 +1744,11 @@ impl DocView {
             let st = &s.style;
             let x = offx + s.x * z;
             if let Some(img) = &st.image {
-                let h = img.h * s.w / img.w.max(0.01);
-                self.draw_image(c, img, x, base - h * z, s.w * z, h * z);
+                // A floating image is drawn where its anchor puts it.
+                if img.anchor.is_none() {
+                    let h = img.h * s.w / img.w.max(0.01);
+                    self.draw_image(c, img, x, base - h * z, s.w * z, h * z);
+                }
                 continue;
             }
             if let Some(h) = st.highlight {
@@ -1578,8 +1767,8 @@ impl DocView {
                 }
                 continue;
             }
-            // Marca de nota: o número dela, em sobrescrito.
-            let label = note_label(st, &self.nums);
+            // Marca de nota: o número dela, em sobrescrito; a field shows what it computes.
+            let label = note_label(st, &self.nums).or_else(|| self.field_label(st));
             let (st, text): (&CharStyle, &str) = match &label {
                 Some((sup, t)) => (sup, t.as_str()),
                 None => (st, &p.text[s.a..s.b]),
@@ -1591,12 +1780,15 @@ impl DocView {
                 _ => 0.0,
             };
             let color = rgba(st.color[0], st.color[1], st.color[2], st.color[3]);
-            let face = fb.face(st);
+            if st.hidden {
+                continue;
+            }
+            let _ = size;
             if s.w > s.nat + 0.01 && text.contains(' ') {
                 // Justificado: cada palavra no seu lugar.
-                face.draw(c, text.trim_end_matches(' '), x, base + shift, size, false, color);
+                fb.draw_text(c, st, text.trim_end_matches(' '), x, base + shift, z, color);
             } else {
-                face.draw(c, text, x, base + shift, size, false, color);
+                fb.draw_text(c, st, text, x, base + shift, z, color);
             }
             let th = (st.size / 14.0 * z).max(1.0);
             if st.underline {
@@ -1606,6 +1798,71 @@ impl DocView {
             if st.strike {
                 c.fill_rect(x, base + shift - st.size * 0.3 * z, s.w * z, th, &solid(color));
             }
+        }
+    }
+
+    /// What a field shows where it is drawn (`page_ctx`).
+    fn field_label(&self, st: &CharStyle) -> Option<(CharStyle, String)> {
+        let f = st.field.as_ref()?;
+        Some((CharStyle { field: None, ..st.clone() }, f.shown(self.page_ctx.get(), self.pages.max(1), &self.date, &self.title)))
+    }
+
+    /// The page (from 1) line `li` of paragraph `p` is on.
+    fn page_of_line(&self, p: usize, li: usize) -> usize {
+        self.lat.get(p).and_then(|v| v.get(li)).and_then(|a| self.bands.get(a.band as usize)).map_or(0, |b| b.sheet) + 1
+    }
+
+    /// Background and lines around a paragraph, for each piece of it in one column: `px` the
+    /// left of its column, `sy` the screen top (both pixels).
+    fn draw_para_box(&self, c: &mut Canvas, pi: usize, p: &Para, l: &ParaLayout, px: f32, scroll: f32) {
+        let ps = &p.style;
+        if ps.shading.is_none() && ps.borders.is_none() {
+            return;
+        }
+        let z = self.zoom;
+        let ys = &self.lys[pi];
+        let empty = crate::rich::ParaBorders::default();
+        let b = ps.borders.as_deref().unwrap_or(&empty);
+        let bw = |i: usize| b.sides[i].as_ref().map_or(0.0, |s| s.width);
+        let pad = |i: usize| if b.sides[i].is_some() { b.padding[i] } else { 0.0 };
+        let (b_top, b_bot) = (bw(0) + pad(0), bw(2) + pad(2));
+        let mut g0 = 0;
+        while g0 < l.lines.len() {
+            let key = self.lat[pi].get(g0).map(|a| (a.band, a.col));
+            let mut g1 = g0;
+            while g1 + 1 < l.lines.len() && self.lat[pi].get(g1 + 1).map(|a| (a.band, a.col)) == key {
+                g1 += 1;
+            }
+            let (first, last) = (g0 == 0, g1 + 1 == l.lines.len());
+            let top = ys[g0] - if first { b_top } else { 0.0 };
+            let bot = ys[g1] + l.lines[g1].h + if last { b_bot } else { 0.0 };
+            let x = px + self.dx(pi, g0) * z;
+            let x0 = x + (ps.left_indent - pad(3) - bw(3)) * z;
+            let x1 = x + (self.para_w[pi] - ps.right_indent + pad(1) + bw(1)) * z;
+            let (y0, y1) = (top * z - scroll, bot * z - scroll);
+            if let Some(sh) = ps.shading {
+                c.fill_rect(x0, y0, x1 - x0, y1 - y0, &solid(rgba(sh[0], sh[1], sh[2], sh[3])));
+            }
+            let line = |c: &mut Canvas, side: usize| {
+                let Some(bd) = &b.sides[side] else { return };
+                let w = (bd.width * z).max(1.0);
+                let col = solid(rgba(bd.color[0], bd.color[1], bd.color[2], bd.color[3]));
+                match side {
+                    0 => c.fill_rect(x0, y0, x1 - x0, w, &col),
+                    1 => c.fill_rect(x1 - w, y0, w, y1 - y0, &col),
+                    2 => c.fill_rect(x0, y1 - w, x1 - x0, w, &col),
+                    _ => c.fill_rect(x0, y0, w, y1 - y0, &col),
+                }
+            };
+            if first {
+                line(c, 0);
+            }
+            if last {
+                line(c, 2);
+            }
+            line(c, 1);
+            line(c, 3);
+            g0 = g1 + 1;
         }
     }
 
@@ -1689,6 +1946,7 @@ impl DocView {
         let pg = &sh.setup;
         let tw = (pg.width - pg.margin_left - pg.margin_right).max(20.0);
         // Stories read from a file, laid out as paragraphs.
+        self.page_ctx.set(k + 1);
         for top in [true, false] {
             if let Some((st, y0)) = self.sheet_story(k, top) {
                 let mut y = py + y0 * z;
@@ -1822,6 +2080,11 @@ impl DocView {
                 }
             }
         }
+        // Floating images behind the text.
+        for f in self.floats.iter().filter(|f| f.wrap == crate::rich::Wrap::Behind) {
+            let (x, y, w, h) = f.rect;
+            self.draw_image(c, &f.img, x * z - hscroll, y * z - scroll, w * z, h * z);
+        }
         // Os parágrafos visíveis.
         let (first, end) = self.visible(doc, scroll, view_h);
         for pi in first..end {
@@ -1839,6 +2102,7 @@ impl DocView {
             }
             let px0 = off.0 + self.para_x[pi] * z;
             let px = px0 + self.dx(pi, 0) * z;
+            self.draw_para_box(c, pi, p, l, px0, scroll);
             // A divider: a thin line across the column, in the middle of its line.
             if p.style.tabs.first() == Some(&crate::rich::RULE_TAB) {
                 let mid = (ys[0] + l.lines[0].h / 2.0) * z - scroll;
@@ -1861,6 +2125,7 @@ impl DocView {
                     continue;
                 }
                 let px = px0 + self.dx(pi, li) * z;
+                self.page_ctx.set(self.page_of_line(pi, li));
                 // Seleção: da posição inicial até a final; linha inteira no meio.
                 if has_sel && Pos::new(pi, ln.a) <= sel_b && Pos::new(pi, ln.b) >= sel_a && !(sel_b == Pos::new(pi, ln.a) && ln.a != ln.b) {
                     let last_line = li + 1 == l.lines.len();
@@ -1876,6 +2141,11 @@ impl DocView {
                 }
                 self.draw_line(c, p, ln, px, ly, fb);
             }
+        }
+        // Floating images over the text, or beside it.
+        for f in self.floats.iter().filter(|f| f.wrap != crate::rich::Wrap::Behind) {
+            let (x, y, w, h) = f.rect;
+            self.draw_image(c, &f.img, x * z - hscroll, y * z - scroll, w * z, h * z);
         }
         // Header rows again at the top of each page the table goes on to.
         for t in &self.tables {
@@ -2512,5 +2782,243 @@ mod section_layout {
         d.insert_note("Uma nota no rodapé da folha em paisagem.");
         let fb = FontBook::new();
         std::fs::write(out, crate::view::export_pdf(&d, &fb, "Seções")).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod props_layout {
+    use super::*;
+    use crate::rich::{Anchor, Border, BorderStyle, Field, FieldKind, Image, ImageData, LineRule, ParaBorders, Wrap, NOTE_CHAR};
+    use std::rc::Rc;
+
+    fn laid(d: &Doc) -> DocView {
+        let fb = FontBook::new();
+        let mut v = DocView::new();
+        v.page_mode = true;
+        v.exact_only = true;
+        v.ensure(d, &fb, d.page.width + 2.0 * GAP);
+        v
+    }
+
+    fn doc(text: &str) -> Doc {
+        Doc::from_plain(text, Rc::new(CharStyle::default()), ParaStyle::default())
+    }
+
+    #[test]
+    fn capitals_spacing_and_hidden_text_measure_as_drawn() {
+        let fb = FontBook::new();
+        let st = CharStyle::default();
+        let w = |s: &CharStyle, t: &str| fb.measure(s, t);
+        assert!((w(&CharStyle { caps: true, ..st.clone() }, "abc") - w(&st, "ABC")).abs() < 0.01, "caps measure as capitals");
+        let small = w(&CharStyle { small_caps: true, ..st.clone() }, "Abc");
+        let expect = w(&st, "A") + w(&CharStyle { size: st.size * crate::fontbook::SMALL_CAPS, ..st.clone() }, "BC");
+        assert!((small - expect).abs() < 0.01, "small letters as smaller capitals: {small} vs {expect}");
+        assert!((w(&CharStyle { spacing: 2.0, ..st.clone() }, "abc") - w(&st, "abc") - 6.0).abs() < 0.01, "two points after each letter");
+        assert_eq!(w(&CharStyle { hidden: true, ..st.clone() }, "abc"), 0.0);
+    }
+
+    #[test]
+    fn exact_and_at_least_line_heights() {
+        let fb = FontBook::new();
+        let st = Rc::new(CharStyle::default());
+        let lay = |rule: LineRule| layout_para(&Para::new("uma linha", st.clone(), ParaStyle { line_rule: rule, ..ParaStyle::default() }), 300.0, &fb, &NoteNums::new());
+        let natural = lay(LineRule::Multiple).lines[0].h;
+        assert!((lay(LineRule::Exact(30.0)).lines[0].h - 30.0).abs() < 0.01);
+        assert!((lay(LineRule::Exact(8.0)).lines[0].h - 8.0).abs() < 0.01, "exact cuts taller text");
+        assert!((lay(LineRule::AtLeast(30.0)).lines[0].h - 30.0).abs() < 0.01);
+        assert!((lay(LineRule::AtLeast(5.0)).lines[0].h - natural).abs() < 0.01, "at least: the text when taller");
+        let l = lay(LineRule::Exact(30.0));
+        let (_, desc) = fb.metrics(&st);
+        assert!((l.lines[0].base - (30.0 - desc)).abs() < 0.01, "the text on the bottom of the line");
+    }
+
+    #[test]
+    fn borders_add_room_and_shading_does_not() {
+        let fb = FontBook::new();
+        let st = Rc::new(CharStyle::default());
+        let plain = layout_para(&Para::new("texto", st.clone(), ParaStyle::default()), 300.0, &fb, &NoteNums::new());
+        let line = Border { width: 1.5, color: [0, 0, 0, 255], style: BorderStyle::Single };
+        let b = ParaBorders { sides: [Some(line), None, Some(line), None], padding: [4.0, 0.0, 6.0, 0.0], between: None };
+        let boxed = layout_para(&Para::new("texto", st.clone(), ParaStyle { borders: Some(Rc::new(b)), ..ParaStyle::default() }), 300.0, &fb, &NoteNums::new());
+        assert!((boxed.h - plain.h - (1.5 + 4.0 + 1.5 + 6.0)).abs() < 0.01);
+        assert!((boxed.lines[0].y - 5.5).abs() < 0.01, "the text below the top line and its padding");
+        let shaded = layout_para(&Para::new("texto", st, ParaStyle { shading: Some([230, 230, 230, 255]), ..ParaStyle::default() }), 300.0, &fb, &NoteNums::new());
+        assert!((shaded.h - plain.h).abs() < 0.01);
+    }
+
+    #[test]
+    fn contextual_spacing_drops_the_space_between_same_style_paragraphs() {
+        let mut d = doc("um\ndois\ntrês");
+        for p in d.paras.iter_mut() {
+            p.style.space_before = 10.0;
+            p.style.space_after = 10.0;
+        }
+        let gap = |d: &Doc| {
+            let v = laid(d);
+            let l0 = &v.cache[&d.paras[0].id].lines[0];
+            v.lys[1][0] - (v.lys[0][0] + l0.h)
+        };
+        assert!((gap(&d) - 20.0).abs() < 0.01);
+        for p in d.paras.iter_mut() {
+            p.style.contextual = true;
+        }
+        assert!(gap(&d).abs() < 0.01, "no space: {}", gap(&d));
+    }
+
+    /// `n` paragraphs of one line, the page holding `per` of them: (doc, lines per page).
+    fn filler(extra: &str) -> (Doc, usize) {
+        let fb = FontBook::new();
+        let d0 = doc("x");
+        let h = layout_para(&d0.paras[0], 300.0, &fb, &NoteNums::new()).h;
+        let room = d0.page.height - d0.page.margin_top - d0.page.margin_bottom;
+        let per = (room / h).floor() as usize;
+        let text: Vec<String> = (0..per - 1).map(|i| format!("linha {i}")).collect();
+        (doc(&format!("{}\n{extra}", text.join("\n"))), per)
+    }
+
+    #[test]
+    fn a_heading_kept_with_the_next_goes_to_the_next_page() {
+        // The last line of the page is a heading; the paragraph after it begins the next.
+        let (mut d, per) = filler("Título\nTexto depois do título.");
+        let heading = per - 1;
+        let v = laid(&d);
+        assert_eq!(v.para_page[heading], 0, "without keeping, the heading stays at the bottom");
+        d.paras[heading].style.keep_next = true;
+        let v = laid(&d);
+        assert_eq!((v.para_page[heading], v.para_page[heading + 1]), (1, 1), "the heading goes along");
+    }
+
+    #[test]
+    fn widows_orphans_and_lines_kept_together() {
+        let long = "palavra ".repeat(60);
+        let (mut d, per) = filler(&long);
+        let last = per - 1;
+        let fb = FontBook::new();
+        let n_lines = layout_para(&d.paras[last], d.page.width - d.page.margin_left - d.page.margin_right, &fb, &NoteNums::new()).lines.len();
+        assert!(n_lines >= 4);
+        // One line fits at the bottom: alone it would be an orphan.
+        let v = laid(&d);
+        assert_eq!(v.para_page[last], 0);
+        d.paras[last].style.orphans = 2;
+        let v = laid(&d);
+        assert_eq!(v.para_page[last], 1, "a single line is not left at the bottom");
+        // Kept together: all on the next page.
+        d.paras[last].style.orphans = 0;
+        d.paras[last].style.keep_lines = true;
+        let v = laid(&d);
+        let pages: Vec<usize> = (0..n_lines).map(|li| v.page_of_line(last, li)).collect();
+        assert!(pages.iter().all(|&p| p == 2), "{pages:?}");
+        // Widows: a paragraph that would leave one line on the next page leaves two.
+        let (mut d, per) = filler("");
+        let fb2 = FontBook::new();
+        let w = d.page.width - d.page.margin_left - d.page.margin_right;
+        // Make the second-last paragraph take two of the remaining room and spill one line.
+        let mut text = String::new();
+        while layout_para(&Para::new(&text, Rc::new(CharStyle::default()), ParaStyle::default()), w, &fb2, &NoteNums::new()).lines.len() < 3 {
+            text.push_str("palavra ");
+        }
+        let target = per - 2;
+        d.paras[target] = Para::new(text.trim_end(), Rc::new(CharStyle::default()), ParaStyle::default());
+        let v = laid(&d);
+        let lines_on = |v: &DocView, page: usize| (0..v.lys[target].len()).filter(|&li| v.page_of_line(target, li) == page).count();
+        assert_eq!((lines_on(&v, 1), lines_on(&v, 2)), (2, 1), "without control one line goes on");
+        d.paras[target].style.widows = 2;
+        let v = laid(&d);
+        assert_eq!((lines_on(&v, 1), lines_on(&v, 2)), (1, 2), "two lines go on together");
+    }
+
+    #[test]
+    fn page_field_shows_the_page_it_is_on() {
+        let mut d = doc("um\ndois");
+        d.paras[1].style.page_break_before = true;
+        let field = Rc::new(CharStyle { field: Some(Rc::new(Field::new(FieldKind::Page, "PAGE", "1"))), ..CharStyle::default() });
+        let mut ch = [0u8; 4];
+        d.paras[1].text.push(NOTE_CHAR);
+        d.paras[1].runs.push(crate::rich::Run { len: NOTE_CHAR.encode_utf8(&mut ch).len(), style: field.clone() });
+        let v = laid(&d);
+        let li = v.cache[&d.paras[1].id].lines.len() - 1;
+        v.page_ctx.set(v.page_of_line(1, li));
+        assert_eq!(v.field_label(&field).unwrap().1, "2");
+        let n = Field::new(FieldKind::NumPages, "NUMPAGES", "9");
+        assert_eq!(n.shown(1, v.pages, "", ""), "2");
+        assert_eq!(Field::new(FieldKind::Other, "REF x", "guardado").shown(1, 2, "", ""), "guardado", "fields it does not compute show the kept result");
+        assert_eq!(Field::new(FieldKind::Date, "DATE", "01/01/2000").shown(1, 2, &v.date, ""), v.date, "the date is today's");
+    }
+
+    fn floating(wrap: Wrap) -> Doc {
+        let mut d = doc(&"palavra ".repeat(120));
+        let data = Rc::new(ImageData { id: 77, bytes: Vec::new(), jpeg: false, px: (100, 60) });
+        let an = Anchor { wrap, dist: [0.0, 9.0, 0.0, 0.0], ..Anchor::default() };
+        let img = Rc::new(CharStyle { image: Some(Image { data, w: 120.0, h: 60.0, src: None, anchor: Some(Rc::new(an)) }), ..CharStyle::default() });
+        let p = &mut d.paras[0];
+        let base = p.runs[0].style.clone();
+        p.text.insert(0, NOTE_CHAR);
+        let len = NOTE_CHAR.len_utf8();
+        let rest = p.runs[0].len;
+        p.runs = vec![crate::rich::Run { len, style: img }, crate::rich::Run { len: rest, style: base }];
+        p.ver += 1;
+        d
+    }
+
+    #[test]
+    fn square_wrap_puts_the_lines_beside_the_image() {
+        let d = floating(Wrap::Square);
+        let v = laid(&d);
+        assert_eq!(v.floats.len(), 1);
+        let l = &v.cache[&d.paras[0].id];
+        assert!(!l.excl.is_empty(), "laid out around the image");
+        let top = v.lys[0][0] - l.lines[0].y;
+        for (li, ln) in l.lines.iter().enumerate() {
+            let y = v.lys[0][li] - top;
+            let beside = y < 60.0 - 0.5;
+            let x = ln.segs.iter().find(|s| s.style.image.is_none()).map_or(ln.x0, |s| s.x);
+            if beside {
+                assert!(x >= 129.0 - 0.01, "line {li} beside the image starts after it: {x}");
+            } else {
+                assert!(x < 1.0, "line {li} below the image starts at the margin: {x}");
+            }
+        }
+    }
+
+    #[test]
+    fn top_and_bottom_wrap_pushes_the_lines_below() {
+        let d = floating(Wrap::TopBottom);
+        let v = laid(&d);
+        let l = &v.cache[&d.paras[0].id];
+        let top = v.lys[0][0] - l.lines[0].y;
+        assert!(v.lys[0][0] - top >= 60.0 - 0.01, "the first line below the image");
+        // Behind: the text does not move.
+        let d = floating(Wrap::Behind);
+        let v = laid(&d);
+        let l = &v.cache[&d.paras[0].id];
+        assert!(l.excl.is_empty() && l.lines[0].y < 1.0);
+    }
+
+    /// Writes a PDF with a floating image (square wrap), a bordered and shaded paragraph,
+    /// small capitals and a page field to `$GLOVE_PROPS_PDF`, to look at.
+    #[test]
+    #[ignore]
+    fn props_pdf_to_look_at() {
+        let Some(out) = std::env::var_os("GLOVE_PROPS_PDF") else { return };
+        let mut pm = glove_ui::paint::Pixmap::new(120, 80).unwrap();
+        pm.fill(glove_ui::paint::Color::from_rgba8(42, 96, 153, 255));
+        let real = Image::from_bytes(pm.encode_png().unwrap()).unwrap();
+        let mut d = floating(Wrap::Square);
+        if let Some(img) = Rc::make_mut(&mut d.paras[0].runs[0].style).image.as_mut() {
+            img.data = real.data.clone();
+        }
+        let line = Border { width: 1.0, color: [42, 96, 153, 255], style: BorderStyle::Single };
+        let mut boxed = Para::new("Parágrafo com borda e fundo, em versalete: Texto De Exemplo.", Rc::new(CharStyle { small_caps: true, spacing: 0.5, ..CharStyle::default() }), ParaStyle::default());
+        boxed.style.borders = Some(Rc::new(ParaBorders { sides: [Some(line); 4], padding: [4.0; 4], between: None }));
+        boxed.style.shading = Some([235, 241, 248, 255]);
+        boxed.style.space_before = 12.0;
+        d.paras.push(boxed);
+        let field = Rc::new(CharStyle { field: Some(Rc::new(Field::new(FieldKind::Page, "PAGE", "1"))), ..CharStyle::default() });
+        let mut pg = Para::new("Página ", Rc::new(CharStyle::default()), ParaStyle::default());
+        pg.text.push(NOTE_CHAR);
+        pg.runs.push(crate::rich::Run { len: NOTE_CHAR.len_utf8(), style: field });
+        d.paras.push(pg);
+        let fb = FontBook::new();
+        std::fs::write(out, crate::view::export_pdf(&d, &fb, "Propriedades")).unwrap();
     }
 }

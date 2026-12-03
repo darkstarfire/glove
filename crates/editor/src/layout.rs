@@ -61,6 +61,85 @@ pub struct ParaLayout {
     /// Only an estimate (heights, no segments): a paragraph far from the screen while a
     /// big paste is laid out over the next frames (`estimate_para`).
     pub estimated: bool,
+    /// The floating objects it was laid out around.
+    pub excl: Vec<Excl>,
+}
+
+/// Room a floating object takes from the lines: from `y0` to `y1` below the top of the
+/// paragraph and from `x0` to `x1` from the left of the column (points). `full` = no text
+/// beside it (top and bottom wrapping).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Excl {
+    pub y0: f32,
+    pub y1: f32,
+    pub x0: f32,
+    pub x1: f32,
+    pub full: bool,
+}
+
+/// Where each line goes when floating objects take room: its start, its right end and the
+/// lowest top it may have (pushed below an object). Lines are worked out in order, each one
+/// line height below the last.
+struct Geo<'a> {
+    excl: &'a [Excl],
+    left: f32,
+    first: f32,
+    right: f32,
+    est_h: f32,
+    y: f32,
+    at: Vec<(f32, f32, f32)>,
+}
+
+impl Geo<'_> {
+    fn at(&mut self, n: usize) -> (f32, f32, f32) {
+        while self.at.len() <= n {
+            let k = self.at.len();
+            let s0 = self.left + if k == 0 { self.first } else { 0.0 };
+            let (mut start, mut right, mut y) = (s0, self.right, self.y);
+            for _ in 0..16 {
+                let hits = |e: &&Excl| e.y0 < y + self.est_h && e.y1 > y;
+                // Nothing beside a top-and-bottom object: below it.
+                if let Some(e) = self.excl.iter().filter(|e| e.full).filter(hits).max_by(|a, b| a.y1.total_cmp(&b.y1)) {
+                    y = e.y1;
+                    continue;
+                }
+                (start, right) = (s0, self.right);
+                for e in self.excl.iter().filter(|e| !e.full).filter(hits) {
+                    // Beside it, on the side with more room.
+                    if right - e.x1 >= e.x0 - start {
+                        start = start.max(e.x1);
+                    } else {
+                        right = right.min(e.x0);
+                    }
+                }
+                if right - start >= 20.0 {
+                    break;
+                }
+                // No room beside: below the lowest object in the way.
+                y = self.excl.iter().filter(hits).map(|e| e.y1).fold(y, f32::max);
+                (start, right) = (s0, self.right);
+            }
+            self.at.push((start, right, y));
+            self.y = y + self.est_h;
+        }
+        self.at[n]
+    }
+}
+
+/// The height of a line whose text is `text_h` tall, by the paragraph's rule.
+fn line_h(ps: &crate::rich::ParaStyle, text_h: f32) -> f32 {
+    match ps.line_rule {
+        crate::rich::LineRule::Multiple => text_h * ps.line_spacing.max(0.5),
+        crate::rich::LineRule::Exact(v) => v.max(1.0),
+        crate::rich::LineRule::AtLeast(v) => text_h.max(v),
+    }
+}
+
+/// Room the borders take above and below the text (line and padding).
+fn border_room(ps: &crate::rich::ParaStyle) -> (f32, f32) {
+    let Some(b) = &ps.borders else { return (0.0, 0.0) };
+    let side = |i: usize| b.sides[i].as_ref().map_or(0.0, |s| s.width + b.padding[i]);
+    (side(0), side(2))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -89,10 +168,20 @@ fn next_tab(tabs: &[f32], x: f32) -> f32 {
 fn tokens(p: &Para, fb: &FontBook, nums: &NoteNums) -> Vec<Tok> {
     let mut out = Vec::new();
     for (a, b, st) in p.spans() {
-        // Imagem: cada caractere é uma imagem inteira.
+        // Imagem: cada caractere é uma imagem inteira (a floating one takes no room in the
+        // line).
         if let Some(img) = &st.image {
+            let w = if img.anchor.is_some() { 0.0 } else { img.w };
             for (i, c) in p.text[a..b].char_indices() {
-                out.push(Tok { a: a + i, b: a + i + c.len_utf8(), kind: Kind::Word, w: img.w, style: st.clone() });
+                out.push(Tok { a: a + i, b: a + i + c.len_utf8(), kind: Kind::Word, w, style: st.clone() });
+            }
+            continue;
+        }
+        // A field: as wide as its result (the page number is known only when drawn).
+        if let Some(f) = &st.field {
+            let plain = CharStyle { field: None, ..(**st).clone() };
+            for (i, c) in p.text[a..b].char_indices() {
+                out.push(Tok { a: a + i, b: a + i + c.len_utf8(), kind: Kind::Word, w: fb.measure(&plain, &f.sample()), style: st.clone() });
             }
             continue;
         }
@@ -143,10 +232,16 @@ fn tokens(p: &Para, fb: &FontBook, nums: &NoteNums) -> Vec<Tok> {
 
 /// Diagrama o parágrafo numa coluna de `width` pontos.
 pub fn layout_para(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums) -> ParaLayout {
+    layout_para_ex(p, width, fb, nums, &[])
+}
+
+/// Lays out the paragraph around floating objects (`excl`).
+pub fn layout_para_ex(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums, excl: &[Excl]) -> ParaLayout {
     let ps = &p.style;
     let toks = tokens(p, fb, nums);
     let left = ps.left_indent;
     let right = (width - ps.right_indent).max(left + 20.0);
+    let (b_top, b_bottom) = border_room(ps);
     let mut lines: Vec<Vec<Tok>> = Vec::new();
     let mut cur: Vec<Tok> = Vec::new();
     // Largura usada na linha atual (a partir do começo dela).
@@ -154,19 +249,30 @@ pub fn layout_para(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums) -> Para
     // A list item's hanging indent holds its label (drawn apart): the text of the first line
     // starts at the left indent, where the tab after the label goes.
     let first = if ps.list.is_some() && ps.first_indent < 0.0 { 0.0 } else { ps.first_indent };
-    let line_start = |n: usize| left + if n == 0 { first } else { 0.0 };
-    let avail = |n: usize| right - line_start(n);
+    let est_h = {
+        let (a, d) = fb.metrics(&p.runs[0].style);
+        line_h(ps, a + d)
+    };
+    let mut geo = Geo { excl, left, first, right, est_h, y: ps.space_before + b_top, at: Vec::new() };
     let has_word = |cur: &Vec<Tok>| cur.iter().any(|t| t.kind != Kind::Space);
+    // Room on line `n`.
+    macro_rules! avail {
+        ($n:expr) => {{
+            let n = $n;
+            let (a, b, _) = geo.at(n);
+            b - a
+        }};
+    }
     for mut t in toks {
         let n = lines.len();
         match t.kind {
             Kind::Tab => {
-                let abs = line_start(n) + x;
+                let abs = geo.at(n).0 + x;
                 t.w = (next_tab(&ps.tabs, abs) - abs).max(1.0);
-                if x + t.w > avail(n) && has_word(&cur) {
+                if x + t.w > avail!(n) && has_word(&cur) {
                     lines.push(std::mem::take(&mut cur));
                     x = 0.0;
-                    let abs = line_start(lines.len());
+                    let abs = geo.at(lines.len()).0;
                     t.w = (next_tab(&ps.tabs, abs) - abs).max(1.0);
                 }
                 x += t.w;
@@ -179,30 +285,30 @@ pub fn layout_para(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums) -> Para
             Kind::Word => {
                 // Imagem mais larga que a coluna: diminui até caber.
                 if t.style.image.is_some() {
-                    t.w = t.w.min(avail(n)).max(1.0);
-                    if x + t.w > avail(n) && has_word(&cur) {
+                    t.w = t.w.min(avail!(n)).max(1.0);
+                    if x + t.w > avail!(n) && has_word(&cur) {
                         lines.push(std::mem::take(&mut cur));
                         x = 0.0;
-                        t.w = t.w.min(avail(lines.len())).max(1.0);
+                        t.w = t.w.min(avail!(lines.len())).max(1.0);
                     }
                     x += t.w;
                     cur.push(t);
                     continue;
                 }
-                if x + t.w > avail(n) && has_word(&cur) {
+                if x + t.w > avail!(n) && has_word(&cur) {
                     lines.push(std::mem::take(&mut cur));
                     x = 0.0;
                 }
                 let n = lines.len();
                 // Palavra maior que a linha: quebra entre as letras.
-                if t.w > avail(n) && x == 0.0 {
+                if t.w > avail!(n) && x == 0.0 {
                     let s = &p.text[t.a..t.b];
                     let mut from = 0;
                     let mut acc = String::new();
                     for (i, c) in s.char_indices() {
                         acc.push(c);
                         let w = fb.measure(&t.style, &acc);
-                        if w > avail(lines.len()) && i > from {
+                        if w > avail!(lines.len()) && i > from {
                             let piece = &s[from..i];
                             let pw = fb.measure(&t.style, piece);
                             cur.push(Tok { a: t.a + from, b: t.a + i, kind: Kind::Word, w: pw, style: t.style.clone() });
@@ -229,16 +335,20 @@ pub fn layout_para(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums) -> Para
     let empty_style = p.runs[0].style.clone();
     let n_lines = lines.len();
     let mut out = Vec::with_capacity(n_lines);
-    let mut y = ps.space_before;
+    let mut y = ps.space_before + b_top;
     let mut pos = 0usize;
     for (i, toks) in lines.into_iter().enumerate() {
+        let (start, right, min_y) = geo.at(i);
+        y = y.max(min_y);
         let (mut asc, mut desc) = (0.0f32, 0.0f32);
         // A imagem mais alta da linha (fica em pé na linha de base).
         let mut img_h = 0.0f32;
         let mut texts = 0;
         for t in &toks {
             if let Some(img) = &t.style.image {
-                img_h = img_h.max(img.h * t.w / img.w.max(0.01));
+                if img.anchor.is_none() {
+                    img_h = img_h.max(img.h * t.w / img.w.max(0.01));
+                }
                 continue;
             }
             texts += 1;
@@ -252,14 +362,19 @@ pub fn layout_para(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums) -> Para
             desc = d;
         }
         let mut text_h = asc + desc;
-        let mut h = text_h * ps.line_spacing.max(0.5);
+        let mut h = line_h(ps, text_h);
+        let exact = matches!(ps.line_rule, crate::rich::LineRule::Exact(_));
         // A imagem aumenta a linha só no que passa da letra (o entrelinha não multiplica).
-        if img_h > asc {
+        if img_h > asc && !exact {
             h += img_h - asc;
             text_h += img_h - asc;
             asc = img_h;
         }
-        let start = line_start(i);
+        // Exact and "at least" lines: the room over the text goes above it (the text sits
+        // on the bottom of the line), as Word and Writer do.
+        if !matches!(ps.line_rule, crate::rich::LineRule::Multiple) {
+            asc = h - desc;
+        }
         // Sumário: a tabulação empurra o número da página para a margem direita.
         let mut toks = toks;
         if ps.role == crate::rich::Role::Toc {
@@ -291,7 +406,7 @@ pub fn layout_para(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums) -> Para
             let stretch = if t.kind == Kind::Space && k < inner && extra > 0.0 { extra } else { 0.0 };
             let w = t.w + stretch;
             // Junta com o anterior se tiver o mesmo estilo (desenha de uma vez, com kerning).
-            let merge = !justify && t.kind != Kind::Tab && t.style.image.is_none() && segs.last().is_some_and(|s: &Seg| !s.tab && s.b == t.a && (Rc::ptr_eq(&s.style, &t.style) || *s.style == *t.style));
+            let merge = !justify && t.kind != Kind::Tab && t.style.image.is_none() && t.style.field.is_none() && segs.last().is_some_and(|s: &Seg| !s.tab && s.b == t.a && (Rc::ptr_eq(&s.style, &t.style) || *s.style == *t.style));
             if merge {
                 let s = segs.last_mut().unwrap();
                 s.b = t.b;
@@ -304,7 +419,7 @@ pub fn layout_para(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums) -> Para
         }
         // Mede de novo os pedaços juntados (o kerning entre tokens muda um pouco).
         if !justify {
-            for s in segs.iter_mut().filter(|s| !s.tab && s.style.note.is_none() && s.style.image.is_none()) {
+            for s in segs.iter_mut().filter(|s| !s.tab && s.style.note.is_none() && s.style.image.is_none() && s.style.field.is_none()) {
                 let w = fb.measure(&s.style, &p.text[s.a..s.b]);
                 s.w = w;
                 s.nat = w;
@@ -332,7 +447,7 @@ pub fn layout_para(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums) -> Para
     if let Some(l) = out.first_mut() {
         l.a = 0;
     }
-    ParaLayout { lines: out, h: y + ps.space_after, ver: p.ver, width, estimated: false }
+    ParaLayout { lines: out, h: y + b_bottom + ps.space_after, ver: p.ver, width, estimated: false, excl: excl.to_vec() }
 }
 
 /// A quick estimate of a paragraph's layout: as many lines as its text needs at an
@@ -344,7 +459,7 @@ pub fn estimate_para(p: &Para, width: f32, fb: &FontBook) -> ParaLayout {
     let st = p.runs.first().map(|r| r.style.clone()).unwrap_or_default();
     let (asc, desc) = fb.metrics(&st);
     let text_h = asc + desc;
-    let h = text_h * ps.line_spacing.max(0.5);
+    let h = line_h(ps, text_h);
     let left = ps.left_indent;
     let avail = ((width - ps.right_indent).max(left + 20.0) - left).max(20.0);
     // The average width of a letter in this style (a sample with spaces, as in text).
@@ -367,7 +482,7 @@ pub fn estimate_para(p: &Para, width: f32, fb: &FontBook) -> ParaLayout {
     if let Some(l) = lines.last_mut() {
         l.b = p.text.len();
     }
-    ParaLayout { lines, h: y + ps.space_after, ver: p.ver, width, estimated: true }
+    ParaLayout { lines, h: y + ps.space_after, ver: p.ver, width, estimated: true, excl: Vec::new() }
 }
 
 /// Linha que contém a posição `o` (no ponto de quebra, a linha de baixo).
@@ -418,7 +533,7 @@ pub fn hit_line(p: &Para, l: &ParaLayout, fb: &FontBook, li: usize, x: f32) -> u
         if x > s.x + s.w {
             continue;
         }
-        if s.tab || s.style.note.is_some() || s.style.image.is_some() {
+        if s.tab || s.style.note.is_some() || s.style.image.is_some() || s.style.field.is_some() {
             return if x < s.x + s.w / 2.0 { s.a } else { s.b.min(line_end) };
         }
         let k = if s.nat > 0.0 { s.w / s.nat } else { 1.0 };
@@ -448,7 +563,7 @@ mod tests {
         let fb = FontBook::new();
         let data = Rc::new(ImageData { id: 1, bytes: Vec::new(), jpeg: false, px: (100, 50) });
         let base = Rc::new(CharStyle::default());
-        let img = Rc::new(CharStyle { image: Some(Image { data, w: 400.0, h: 200.0, src: None }), ..CharStyle::default() });
+        let img = Rc::new(CharStyle { image: Some(Image { data, w: 400.0, h: 200.0, src: None, anchor: None }), ..CharStyle::default() });
         let mut p = Para::new("a", base.clone(), ParaStyle::default());
         p.text.push(NOTE_CHAR);
         p.text.push('b');

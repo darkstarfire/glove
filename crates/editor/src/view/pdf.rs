@@ -127,15 +127,30 @@ impl Writer<'_> {
     }
 
     /// Texto na posição (x, linha de base) em pontos do PDF.
+    /// Text as the Editor draws it: not at all when hidden, in capitals or small capitals,
+    /// with the letter spacing.
     fn text(&mut self, out: &mut String, st: &CharStyle, x: f32, base: f32, s: &str) {
+        if st.hidden {
+            return;
+        }
+        let size = FontBook::eff_size(st);
+        let mut x = x;
+        for (t, k) in crate::fontbook::cased(st, s) {
+            self.text_raw(out, st, size * k, x, base, &t);
+            let face = self.fb.face(st);
+            x += face.measure(&t, size * k, false) + st.spacing * t.chars().count() as f32;
+        }
+    }
+
+    fn text_raw(&mut self, out: &mut String, st: &CharStyle, size: f32, x: f32, base: f32, s: &str) {
         if s.trim().is_empty() {
             return;
         }
         let Some(fi) = self.font(st) else { return };
-        let size = FontBook::eff_size(st);
         let f = &mut self.fonts[fi];
         let upem = f.font.units_per_em().unwrap_or(1000.0);
-        let _ = write!(out, "BT {} rg /F{} {} Tf {} {} Td [<", rgb(st.color), fi + 1, num(size), num(x), num(base));
+        let tc = if st.spacing != 0.0 { format!("{} Tc ", num(st.spacing)) } else { String::new() };
+        let _ = write!(out, "BT {} rg /F{} {} Tf {tc}{} {} Td [<", rgb(st.color), fi + 1, num(size), num(x), num(base));
         let mut prev: Option<GlyphId> = None;
         for c in s.chars() {
             let g = f.font.glyph_id(c);
@@ -155,6 +170,23 @@ impl Writer<'_> {
     fn rect(out: &mut String, x: f32, y: f32, w: f32, h: f32, c: [u8; 4]) {
         let _ = writeln!(out, "{} rg {} {} {} {} re f", rgb(c), num(x), num(y), num(w), num(h));
     }
+}
+
+/// An image with its bottom left corner at (`x`, `y`) in PDF points.
+fn pdf_image(w: &mut Writer, out: &mut String, img: &crate::rich::Image, x: f32, y: f32, iw: f32, ih: f32) {
+    let k = match w.images.iter().position(|(d, _, _)| std::rc::Rc::ptr_eq(d, &img.data)) {
+        Some(k) => {
+            let e = &mut w.images[k];
+            e.1 = e.1.max(iw);
+            e.2 = e.2.max(ih);
+            k
+        }
+        None => {
+            w.images.push((img.data.clone(), iw, ih));
+            w.images.len() - 1
+        }
+    };
+    let _ = writeln!(out, "q {} 0 0 {} {} {} cm /Im{} Do Q", num(iw), num(ih), num(x), num(y), k + 1);
 }
 
 /// Fonte de reserva (Liberation) para quando a face não pode ser embutida.
@@ -216,22 +248,13 @@ impl DocView {
         for s in &ln.segs {
             let st = &s.style;
             let x = x0 + s.x;
-            // Imagem: em pé na linha de base.
+            // Imagem: em pé na linha de base (a floating one is drawn where its anchor puts
+            // it).
             if let Some(img) = &st.image {
-                let h = img.h * s.w / img.w.max(0.01);
-                let k = match w.images.iter().position(|(d, _, _)| std::rc::Rc::ptr_eq(d, &img.data)) {
-                    Some(k) => {
-                        let e = &mut w.images[k];
-                        e.1 = e.1.max(s.w);
-                        e.2 = e.2.max(h);
-                        k
-                    }
-                    None => {
-                        w.images.push((img.data.clone(), s.w, h));
-                        w.images.len() - 1
-                    }
-                };
-                let _ = writeln!(out, "q {} 0 0 {} {} {} cm /Im{} Do Q", num(s.w), num(h), num(x), num(y(base)), k + 1);
+                if img.anchor.is_none() {
+                    let h = img.h * s.w / img.w.max(0.01);
+                    pdf_image(w, out, img, x, y(base), s.w, h);
+                }
                 continue;
             }
             if let Some(h) = st.highlight {
@@ -249,7 +272,7 @@ impl DocView {
                 }
                 continue;
             }
-            let label = note_label(st, &self.nums);
+            let label = note_label(st, &self.nums).or_else(|| self.field_label(st));
             let (st, text): (&CharStyle, &str) = match &label {
                 Some((sup, t)) => (sup, t.as_str()),
                 None => (st, &p.text[s.a..s.b]),
@@ -271,6 +294,54 @@ impl DocView {
         }
     }
 
+    /// Background and lines around a paragraph, for each piece of it in one column on this
+    /// page.
+    #[allow(clippy::too_many_arguments)]
+    fn pdf_para_box(&self, out: &mut String, pi: usize, p: &Para, l: &crate::layout::ParaLayout, x00: f32, on_page: &dyn Fn(f32) -> bool, y: &dyn Fn(f32) -> f32) {
+        let ps = &p.style;
+        if ps.shading.is_none() && ps.borders.is_none() {
+            return;
+        }
+        let ys = &self.lys[pi];
+        let empty = crate::rich::ParaBorders::default();
+        let b = ps.borders.as_deref().unwrap_or(&empty);
+        let bw = |i: usize| b.sides[i].as_ref().map_or(0.0, |s| s.width);
+        let pad = |i: usize| if b.sides[i].is_some() { b.padding[i] } else { 0.0 };
+        let mut g0 = 0;
+        while g0 < l.lines.len() {
+            let key = self.lat[pi].get(g0).map(|a| (a.band, a.col));
+            let mut g1 = g0;
+            while g1 + 1 < l.lines.len() && self.lat[pi].get(g1 + 1).map(|a| (a.band, a.col)) == key {
+                g1 += 1;
+            }
+            if on_page(ys[g0]) {
+                let (first, last) = (g0 == 0, g1 + 1 == l.lines.len());
+                let top = ys[g0] - if first { bw(0) + pad(0) } else { 0.0 };
+                let bot = ys[g1] + l.lines[g1].h + if last { bw(2) + pad(2) } else { 0.0 };
+                let x = x00 + self.dx(pi, g0);
+                let x0 = x + ps.left_indent - pad(3) - bw(3);
+                let x1 = x + self.para_w[pi] - ps.right_indent + pad(1) + bw(1);
+                if let Some(sh) = ps.shading {
+                    Writer::rect(out, x0, y(bot), x1 - x0, bot - top, sh);
+                }
+                for side in 0..4 {
+                    let Some(bd) = &b.sides[side] else { continue };
+                    if (side == 0 && !first) || (side == 2 && !last) {
+                        continue;
+                    }
+                    let w = bd.width.max(0.25);
+                    match side {
+                        0 => Writer::rect(out, x0, y(top + w), x1 - x0, w, bd.color),
+                        1 => Writer::rect(out, x1 - w, y(bot), w, bot - top, bd.color),
+                        2 => Writer::rect(out, x0, y(bot), x1 - x0, w, bd.color),
+                        _ => Writer::rect(out, x0, y(bot), w, bot - top, bd.color),
+                    }
+                }
+            }
+            g0 = g1 + 1;
+        }
+    }
+
     /// O documento todo em PDF (o modo página precisa estar diagramado).
     fn pdf_bytes(&self, doc: &Doc, fb: &FontBook) -> Vec<u8> {
         let mut w = Writer { fb, fonts: Vec::new(), images: Vec::new() };
@@ -285,6 +356,12 @@ impl DocView {
             let px = sh.x;
             let y = |yd: f32| ph - (yd - top);
             let on_page = |yd: f32| yd >= top - 0.5 && yd < top + ph;
+            self.page_ctx.set(k + 1);
+            let floats = |front: bool| self.floats.iter().filter(move |f| (f.wrap != crate::rich::Wrap::Behind) == front && on_page(f.rect.1)).cloned().collect::<Vec<_>>();
+            for f in floats(false) {
+                let (fx, fy, fw, fh) = f.rect;
+                pdf_image(&mut w, &mut out, &f.img, fx - px, y(fy + fh), fw, fh);
+            }
             // Cell shading, under the text.
             for t in &self.tables {
                 for (n, (dy, ddx)) in std::iter::once((0.0, 0.0)).chain(t.repeats.iter().copied()).enumerate() {
@@ -329,6 +406,7 @@ impl DocView {
                     }
                     continue;
                 }
+                self.pdf_para_box(&mut out, pi, p, l, x00, &on_page, &y);
                 for (li, ln) in l.lines.iter().enumerate() {
                     let ly = self.lys[pi][li];
                     if !on_page(ly) {
@@ -343,6 +421,10 @@ impl DocView {
                     }
                     self.pdf_line(&mut w, &mut out, p, ln, x0, ly, &y);
                 }
+            }
+            for f in floats(true) {
+                let (fx, fy, fw, fh) = f.rect;
+                pdf_image(&mut w, &mut out, &f.img, fx - px, y(fy + fh), fw, fh);
             }
             // Bordas das tabelas: each side as the cell or the table says.
             for t in &self.tables {

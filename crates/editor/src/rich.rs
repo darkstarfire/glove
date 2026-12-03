@@ -38,6 +38,79 @@ pub struct CharStyle {
     pub style: Option<Rc<str>>,
     /// Character properties the Editor does not model, written back as they came.
     pub residue: Option<Rc<Residue>>,
+    /// Capitals: every letter (`caps`) or the small letters as smaller capitals.
+    pub caps: bool,
+    pub small_caps: bool,
+    /// Space added after every letter (points; negative closes them up).
+    pub spacing: f32,
+    /// Not shown and not printed.
+    pub hidden: bool,
+    /// Language of the text (BCP 47, "pt-BR"), for spelling and hyphenation in other programs.
+    pub lang: Option<Rc<str>>,
+    /// Fonts and languages for East Asian and complex scripts (kept, drawn with fallback).
+    pub scripts: Option<Rc<ScriptFonts>>,
+    /// A field: the character (`NOTE_CHAR`) stands for it and shows its result.
+    pub field: Option<Rc<Field>>,
+}
+
+/// Fonts and languages a run sets for scripts other than Latin.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ScriptFonts {
+    pub east_asian: Option<String>,
+    pub complex: Option<String>,
+    pub lang_east_asian: Option<String>,
+    pub lang_complex: Option<String>,
+}
+
+/// What a field computes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    /// The number of the page it is on.
+    Page,
+    /// How many pages the document has.
+    NumPages,
+    /// Today's date.
+    Date,
+    /// The document's title (its properties).
+    Title,
+    /// Anything else (TOC, REF, …): shows the result kept in the file.
+    Other,
+}
+
+/// A field: its kind, the instruction as the file had it (`PAGE \* MERGEFORMAT`,
+/// `text:page-number`) and the last result, shown for fields the Editor does not compute.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    pub kind: FieldKind,
+    pub instr: String,
+    pub result: String,
+    /// The field's markup as it was (the writers give it back with the new result).
+    pub foreign: Option<Rc<Foreign>>,
+}
+
+impl Field {
+    pub fn new(kind: FieldKind, instr: &str, result: &str) -> Field {
+        Field { kind, instr: instr.into(), result: result.into(), foreign: None }
+    }
+
+    /// The text it shows: page `page` of `pages`, with today's date and the title.
+    pub fn shown(&self, page: usize, pages: usize, date: &str, title: &str) -> String {
+        match self.kind {
+            FieldKind::Page => page.to_string(),
+            FieldKind::NumPages => pages.to_string(),
+            FieldKind::Date => date.to_string(),
+            FieldKind::Title if !title.is_empty() => title.to_string(),
+            _ => self.result.clone(),
+        }
+    }
+
+    /// The text it is measured with before the page is known.
+    pub fn sample(&self) -> String {
+        match self.kind {
+            FieldKind::Page | FieldKind::NumPages => if self.result.is_empty() { "00".into() } else { self.result.clone() },
+            _ => self.result.clone(),
+        }
+    }
 }
 
 /// Os bytes de uma imagem do documento (PNG ou JPEG, como estavam no arquivo).
@@ -59,12 +132,60 @@ pub struct Image {
     pub h: f32,
     /// Where it came from (the path of a Markdown image, written back as it was).
     pub src: Option<Rc<str>>,
+    /// Floating: placed by the anchor, not in the line.
+    pub anchor: Option<Rc<Anchor>>,
 }
 
 impl PartialEq for Image {
     fn eq(&self, o: &Self) -> bool {
-        Rc::ptr_eq(&self.data, &o.data) && self.w == o.w && self.h == o.h
+        Rc::ptr_eq(&self.data, &o.data) && self.w == o.w && self.h == o.h && self.anchor == o.anchor
     }
+}
+
+/// What a floating object's horizontal position counts from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AnchorX {
+    Page,
+    Margin,
+    #[default]
+    Column,
+}
+
+/// What a floating object's vertical position counts from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AnchorY {
+    Page,
+    Margin,
+    #[default]
+    Paragraph,
+}
+
+/// How the text goes around a floating object. "Tight" and "through" are drawn as square.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wrap {
+    /// Beside it, on the side with more room.
+    #[default]
+    Square,
+    /// Above and below it, nothing beside.
+    TopBottom,
+    /// Over it (the object behind the text).
+    Behind,
+    /// Under it (the object in front of the text).
+    Front,
+}
+
+/// Where a floating object is: from what, how far (points), how the text goes around it and
+/// how much room it keeps around it (top, right, bottom, left).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Anchor {
+    pub from_x: AnchorX,
+    pub from_y: AnchorY,
+    pub x: f32,
+    pub y: f32,
+    pub wrap: Wrap,
+    pub dist: [f32; 4],
+    /// The markup of the frame as it was (`wp:anchor`, `draw:frame`), given back on saving.
+    pub residue: Option<Rc<Residue>>,
 }
 
 impl Image {
@@ -78,7 +199,7 @@ impl Image {
         };
         let px = image_size(&bytes, jpeg)?;
         let (w, h) = (px.0 as f32 * 0.75, px.1 as f32 * 0.75);
-        Some(Image { data: Rc::new(ImageData { id: next(), bytes, jpeg, px }), w, h, src: None })
+        Some(Image { data: Rc::new(ImageData { id: next(), bytes, jpeg, px }), w, h, src: None, anchor: None })
     }
 
     /// O mesmo tamanho, cabendo em `max_w` × `max_h` (sem deformar).
@@ -130,7 +251,7 @@ pub const DEFAULT_SIZE: f32 = 12.0;
 
 impl Default for CharStyle {
     fn default() -> Self {
-        Self { family: DEFAULT_FAMILY.into(), size: DEFAULT_SIZE, bold: false, italic: false, underline: false, strike: false, color: [0, 0, 0, 255], highlight: None, script: 0, note: None, image: None, link: None, foreign: None, style: None, residue: None }
+        Self { family: DEFAULT_FAMILY.into(), size: DEFAULT_SIZE, bold: false, italic: false, underline: false, strike: false, color: [0, 0, 0, 255], highlight: None, script: 0, note: None, image: None, link: None, foreign: None, style: None, residue: None, caps: false, small_caps: false, spacing: 0.0, hidden: false, lang: None, scripts: None, field: None }
     }
 }
 
@@ -418,14 +539,64 @@ pub struct ParaStyle {
     pub style: Option<Rc<str>>,
     /// The last paragraph of a section: the section it ends.
     pub section_end: Option<Rc<Section>>,
+    /// Line height: `line_spacing` times the text, or exactly or at least so many points.
+    pub line_rule: LineRule,
+    /// On the same page as the next paragraph; all its lines on one page.
+    pub keep_next: bool,
+    pub keep_lines: bool,
+    /// The fewest lines left alone at the top (widows) or the bottom (orphans) of a page
+    /// (0 = no control).
+    pub widows: u8,
+    pub orphans: u8,
+    /// No space between paragraphs of the same style.
+    pub contextual: bool,
+    /// Lines around the paragraph and its background.
+    pub borders: Option<Rc<ParaBorders>>,
+    pub shading: Option<[u8; 4]>,
     /// Paragraph properties the Editor does not model, written back as they came.
     pub residue: Option<Rc<Residue>>,
 }
 
 impl Default for ParaStyle {
     fn default() -> Self {
-        Self { align: Align::Left, first_indent: 0.0, left_indent: 0.0, right_indent: 0.0, line_spacing: 1.0, space_before: 0.0, space_after: 0.0, tabs: Vec::new(), role: Role::Body, list: None, page_break_before: false, cell: None, foreign: None, style: None, section_end: None, residue: None }
+        Self { align: Align::Left, first_indent: 0.0, left_indent: 0.0, right_indent: 0.0, line_spacing: 1.0, space_before: 0.0, space_after: 0.0, tabs: Vec::new(), role: Role::Body, list: None, page_break_before: false, cell: None, foreign: None, style: None, section_end: None, residue: None, line_rule: LineRule::Multiple, keep_next: false, keep_lines: false, widows: 0, orphans: 0, contextual: false, borders: None, shading: None }
     }
+}
+
+/// How the height of a line is set.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum LineRule {
+    /// `line_spacing` times the height of the text.
+    #[default]
+    Multiple,
+    /// Exactly this many points (taller text is cut).
+    Exact(f32),
+    /// At least this many points.
+    AtLeast(f32),
+}
+
+/// Lines around a paragraph (top, right, bottom, left), the room between them and the text,
+/// and the line between paragraphs with the same borders.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ParaBorders {
+    pub sides: [Option<Border>; 4],
+    pub padding: [f32; 4],
+    pub between: Option<Border>,
+}
+
+/// Title, subject, author, keywords and dates of the document, and other properties as
+/// (name, value).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DocProps {
+    pub title: String,
+    pub subject: String,
+    pub creator: String,
+    pub keywords: String,
+    pub description: String,
+    /// ISO 8601, as in the file.
+    pub created: String,
+    pub modified: String,
+    pub other: Vec<(String, String)>,
 }
 
 /// Papel e margens (pontos). Padrão: A4 com margens de 2,5 cm.
@@ -970,6 +1141,8 @@ pub struct Doc {
     pub section: Section,
     /// Even pages have their own headers and footers (the whole document, as in Word).
     pub even_odd: bool,
+    /// Title, author, dates.
+    pub props: DocProps,
     /// List definitions of the lists read from a file (`List.def`).
     pub lists: Vec<crate::lists::ListDef>,
     /// Named styles with inheritance (the roles' standard ones in a new document).
@@ -992,7 +1165,7 @@ impl Doc {
     }
 
     pub fn with_style(style: Rc<CharStyle>, pstyle: ParaStyle) -> Self {
-        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next(), section: Section::default(), even_odd: false, lists: Vec::new(), styles: crate::styles::StyleSheet::standard(), origin: None }
+        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next(), section: Section::default(), even_odd: false, props: DocProps::default(), lists: Vec::new(), styles: crate::styles::StyleSheet::standard(), origin: None }
     }
 
     /// Documento de texto simples, todo num estilo.
@@ -1140,8 +1313,8 @@ impl Doc {
         // Com seleção: o estilo do primeiro caractere selecionado.
         let s = if self.has_selection() { p.style_after(a.o) } else { p.style_at(a.o) };
         // O que se digita depois de uma marca de nota não é nota.
-        if s.note.is_some() || s.image.is_some() || s.foreign.is_some() {
-            return Rc::new(CharStyle { note: None, image: None, foreign: None, ..(**s).clone() });
+        if s.note.is_some() || s.image.is_some() || s.foreign.is_some() || s.field.is_some() {
+            return Rc::new(CharStyle { note: None, image: None, foreign: None, field: None, ..(**s).clone() });
         }
         s.clone()
     }

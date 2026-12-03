@@ -36,6 +36,12 @@ pub struct CharProps {
     pub color: Option<[u8; 4]>,
     pub highlight: Option<Option<[u8; 4]>>,
     pub script: Option<i8>,
+    pub caps: Option<bool>,
+    pub small_caps: Option<bool>,
+    pub spacing: Option<f32>,
+    pub hidden: Option<bool>,
+    pub lang: Option<Option<Rc<str>>>,
+    pub scripts: Option<Option<Rc<crate::rich::ScriptFonts>>>,
 }
 
 /// Paragraph properties a style sets (`None` = inherited).
@@ -50,6 +56,14 @@ pub struct ParaProps {
     pub space_after: Option<f32>,
     pub tabs: Option<Vec<f32>>,
     pub page_break_before: Option<bool>,
+    pub line_rule: Option<crate::rich::LineRule>,
+    pub keep_next: Option<bool>,
+    pub keep_lines: Option<bool>,
+    pub widows: Option<u8>,
+    pub orphans: Option<u8>,
+    pub contextual: Option<bool>,
+    pub borders: Option<Option<Rc<crate::rich::ParaBorders>>>,
+    pub shading: Option<Option<[u8; 4]>>,
 }
 
 /// Lengths closer than this (points) are the same: twips and EMU round differently.
@@ -88,6 +102,24 @@ impl CharProps {
         if let Some(v) = self.script {
             cs.script = v;
         }
+        if let Some(v) = self.caps {
+            cs.caps = v;
+        }
+        if let Some(v) = self.small_caps {
+            cs.small_caps = v;
+        }
+        if let Some(v) = self.spacing {
+            cs.spacing = v;
+        }
+        if let Some(v) = self.hidden {
+            cs.hidden = v;
+        }
+        if let Some(v) = &self.lang {
+            cs.lang = v.clone();
+        }
+        if let Some(v) = &self.scripts {
+            cs.scripts = v.clone();
+        }
     }
 
     /// What `cs` has that `base` does not: the direct formatting over a style.
@@ -102,6 +134,12 @@ impl CharProps {
             color: (cs.color != base.color).then_some(cs.color),
             highlight: (cs.highlight != base.highlight).then_some(cs.highlight),
             script: (cs.script != base.script).then_some(cs.script),
+            caps: (cs.caps != base.caps).then_some(cs.caps),
+            small_caps: (cs.small_caps != base.small_caps).then_some(cs.small_caps),
+            spacing: (!same(cs.spacing, base.spacing)).then_some(cs.spacing),
+            hidden: (cs.hidden != base.hidden).then_some(cs.hidden),
+            lang: (cs.lang != base.lang).then(|| cs.lang.clone()),
+            scripts: (cs.scripts != base.scripts).then(|| cs.scripts.clone()),
         }
     }
 
@@ -139,6 +177,30 @@ impl ParaProps {
         if let Some(v) = self.page_break_before {
             ps.page_break_before = v;
         }
+        if let Some(v) = self.line_rule {
+            ps.line_rule = v;
+        }
+        if let Some(v) = self.keep_next {
+            ps.keep_next = v;
+        }
+        if let Some(v) = self.keep_lines {
+            ps.keep_lines = v;
+        }
+        if let Some(v) = self.widows {
+            ps.widows = v;
+        }
+        if let Some(v) = self.orphans {
+            ps.orphans = v;
+        }
+        if let Some(v) = self.contextual {
+            ps.contextual = v;
+        }
+        if let Some(v) = &self.borders {
+            ps.borders = v.clone();
+        }
+        if let Some(v) = self.shading {
+            ps.shading = v;
+        }
     }
 
     pub fn diff(ps: &ParaStyle, base: &ParaStyle) -> ParaProps {
@@ -153,6 +215,14 @@ impl ParaProps {
             space_after: (!same(ps.space_after, base.space_after)).then_some(ps.space_after),
             tabs: (!tabs_same).then(|| ps.tabs.clone()),
             page_break_before: (ps.page_break_before != base.page_break_before).then_some(ps.page_break_before),
+            line_rule: (ps.line_rule != base.line_rule).then_some(ps.line_rule),
+            keep_next: (ps.keep_next != base.keep_next).then_some(ps.keep_next),
+            keep_lines: (ps.keep_lines != base.keep_lines).then_some(ps.keep_lines),
+            widows: (ps.widows != base.widows).then_some(ps.widows),
+            orphans: (ps.orphans != base.orphans).then_some(ps.orphans),
+            contextual: (ps.contextual != base.contextual).then_some(ps.contextual),
+            borders: (ps.borders != base.borders).then(|| ps.borders.clone()),
+            shading: (ps.shading != base.shading).then_some(ps.shading),
         }
     }
 

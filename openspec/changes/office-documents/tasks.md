@@ -93,7 +93,8 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   Também imagens flutuantes (`Anchor`, contorno quadrado / em cima e embaixo / atrás / na frente),
   campos (`CharStyle.field`, com PAGE, NUMPAGES e DATE atualizados) e propriedades do documento.
   Verificar com testes de layout de cada propriedade e uma captura de imagem flutuante com o texto
-  em volta.
+  em volta (a captura depois da 3.3, com o documento próprio de imagem flutuante aberto pelo
+  leitor ODT).
 - [ ] 2.8 Fontes com as mesmas medidas:
   - tabela de equivalentes no `fontbook.rs` (Calibri → Carlito, Cambria → Caladea, Times New
     Roman / Arial / Courier New → Liberation);
