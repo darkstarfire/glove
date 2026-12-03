@@ -63,6 +63,9 @@ pub struct ParaLayout {
     pub estimated: bool,
     /// The floating objects it was laid out around.
     pub excl: Vec<Excl>,
+    /// Where the first line of a list item starts past the left indent, when its label is
+    /// wider than the hanging indent (the tab after it goes to the next stop).
+    pub lead: f32,
 }
 
 /// Room a floating object takes from the lines: from `y0` to `y1` below the top of the
@@ -147,7 +150,12 @@ enum Kind {
     Word,
     Space,
     Tab,
+    /// A line break inside the paragraph (`LINE_BREAK`).
+    Break,
 }
+
+/// A line break inside a paragraph (ODF `text:line-break`, Word `w:br`).
+pub const LINE_BREAK: char = '\u{2028}';
 
 struct Tok {
     a: usize,
@@ -185,6 +193,19 @@ fn tokens(p: &Para, fb: &FontBook, nums: &NoteNums) -> Vec<Tok> {
             }
             continue;
         }
+        // A preserved item: as wide as the text it shows, or as its frame when it sits in
+        // the line; a marker otherwise (no room, drawn over the line on screen only).
+        if let Some(f) = &st.foreign {
+            let w = match (&f.shown, f.inline_size) {
+                (Some(t), _) => fb.measure(&CharStyle { foreign: None, ..(**st).clone() }, t),
+                (None, Some((w, _))) => w,
+                _ => 0.0,
+            };
+            for (i, c) in p.text[a..b].char_indices() {
+                out.push(Tok { a: a + i, b: a + i + c.len_utf8(), kind: Kind::Word, w, style: st.clone() });
+            }
+            continue;
+        }
         // Marca de nota: ocupa o lugar do número dela.
         if let Some((sup, label)) = note_label(st, nums) {
             if a < b {
@@ -197,15 +218,19 @@ fn tokens(p: &Para, fb: &FontBook, nums: &NoteNums) -> Vec<Tok> {
         let mut kind: Option<Kind> = None;
         let kind_of = |c: char| match c {
             '\t' => Kind::Tab,
+            LINE_BREAK => Kind::Break,
             ' ' => Kind::Space,
             _ => Kind::Word,
         };
         let push = |out: &mut Vec<Tok>, from: usize, to: usize, k: Kind| {
             if from < to {
-                // Cada tabulação é um token sozinho.
-                if k == Kind::Tab {
-                    for i in from..to {
-                        out.push(Tok { a: a + i, b: a + i + 1, kind: k, w: 0.0, style: st.clone() });
+                // Cada tabulação é um token sozinho (and each line break).
+                if k == Kind::Tab || k == Kind::Break {
+                    let mut i = from;
+                    while i < to {
+                        let n = s[i..].chars().next().map_or(1, char::len_utf8);
+                        out.push(Tok { a: a + i, b: a + i + n, kind: k, w: 0.0, style: st.clone() });
+                        i += n;
                     }
                 } else {
                     let w = fb.measure(st, &s[from..to]);
@@ -230,6 +255,17 @@ fn tokens(p: &Para, fb: &FontBook, nums: &NoteNums) -> Vec<Tok> {
     out
 }
 
+/// How far past the left indent the text of a list item's first line starts: 0 when the
+/// label (`label_w` wide, starting at `label_x`) fits before the indent with a little room;
+/// otherwise the next tab stop after the label, as Word and Writer do.
+pub fn label_lead(left_indent: f32, label_x: f32, label_w: f32) -> f32 {
+    let end = label_x + label_w + 2.0;
+    if end <= left_indent {
+        return 0.0;
+    }
+    next_tab(&[], end) - left_indent
+}
+
 /// Diagrama o parágrafo numa coluna de `width` pontos.
 pub fn layout_para(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums) -> ParaLayout {
     layout_para_ex(p, width, fb, nums, &[])
@@ -237,6 +273,12 @@ pub fn layout_para(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums) -> Para
 
 /// Lays out the paragraph around floating objects (`excl`).
 pub fn layout_para_ex(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums, excl: &[Excl]) -> ParaLayout {
+    layout_para_lead(p, width, fb, nums, excl, 0.0)
+}
+
+/// Lays out the paragraph with its first line `lead` points past the left indent (a list
+/// item whose label does not fit in the hanging indent; see `label_lead`).
+pub fn layout_para_lead(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums, excl: &[Excl], lead: f32) -> ParaLayout {
     let ps = &p.style;
     let toks = tokens(p, fb, nums);
     let left = ps.left_indent;
@@ -248,7 +290,7 @@ pub fn layout_para_ex(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums, excl
     let mut x = 0.0f32;
     // A list item's hanging indent holds its label (drawn apart): the text of the first line
     // starts at the left indent, where the tab after the label goes.
-    let first = if ps.list.is_some() && ps.first_indent < 0.0 { 0.0 } else { ps.first_indent };
+    let first = if ps.list.is_some() && ps.first_indent < 0.0 { lead } else { ps.first_indent };
     let est_h = {
         let (a, d) = fb.metrics(&p.runs[0].style);
         line_h(ps, a + d)
@@ -281,6 +323,11 @@ pub fn layout_para_ex(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums, excl
             Kind::Space => {
                 x += t.w;
                 cur.push(t);
+            }
+            Kind::Break => {
+                cur.push(t);
+                lines.push(std::mem::take(&mut cur));
+                x = 0.0;
             }
             Kind::Word => {
                 // Imagem mais larga que a coluna: diminui até caber.
@@ -351,6 +398,10 @@ pub fn layout_para_ex(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums, excl
                 }
                 continue;
             }
+            if let Some((_, h)) = t.style.foreign.as_ref().filter(|f| f.shown.is_none()).and_then(|f| f.inline_size) {
+                img_h = img_h.max(h);
+                continue;
+            }
             texts += 1;
             let (a, d) = fb.metrics(&t.style);
             asc = asc.max(a);
@@ -389,7 +440,7 @@ pub fn layout_para_ex(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums, excl
         let room = right - start;
         let last = i + 1 == n_lines;
         let spaces = toks[..toks.len() - trail].iter().filter(|t| t.kind == Kind::Space).count();
-        let justify = ps.align == Align::Justify && !last && spaces > 0 && !toks.iter().any(|t| t.kind == Kind::Tab);
+        let justify = ps.align == Align::Justify && !last && spaces > 0 && !toks.iter().any(|t| matches!(t.kind, Kind::Tab | Kind::Break));
         let extra = if justify { ((room - content) / spaces as f32).max(0.0) } else { 0.0 };
         let offset = match ps.align {
             Align::Center => ((room - content) / 2.0).max(0.0),
@@ -406,20 +457,20 @@ pub fn layout_para_ex(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums, excl
             let stretch = if t.kind == Kind::Space && k < inner && extra > 0.0 { extra } else { 0.0 };
             let w = t.w + stretch;
             // Junta com o anterior se tiver o mesmo estilo (desenha de uma vez, com kerning).
-            let merge = !justify && t.kind != Kind::Tab && t.style.image.is_none() && t.style.field.is_none() && segs.last().is_some_and(|s: &Seg| !s.tab && s.b == t.a && (Rc::ptr_eq(&s.style, &t.style) || *s.style == *t.style));
+            let merge = !justify && !matches!(t.kind, Kind::Tab | Kind::Break) && t.style.image.is_none() && t.style.field.is_none() && t.style.foreign.is_none() && segs.last().is_some_and(|s: &Seg| !s.tab && s.b == t.a && (Rc::ptr_eq(&s.style, &t.style) || *s.style == *t.style));
             if merge {
                 let s = segs.last_mut().unwrap();
                 s.b = t.b;
                 s.w += w;
                 s.nat += t.w;
             } else {
-                segs.push(Seg { a: t.a, b: t.b, x: cx, w, nat: t.w, style: t.style, tab: t.kind == Kind::Tab });
+                segs.push(Seg { a: t.a, b: t.b, x: cx, w, nat: t.w, style: t.style, tab: matches!(t.kind, Kind::Tab | Kind::Break) });
             }
             cx += w;
         }
         // Mede de novo os pedaços juntados (o kerning entre tokens muda um pouco).
         if !justify {
-            for s in segs.iter_mut().filter(|s| !s.tab && s.style.note.is_none() && s.style.image.is_none() && s.style.field.is_none()) {
+            for s in segs.iter_mut().filter(|s| !s.tab && s.style.note.is_none() && s.style.image.is_none() && s.style.field.is_none() && s.style.foreign.is_none()) {
                 let w = fb.measure(&s.style, &p.text[s.a..s.b]);
                 s.w = w;
                 s.nat = w;
@@ -447,7 +498,7 @@ pub fn layout_para_ex(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums, excl
     if let Some(l) = out.first_mut() {
         l.a = 0;
     }
-    ParaLayout { lines: out, h: y + b_bottom + ps.space_after, ver: p.ver, width, estimated: false, excl: excl.to_vec() }
+    ParaLayout { lines: out, h: y + b_bottom + ps.space_after, ver: p.ver, width, estimated: false, excl: excl.to_vec(), lead }
 }
 
 /// A quick estimate of a paragraph's layout: as many lines as its text needs at an
@@ -482,7 +533,7 @@ pub fn estimate_para(p: &Para, width: f32, fb: &FontBook) -> ParaLayout {
     if let Some(l) = lines.last_mut() {
         l.b = p.text.len();
     }
-    ParaLayout { lines, h: y + ps.space_after, ver: p.ver, width, estimated: true, excl: Vec::new() }
+    ParaLayout { lines, h: y + ps.space_after, ver: p.ver, width, estimated: true, excl: Vec::new(), lead: 0.0 }
 }
 
 /// Linha que contém a posição `o` (no ponto de quebra, a linha de baixo).
@@ -533,7 +584,7 @@ pub fn hit_line(p: &Para, l: &ParaLayout, fb: &FontBook, li: usize, x: f32) -> u
         if x > s.x + s.w {
             continue;
         }
-        if s.tab || s.style.note.is_some() || s.style.image.is_some() || s.style.field.is_some() {
+        if s.tab || s.style.note.is_some() || s.style.image.is_some() || s.style.field.is_some() || s.style.foreign.is_some() {
             return if x < s.x + s.w / 2.0 { s.a } else { s.b.min(line_end) };
         }
         let k = if s.nat > 0.0 { s.w / s.nat } else { 1.0 };
@@ -557,6 +608,13 @@ pub fn hit_line(p: &Para, l: &ParaLayout, fb: &FontBook, li: usize, x: f32) -> u
 mod tests {
     use super::*;
     use crate::rich::{Image, ImageData, ParaStyle, NOTE_CHAR};
+
+    #[test]
+    fn wide_list_label_pushes_the_first_line_to_the_next_tab() {
+        // Label at 50 pt, text at 76 pt: a 20 pt label fits; a 30 pt one goes to the stop at 108.
+        assert_eq!(label_lead(76.0, 50.0, 20.0), 0.0);
+        assert_eq!(label_lead(76.0, 50.0, 30.0), 108.0 - 76.0);
+    }
 
     #[test]
     fn imagem_na_linha() {

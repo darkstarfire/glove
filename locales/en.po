@@ -6713,3 +6713,84 @@ msgstr "Use the appearance in GTK and Qt apps"
 
 msgid "GIMP, LibreOffice, Kate e outros apps de fora ficam com o visual escolhido. Desligada, eles voltam ao tema que tinham antes."
 msgstr "GIMP, LibreOffice, Kate and other outside apps take the chosen look. When off, they go back to the theme they had before."
+
+msgid "O documento está danificado e não pode ser aberto."
+msgstr "The document is damaged and can’t be opened."
+
+msgid "O documento está protegido por senha. O Editor ainda não abre documentos protegidos."
+msgstr "The document is password-protected. The Editor can’t open protected documents yet."
+
+msgid "O arquivo não é um documento de texto OpenDocument."
+msgstr "The file isn’t an OpenDocument text document."
+
+msgid "Comentário de {}"
+msgstr "Comment by {}"
+
+msgid "Comentário"
+msgstr "Comment"
+
+msgid "Alteração de {}"
+msgstr "Change by {}"
+
+msgid "Alteração controlada"
+msgstr "Tracked change"
+
+msgid "Indicador"
+msgstr "Bookmark"
+
+msgid "Campo"
+msgstr "Field"
+
+msgid "Caixa de texto"
+msgstr "Text box"
+
+msgid "Objeto"
+msgstr "Object"
+
+msgid "Controle de formulário"
+msgstr "Form control"
+
+msgid "Elemento “{}”"
+msgstr "Element “{}”"
+
+msgid "Comentários"
+msgstr "Comments"
+
+msgid "Alterações controladas"
+msgstr "Tracked changes"
+
+msgid "Indicadores"
+msgstr "Bookmarks"
+
+msgid "Campos e sumários"
+msgstr "Fields and tables of contents"
+
+msgid "Caixas de texto"
+msgstr "Text boxes"
+
+msgid "Formas"
+msgstr "Shapes"
+
+msgid "Objetos"
+msgstr "Objects"
+
+msgid "Equações"
+msgstr "Equations"
+
+msgid "Controles de formulário"
+msgstr "Form controls"
+
+msgid "Elementos “{}”"
+msgstr "Elements “{}”"
+
+msgid "1 item que o Editor mantém mas não edita"
+msgstr "1 item the Editor keeps but doesn’t edit"
+
+msgid "{} itens que o Editor mantém mas não edita"
+msgstr "{} items the Editor keeps but doesn’t edit"
+
+msgid "O documento tem itens que o Editor mantém mas não edita"
+msgstr "The document has items the Editor keeps but doesn’t edit"
+
+msgid "Eles voltam para o arquivo ao salvar no mesmo formato."
+msgstr "They go back into the file when you save in the same format."

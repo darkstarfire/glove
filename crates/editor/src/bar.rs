@@ -282,6 +282,30 @@ impl Editor {
         let n = self.words.1;
         info.push_str(&if n == 1 { glove_config::tr!("1 palavra").to_string() } else { glove_config::tr!("{} palavras", n) });
         ui.fonts.draw(ui.c, &info, x, y + 17.0, 11.0, false, rgba(60, 60, 66, 255));
+        // What the document keeps that the Editor does not edit: a notice; a click lists it.
+        if self.kept.0 != self.doc.version {
+            self.kept = (self.doc.version, crate::preserve::census(&self.doc));
+        }
+        let n: usize = self.kept.1.iter().map(|(_, k)| k).sum();
+        if n > 0 {
+            let nx = x + ui.fonts.measure(&info, 11.0, false) + 18.0;
+            let label = if n == 1 { glove_config::tr!("1 item que o Editor mantém mas não edita").to_string() } else { glove_config::tr!("{} itens que o Editor mantém mas não edita", n) };
+            let lw = ui.fonts.measure(&label, 11.0, false);
+            let r = Rect::new(nx - 4.0, y + 2.0, lw + 22.0, STATUS_H - 4.0);
+            let hot = ui.pointer_inside() && r.contains(ui.pointer());
+            let col = if hot { rgba(30, 80, 170, 255) } else { rgba(60, 60, 66, 255) };
+            // A small "i" in a circle before it.
+            ui.c.fill(circle(nx + 5.0, y + STATUS_H / 2.0, 5.5), &solid(col));
+            ui.fonts.draw(ui.c, "i", nx + 3.6, y + 16.0, 9.0, true, rgba(255, 255, 255, 255));
+            ui.fonts.draw(ui.c, &label, nx + 15.0, y + 17.0, 11.0, false, col);
+            if hot && ui.mouse_released() {
+                let list: Vec<String> = self.kept.1.iter().map(|(k, c)| crate::preserve::census_line(k, *c)).collect();
+                let title = glove_config::tr!("O documento tem itens que o Editor mantém mas não edita").to_string();
+                let text = format!("{}\n\n{}", list.join("\n"), glove_config::tr!("Eles voltam para o arquivo ao salvar no mesmo formato."));
+                self.sheet = crate::Sheet::Info(title, text);
+                ui.redraw = true;
+            }
+        }
     }
 }
 

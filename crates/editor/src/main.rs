@@ -7,6 +7,7 @@ mod layout;
 mod lists;
 mod md;
 mod notes;
+mod odt;
 mod office;
 mod pages;
 mod para;
@@ -115,6 +116,8 @@ enum Sheet {
     SaveAs { fb: FileBrowser, then_close: bool },
     /// Erro ao abrir ou salvar (alerta com OK).
     Error(String),
+    /// A note with OK (the list of preserved items).
+    Info(String, String),
     /// Imprimir (Ctrl+P).
     Print(glove_ui::print::PrintSheet),
     AskSave,
@@ -161,6 +164,9 @@ struct Editor {
     bar_end: f32,
     /// Palavras do documento (versão em que foram contadas, quantas).
     words: (u64, usize),
+    /// The preserved items (kinds and counts) at a document version, for the notice in the
+    /// status bar.
+    kept: (u64, Vec<(preserve::ForeignKind, usize)>),
     /// Marcador da régua sendo arrastado.
     ruler_drag: Option<para::RulerDrag>,
     /// Texto simples (.txt): sem barra de formatação nem régua; grava sem estilos.
@@ -269,7 +275,7 @@ impl Editor {
     }
 
     fn new(path: Option<PathBuf>, fb: Rc<FontBook>) -> Self {
-        let mut ed = Self { doc: Doc::new(), view: DocView::new(), fb, path: None, sheet: Sheet::None, last_title: String::new(), ruler: true, find: None, fonts: FontPanel::new(rich::DEFAULT_FAMILY, rich::DEFAULT_SIZE), colors: ColorPanel::new((0, 0, 0)), color_target: ColorTarget::Text, panel_sync: None, bar_end: 0.0, words: (u64::MAX, 0), ruler_drag: None, plain: false, pending_toc: None, tab_top: 0.0, open_in_tab: None, md: None, start: path.is_none() };
+        let mut ed = Self { doc: Doc::new(), view: DocView::new(), fb, path: None, sheet: Sheet::None, last_title: String::new(), ruler: true, find: None, fonts: FontPanel::new(rich::DEFAULT_FAMILY, rich::DEFAULT_SIZE), colors: ColorPanel::new((0, 0, 0)), color_target: ColorTarget::Text, panel_sync: None, bar_end: 0.0, words: (u64::MAX, 0), kept: (u64::MAX, Vec::new()), ruler_drag: None, plain: false, pending_toc: None, tab_top: 0.0, open_in_tab: None, md: None, start: path.is_none() };
         if let Some(p) = path {
             match load(&p) {
                 Ok((doc, plain)) => {
@@ -600,6 +606,13 @@ impl Editor {
     }
 
     fn save(&mut self, then_close: bool, ui: &mut Ui) {
+        // ODT and Word are written from group 4 and 6 of office-documents on; until then a
+        // package is saved as RTF next to it, never as text inside the package.
+        if let Some(p) = self.path.clone().filter(|p| is_package_path(p)) {
+            let dir = p.parent().map(Path::to_path_buf).or_else(|| Some(documents_dir()));
+            self.sheet = Sheet::SaveAs { fb: FileBrowser::save(dir, &rtf_name(&p)), then_close };
+            return;
+        }
         match self.path.clone() {
             Some(p) => match save_file(&p, &self.contents(&p)) {
                 Ok(()) => {
@@ -1096,6 +1109,14 @@ impl Editor {
             }
             return;
         }
+        if let Sheet::Info(title, text) = &self.sheet {
+            let (title, text) = (title.clone(), text.clone());
+            if ui.alert(AlertKind::Note, &title, &text, &["OK"]).is_some() {
+                self.sheet = Sheet::None;
+                ui.redraw = true;
+            }
+            return;
+        }
         if let Sheet::Error(msg) = &self.sheet {
             let msg = msg.clone();
             if ui.alert(AlertKind::Stop, &msg, "", &["OK"]).is_some() {
@@ -1305,6 +1326,16 @@ fn is_plain_path(p: &Path) -> bool {
     !matches!(ext_of(p).as_deref(), Some("rtf"))
 }
 
+/// An ODT or Word package, which the Editor does not write yet.
+fn is_package_path(p: &Path) -> bool {
+    matches!(ext_of(p).as_deref(), Some("odt" | "ott" | "docx" | "doc"))
+}
+
+/// The file's name with `.rtf` in place of its extension.
+fn rtf_name(p: &Path) -> String {
+    p.with_extension("rtf").file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 fn ext_of(p: &Path) -> Option<String> {
     p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase())
 }
@@ -1318,11 +1349,19 @@ fn save_bytes(path: &Path, data: &[u8]) -> std::io::Result<()> {
 
 /// Lê um arquivo: RTF vira documento rico; o resto, texto simples. Devolve se é simples.
 fn load(p: &Path) -> Result<(Doc, bool), String> {
-    // Word e OpenDocument são pacotes (zip): o Editor trabalha com RTF e texto simples.
-    if matches!(ext_of(p).as_deref(), Some("docx" | "odt" | "doc" | "pages")) {
+    let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
+    // OpenDocument: pelo conteúdo (o nome pode mentir) ou pela extensão.
+    if odt::sniff(&bytes) || matches!(ext_of(p).as_deref(), Some("odt" | "ott")) {
+        return odt::read(&bytes).map(|d| (d, false)).map_err(|e| match e {
+            odt::OpenError::Damaged(_) => tr!("O documento está danificado e não pode ser aberto.").to_string(),
+            odt::OpenError::Encrypted => tr!("O documento está protegido por senha. O Editor ainda não abre documentos protegidos.").to_string(),
+            odt::OpenError::NotDocument => tr!("O arquivo não é um documento de texto OpenDocument.").to_string(),
+        });
+    }
+    // Word ainda não (grupo 5 da mudança office-documents).
+    if matches!(ext_of(p).as_deref(), Some("docx" | "doc" | "pages")) {
         return Err(tr!("O Editor abre documentos RTF e texto simples. Salve o arquivo como RTF no outro programa.").to_string());
     }
-    let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
     if !is_plain_path(p) || bytes.starts_with(b"{\\rtf") {
         return rtf::read_doc(&bytes).map(|d| (d, false));
     }
@@ -1399,7 +1438,11 @@ impl Editor {
                     "Ctrl+Shift+J" => action = Some("align-justify"),
                     "Ctrl+Shift+S" => {
                         let dir = self.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)).or_else(|| Some(documents_dir()));
-                        self.sheet = Sheet::SaveAs { fb: FileBrowser::save(dir, &self.name()), then_close: false };
+                        let name = match &self.path {
+                            Some(p) if is_package_path(p) => rtf_name(p),
+                            _ => self.name(),
+                        };
+                        self.sheet = Sheet::SaveAs { fb: FileBrowser::save(dir, &name), then_close: false };
                     }
                     _ => {}
                 }

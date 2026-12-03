@@ -73,12 +73,14 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   desenho dos números no `layout.rs`. Verificar com testes dos formatos 1., a), i., I.,
   "1.1.1" e marcadores com fonte própria; reinício no meio; continuação depois de um parágrafo
   comum.
-- [ ] 2.5 Tabelas ampliadas:
+- [x] 2.5 Tabelas ampliadas:
   - por célula: sombreamento, bordas por lado, alinhamento vertical, mesclagem vertical, margens;
   - por linha: altura, cabeçalho repetido, não quebrar.
   Desenho na tela e no PDF. Verificar: testes de layout das mesclagens e uma captura na sessão
   oculta de uma tabela com as duas mesclagens e faixas coloridas.
-- [ ] 2.6 Seções (`section_end`): página, orientação, margens, colunas e tipo de começo.
+  Feito (03/12/2026): capturas da 09 (mesclagem horizontal, vertical e 2×2) e da 10
+  (sombreamento, bordas por lado tracejada e grossa, alinhamento no meio) abertas pelo leitor ODT.
+- [x] 2.6 Seções (`section_end`): página, orientação, margens, colunas e tipo de começo.
   Histórias (`Story`) para cabeçalhos e rodapés de primeira página, par e padrão, notas de rodapé
   e de fim e caixas de texto. A tela de Cabeçalho e Rodapé atual edita a história padrão.
   Verificar:
@@ -86,7 +88,9 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   - captura na sessão oculta (depois da 3.3, com o documento próprio de seções aberto pelo leitor
     ODT, como a da 2.5);
   - RTF continua igual.
-- [ ] 2.7 Mais propriedades:
+  Feito (03/12/2026): capturas da 12 (duas colunas equilibradas com separador e volta a uma) e
+  da 13 (folha retrato e depois paisagem com a tabela larga).
+- [x] 2.7 Mais propriedades:
   - de caractere: versalete, caixa alta, espaçamento, oculto, idioma;
   - de parágrafo: exato, "pelo menos", manter com o próximo, linhas juntas, viúvas e órfãs,
     bordas e sombreamento.
@@ -95,6 +99,8 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   Verificar com testes de layout de cada propriedade e uma captura de imagem flutuante com o texto
   em volta (a captura depois da 3.3, com o documento próprio de imagem flutuante aberto pelo
   leitor ODT).
+  Feito (03/12/2026): captura da 21, com o texto contornando a imagem à direita e passando para
+  baixo dela.
 - [x] 2.8 Fontes com as mesmas medidas:
   - tabela de equivalentes no `fontbook.rs` (Calibri → Carlito, Cambria → Caladea, Times New
     Roman / Arial / Courier New → Liberation);
@@ -105,22 +111,31 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
 
 ## 3. OpenDocument: abrir
 
-- [ ] 3.1 Leitor ODT do pacote, manifesto, `meta.xml` e detecção pelo conteúdo no `load`, com as
+- [x] 3.1 Leitor ODT do pacote, manifesto, `meta.xml` e detecção pelo conteúdo no `load`, com as
   mensagens de arquivo danificado e protegido por senha (traduções em `locales/en.po`).
   Verificar com testes: zip cortado → mensagem, sem documento vazio; criptografado → mensagem;
   título lido do `meta.xml`.
-- [ ] 3.2 `styles.xml` e estilos automáticos do `content.xml` para a `StyleSheet`, com a herança
+- [x] 3.2 `styles.xml` e estilos automáticos do `content.xml` para a `StyleSheet`, com a herança
   do ODF (padrão → com nome → automático → direto) e as páginas-mestras para seções, cabeçalhos e
   rodapés. Verificar com os documentos próprios de estilos e seções: propriedades efetivas iguais
   às do juiz semântico.
+  Feito: testes `odt::fixtures` (01, 02, 03, 12, 13, 15, 16, 17) conferem as propriedades
+  efetivas com as das fontes `.fodt`, que são as mesmas que o juiz resolve.
 - [ ] 3.3 Corpo do texto: parágrafos, títulos, trechos, listas (`text:list` com
   `text:list-style`), tabelas (incluindo `table:covered-table-cell`), notas, campos, marcadores,
   links, imagens (`draw:frame` na linha e ancoradas) e quebras. O que não for modelado vira
   `Foreign`. Verificar com teste de ida e volta interna dos documentos próprios e cenários da spec
   "Formatação do ODT na tela" com capturas na sessão oculta.
-- [ ] 3.4 Marcador na tela para itens preservados, com dica ao passar o mouse; aviso no rodapé
+  Andamento (03/12/2026): leitor do corpo pronto, testes `odt::body_fixtures` passam, os 148 ODT
+  (próprios e corpus) abrem sem erro; capturas dos cenários feitas (estilos 01/02, listas 05/06,
+  tabela 09/10, seções 12/13, cabeçalho e notas 15/18/19, imagens 20/21). Falta a ida e volta
+  interna, que precisa do gravador da 4.1.
+- [x] 3.4 Marcador na tela para itens preservados, com dica ao passar o mouse; aviso no rodapé
   com a lista ao clicar; fora do PDF e da impressão. Verificar com captura na sessão oculta de um
   `.odt` com caixa de texto e PDF exportado sem o marcador (`pdftotext`/comparação da página).
+  Feito (03/12/2026): bandeirinha e colchetes nos itens sem largura, moldura tracejada nos que
+  ficam na linha; dica "Comentário de Bruno" capturada na 25; aviso "2 itens que o Editor mantém
+  mas não edita" e lista ao clicar; PDFs da 24–27 sem marcador (`pdftotext` e imagem da página).
 
 ## 4. OpenDocument: salvar
 

@@ -389,8 +389,15 @@ impl DocView {
             let cols = doc.paras[i..end].iter().filter_map(|p| p.style.cell.map(|c| (c.col + c.span.max(1)) as usize)).max().unwrap_or(1);
             let props = doc.tables.get(&c0.table).cloned().unwrap_or_default();
             let fr = props.fractions(cols);
-            let width = widths[self.para_sec[i]];
-            let mut bounds = vec![props.indent];
+            let col_w = widths[self.para_sec[i]];
+            // A table narrower than the column: its own width, placed as it says.
+            let width = props.width.map_or(col_w, |w| w.min(col_w));
+            let start = match props.align {
+                crate::rich::Align::Center => (col_w - width) / 2.0,
+                crate::rich::Align::Right => col_w - width,
+                _ => props.indent,
+            };
+            let mut bounds = vec![start];
             for f in &fr {
                 let last = *bounds.last().unwrap();
                 bounds.push(last + f * width);
@@ -406,10 +413,14 @@ impl DocView {
             self.tables.push(TableGeo { id: c0.table, bounds, rows: Vec::new(), first: i, end, props, boxes: Vec::new(), repeats: Vec::new(), header_end: i, row_dx: Vec::new() });
             i = end;
         }
+        // Marcadores e números das listas (before the layout: a label wider than the hanging
+        // indent pushes the first line to the next tab stop).
+        self.labels = crate::lists::labels(doc);
+        let leads: Vec<f32> = (0..n).map(|k| self.label_lead(doc, k, fb)).collect();
         let stale: Vec<usize> = (0..n)
             .filter(|&k| {
                 let p = &doc.paras[k];
-                !self.cache.get(&p.id).is_some_and(|l| l.ver == p.ver && (l.width - self.para_w[k]).abs() < 0.01)
+                !self.cache.get(&p.id).is_some_and(|l| l.ver == p.ver && (l.width - self.para_w[k]).abs() < 0.01 && (l.lead - leads[k]).abs() < 0.01)
             })
             .collect();
         // A big change (pasting a long text): estimated first, laid out for real below
@@ -418,7 +429,7 @@ impl DocView {
         for k in stale {
             let p = &doc.paras[k];
             let w = self.para_w[k];
-            let l = if estimate { estimate_para(p, w, fb) } else { layout_para(p, w, fb, &self.nums) };
+            let l = if estimate { estimate_para(p, w, fb) } else { crate::layout::layout_para_lead(p, w, fb, &self.nums, &[], leads[k]) };
             self.cache.insert(p.id, l);
         }
         // O texto das notas, diagramado em letra menor (a note read from a file keeps its
@@ -472,8 +483,6 @@ impl DocView {
             }
         }
         self.story_lays.retain(|id, _| keep.contains(id));
-        // Marcadores e números das listas.
-        self.labels = crate::lists::labels(doc);
         self.place(doc, area_w, &order);
         // A big paste: the paragraphs near the screen and the cursor are laid out now,
         // the rest a slice per frame (the estimates are placed meanwhile).
@@ -573,7 +582,7 @@ impl DocView {
             if same {
                 continue;
             }
-            let lay = crate::layout::layout_para_ex(p, w, fb, &self.nums, &excl);
+            let lay = crate::layout::layout_para_lead(p, w, fb, &self.nums, &excl, l.lead);
             self.cache.insert(p.id, lay);
             changed = true;
         }
@@ -622,7 +631,8 @@ impl DocView {
         let mut lay = |v: &mut Self, k: usize| {
             if est(v, k) {
                 let p = &doc.paras[k];
-                let l = layout_para(p, v.para_w[k], fb, &v.nums);
+                let lead = v.label_lead(doc, k, fb);
+                let l = crate::layout::layout_para_lead(p, v.para_w[k], fb, &v.nums, &[], lead);
                 v.cache.insert(p.id, l);
                 changed = true;
             }
@@ -1506,6 +1516,7 @@ impl DocView {
         ui.scroll_layer(me.layer, inner, scroll, me.content_h().max(inner.h), 128, content_key, |c: &mut Canvas, _: &glove_ui::paint::Fonts, top: f32, h: f32| {
             me.draw(c, docr, fb, (hscroll, top), inner.w, h, active, false);
         });
+        me.marker_tips(ui, docr, fb, inner, (hscroll, scroll));
         if show_caret && !has_sel {
             if let Some((x, y, h)) = me.caret_rect(docr, fb, (hscroll, scroll)) {
                 if y + h > 0.0 && y < inner.h {
@@ -1767,8 +1778,17 @@ impl DocView {
                 }
                 continue;
             }
+            // A preserved item: its marker, or the text it shows on a light ground.
+            if let Some(f) = &st.foreign {
+                if f.shown.is_none() {
+                    draw_marker(c, f, x, ly, base, s.w * z, ln.text_h.max(ln.h * 0.8) * z, z);
+                    continue;
+                }
+                let (asc, desc) = fb.metrics(st);
+                c.fill_rect(x, base - asc * z, s.w * z, (asc + desc) * z, &solid(rgba(120, 130, 150, 34)));
+            }
             // Marca de nota: o número dela, em sobrescrito; a field shows what it computes.
-            let label = note_label(st, &self.nums).or_else(|| self.field_label(st));
+            let label = note_label(st, &self.nums).or_else(|| self.field_label(st)).or_else(|| foreign_label(st));
             let (st, text): (&CharStyle, &str) = match &label {
                 Some((sup, t)) => (sup, t.as_str()),
                 None => (st, &p.text[s.a..s.b]),
@@ -1797,6 +1817,53 @@ impl DocView {
             }
             if st.strike {
                 c.fill_rect(x, base + shift - st.size * 0.3 * z, s.w * z, th, &solid(color));
+            }
+        }
+    }
+
+    /// The first-line lead of paragraph `k` (`layout::label_lead`), from its list label.
+    fn label_lead(&self, doc: &Doc, k: usize, fb: &FontBook) -> f32 {
+        let p = &doc.paras[k];
+        let Some(Some(label)) = self.labels.get(k) else { return 0.0 };
+        if p.style.first_indent >= 0.0 {
+            return 0.0;
+        }
+        let st = crate::lists::style_for(&p.runs[0].style, label);
+        let x = crate::lists::label_x(p.style.left_indent, p.style.first_indent);
+        crate::layout::label_lead(p.style.left_indent, x, fb.measure(&st, &label.text))
+    }
+
+    /// The preserved items under the pointer: a tip saying what each one is (markers are
+    /// small; the tip area is a little wider than the marker).
+    fn marker_tips(&self, ui: &mut Ui, doc: &Doc, fb: &FontBook, inner: Rect, (hscroll, scroll): (f32, f32)) {
+        // Every visible marker registers its area (the kit then redraws when the pointer
+        // comes in); markers outside the view are skipped.
+        let z = self.zoom;
+        let (first, end) = self.visible(doc, scroll, inner.h);
+        for pi in first..end {
+            let p = &doc.paras[pi];
+            if !p.runs.iter().any(|r| r.style.foreign.is_some()) {
+                continue;
+            }
+            let l = self.lay(p);
+            let mut o = 0;
+            for r in &p.runs {
+                if let Some(f) = &r.style.foreign {
+                    for (i, _) in p.text[o..o + r.len].char_indices() {
+                        let pos = Pos::new(pi, o + i);
+                        let cp = self.caret(doc, fb, pos);
+                        let li = line_of(l, o + i);
+                        let (w, h) = l.lines.get(li).map_or((0.0, 14.0), |ln| (ln.segs.iter().find(|s| s.a == o + i).map_or(0.0, |s| s.w), ln.h));
+                        let x = inner.x + cp.x * z - hscroll;
+                        let y = inner.y + cp.y * z - scroll;
+                        // A marker with no width has its flag to the right of the point.
+                        let rect = Rect::new(x - 4.0, y - 4.0, (w * z).max(6.0 * z) + 8.0, h * z + 4.0);
+                        if rect.y + rect.h > inner.y && rect.y < inner.y + inner.h && rect.x + rect.w > inner.x && rect.x < inner.x + inner.w {
+                            ui.tooltip(rect, &f.tip());
+                        }
+                    }
+                }
+                o += r.len;
             }
         }
     }
@@ -2500,6 +2567,70 @@ pub fn para_style(doc: &Doc) -> &crate::rich::ParaStyle {
 fn today() -> String {
     let (y, m, d, ..) = glove_ui::local_time();
     format!("{d:02}/{m:02}/{y}")
+}
+
+
+/// What a preserved item shows in place of its marker (a field's last result, a nested
+/// table's text), in the run's own letter.
+pub(crate) fn foreign_label(st: &CharStyle) -> Option<(CharStyle, String)> {
+    let t = st.foreign.as_ref()?.shown.clone()?;
+    Some((CharStyle { foreign: None, ..st.clone() }, t))
+}
+
+/// The marker of a preserved item, on screen only: a dashed frame for one that sits in the
+/// line (`w` wide), a small bracket for the ends of a range, a flag over the line for the
+/// rest. `ly` is the line's top, `base` its baseline, `h` its height (pixels).
+#[allow(clippy::too_many_arguments)]
+fn draw_marker(c: &mut Canvas, f: &crate::preserve::Foreign, x: f32, ly: f32, base: f32, w: f32, h: f32, z: f32) {
+    use crate::preserve::{Edge, ForeignKind};
+    let color = match f.kind {
+        ForeignKind::Comment => rgba(222, 160, 20, 255),
+        ForeignKind::TrackedChange => rgba(150, 70, 190, 255),
+        ForeignKind::TextBox | ForeignKind::Shape | ForeignKind::Chart | ForeignKind::Equation => rgba(60, 120, 200, 255),
+        _ => rgba(130, 130, 140, 255),
+    };
+    let t = z.max(1.0).round();
+    if w > 2.0 {
+        // In the line: a dashed frame as big as the object.
+        let top = base - (h * 0.9).max(4.0);
+        let fh = base - top;
+        let dash = 4.0 * z;
+        let mut d = 0.0;
+        while d < w {
+            let len = dash.min(w - d);
+            c.fill_rect(x + d, top, len, t, &solid(color));
+            c.fill_rect(x + d, base - t, len, t, &solid(color));
+            d += dash * 2.0;
+        }
+        let mut d = 0.0;
+        while d < fh {
+            let len = dash.min(fh - d);
+            c.fill_rect(x, top + d, t, len, &solid(color));
+            c.fill_rect(x + w - t, top + d, t, len, &solid(color));
+            d += dash * 2.0;
+        }
+        return;
+    }
+    let top = ly + (base - ly - h * 0.75).max(0.0);
+    let arm = 3.0 * z;
+    match f.pair.map(|p| p.1) {
+        // The ends of a range: ⌈ at the start, ⌋ at the end.
+        Some(Edge::Start) => {
+            c.fill_rect(x, top, t, base - top, &solid(color));
+            c.fill_rect(x, top, arm, t, &solid(color));
+        }
+        Some(Edge::End) => {
+            c.fill_rect(x - t, top, t, base - top, &solid(color));
+            c.fill_rect(x - arm, base - t, arm, t, &solid(color));
+        }
+        // A point: a little flag on a staff.
+        None => {
+            let fw = 5.0 * z;
+            let fh = 4.0 * z;
+            c.fill_rect(x, top, t, base - top, &solid(color));
+            c.fill_rect(x, top, fw, fh, &solid(color));
+        }
+    }
 }
 
 #[cfg(test)]

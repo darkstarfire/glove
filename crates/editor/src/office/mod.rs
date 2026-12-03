@@ -6,6 +6,7 @@
 // Parts are used as the readers and writers arrive (tasks 3–6).
 #![allow(dead_code)]
 
+pub mod dom;
 pub mod package;
 pub mod units;
 pub mod xml;

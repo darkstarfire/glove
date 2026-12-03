@@ -476,6 +476,8 @@ pub struct TableProps {
     /// The named table style, if any.
     pub style: Option<String>,
     pub residue: Option<Rc<Residue>>,
+    /// Its width (points); `None` = the width of the column of text.
+    pub width: Option<f32>,
 }
 
 impl TableProps {
@@ -510,7 +512,7 @@ impl TableProps {
 
 impl Default for TableProps {
     fn default() -> Self {
-        Self { widths: Vec::new(), borders: true, cells: Default::default(), rows: Vec::new(), align: Align::Left, indent: 0.0, style: None, residue: None }
+        Self { widths: Vec::new(), borders: true, cells: Default::default(), rows: Vec::new(), align: Align::Left, indent: 0.0, style: None, residue: None, width: None }
     }
 }
 

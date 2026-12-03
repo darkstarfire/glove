@@ -93,6 +93,9 @@ pub struct Foreign {
     pub shown: Option<String>,
     /// The paragraphs inside it (a text box), for drawing.
     pub story: Option<Rc<crate::rich::Story>>,
+    /// Width and height when it sits in the line like a letter (an ODF frame anchored
+    /// `as-char`, a DOCX `wp:inline`); `None` when it floats or has no size (a marker).
+    pub inline_size: Option<(f32, f32)>,
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -103,8 +106,42 @@ pub fn next_id() -> u64 {
 }
 
 impl Foreign {
+    /// The tip shown over its marker: what it is ("Comentário de Ana").
+    pub fn tip(&self) -> String {
+        use glove_config::tr;
+        match &self.kind {
+            ForeignKind::Comment => match self.author() {
+                Some(a) => tr!("Comentário de {}", a),
+                None => tr!("Comentário").to_string(),
+            },
+            ForeignKind::TrackedChange => match self.author() {
+                Some(a) => tr!("Alteração de {}", a),
+                None => tr!("Alteração controlada").to_string(),
+            },
+            ForeignKind::Bookmark => tr!("Indicador").to_string(),
+            ForeignKind::Field => tr!("Campo").to_string(),
+            ForeignKind::TextBox => tr!("Caixa de texto").to_string(),
+            ForeignKind::Shape => tr!("Forma").to_string(),
+            ForeignKind::Chart => tr!("Objeto").to_string(),
+            ForeignKind::Equation => tr!("Equação").to_string(),
+            ForeignKind::Control => tr!("Controle de formulário").to_string(),
+            ForeignKind::Other(n) => tr!("Elemento “{}”", n),
+        }
+    }
+
+    /// The author written in the element (`dc:creator`, `w:author`), if any.
+    pub fn author(&self) -> Option<String> {
+        if let Some(i) = self.xml.find("w:author=\"") {
+            let rest = &self.xml[i + 10..];
+            return rest.find('"').map(|j| unescape(&rest[..j]));
+        }
+        let i = self.xml.find("<dc:creator>")? + 12;
+        let j = self.xml[i..].find("</dc:creator>")?;
+        Some(unescape(&self.xml[i..i + j]))
+    }
+
     pub fn new(format: Format, kind: ForeignKind, xml: impl Into<String>) -> Foreign {
-        Foreign { id: next_id(), format, kind, xml: xml.into(), namespaces: vec![], pair: None, shown: None, story: None }
+        Foreign { id: next_id(), format, kind, xml: xml.into(), namespaces: vec![], pair: None, shown: None, story: None, inline_size: None }
     }
 
     /// The two markers of a range: (start, end), sharing a pair id.
@@ -134,4 +171,50 @@ impl Residue {
     pub fn is_empty(&self) -> bool {
         self.elements.is_empty() && self.attrs.is_empty()
     }
+}
+
+/// The five XML entities back to their characters.
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+/// The kinds of preserved items in a document and how many of each, for the notice in the
+/// status bar ("Comentários: 3"). A pair of markers counts once.
+pub fn census(doc: &crate::rich::Doc) -> Vec<(ForeignKind, usize)> {
+    let mut out: Vec<(ForeignKind, usize)> = Vec::new();
+    let mut add = |k: &ForeignKind| match out.iter_mut().find(|(x, _)| x == k) {
+        Some(e) => e.1 += 1,
+        None => out.push((k.clone(), 1)),
+    };
+    for p in &doc.paras {
+        if let Some(f) = &p.style.foreign {
+            add(&f.kind);
+        }
+        for r in &p.runs {
+            if let Some(f) = &r.style.foreign {
+                if f.pair.is_none_or(|(_, e)| e == Edge::Start) {
+                    add(&f.kind);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// "Comentários: 3", in the interface's language.
+pub fn census_line(kind: &ForeignKind, n: usize) -> String {
+    use glove_config::tr;
+    let name = match kind {
+        ForeignKind::Comment => tr!("Comentários").to_string(),
+        ForeignKind::TrackedChange => tr!("Alterações controladas").to_string(),
+        ForeignKind::Bookmark => tr!("Indicadores").to_string(),
+        ForeignKind::Field => tr!("Campos e sumários").to_string(),
+        ForeignKind::TextBox => tr!("Caixas de texto").to_string(),
+        ForeignKind::Shape => tr!("Formas").to_string(),
+        ForeignKind::Chart => tr!("Objetos").to_string(),
+        ForeignKind::Equation => tr!("Equações").to_string(),
+        ForeignKind::Control => tr!("Controles de formulário").to_string(),
+        ForeignKind::Other(n) => tr!("Elementos “{}”", n),
+    };
+    format!("{name}: {n}")
 }

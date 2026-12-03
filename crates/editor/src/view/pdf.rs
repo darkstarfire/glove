@@ -11,6 +11,7 @@ use ab_glyph::{Font, FontVec, GlyphId};
 use super::{DocView, CELL_PAD, NOTE_SEP};
 use crate::fontbook::FontBook;
 use crate::layout::{note_label, Line};
+use super::foreign_label;
 use crate::rich::{CharStyle, Doc, Para, Role};
 
 /// Uma face usada no PDF: o arquivo, a fonte lida e os glifos usados (para as
@@ -272,7 +273,11 @@ impl DocView {
                 }
                 continue;
             }
-            let label = note_label(st, &self.nums).or_else(|| self.field_label(st));
+            // A preserved item: the text it shows, never its marker (screen only).
+            if st.foreign.as_ref().is_some_and(|f| f.shown.is_none()) {
+                continue;
+            }
+            let label = note_label(st, &self.nums).or_else(|| self.field_label(st)).or_else(|| foreign_label(st));
             let (st, text): (&CharStyle, &str) = match &label {
                 Some((sup, t)) => (sup, t.as_str()),
                 None => (st, &p.text[s.a..s.b]),
