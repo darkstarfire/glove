@@ -46,7 +46,25 @@ impl DocResult {
     }
     pub fn new_errors(&self) -> Option<Vec<&String>> {
         let saved = self.saved_errors.as_ref()?;
-        let strip = |e: &str| e.split_once("Error:").map(|(_, m)| m.trim().to_string()).unwrap_or_else(|| e.to_string());
+        // The same error at another place of the same kind counts as the original's: the
+        // positions (`w:r[2]`) move when runs are written otherwise.
+        let strip = |e: &str| {
+            let m = e.split_once("Error:").map(|(_, m)| m.trim().to_string()).unwrap_or_else(|| e.to_string());
+            let mut out = String::with_capacity(m.len());
+            let mut skip = false;
+            for c in m.chars() {
+                match c {
+                    '[' => skip = true,
+                    ']' if skip => skip = false,
+                    _ if skip && c.is_ascii_digit() => {}
+                    _ => {
+                        skip = false;
+                        out.push(c);
+                    }
+                }
+            }
+            out
+        };
         let old: Vec<String> = self.original_errors.as_ref().map(|v| v.iter().map(|e| strip(e)).collect()).unwrap_or_default();
         Some(saved.iter().filter(|e| !old.contains(&strip(e))).collect())
     }

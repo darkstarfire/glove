@@ -657,7 +657,7 @@ impl<'a> Walker<'a> {
                         if let Some(sn) = e.attr("text:style-name") {
                             merge(&mut p, &self.st.effective("text", Some(sn)));
                         }
-                        p.insert("link".into(), e.attr("xlink:href").unwrap_or("").to_string());
+                        p.insert("link".into(), link_key(e.attr("xlink:href").unwrap_or("")));
                         self.inline(e, &p, idx, ctx, later);
                     }
                     "text:s" => {
@@ -671,7 +671,7 @@ impl<'a> Walker<'a> {
                             self.put(idx, "⟦comment-end⟧", props);
                         }
                     }
-                    "text:bookmark" | "text:bookmark-start" => self.put(idx, &format!("⟦bookmark {}⟧", e.attr("text:name").unwrap_or("")), props),
+                    "text:bookmark" | "text:bookmark-start" => self.put(idx, &format!("⟦bookmark {}⟧", bookmark_key(e.attr("text:name").unwrap_or(""))), props),
                     "text:reference-mark" | "text:reference-mark-start" => self.put(idx, &format!("⟦reference {}⟧", e.attr("text:name").unwrap_or("")), props),
                     "text:note" => {
                         self.notes += 1;
@@ -1148,5 +1148,23 @@ mod tests {
         let ops = diff(&s(&["a", "b", "c"]), &s(&["a", "x", "c", "d"]));
         assert_eq!(ops, vec![Op::Same(0, 0), Op::Del(1), Op::Ins(1), Op::Same(2, 2), Op::Ins(3)]);
         assert!(diff(&[], &[]).is_empty());
+    }
+}
+
+/// A link as compared: a relative link to a file counts from the document's folder, which is
+/// not the same for the original and the saved copy (`../in/a.jpg`, `../saved/a.jpg`).
+fn link_key(href: &str) -> String {
+    match href.strip_prefix("../") {
+        Some(rest) if !href.contains("://") => rest.split_once('/').map_or(rest, |(_, f)| f).to_string(),
+        _ => href.to_string(),
+    }
+}
+
+/// A bookmark's name as compared: LibreOffice names the bookmark of a comment's range with a
+/// random number at each import (`__Annotation__412_2391474985____`).
+fn bookmark_key(name: &str) -> String {
+    match name.strip_prefix("__Annotation__") {
+        Some(rest) => format!("__Annotation__{}", rest.split(['_', ' ']).next().unwrap_or("")) + &name[name.find("____").unwrap_or(name.len())..],
+        None => name.to_string(),
     }
 }

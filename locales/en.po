@@ -6723,6 +6723,9 @@ msgstr "The document is password-protected. The Editor can’t open protected do
 msgid "O arquivo não é um documento de texto OpenDocument."
 msgstr "The file isn’t an OpenDocument text document."
 
+msgid "O arquivo não é um documento do Word."
+msgstr "The file isn’t a Word document."
+
 msgid "Comentário de {}"
 msgstr "Comment by {}"
 
@@ -6806,3 +6809,9 @@ msgstr "Plain Text"
 
 msgid "Documento do LibreOffice e do Word"
 msgstr "LibreOffice and Word document"
+
+msgid "Documento do Word e do LibreOffice"
+msgstr "Word and LibreOffice document"
+
+msgid "Word (DOCX)"
+msgstr "Word (DOCX)"

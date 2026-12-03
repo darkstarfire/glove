@@ -318,7 +318,7 @@ pub fn residue(el: &Element, known: &[&str]) -> Option<Rc<Residue>> {
     // Tab stops are read into the Editor's positions; the element is kept too, so their kinds
     // (centre, right, decimal, leaders) go back while the positions do not change.
     let elements: Vec<String> = el.elements().map(Element::to_xml).collect();
-    (!attrs.is_empty() || !elements.is_empty() || !orig.is_empty()).then(|| Rc::new(Residue { format: Some(Format::Odt), elements, attrs, orig, para_chars: None, outline: None, in_list: None, style_attrs: Vec::new() }))
+    (!attrs.is_empty() || !elements.is_empty() || !orig.is_empty()).then(|| Rc::new(Residue { format: Some(Format::Odt), elements, attrs, orig, para_chars: None, outline: None, in_list: None, style_attrs: Vec::new(), src: None }))
 }
 
 #[cfg(test)]

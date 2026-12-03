@@ -2,6 +2,7 @@
 
 mod abnt;
 mod bar;
+mod docx;
 mod fontbook;
 mod layout;
 mod lists;
@@ -82,6 +83,23 @@ pub mod conformance {
     /// The Editor's own PDF (its page layout) of an ODT document.
     pub fn odt_to_pdf(src: &[u8], fonts: &Fonts, title: &str) -> Result<Vec<u8>, String> {
         let d = crate::odt::read(src).map_err(|e| format!("{e:?}"))?;
+        Ok(crate::view::export_pdf(&d, &fonts.0, title))
+    }
+
+    /// Open a Word document in the Editor's model and save it back as Word; with the time each
+    /// took (milliseconds). The writer comes with group 6: until then, only the opening.
+    pub fn docx_open_save(src: &[u8]) -> Result<(Vec<u8>, f64, f64), String> {
+        let t = std::time::Instant::now();
+        let d = crate::docx::read(src).map_err(|e| format!("{e:?}"))?;
+        let open = t.elapsed().as_secs_f64() * 1000.0;
+        let t = std::time::Instant::now();
+        let out = crate::docx::write(&d, "docx")?;
+        Ok((out, open, t.elapsed().as_secs_f64() * 1000.0))
+    }
+
+    /// The Editor's own PDF (its page layout) of a Word document.
+    pub fn docx_to_pdf(src: &[u8], fonts: &Fonts, title: &str) -> Result<Vec<u8>, String> {
+        let d = crate::docx::read(src).map_err(|e| format!("{e:?}"))?;
         Ok(crate::view::export_pdf(&d, &fonts.0, title))
     }
 
@@ -299,12 +317,17 @@ impl Editor {
         if let Some(p) = path {
             match load(&p) {
                 Ok((doc, plain)) => {
+                    let template = is_template(&p, &doc);
                     ed.doc = doc;
                     ed.plain = plain;
                     if md::is_md_path(&p) {
                         ed.become_md();
                     }
-                    ed.path = Some(p);
+                    if template {
+                        // Saved as a document of the template's format, under a new name.
+                        ed.new_ext = if is_odt_path(&p) { "odt" } else { "docx" };
+                    }
+                    ed.path = (!template).then_some(p);
                 }
 
                 // Arquivo novo: começa vazio e salva nesse caminho.
@@ -508,7 +531,7 @@ impl Editor {
             ("kind-rich", "Aa", tr!("Texto Rico"), tr!("Folhas, estilos e imagens (RTF)"), true),
             ("kind-md", "M↓", "Markdown", tr!("Código e visualização lado a lado"), true),
             ("kind-odt", "ODT", "OpenDocument", tr!("Documento do LibreOffice e do Word"), true),
-            ("kind-docx", "DOCX", "Word", tr!("Em breve"), false),
+            ("kind-docx", "DOCX", "Word", tr!("Documento do Word e do LibreOffice"), true),
         ]
     }
 
@@ -594,6 +617,14 @@ impl Editor {
                 self.view = DocView::new();
                 self.view.page_mode = true;
             }
+            "kind-docx" => {
+                self.start = false;
+                self.doc = Doc::new();
+                self.plain = false;
+                self.new_ext = "docx";
+                self.view = DocView::new();
+                self.view.page_mode = true;
+            }
             "kind-md" => {
                 self.start = false;
                 self.doc = md::source_doc("");
@@ -648,11 +679,25 @@ impl Editor {
             }
             return;
         }
-        // Word is written from group 6 of office-documents on; until then a Word file is
-        // saved as RTF next to it, never as text inside the package.
+        // Word: the package written again (what the Editor kept goes back in it). The old
+        // binary .doc is not written: it is saved as a .docx next to it.
         if let Some(p) = self.path.clone().filter(|p| is_package_path(p)) {
-            let dir = p.parent().map(Path::to_path_buf).or_else(|| Some(documents_dir()));
-            self.sheet = Sheet::SaveAs { fb: self.save_sheet(dir, &rtf_name(&p)), then_close };
+            if ext_of(&p).as_deref() == Some("doc") {
+                let dir = p.parent().map(Path::to_path_buf).or_else(|| Some(documents_dir()));
+                self.sheet = Sheet::SaveAs { fb: self.save_sheet(dir, &docx_name(&p)), then_close };
+                return;
+            }
+            let ext = ext_of(&p).unwrap_or_else(|| "docx".into());
+            let res = docx::write(&self.doc, &ext).and_then(|b| save_bytes(&p, &b).map_err(|e| e.to_string()));
+            match res {
+                Ok(()) => {
+                    self.doc.modified = false;
+                    if then_close {
+                        ui.close = true;
+                    }
+                }
+                Err(e) => self.sheet = Sheet::Error(tr!("Não consegui salvar “{}”: {}", p.display(), e)),
+            }
             return;
         }
         match self.path.clone() {
@@ -678,7 +723,7 @@ impl Editor {
         if self.plain || self.md.is_some() {
             return fb;
         }
-        fb.with_formats(&[(tr!("Texto Rico (RTF)"), "rtf"), (tr!("OpenDocument (ODT)"), "odt"), (tr!("Texto Simples"), "txt"), ("PDF", "pdf")])
+        fb.with_formats(&[(tr!("Texto Rico (RTF)"), "rtf"), (tr!("OpenDocument (ODT)"), "odt"), (tr!("Word (DOCX)"), "docx"), (tr!("Texto Simples"), "txt"), ("PDF", "pdf")])
     }
 
     /// O que vai para o arquivo: texto simples (.txt ou modo simples) ou RTF.
@@ -699,7 +744,12 @@ impl Editor {
             if md::is_md_path(&p) {
                 self.become_md();
             }
-            self.path = Some(p);
+            if is_template(&p, &self.doc) {
+                self.new_ext = if is_odt_path(&p) { "odt" } else { "docx" };
+                self.path = None;
+            } else {
+                self.path = Some(p);
+            }
         } else {
             self.open_in_tab = Some(p);
         }
@@ -1383,12 +1433,17 @@ impl Editor {
 
 /// Arquivo que é texto simples (não RTF): .txt, código, configurações…
 fn is_plain_path(p: &Path) -> bool {
-    !matches!(ext_of(p).as_deref(), Some("rtf" | "odt" | "ott" | "docx" | "doc"))
+    !matches!(ext_of(p).as_deref(), Some("rtf" | "odt" | "ott" | "docx" | "dotx" | "docm" | "dotm" | "doc"))
 }
 
-/// A Word file, which the Editor does not write yet.
+/// A Word file (the old binary .doc is opened elsewhere and saved as .docx).
 fn is_package_path(p: &Path) -> bool {
-    matches!(ext_of(p).as_deref(), Some("docx" | "doc"))
+    matches!(ext_of(p).as_deref(), Some("docx" | "dotx" | "docm" | "dotm" | "doc"))
+}
+
+/// A Word template: it opens as a new document, saved under a new name.
+fn is_template(p: &Path, doc: &Doc) -> bool {
+    docx::kind_of(doc).map_or(matches!(ext_of(p).as_deref(), Some("dotx" | "dotm")), |k| k.template)
 }
 
 /// An OpenDocument text or template.
@@ -1396,9 +1451,9 @@ fn is_odt_path(p: &Path) -> bool {
     matches!(ext_of(p).as_deref(), Some("odt" | "ott"))
 }
 
-/// The file's name with `.rtf` in place of its extension.
-fn rtf_name(p: &Path) -> String {
-    p.with_extension("rtf").file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+/// The file's name with `.docx` in place of its extension.
+fn docx_name(p: &Path) -> String {
+    p.with_extension("docx").file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 fn ext_of(p: &Path) -> Option<String> {
@@ -1423,8 +1478,16 @@ fn load(p: &Path) -> Result<(Doc, bool), String> {
             odt::OpenError::NotDocument => tr!("O arquivo não é um documento de texto OpenDocument.").to_string(),
         });
     }
-    // Word ainda não (grupo 5 da mudança office-documents).
-    if matches!(ext_of(p).as_deref(), Some("docx" | "doc" | "pages")) {
+    // Word: pelo conteúdo ou pela extensão.
+    if docx::sniff(&bytes) || matches!(ext_of(p).as_deref(), Some("docx" | "dotx" | "docm" | "dotm")) {
+        return docx::read(&bytes).map(|d| (d, false)).map_err(|e| match e {
+            docx::OpenError::Damaged(_) => tr!("O documento está danificado e não pode ser aberto.").to_string(),
+            docx::OpenError::Encrypted => tr!("O documento está protegido por senha. O Editor ainda não abre documentos protegidos.").to_string(),
+            docx::OpenError::NotDocument => tr!("O arquivo não é um documento do Word.").to_string(),
+        });
+    }
+    // O formato antigo do Word e o Pages, não.
+    if matches!(ext_of(p).as_deref(), Some("doc" | "pages")) {
         return Err(tr!("O Editor abre documentos RTF e texto simples. Salve o arquivo como RTF no outro programa.").to_string());
     }
     if !is_plain_path(p) || bytes.starts_with(b"{\\rtf") {
@@ -1504,7 +1567,7 @@ impl Editor {
                     "Ctrl+Shift+S" => {
                         let dir = self.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)).or_else(|| Some(documents_dir()));
                         let name = match &self.path {
-                            Some(p) if is_package_path(p) => rtf_name(p),
+                            Some(p) if ext_of(p).as_deref() == Some("doc") => docx_name(p),
                             _ => self.name(),
                         };
                         self.sheet = Sheet::SaveAs { fb: self.save_sheet(dir, &name), then_close: false };

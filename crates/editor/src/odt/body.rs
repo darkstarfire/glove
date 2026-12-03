@@ -205,7 +205,7 @@ impl<'a> Reader<'a> {
     pub fn story(&mut self, el: &Element, set: Auto) -> Rc<Story> {
         let mut paras = Vec::new();
         self.blocks(el, set, &Ctx::default(), &mut paras);
-        Rc::new(Story { paras })
+        Rc::new(Story { paras, part: None })
     }
 
     fn foreign(&self, kind: ForeignKind, el: &Element) -> Foreign {
@@ -563,7 +563,7 @@ impl<'a> Reader<'a> {
         let endnote = e.attr("text:note-class") == Some("endnote");
         let story = e.child("text:note-body").map(|nb| self.story(nb, set)).unwrap_or_default();
         let text = story.plain_text();
-        self.notes.push(Note { id, text, story: Some(story), endnote });
+        self.notes.push(Note { id, text, story: Some(story), endnote, orig: None });
         let st = Rc::new(CharStyle { note: Some(id), ..(**style).clone() });
         b.object(st);
     }

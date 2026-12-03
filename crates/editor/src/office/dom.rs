@@ -262,6 +262,9 @@ fn start(e: &BytesStart, scope: &mut Scope, doc_ns: &mut HashMap<String, String>
     Ok(Element { name, attrs, children: Vec::new() })
 }
 
+/// How deep elements may nest.
+pub const MAX_DEPTH: usize = 1000;
+
 /// Parses a whole file.
 pub fn parse(xml: &str) -> Result<Document, String> {
     let mut r = quick_xml::Reader::from_str(xml);
@@ -279,6 +282,11 @@ pub fn parse(xml: &str) -> Result<Document, String> {
     loop {
         match r.read_event().map_err(|e| format!("XML at {}: {e}", r.buffer_position()))? {
             Event::Start(e) => {
+                // Deeper than any real document (a stress test with thousands of nested
+                // tables): refused, as reading and dropping the tree would overflow the stack.
+                if stack.len() > MAX_DEPTH {
+                    return Err(format!("XML nested deeper than {MAX_DEPTH} elements"));
+                }
                 let el = start(&e, &mut scope, &mut ns)?;
                 stack.push(el);
             }

@@ -4,7 +4,7 @@
 mod body;
 mod props;
 mod styles;
-mod write;
+pub(crate) mod write;
 
 pub use write::write;
 

@@ -193,21 +193,32 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
 
 ## 5. Word: abrir
 
-- [ ] 5.1 Leitor DOCX do pacote OPC (`[Content_Types].xml`, relações, partes por tipo e não por
+- [x] 5.1 Leitor DOCX do pacote OPC (`[Content_Types].xml`, relações, partes por tipo e não por
   nome), `.dotx` como documento novo, `.docm` com macros guardadas e nunca executadas,
   criptografado com mensagem, Strict só para leitura. Verificar com testes de cada caso e do
   pacote com nomes de partes fora do padrão.
-- [ ] 5.2 Estilos do Word:
+  Feito (03/12/2026): `docx::tests` (documento simples, parte principal com nome fora do padrão,
+  modelo, macros guardadas, Strict, senha, cortado, XML quebrado, planilha recusada). Os 303 DOCX
+  (próprios e corpus) abrem, menos 2 danificados de verdade (XML malformado e um teste de estresse
+  com 5000 tabelas aninhadas, recusado pelo limite de profundidade do XML).
+- [x] 5.2 Estilos do Word:
   - `docDefaults`, estilos com `basedOn`, estilos de tabela com faixas, `w:numPr` dentro de
     estilos;
   - tema (`theme1.xml`): fontes maior/menor e cores com tom e sombra;
   - a ordem de aplicação do Word.
   Verificar com testes das cadeias, com os documentos do corpus etiquetados "styles" e "theme" no
   juiz semântico.
-- [ ] 5.3 Numeração: `w:abstractNum`/`w:num` com `lvlOverride`/`startOverride`, `lvlText`,
+  Feito (03/12/2026): `docx::styles::tests` (tema com tom e sombra, `docDefaults`, cadeia de três,
+  papel herdado, alternância de negrito entre estilo de parágrafo e de caractere, numeração em
+  estilo); estilos de tabela com faixas (`tblLook`, primeira linha e colunas, cantos). O juiz
+  semântico só julga com o gravador: fica na 6.4.
+- [x] 5.3 Numeração: `w:abstractNum`/`w:num` com `lvlOverride`/`startOverride`, `lvlText`,
   formatos, `isLgl` e marcadores com fonte. Verificar com testes do "1.1.1", letras, reinício no
   meio, e o corpus etiquetado "numbering" com os números iguais aos do LibreOffice.
-- [ ] 5.4 Corpo:
+  Feito (03/12/2026): `docx::numbering::tests` ("1.1.", "1.1.b)", legal, marcador Symbol,
+  instâncias que contam juntas e a que recomeça em 5); listas próprias 05–07 com os rótulos.
+  A comparação com o LibreOffice entra na 6.4.
+- [x] 5.4 Corpo:
   - parágrafos, trechos, `w:sectPr` por seção, cabeçalhos e rodapés por tipo, notas de rodapé e
     de fim;
   - campos simples e complexos (`fldSimple`, `fldChar`), hiperlinks, marcadores, quebras;
@@ -217,10 +228,18 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   - o resto vira `Foreign`: comentários, `w:ins`/`w:del`, `w:sdt`, caixas de texto, formas e VML.
   Verificar com a ida e volta interna dos documentos próprios em DOCX e capturas dos cenários da
   spec "Formatação do DOCX na tela".
+  Andamento (03/12/2026): leitor do corpo pronto, `docx::tests` com os documentos próprios
+  (estilos, listas, tabelas, seções, cabeçalhos, notas, imagens, campos, comentários,
+  alterações, caixa de texto, quebras, propriedades). Paginação do Editor lendo DOCX: 64,7% dos
+  303 iguais ao LibreOffice (meta do grupo 8).
+  Feito (03/12/2026): capturas na sessão oculta (formatação de caracteres, parágrafos, lista
+  numerada, tabela com bordas e sombreado, cabeçalho, imagem flutuante e comentários com o
+  aviso na barra), iguais ao LibreOffice. Um `bookmarkEnd` depois de um `bookmarkStart` entre
+  parágrafos agora segue com ele (antes invertia a ordem).
 
 ## 6. Word: salvar
 
-- [ ] 6.1 Gravador DOCX Transitional:
+- [x] 6.1 Gravador DOCX Transitional:
   - `[Content_Types].xml`, `_rels`, `document.xml` (`w:sectPr` no fim do corpo), `styles.xml`
     (`docDefaults` e os `Role` como "Title" e "Heading 1–3" com `outlineLvl`), `numbering.xml`
     com ids estáveis, `settings.xml` (`compatibilityMode` 15), `fontTable.xml`, cabeçalhos,
@@ -228,17 +247,35 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   - cada regra com um teste que cita a seção do MS-OI29500.
   Verificar: os documentos próprios abertos e salvos passam no validador do SDK sem erros e no
   juiz semântico.
-- [ ] 6.2 Preservação no mesmo formato: partes de origem com os mesmos bytes, relações juntadas,
+  Feito (03/12/2026): `docx/write.rs`. Testes em `docx::tests::rules`, um por regra, citando a
+  seção da Parte 1 que o MS-OI29500 anota: ordem de `w:pPr`/`w:rPr`, `w:sectPr` no fim, célula
+  termina em parágrafo, `xml:space`, numeração, modo 15, estilo padrão e `outlineLvl`, campos,
+  separadores das notas, pacote inteiro. Documentos próprios: validador 34/34, juiz semântico
+  34/34.
+- [x] 6.2 Preservação no mesmo formato: partes de origem com os mesmos bytes, relações juntadas,
   `Foreign` e `Residue` no lugar, comentários e alterações controladas com autor e data,
   marcadores órfãos removidos. Verificar com teste do cenário de comentários e alterações
   controladas da spec "Conteúdo desconhecido gravado de volta" e SHA-256 das partes extras.
-- [ ] 6.3 Formatos no Editor para o Word: "Salvar" mantém DOCX; `.dotx` pede nome novo; a grade
+  Feito (03/12/2026): parágrafos, tabelas, `w:sectPr` final e notas não editados voltam com a
+  marcação lida; as partes intocadas com os mesmos bytes (`untouched_parts_are_kept`, igualdade
+  de bytes, portanto de SHA-256); `comments_and_changes_survive_edits`;
+  `orphan_markers_are_dropped` (marcador sem o par apagado sai; o que já vinha sem par fica).
+- [x] 6.3 Formatos no Editor para o Word: "Salvar" mantém DOCX; `.dotx` pede nome novo; a grade
   de início sem "Em breve" no Word; traduções; `docs/USO.md` e `docs/USAGE.md`. Verificar na
   sessão oculta: abrir um `.docx`, editar, salvar; o LibreOffice abre sem aviso e o validador
   passa.
-- [ ] 6.4 Etapa DOCX pronta: `office-conformance run --format docx` com as mesmas metas da 4.4,
+  Feito (03/12/2026): Salvar grava DOCX (`.docm`/`.dotm` mantêm macros; `.docx` as tira); um
+  modelo abre como documento novo e o Salvar pede nome; cartão "Word" ativo na grade; "Word
+  (DOCX)" no Salvar Como; traduções e os dois guias. Sessão oculta: `03-paragraph-formatting`
+  aberto, editado e salvo; validador ok, LibreOffice converte sem aviso, e o juiz semântico só
+  vê o texto digitado.
+- [x] 6.4 Etapa DOCX pronta: `office-conformance run --format docx` com as mesmas metas da 4.4,
   mais o teste de cada regra do MS-OI29500. Relatório em `docs/office-formats/`. Verificar: metas
   atingidas no relatório. Publicar como versão do Glove OS.
+  Feito (03/12/2026): `docs/office-formats/docx.md`. Validadores 100% dos próprios e de todo
+  arquivo gravado do corpus (267/269: os 2 restantes o Editor recusa como danificados, XML
+  malformado e 5000 tabelas aninhadas); ida e volta 100% e 99,3%; aparência 99,3%; 100 páginas
+  em 2 s e 1 s. Paginação 64,7% fica para o grupo 8, como no ODT.
 
 ## 7. Entre formatos
 

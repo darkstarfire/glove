@@ -322,8 +322,13 @@ another program. New documents save as **RTF** (opens in Word, LibreOffice and T
   not edit yet (comments, tracked changes, text boxes, shapes, tables of contents) shows as a
   marker and goes back untouched on saving; the bottom bar says how many there are. In the
   start grid, **OpenDocument** makes a document that saves as `.odt`.
+- **Word (.docx)**: opens and saves Word files (`.docx`, `.docm` and the `.dotx` and `.dotm`
+  templates) with their styles, lists, tables, sections, headers, notes, pictures and fields.
+  **Save** keeps the `.docx`; what did not change goes back as it was, and comments, tracked
+  changes, text boxes and shapes go back untouched. A **template** opens as a new document and
+  asks for a name when saved. A password-protected file is reported and not opened. In the start grid, **Word** makes a document that saves as `.docx`.
 - **Save As…** (Ctrl+Shift+S) has a **Format** menu: Rich Text (RTF), OpenDocument (ODT),
-  Plain Text or PDF; choosing one changes the name's extension.
+  Word (DOCX), Plain Text or PDF; choosing one changes the name's extension.
 
 - **Format bar** (above the ruler): paragraph style, font (opens the Fonts panel), size,
   B/I/U, text color, highlight, alignment, line spacing and list.
@@ -361,7 +366,7 @@ another program. New documents save as **RTF** (opens in Word, LibreOffice and T
 - **ABNT** (Brazilian academic standard): File > New with ABNT Template, or Format > Apply
   ABNT Formatting.
 - **Print and export**: Print (Ctrl+P) uses the laid-out pages; File > Export as PDF (vector,
-  embedded fonts). The Editor writes RTF and OpenDocument.
+  embedded fonts). The Editor writes RTF, OpenDocument and Word.
 
 ## Screenshots with drawing
 

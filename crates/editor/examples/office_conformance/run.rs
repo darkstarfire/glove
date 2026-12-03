@@ -180,13 +180,26 @@ pub fn run(args: &[String]) -> i32 {
         let _ = std::fs::create_dir_all(work.join("ed"));
         for i in 0..n {
             let Ok(bytes) = std::fs::read(&docs[i].path) else { continue };
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (conformance::odt_open_save(&bytes), conformance::odt_to_pdf(&bytes, &fonts, &docs[i].id))));
+            let docx = docs[i].format == "docx";
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if docx {
+                    (conformance::docx_open_save(&bytes), conformance::docx_to_pdf(&bytes, &fonts, &docs[i].id))
+                } else {
+                    (conformance::odt_open_save(&bytes), conformance::odt_to_pdf(&bytes, &fonts, &docs[i].id))
+                }
+            }));
             match r {
-                Ok((Ok((out, open, save)), pdf)) => {
-                    results[i].times = Some((open, save));
-                    let p = work.join("saved").join(format!("{}.{}", stem(i), docs[i].format));
-                    if std::fs::write(&p, out).is_ok() {
-                        saved[i] = Some(p);
+                Ok((Err(e), Err(_))) => results[i].problems.push(format!("Editor could not open it: {e}")),
+                Ok((saved_doc, pdf)) => {
+                    match saved_doc {
+                        Ok((out, open, save)) => {
+                            results[i].times = Some((open, save));
+                            let p = work.join("saved").join(format!("{}.{}", stem(i), docs[i].format));
+                            if std::fs::write(&p, out).is_ok() {
+                                saved[i] = Some(p);
+                            }
+                        }
+                        Err(e) => results[i].problems.push(format!("Editor: {e}")),
                     }
                     match pdf {
                         Ok(pdf) => {
@@ -198,7 +211,6 @@ pub fn run(args: &[String]) -> i32 {
                         Err(e) => results[i].problems.push(format!("Editor PDF: {e}")),
                     }
                 }
-                Ok((Err(e), _)) => results[i].problems.push(format!("Editor could not open it: {e}")),
                 Err(_) => results[i].problems.push("Editor panicked on it".into()),
             }
         }

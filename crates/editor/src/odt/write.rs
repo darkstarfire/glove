@@ -378,11 +378,6 @@ fn tabs_el(t: &[f32]) -> Element {
     e
 }
 
-/// Adds the residue's attributes that are not written already, and its elements.
-fn with_residue(attrs: &mut Vec<(String, String)>, inner: &mut String, r: Option<&Rc<Residue>>) {
-    with_residue_as(attrs, inner, r, &|_, _, _| false, &|_, _| false);
-}
-
 /// The residue, and the file's own spelling of the attributes the Editor writes: in place of
 /// the Editor's while `same` says they mean the same, and where the Editor writes none while
 /// `holds` says the value still holds (an explicit "normal" the style would give anyway).
@@ -2724,7 +2719,7 @@ fn now_iso() -> String {
 /// Read, write, read again: the documents come back the same (task 3.3's round trip and
 /// 4.1). `ODT_RT_OUT=dir` keeps the files written, for the validators and LibreOffice.
 #[cfg(test)]
-mod round_trip {
+pub(crate) mod round_trip {
     use std::rc::Rc;
 
     use crate::rich::{Doc, Para};
@@ -2818,7 +2813,7 @@ mod round_trip {
         v
     }
 
-    fn compare(name: &str, a: &Doc, b: &Doc) -> Vec<String> {
+    pub(crate) fn compare(name: &str, a: &Doc, b: &Doc) -> Vec<String> {
         let (sa, sb) = (summary(a), summary(b));
         let mut out = Vec::new();
         if sa.len() != sb.len() {

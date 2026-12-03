@@ -96,6 +96,9 @@ pub struct Foreign {
     /// Width and height when it sits in the line like a letter (an ODF frame anchored
     /// `as-char`, a DOCX `wp:inline`); `None` when it floats or has no size (a marker).
     pub inline_size: Option<(f32, f32)>,
+    /// Who wrote it, when the element itself does not say (a DOCX comment's reference: the
+    /// author is in the comments part).
+    pub author: Option<String>,
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -131,6 +134,9 @@ impl Foreign {
 
     /// The author written in the element (`dc:creator`, `w:author`), if any.
     pub fn author(&self) -> Option<String> {
+        if self.author.is_some() {
+            return self.author.clone();
+        }
         if let Some(i) = self.xml.find("w:author=\"") {
             let rest = &self.xml[i + 10..];
             return rest.find('"').map(|j| unescape(&rest[..j]));
@@ -141,7 +147,7 @@ impl Foreign {
     }
 
     pub fn new(format: Format, kind: ForeignKind, xml: impl Into<String>) -> Foreign {
-        Foreign { id: next_id(), format, kind, xml: xml.into(), namespaces: vec![], pair: None, shown: None, story: None, inline_size: None }
+        Foreign { id: next_id(), format, kind, xml: xml.into(), namespaces: vec![], pair: None, shown: None, story: None, inline_size: None, author: None }
     }
 
     /// The two markers of a range: (start, end), sharing a pair id.
@@ -179,6 +185,10 @@ pub struct Residue {
     pub in_list: Option<(u32, u8, bool)>,
     /// A paragraph's (ODF): the other attributes of its automatic style (its list style…).
     pub style_attrs: Vec<(String, String)>,
+    /// A paragraph's (DOCX): its markup as read (with the range markers between paragraphs
+    /// that came into it) and the paragraph's version then; written back as it was while the
+    /// version is the same.
+    pub src: Option<Rc<(u64, String)>>,
 }
 
 impl Residue {
@@ -206,7 +216,9 @@ pub fn census(doc: &crate::rich::Doc) -> Vec<(ForeignKind, usize)> {
         }
         for r in &p.runs {
             if let Some(f) = &r.style.foreign {
-                if f.pair.is_none_or(|(_, e)| e == Edge::Start) {
+                // A Word comment counts by its reference; its range markers are extra.
+                let docx_range = f.format == Format::Docx && f.kind == ForeignKind::Comment && f.pair.is_some();
+                if f.pair.is_none_or(|(_, e)| e == Edge::Start) && !docx_range {
                     add(&f.kind);
                 }
             }

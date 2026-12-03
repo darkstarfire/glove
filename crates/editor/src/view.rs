@@ -2906,7 +2906,7 @@ mod section_layout {
         }
         let mut d = Doc::from_plain(&text.join("\n"), Rc::new(CharStyle::default()), ParaStyle::default());
         d.paras[1].style.section_end = Some(Rc::new(Section::default()));
-        let st = Rc::new(crate::rich::Story { paras: vec![Para::new("Cabeçalho da seção em paisagem", Rc::new(CharStyle { italic: true, ..CharStyle::default() }), ParaStyle::default())] });
+        let st = Rc::new(crate::rich::Story { paras: vec![Para::new("Cabeçalho da seção em paisagem", Rc::new(CharStyle { italic: true, ..CharStyle::default() }), ParaStyle::default())], part: None });
         d.page = landscape();
         d.section = Section { columns: Columns { count: 2, gap: 36.0, separator: true }, header: crate::rich::HfStories { default: Some(st), ..Default::default() }, ..Section::default() };
         d.set_cursor(Pos::new(3, 4), false);

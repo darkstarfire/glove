@@ -24,10 +24,9 @@ pub enum Auto {
     Styles,
 }
 
-/// An automatic style: its family, parent and properties.
+/// An automatic style: its parent and properties.
 #[derive(Clone, Debug, Default)]
 pub struct AutoStyle {
-    pub family: String,
     pub parent: Option<String>,
     pub chars: CharProps,
     pub char_res: Option<Rc<Residue>>,
@@ -288,7 +287,6 @@ impl Styles {
                 "text:list-style" => self.add_list(el),
                 "style:style" => {
                     let Some(name) = el.attr("style:name") else { continue };
-                    let family = el.attr("style:family").unwrap_or_default().to_string();
                     let parent = el.attr("style:parent-style-name").map(str::to_string);
                     let parent_size = self.sheet.resolve(parent.as_deref().filter(|p| self.sheet.get(p).is_some()), None).0.size;
                     let (chars, char_res) = el.child("style:text-properties").map(|tp| text_props(tp, parent_size, &self.fonts)).unwrap_or_default();
@@ -296,7 +294,6 @@ impl Styles {
                     out.insert(
                         name.to_string(),
                         AutoStyle {
-                            family,
                             parent,
                             chars,
                             char_res,

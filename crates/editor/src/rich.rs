@@ -490,6 +490,9 @@ pub struct TableProps {
     pub props_residue: Option<Rc<Residue>>,
     /// Its width (points); `None` = the width of the column of text.
     pub width: Option<f32>,
+    /// The table as read (DOCX), written back as it was while it and its paragraphs are the
+    /// same.
+    pub src: Option<Rc<str>>,
 }
 
 impl TableProps {
@@ -524,7 +527,7 @@ impl TableProps {
 
 impl Default for TableProps {
     fn default() -> Self {
-        Self { widths: Vec::new(), borders: true, cells: Default::default(), rows: Vec::new(), align: Align::Left, indent: 0.0, style: None, residue: None, props_residue: None, width: None }
+        Self { widths: Vec::new(), borders: true, cells: Default::default(), rows: Vec::new(), align: Align::Left, indent: 0.0, style: None, residue: None, props_residue: None, width: None, src: None }
     }
 }
 
@@ -796,6 +799,9 @@ pub struct Note {
     pub story: Option<Rc<Story>>,
     /// An endnote (drawn at the end of the document, numbered apart).
     pub endnote: bool,
+    /// Its id in the file it came from (DOCX `w:id`), to point to it again while it is the
+    /// same.
+    pub orig: Option<Rc<str>>,
 }
 
 /// Paragraphs outside the body: a header, a footer, a note, a text box. Drawn with the same
@@ -803,6 +809,8 @@ pub struct Note {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Story {
     pub paras: Vec<Para>,
+    /// The part it was read from (a DOCX header or footer), written back there.
+    pub part: Option<Rc<str>>,
 }
 
 impl Story {
@@ -1381,7 +1389,7 @@ impl Doc {
     /// Insere uma nota de rodapé no cursor. Devolve o número interno dela.
     pub fn insert_note(&mut self, text: &str) -> u32 {
         let id = self.notes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
-        self.notes.push(Note { id, text: text.to_string(), story: None, endnote: false });
+        self.notes.push(Note { id, text: text.to_string(), story: None, endnote: false, orig: None });
         let style = Rc::new(CharStyle { note: Some(id), script: 0, ..(*self.typing_style()).clone() });
         let (a, _) = self.selection();
         let pstyle = self.paras[a.p].style.clone();

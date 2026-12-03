@@ -319,8 +319,13 @@ faculdade, formulário e relatório sem outro programa. Documento novo salva em 
   O que o Editor ainda não edita (comentários, alterações controladas, caixas de texto,
   formas, sumários) aparece com um marcador e volta intacto ao salvar; a barra de baixo diz
   quantos são. Na grade de início, **OpenDocument** cria um documento que salva em `.odt`.
+- **Word (.docx)**: abre e salva arquivos do Word (`.docx`, `.docm` e os modelos `.dotx` e
+  `.dotm`) com estilos, listas, tabelas, seções, cabeçalhos, notas, imagens e campos.
+  **Salvar** mantém o `.docx`; o que não mudou volta como estava, e comentários, alterações
+  controladas, caixas de texto e formas voltam intactos. Um **modelo** abre como documento
+  novo e pede um nome ao salvar. Arquivo com senha avisa e não abre. Na grade de início, **Word** cria um documento que salva em `.docx`.
 - **Salvar como…** (Ctrl+Shift+S) tem o menu **Formato**: Texto Rico (RTF), OpenDocument
-  (ODT), Texto Simples ou PDF; escolher um troca a extensão do nome.
+  (ODT), Word (DOCX), Texto Simples ou PDF; escolher um troca a extensão do nome.
 
 - **Barra de formatação** (em cima da régua): estilo do parágrafo, fonte (abre o painel de
   Fontes), tamanho, N/I/S, cor do texto, marca-texto, alinhamento, entrelinhas e lista.
@@ -363,7 +368,7 @@ faculdade, formulário e relatório sem outro programa. Documento novo salva em 
   margens 3/2 cm, Times 12, 1,5, recuo de 1,25 cm, número da página em cima à direita,
   capa sem número).
 - **Imprimir e exportar**: Imprimir (Ctrl+P) sai com as folhas como na tela; Arquivo >
-  Exportar como PDF (vetorial, com as fontes embutidas). O Editor grava RTF e OpenDocument.
+  Exportar como PDF (vetorial, com as fontes embutidas). O Editor grava RTF, OpenDocument e Word.
 
 ## Captura de tela com desenho
 
