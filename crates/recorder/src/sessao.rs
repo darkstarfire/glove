@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
-use std::sync::Mutex;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -22,8 +23,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const FILA_FRAMES: usize = 4;
 /// Sem frame novo por esse tempo, o último é reenviado (mantém A/V sincronizados).
 const REENVIO: Duration = Duration::from_millis(100);
-/// Tempo máximo para o ffmpeg finalizar ao parar (ou ao ser descartado).
-const TIMEOUT_PARAR: Duration = Duration::from_secs(15);
+/// Ao parar, quanto esperar o ffmpeg terminar sozinho depois do EOF no vídeo (ele
+/// ainda codifica o que estava na fila e escreve o fim do arquivo).
+const PRAZO_EOF: Duration = Duration::from_secs(10);
+/// Se não terminou com o EOF, recebe SIGINT (fim limpo, com o arquivo finalizado) e
+/// tem esse tempo antes de ser morto.
+const PRAZO_SIGINT: Duration = Duration::from_secs(5);
+/// Código com que o ffmpeg sai depois de tratar um SIGINT/SIGTERM.
+const SAIDA_POR_SINAL: i32 = 255;
+/// Linhas finais do stderr guardadas, para explicar uma falha real.
+const LINHAS_STDERR: usize = 8;
 /// Se o ffmpeg morrer nesse intervalo após iniciar, conta como falha de inicialização.
 const JANELA_INICIO: Duration = Duration::from_millis(500);
 
@@ -47,6 +56,8 @@ pub struct ActiveRecording {
     frames: Option<SyncSender<Vec<u8>>>,
     /// Status do ffmpeg, depois de observado (ver `observar`).
     saida: Option<ExitStatus>,
+    /// Últimas linhas do stderr do ffmpeg.
+    stderr: Arc<Mutex<VecDeque<String>>>,
     pub caminho: PathBuf,
     pub config: EncoderConfig,
 }
@@ -97,14 +108,17 @@ pub fn montar_args(cfg: &EncoderConfig, req: &RecordingRequest, saida: &Path) ->
     push_all(&mut a, &["-use_wallclock_as_timestamps", "1", "-i", "pipe:0"]);
 
     // Áudio só é gravado se há encoder de áudio. Sem ele, a gravação segue sem som.
+    // Sem `-use_wallclock_as_timestamps` aqui: o demuxer `pulse` já dá timestamps do
+    // relógio de parede, compensando a latência. Carimbar de novo na leitura faz os
+    // pacotes voltarem no tempo ("Non-monotonic DTS") e a duração sair errada.
     let mut fontes = 0;
     if cfg.audio_codec.is_some() {
         if req.audio_sistema {
-            push_all(&mut a, &["-f", "pulse", "-use_wallclock_as_timestamps", "1", "-i", "@DEFAULT_MONITOR@"]);
+            push_all(&mut a, &["-f", "pulse", "-i", "@DEFAULT_MONITOR@"]);
             fontes += 1;
         }
         if req.microfone {
-            push_all(&mut a, &["-f", "pulse", "-use_wallclock_as_timestamps", "1", "-i", "@DEFAULT_SOURCE@"]);
+            push_all(&mut a, &["-f", "pulse", "-i", "@DEFAULT_SOURCE@"]);
             fontes += 1;
         }
     }
@@ -127,6 +141,10 @@ pub fn montar_args(cfg: &EncoderConfig, req: &RecordingRequest, saida: &Path) ->
     }
     if let (Some(ac), true) = (cfg.audio_codec, fontes > 0) {
         push_all(&mut a, &["-c:a", ac, "-b:a", "160k"]);
+        // A entrada do Pulse nunca chega ao fim. Sem `-shortest`, o EOF do vídeo (fechar
+        // o stdin) não encerra o ffmpeg: ele seguia gravando áudio até ser morto, sem
+        // escrever o fim do arquivo. Com ele, a saída termina junto com o vídeo.
+        a.push("-shortest".into());
     }
     if cfg.file_extension == "mp4" {
         // Fragmentado: cada trecho já escrito fica tocável mesmo se o ffmpeg morrer.
@@ -251,19 +269,32 @@ fn caminho_saida(req: &RecordingRequest, extensao: &str) -> Result<PathBuf, Stri
 /// Sobe o `ffmpeg` com a configuração dada e grava em `saida`.
 fn inicia(cfg: &EncoderConfig, req: &RecordingRequest, saida: PathBuf) -> Result<ActiveRecording, String> {
     let args = montar_args(cfg, req, &saida);
+    inicia_com_args(cfg, &args, saida)
+}
+
+fn inicia_com_args(cfg: &EncoderConfig, args: &[String], saida: PathBuf) -> Result<ActiveRecording, String> {
     let mut child = Command::new("ffmpeg")
-        .args(&args)
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("{}: {e}", tr!("Não foi possível iniciar o FFmpeg")))?;
 
-    // O stderr precisa ser drenado, senão o ffmpeg trava quando o buffer enche.
+    // O stderr precisa ser drenado, senão o ffmpeg trava quando o buffer enche. As
+    // últimas linhas ficam guardadas para explicar uma falha.
+    let stderr: Arc<Mutex<VecDeque<String>>> = Arc::default();
     if let Some(err) = child.stderr.take() {
+        let guarda = Arc::clone(&stderr);
         thread::spawn(move || {
             for linha in BufReader::new(err).lines().map_while(Result::ok) {
                 eprintln!("[ffmpeg] {linha}");
+                if let Ok(mut v) = guarda.lock() {
+                    if v.len() == LINHAS_STDERR {
+                        v.pop_front();
+                    }
+                    v.push_back(linha);
+                }
             }
         });
     }
@@ -280,18 +311,19 @@ fn inicia(cfg: &EncoderConfig, req: &RecordingRequest, saida: PathBuf) -> Result
     let mut rec = ActiveRecording {
         child: Some(child),
         saida: None,
+        stderr,
         frames: Some(tx),
         caminho: saida,
         config: cfg.clone(),
     };
 
     // Um encoder que não sobe (device ocupado, driver ausente) morre logo no início.
+    // `observar` também acha o status quando o compositor já recolheu o processo.
     thread::sleep(JANELA_INICIO);
-    if let Some(child) = rec.child.as_mut() {
-        if let Ok(Some(status)) = child.try_wait() {
-            if !status.success() {
-                return Err(tr!("O FFmpeg encerrou logo após iniciar.").to_string());
-            }
+    if let Ok(Some(status)) = rec.observar() {
+        if !status.success() {
+            let detalhe = rec.ultima_linha_stderr().map(|l| format!(" ({l})")).unwrap_or_default();
+            return Err(format!("{}{detalhe}", tr!("O FFmpeg encerrou logo após iniciar.")));
         }
     }
     Ok(rec)
@@ -322,8 +354,10 @@ fn alimenta(mut stdin: ChildStdin, rx: Receiver<Vec<u8>>) {
     // Ao sair, `stdin` é fechado: o ffmpeg recebe EOF e finaliza o arquivo.
 }
 
-fn motivo_saida(status: ExitStatus) -> String {
-    format!("{}: {status}", tr!("O FFmpeg parou inesperadamente"))
+/// `true` se o ffmpeg saiu por causa do SIGINT que a própria gravação mandou: ele trata
+/// o sinal, fecha o arquivo e sai com 255 (ou morre do sinal, se já estava saindo).
+fn saida_pelo_sigint(status: ExitStatus) -> bool {
+    status.code() == Some(SAIDA_POR_SINAL) || status.signal() == Some(libc::SIGINT)
 }
 
 impl ActiveRecording {
@@ -344,9 +378,75 @@ impl ActiveRecording {
         self.child.as_ref()?;
         match self.observar() {
             Ok(None) => None,
-            Ok(Some(status)) => Some(motivo_saida(status)),
+            Ok(Some(status)) => Some(self.motivo_saida(status)),
             Err(e) => Some(format!("{}: {e}", tr!("Falha ao verificar o FFmpeg"))),
         }
+    }
+
+    /// Última linha que o ffmpeg escreveu no stderr (em geral, o erro que o derrubou).
+    fn ultima_linha_stderr(&self) -> Option<String> {
+        self.stderr.lock().ok()?.back().cloned()
+    }
+
+    fn motivo_saida(&self, status: ExitStatus) -> String {
+        let mut motivo = format!("{}: {status}", tr!("O FFmpeg parou inesperadamente"));
+        if let Some(l) = self.ultima_linha_stderr() {
+            motivo.push_str(" — ");
+            motivo.push_str(&l);
+        }
+        motivo
+    }
+
+    /// Espera o ffmpeg sair por até `prazo`. `Ok(None)` se ainda está rodando.
+    fn esperar(&mut self, prazo: Duration) -> std::io::Result<Option<ExitStatus>> {
+        let limite = Instant::now() + prazo;
+        loop {
+            if let Some(st) = self.observar()? {
+                return Ok(Some(st));
+            }
+            if Instant::now() >= limite {
+                return Ok(None);
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Encerra o ffmpeg sem corromper o arquivo e diz se algo deu errado.
+    ///
+    /// 1. Fecha a fila: a thread de alimentação escreve o que falta e fecha o stdin.
+    ///    Com o EOF no vídeo (e `-shortest` quando há áudio), o ffmpeg termina sozinho,
+    ///    escreve o fim do arquivo e sai com 0.
+    /// 2. Se não terminar em `PRAZO_EOF`, recebe SIGINT: ainda é um fim limpo (o
+    ///    arquivo é finalizado), e a saída 255 que ele dá nesse caso não é erro.
+    /// 3. Só se nem assim sair, é morto (SIGKILL), e isso é reportado.
+    fn finalizar(&mut self) -> Option<String> {
+        self.frames.take();
+        self.child.as_ref()?;
+        let erro = match self.esperar(PRAZO_EOF) {
+            Ok(Some(st)) if st.success() => None,
+            Ok(Some(st)) => Some(self.motivo_saida(st)),
+            Ok(None) => {
+                eprintln!("[recorder] o ffmpeg não terminou com o fim do vídeo; enviando SIGINT");
+                if let Some(c) = self.child.as_ref() {
+                    unsafe { libc::kill(c.id() as libc::pid_t, libc::SIGINT) };
+                }
+                match self.esperar(PRAZO_SIGINT) {
+                    Ok(Some(st)) if st.success() || saida_pelo_sigint(st) => None,
+                    Ok(Some(st)) => Some(self.motivo_saida(st)),
+                    Ok(None) => {
+                        if let Some(c) = self.child.as_mut() {
+                            let _ = c.kill();
+                            let _ = c.wait();
+                        }
+                        Some(tr!("O FFmpeg não finalizou a tempo.").to_string())
+                    }
+                    Err(e) => Some(format!("{}: {e}", tr!("Falha ao aguardar o FFmpeg"))),
+                }
+            }
+            Err(e) => Some(format!("{}: {e}", tr!("Falha ao aguardar o FFmpeg"))),
+        };
+        self.child = None;
+        erro
     }
 
     /// Status do ffmpeg, se já saiu. Guarda o status: depois de observado, não se perde.
@@ -360,34 +460,16 @@ impl ActiveRecording {
         Ok(st)
     }
 
-    /// Para a gravação: fecha a entrada, espera o ffmpeg finalizar (até 15 s) e devolve
-    /// sempre o caminho do que foi gravado, com o motivo se algo deu errado. Bloqueia:
-    /// deve rodar numa thread própria.
+    /// Para a gravação: fecha a entrada, espera o ffmpeg finalizar o arquivo (ver
+    /// `finalizar`) e devolve sempre o caminho do que foi gravado, com o motivo se algo
+    /// deu errado. Bloqueia: deve rodar numa thread própria.
     pub fn parar(mut self) -> Encerramento {
-        // Soltar o sender faz a thread de alimentação drenar a fila e fechar o stdin.
-        self.frames.take();
         let caminho = self.caminho.clone();
         if self.child.is_none() {
+            self.frames.take();
             return Encerramento { caminho, erro: Some(tr!("A gravação já foi encerrada.").to_string()) };
         }
-
-        let prazo = Instant::now() + TIMEOUT_PARAR;
-        let erro = loop {
-            match self.observar() {
-                Ok(Some(status)) if status.success() => break None,
-                Ok(Some(status)) => break Some(motivo_saida(status)),
-                Ok(None) if Instant::now() < prazo => thread::sleep(Duration::from_millis(50)),
-                Ok(None) => {
-                    if let Some(c) = self.child.as_mut() {
-                        let _ = c.kill();
-                        let _ = c.wait();
-                    }
-                    break Some(tr!("O FFmpeg não finalizou a tempo.").to_string());
-                }
-                Err(e) => break Some(format!("{}: {e}", tr!("Falha ao aguardar o FFmpeg"))),
-            }
-        };
-        self.child = None;
+        let erro = self.finalizar();
         // Um arquivo vazio não serve a ninguém: isso também é um erro a mostrar.
         let vazio = fs::metadata(&caminho).map(|m| m.len() == 0).unwrap_or(true);
         let erro = erro.or_else(|| vazio.then(|| tr!("O arquivo da gravação ficou vazio.").to_string()));
@@ -399,24 +481,9 @@ impl Drop for ActiveRecording {
     /// Se a gravação for descartada sem `parar` (ex.: o compositor fechando), pede o
     /// fim limpo ao ffmpeg, para ele fechar o arquivo, e só mata se ele não responder.
     fn drop(&mut self) {
-        self.frames.take();
-        if self.child.is_none() {
-            return;
+        if let Some(erro) = self.finalizar() {
+            eprintln!("[recorder] gravação descartada: {erro}");
         }
-        let prazo = Instant::now() + TIMEOUT_PARAR;
-        while Instant::now() < prazo {
-            match self.observar() {
-                Ok(None) => thread::sleep(Duration::from_millis(50)),
-                _ => break,
-            }
-        }
-        if let Some(c) = self.child.as_mut() {
-            if self.saida.is_none() {
-                let _ = c.kill();
-                let _ = c.wait();
-            }
-        }
-        self.child = None;
     }
 }
 
@@ -552,6 +619,106 @@ mod testes {
         let _ = fs::remove_dir_all(&dir);
         assert!(fim.erro.is_none(), "{:?}", fim.erro);
         assert!(tamanho > 0, "arquivo vazio: {}", fim.caminho.display());
+    }
+
+    #[test]
+    fn audio_usa_shortest_e_timestamps_do_pulse() {
+        let mut r = pedido(PathBuf::from("/tmp"));
+        r.microfone = true;
+        let a = montar_args(&cfg(Some("aac")), &r, Path::new("/tmp/x.mp4"));
+        assert!(a.contains(&"-shortest".to_string()), "sem -shortest o ffmpeg não termina: {a:?}");
+        // O wallclock só vale para o vídeo (pipe:0), não para o pulse.
+        let i_pulse = a.iter().position(|x| x == "pulse").unwrap();
+        assert!(!a[i_pulse..].contains(&"-use_wallclock_as_timestamps".to_string()), "{a:?}");
+        // Sem áudio, não há por que pôr -shortest.
+        let sem = montar_args(&cfg(None), &pedido(PathBuf::from("/tmp")), Path::new("/tmp/x.mp4"));
+        assert!(!sem.contains(&"-shortest".to_string()));
+    }
+
+    /// Os argumentos de verdade, com o pulse trocado por um áudio `lavfi` que, como
+    /// ele, nunca acaba. Assim o teste não depende de haver PulseAudio na máquina.
+    fn args_com_audio_infinito(saida: &Path) -> Vec<String> {
+        let mut r = pedido(PathBuf::from("/tmp"));
+        r.microfone = true;
+        montar_args(&cfg(Some("aac")), &r, saida)
+            .into_iter()
+            .map(|x| match x.as_str() {
+                "pulse" => "lavfi".to_string(),
+                "@DEFAULT_SOURCE@" => "anullsrc=r=48000:cl=stereo".to_string(),
+                _ => x,
+            })
+            .collect()
+    }
+
+    /// Duração (s) do container, segundo o `ffprobe`. `None` se não há `ffprobe`.
+    fn duracao(caminho: &Path) -> Option<f64> {
+        let out = Command::new("ffprobe")
+            .args(["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1"])
+            .arg(caminho)
+            .output()
+            .ok()?;
+        String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+    }
+
+    /// Grava `segundos` com quadros a 10 fps e devolve o encerramento e quanto `parar` levou.
+    fn grava_por(rec: ActiveRecording, segundos: u64) -> (Encerramento, Duration) {
+        let fim = Instant::now() + Duration::from_secs(segundos);
+        let mut i = 0u8;
+        while Instant::now() < fim {
+            let mut quadro = vec![128u8; 64 * 48 * 4];
+            quadro[0] = i;
+            i = i.wrapping_add(1);
+            rec.enviar(quadro);
+            thread::sleep(Duration::from_millis(100));
+        }
+        let t = Instant::now();
+        let enc = rec.parar();
+        (enc, t.elapsed())
+    }
+
+    /// O bug: com áudio (entrada infinita), fechar o vídeo não encerrava o ffmpeg; ele
+    /// era morto ao fim do prazo, a gravação saía "com erro" e a duração errada.
+    #[test]
+    fn parar_com_audio_finaliza_limpo_e_com_a_duracao_certa() {
+        if Command::new("ffmpeg").arg("-version").output().is_err() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("glove-recorder-audio-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let caminho = dir.join("audio.mp4");
+        let rec = inicia_com_args(&cfg(Some("aac")), &args_com_audio_infinito(&caminho), caminho.clone())
+            .expect("o ffmpeg deve iniciar");
+        let (fim, levou) = grava_por(rec, 4);
+        let dur = duracao(&caminho);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fim.erro.is_none(), "{:?}", fim.erro);
+        assert!(levou < PRAZO_EOF, "o ffmpeg deveria terminar com o EOF, levou {levou:?}");
+        if let Some(d) = dur {
+            // 0,5 s de início (JANELA_INICIO) + 4 s gravando.
+            assert!((3.5..=5.5).contains(&d), "duração {d} s, esperado ~4,5 s");
+        }
+    }
+
+    /// Se o EOF não bastar (aqui: áudio infinito sem `-shortest`), o SIGINT finaliza o
+    /// arquivo e a saída 255 do ffmpeg não conta como erro.
+    #[test]
+    fn sem_fim_pelo_eof_o_sigint_finaliza_sem_erro() {
+        if Command::new("ffmpeg").arg("-version").output().is_err() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("glove-recorder-sigint-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let caminho = dir.join("sigint.mp4");
+        let args: Vec<String> = args_com_audio_infinito(&caminho).into_iter().filter(|x| x != "-shortest").collect();
+        let rec = inicia_com_args(&cfg(Some("aac")), &args, caminho.clone()).expect("o ffmpeg deve iniciar");
+        let (fim, levou) = grava_por(rec, 2);
+        let dur = duracao(&caminho);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fim.erro.is_none(), "{:?}", fim.erro);
+        assert!(levou < PRAZO_EOF + PRAZO_SIGINT, "não deveria precisar matar, levou {levou:?}");
+        if let Some(d) = dur {
+            assert!(d > 1.5, "o arquivo deve estar finalizado e tocável, duração {d}");
+        }
     }
 
     /// Se o ffmpeg cai no meio, `viva` avisa e `parar` ainda devolve o que foi gravado.
