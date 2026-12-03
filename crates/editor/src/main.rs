@@ -68,6 +68,23 @@ pub mod conformance {
         }
     }
 
+    /// Open an ODT in the Editor's model and save it back as ODT, as "Save" would; with the
+    /// time each took (milliseconds).
+    pub fn odt_open_save(src: &[u8]) -> Result<(Vec<u8>, f64, f64), String> {
+        let t = std::time::Instant::now();
+        let d = crate::odt::read(src).map_err(|e| format!("{e:?}"))?;
+        let open = t.elapsed().as_secs_f64() * 1000.0;
+        let t = std::time::Instant::now();
+        let out = crate::odt::write(&d)?;
+        Ok((out, open, t.elapsed().as_secs_f64() * 1000.0))
+    }
+
+    /// The Editor's own PDF (its page layout) of an ODT document.
+    pub fn odt_to_pdf(src: &[u8], fonts: &Fonts, title: &str) -> Result<Vec<u8>, String> {
+        let d = crate::odt::read(src).map_err(|e| format!("{e:?}"))?;
+        Ok(crate::view::export_pdf(&d, &fonts.0, title))
+    }
+
     /// The Editor's own PDF (its page layout) of an RTF document.
     pub fn rtf_to_pdf(src: &[u8], fonts: &Fonts, title: &str) -> Result<Vec<u8>, String> {
         let d = crate::rtf::read_doc(src)?;
@@ -181,6 +198,9 @@ struct Editor {
     md: Option<MdMode>,
     /// Opened without a file: the grid to choose the kind of the new document.
     start: bool,
+    /// The extension a new rich document is first saved with ("rtf", or "odt" when made as
+    /// OpenDocument from the start grid).
+    new_ext: &'static str,
 }
 
 /// The Markdown mode: what the window shows, and the preview (a rich document made from
@@ -275,7 +295,7 @@ impl Editor {
     }
 
     fn new(path: Option<PathBuf>, fb: Rc<FontBook>) -> Self {
-        let mut ed = Self { doc: Doc::new(), view: DocView::new(), fb, path: None, sheet: Sheet::None, last_title: String::new(), ruler: true, find: None, fonts: FontPanel::new(rich::DEFAULT_FAMILY, rich::DEFAULT_SIZE), colors: ColorPanel::new((0, 0, 0)), color_target: ColorTarget::Text, panel_sync: None, bar_end: 0.0, words: (u64::MAX, 0), kept: (u64::MAX, Vec::new()), ruler_drag: None, plain: false, pending_toc: None, tab_top: 0.0, open_in_tab: None, md: None, start: path.is_none() };
+        let mut ed = Self { doc: Doc::new(), view: DocView::new(), fb, path: None, sheet: Sheet::None, last_title: String::new(), ruler: true, find: None, fonts: FontPanel::new(rich::DEFAULT_FAMILY, rich::DEFAULT_SIZE), colors: ColorPanel::new((0, 0, 0)), color_target: ColorTarget::Text, panel_sync: None, bar_end: 0.0, words: (u64::MAX, 0), kept: (u64::MAX, Vec::new()), ruler_drag: None, plain: false, pending_toc: None, tab_top: 0.0, open_in_tab: None, md: None, start: path.is_none(), new_ext: "rtf" };
         if let Some(p) = path {
             match load(&p) {
                 Ok((doc, plain)) => {
@@ -487,7 +507,7 @@ impl Editor {
         [
             ("kind-rich", "Aa", tr!("Texto Rico"), tr!("Folhas, estilos e imagens (RTF)"), true),
             ("kind-md", "M↓", "Markdown", tr!("Código e visualização lado a lado"), true),
-            ("kind-odt", "ODT", "OpenDocument", tr!("Em breve"), false),
+            ("kind-odt", "ODT", "OpenDocument", tr!("Documento do LibreOffice e do Word"), true),
             ("kind-docx", "DOCX", "Word", tr!("Em breve"), false),
         ]
     }
@@ -566,6 +586,14 @@ impl Editor {
                 self.view = DocView::new();
                 self.view.page_mode = true;
             }
+            "kind-odt" => {
+                self.start = false;
+                self.doc = Doc::new();
+                self.plain = false;
+                self.new_ext = "odt";
+                self.view = DocView::new();
+                self.view.page_mode = true;
+            }
             "kind-md" => {
                 self.start = false;
                 self.doc = md::source_doc("");
@@ -606,11 +634,25 @@ impl Editor {
     }
 
     fn save(&mut self, then_close: bool, ui: &mut Ui) {
-        // ODT and Word are written from group 4 and 6 of office-documents on; until then a
-        // package is saved as RTF next to it, never as text inside the package.
+        // OpenDocument: the package written again (what the Editor kept goes back in it).
+        if let Some(p) = self.path.clone().filter(|p| is_odt_path(p)) {
+            let res = odt::write(&self.doc).map_err(|e| e.to_string()).and_then(|b| save_bytes(&p, &b).map_err(|e| e.to_string()));
+            match res {
+                Ok(()) => {
+                    self.doc.modified = false;
+                    if then_close {
+                        ui.close = true;
+                    }
+                }
+                Err(e) => self.sheet = Sheet::Error(tr!("Não consegui salvar “{}”: {}", p.display(), e)),
+            }
+            return;
+        }
+        // Word is written from group 6 of office-documents on; until then a Word file is
+        // saved as RTF next to it, never as text inside the package.
         if let Some(p) = self.path.clone().filter(|p| is_package_path(p)) {
             let dir = p.parent().map(Path::to_path_buf).or_else(|| Some(documents_dir()));
-            self.sheet = Sheet::SaveAs { fb: FileBrowser::save(dir, &rtf_name(&p)), then_close };
+            self.sheet = Sheet::SaveAs { fb: self.save_sheet(dir, &rtf_name(&p)), then_close };
             return;
         }
         match self.path.clone() {
@@ -624,10 +666,19 @@ impl Editor {
                 Err(e) => self.sheet = Sheet::Error(tr!("Não consegui salvar “{}”: {}", p.display(), e)),
             },
             None => {
-                let name = if self.md.is_some() { tr!("Sem título.md") } else if self.plain { tr!("Sem título.txt") } else { tr!("Sem título.rtf") };
-                self.sheet = Sheet::SaveAs { fb: FileBrowser::save(Some(documents_dir()), name), then_close };
+                let name = if self.md.is_some() { tr!("Sem título.md").to_string() } else if self.plain { tr!("Sem título.txt").to_string() } else { format!("{}.{}", tr!("Sem título"), self.new_ext) };
+                self.sheet = Sheet::SaveAs { fb: self.save_sheet(Some(documents_dir()), &name), then_close };
             }
         }
+    }
+
+    /// The Save sheet; a rich document gets the menu of formats it can be saved in.
+    fn save_sheet(&self, dir: Option<PathBuf>, name: &str) -> FileBrowser {
+        let fb = FileBrowser::save(dir, name);
+        if self.plain || self.md.is_some() {
+            return fb;
+        }
+        fb.with_formats(&[(tr!("Texto Rico (RTF)"), "rtf"), (tr!("OpenDocument (ODT)"), "odt"), (tr!("Texto Simples"), "txt"), ("PDF", "pdf")])
     }
 
     /// O que vai para o arquivo: texto simples (.txt ou modo simples) ou RTF.
@@ -1299,6 +1350,15 @@ impl Editor {
                 }
             }
             (Sheet::SaveAs { then_close, .. }, Choice::Picked(p)) => {
+                // PDF from Save As is an export: the document stays what it was.
+                if ext_of(&p).as_deref() == Some("pdf") {
+                    let (name, fb) = (self.name(), self.fb.clone());
+                    let pdf = view::export_pdf(self.doc_for_pdf(), &fb, &name);
+                    if let Err(e) = save_bytes(&p, &pdf) {
+                        self.sheet = Sheet::Error(tr!("Não consegui exportar “{}”: {}", p.display(), e));
+                    }
+                    return;
+                }
                 self.path = Some(p);
                 self.save(then_close, ui);
             }
@@ -1323,12 +1383,17 @@ impl Editor {
 
 /// Arquivo que é texto simples (não RTF): .txt, código, configurações…
 fn is_plain_path(p: &Path) -> bool {
-    !matches!(ext_of(p).as_deref(), Some("rtf"))
+    !matches!(ext_of(p).as_deref(), Some("rtf" | "odt" | "ott" | "docx" | "doc"))
 }
 
-/// An ODT or Word package, which the Editor does not write yet.
+/// A Word file, which the Editor does not write yet.
 fn is_package_path(p: &Path) -> bool {
-    matches!(ext_of(p).as_deref(), Some("odt" | "ott" | "docx" | "doc"))
+    matches!(ext_of(p).as_deref(), Some("docx" | "doc"))
+}
+
+/// An OpenDocument text or template.
+fn is_odt_path(p: &Path) -> bool {
+    matches!(ext_of(p).as_deref(), Some("odt" | "ott"))
 }
 
 /// The file's name with `.rtf` in place of its extension.
@@ -1442,7 +1507,7 @@ impl Editor {
                             Some(p) if is_package_path(p) => rtf_name(p),
                             _ => self.name(),
                         };
-                        self.sheet = Sheet::SaveAs { fb: FileBrowser::save(dir, &name), then_close: false };
+                        self.sheet = Sheet::SaveAs { fb: self.save_sheet(dir, &name), then_close: false };
                     }
                     _ => {}
                 }

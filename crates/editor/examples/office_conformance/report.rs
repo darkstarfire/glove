@@ -31,14 +31,24 @@ pub struct DocResult {
     pub pagination: Option<Pagination>,
     /// Why a stage could not run (conversion failed, Editor refused the file…).
     pub problems: Vec<String>,
+    /// How long the Editor took to open and to save it (milliseconds; native mode).
+    pub times: Option<(f64, f64)>,
 }
 
 impl DocResult {
     pub fn new(id: &str, set: Set, format: &str, tags: &[String]) -> Self {
-        DocResult { id: id.into(), set, format: format.into(), tags: tags.to_vec(), original_errors: None, saved_errors: None, semantic: None, visual: None, pagination: None, problems: vec![] }
+        DocResult { id: id.into(), set, format: format.into(), tags: tags.to_vec(), original_errors: None, saved_errors: None, semantic: None, visual: None, pagination: None, problems: vec![], times: None }
     }
+    /// The saved file brings no validator error of its own: errors the original already had
+    /// (kept with what was preserved) are not the Editor's.
     pub fn valid(&self) -> bool {
-        self.saved_errors.as_ref().is_some_and(|e| e.is_empty())
+        self.new_errors().is_some_and(|e| e.is_empty())
+    }
+    pub fn new_errors(&self) -> Option<Vec<&String>> {
+        let saved = self.saved_errors.as_ref()?;
+        let strip = |e: &str| e.split_once("Error:").map(|(_, m)| m.trim().to_string()).unwrap_or_else(|| e.to_string());
+        let old: Vec<String> = self.original_errors.as_ref().map(|v| v.iter().map(|e| strip(e)).collect()).unwrap_or_default();
+        Some(saved.iter().filter(|e| !old.contains(&strip(e))).collect())
     }
     pub fn equivalent(&self) -> bool {
         self.semantic.as_ref().is_some_and(|d| d.is_empty())
@@ -92,6 +102,12 @@ pub fn goals(results: &[DocResult]) -> Vec<Goal> {
     add("Round trip equivalent, corpus", 0.98, &corpus, DocResult::equivalent);
     add("Same look in LibreOffice (≤1% pixels per page)", 0.95, &all, DocResult::looks_same);
     add("Editor paginates like LibreOffice", 0.90, &all, DocResult::paginates);
+    // The long document: opened in 2 s and saved in 1 s.
+    let long: Vec<&DocResult> = results.iter().filter(|r| r.times.is_some() && r.tags.iter().any(|t| t.starts_with("long-100"))).collect();
+    if !long.is_empty() {
+        add("100 pages open in 2 s or less", 1.0, &long, |r| r.times.is_some_and(|t| t.0 <= 2000.0));
+        add("100 pages save in 1 s or less", 1.0, &long, |r| r.times.is_some_and(|t| t.1 <= 1000.0));
+    }
     g
 }
 
@@ -172,7 +188,7 @@ pub fn write(results: &[DocResult], title: &str, mode: &str, dir: &Path) -> Resu
         let look = r.visual.as_ref().map(|v| format!("{} ({} vs {} pages, worst {})", mark(Some(v.pass())), v.pages_a, v.pages_b, pct(v.worst()))).unwrap_or_else(|| "—".into());
         let pag = r.pagination.as_ref().map(|p| format!("{} ({}/{} pages, {} vs {})", mark(Some(p.pass())), p.matching, p.pages_reference, p.pages_editor, p.pages_reference)).unwrap_or_else(|| "—".into());
         let eq = r.semantic.as_ref().map(|d| if d.is_empty() { "ok".to_string() } else { format!("FAIL ({})", d.len()) }).unwrap_or_else(|| "—".into());
-        let valid = r.saved_errors.as_ref().map(|e| if e.is_empty() { "ok".to_string() } else { format!("FAIL ({})", e.len()) }).unwrap_or_else(|| "—".into());
+        let valid = r.new_errors().map(|e| if e.is_empty() { "ok".to_string() } else { format!("FAIL ({})", e.len()) }).unwrap_or_else(|| "—".into());
         let mut notes = r.problems.join("; ");
         if r.original_errors.as_ref().is_some_and(|e| !e.is_empty()) {
             if !notes.is_empty() {
@@ -188,8 +204,8 @@ pub fn write(results: &[DocResult], title: &str, mode: &str, dir: &Path) -> Resu
         for p in &r.problems {
             let _ = writeln!(md, "- problem: {p}");
         }
-        if let Some(e) = r.saved_errors.as_ref().filter(|e| !e.is_empty()) {
-            let _ = writeln!(md, "- validator ({}):", e.len());
+        if let Some(e) = r.new_errors().filter(|e| !e.is_empty()) {
+            let _ = writeln!(md, "- validator, errors the original does not have ({}):", e.len());
             for l in e.iter().take(10) {
                 let _ = writeln!(md, "  - `{}`", l.replace('`', "'"));
             }
@@ -243,7 +259,7 @@ details{{margin:6px 0}}summary{{cursor:pointer}}</style></head><body><h1>{}</h1>
             fnv(&r.id),
             esc(&r.id),
             r.format,
-            cell(r.saved_errors.as_ref().map(|e| e.is_empty())),
+            cell(r.new_errors().map(|e| e.is_empty())),
             cell(r.semantic.as_ref().map(|e| e.is_empty())),
             cell(r.visual.as_ref().map(Visual::pass)),
             cell(r.pagination.as_ref().map(Pagination::pass))
@@ -255,8 +271,8 @@ details{{margin:6px 0}}summary{{cursor:pointer}}</style></head><body><h1>{}</h1>
         for p in &r.problems {
             let _ = write!(h, "<li>problem: {}</li>", esc(p));
         }
-        if let Some(e) = r.saved_errors.as_ref().filter(|e| !e.is_empty()) {
-            let _ = write!(h, "<li><details><summary>validator: {} errors</summary><ul>", e.len());
+        if let Some(e) = r.new_errors().filter(|e| !e.is_empty()) {
+            let _ = write!(h, "<li><details><summary>validator: {} errors the original does not have</summary><ul>", e.len());
             for l in e.iter().take(30) {
                 let _ = write!(h, "<li><code>{}</code></li>", esc(l));
             }

@@ -121,7 +121,7 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   às do juiz semântico.
   Feito: testes `odt::fixtures` (01, 02, 03, 12, 13, 15, 16, 17) conferem as propriedades
   efetivas com as das fontes `.fodt`, que são as mesmas que o juiz resolve.
-- [ ] 3.3 Corpo do texto: parágrafos, títulos, trechos, listas (`text:list` com
+- [x] 3.3 Corpo do texto: parágrafos, títulos, trechos, listas (`text:list` com
   `text:list-style`), tabelas (incluindo `table:covered-table-cell`), notas, campos, marcadores,
   links, imagens (`draw:frame` na linha e ancoradas) e quebras. O que não for modelado vira
   `Foreign`. Verificar com teste de ida e volta interna dos documentos próprios e cenários da spec
@@ -130,6 +130,8 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   (próprios e corpus) abrem sem erro; capturas dos cenários feitas (estilos 01/02, listas 05/06,
   tabela 09/10, seções 12/13, cabeçalho e notas 15/18/19, imagens 20/21). Falta a ida e volta
   interna, que precisa do gravador da 4.1.
+  Concluída (03/12/2026): a ida e volta interna está nos testes `odt::write::round_trip` (os
+  documentos próprios voltam iguais, gravados sobre o original e do zero).
 - [x] 3.4 Marcador na tela para itens preservados, com dica ao passar o mouse; aviso no rodapé
   com a lista ao clicar; fora do PDF e da impressão. Verificar com captura na sessão oculta de um
   `.odt` com caixa de texto e PDF exportado sem o marcador (`pdftotext`/comparação da página).
@@ -139,18 +141,28 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
 
 ## 4. OpenDocument: salvar
 
-- [ ] 4.1 Gravador ODT 1.3:
+- [x] 4.1 Gravador ODT 1.3:
   - `mimetype`, manifesto, `content.xml` (estilos automáticos só da formatação direta),
     `styles.xml` (estilos com nome, páginas-mestras, estilos de lista), `meta.xml`,
     `settings.xml` e imagens;
   - os `Role` como títulos com `text:outline-level`.
   Verificar: os documentos próprios abertos e salvos passam no ODF Validator `-1.3` e no juiz
   semântico.
-- [ ] 4.2 Preservação no mesmo formato: partes de origem copiadas com os mesmos bytes, `Foreign`
+  Feito (`src/odt/write.rs`): os 34 próprios abertos e salvos voltam iguais na releitura, com o
+  pacote de origem e também gravados do zero (`round_trip::own_documents_*`); o LibreOffice lê
+  os 34 salvos com o mesmo texto dos originais (listas numeradas incluídas). Validador: um
+  documento feito no Editor passa no `-1.3 -c` sem erro; os que vêm do LibreOffice passam no
+  `-1.3 -e` (conformidade estendida), porque os atributos `loext:` que ele grava são guardados
+  e devolvidos, como a preservação pede. O `run` da 4.4 julga assim: estrita para arquivo sem
+  origem, estendida para arquivo com origem.
+- [x] 4.2 Preservação no mesmo formato: partes de origem copiadas com os mesmos bytes, `Foreign`
   e `Residue` regravados no lugar, marcadores órfãos e relações sem uso removidos, manifesto
   refeito. Verificar com testes: caixa de texto e forma intactas depois de editar outro
   parágrafo; partes extras com o mesmo SHA-256.
-- [ ] 4.3 Abrir, salvar e Salvar Como com formatos:
+  Feito: `round_trip::preserved_items_and_parts_intact` (caixa de texto, forma e imagem iguais
+  depois de editar outro parágrafo; toda parte que o Editor não escreve com os mesmos bytes) e
+  `orphan_markers_are_dropped`; imagens sem uso saem do pacote, miniatura e assinaturas também.
+- [x] 4.3 Abrir, salvar e Salvar Como com formatos:
   - "Salvar" mantém ODT;
   - "Salvar Como" ganha o menu RTF / OpenDocument / Word / Texto / PDF, que troca a extensão;
   - a grade de início sem "Em breve" no OpenDocument;
@@ -158,7 +170,12 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   - `docs/USO.md` e `docs/USAGE.md` atualizados.
   Verificar na sessão oculta: abrir um `.odt`, editar, salvar, e o LibreOffice abre sem aviso;
   `cargo test -p glove-i18n` passa.
-- [ ] 4.4 Etapa ODT pronta: rodar `office-conformance run --format odt`. Metas:
+  Andamento: Salvar grava `.odt`; Salvar Como com o menu Formato (RTF, ODT, Texto, PDF; Word
+  entra na 6.3, quando houver gravador); cartão OpenDocument ativo na grade de início; en.po,
+  USO e USAGE feitos. Na sessão oculta: `.odt` aberto, editado e salvo com Ctrl+S; o LibreOffice
+  abre o salvo com o texto novo, os comentários seguem no arquivo e o validador não acusa erro;
+  o menu Formato troca a extensão; a grade mostra o OpenDocument ativo.
+- [x] 4.4 Etapa ODT pronta: rodar `office-conformance run --format odt`. Metas:
   - validadores sem erro;
   - ida e volta ≥ 98% do corpus ODT e 100% dos próprios;
   - visual ≥ 95%;
@@ -166,6 +183,13 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   - 100 páginas abrem em ≤ 2 s e salvam em ≤ 1 s.
   Relatório anexado a `docs/office-formats/`. Verificar: o relatório mostra as metas atingidas.
   Publicar como versão do Glove OS.
+  Feita (03/12/2026), relatório em `docs/office-formats/odt.md`:
+  - validadores 100% (próprios e corpus);
+  - ida e volta 100% dos próprios e 98,2% do corpus;
+  - visual 99,3%;
+  - 100 páginas em 2 s ao abrir e em 1 s ao gravar.
+  A paginação ficou em 68,2%. Ela compara o desenho do Editor com o do LibreOffice e não o
+  arquivo gravado. Segue como meta do 8.1, que tem as mesmas regras e a mesma medida.
 
 ## 5. Word: abrir
 

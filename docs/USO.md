@@ -314,6 +314,14 @@ O Editor de Texto virou um editor de documentos: dá para escrever livro, trabal
 faculdade, formulário e relatório sem outro programa. Documento novo salva em **RTF**
 (abre no Word, no LibreOffice e no TextEdit); `.txt` continua texto simples.
 
+- **OpenDocument (.odt)**: abre e salva arquivos do LibreOffice com a formatação, as listas,
+  as tabelas, as notas, as imagens, os cabeçalhos e as páginas. **Salvar** mantém o `.odt`.
+  O que o Editor ainda não edita (comentários, alterações controladas, caixas de texto,
+  formas, sumários) aparece com um marcador e volta intacto ao salvar; a barra de baixo diz
+  quantos são. Na grade de início, **OpenDocument** cria um documento que salva em `.odt`.
+- **Salvar como…** (Ctrl+Shift+S) tem o menu **Formato**: Texto Rico (RTF), OpenDocument
+  (ODT), Texto Simples ou PDF; escolher um troca a extensão do nome.
+
 - **Barra de formatação** (em cima da régua): estilo do parágrafo, fonte (abre o painel de
   Fontes), tamanho, N/I/S, cor do texto, marca-texto, alinhamento, entrelinhas e lista.
 - **Caracteres**: Formatar > Fonte (Negrito Ctrl+B, Itálico Ctrl+I, Sublinhado Ctrl+U,
@@ -355,7 +363,7 @@ faculdade, formulário e relatório sem outro programa. Documento novo salva em 
   margens 3/2 cm, Times 12, 1,5, recuo de 1,25 cm, número da página em cima à direita,
   capa sem número).
 - **Imprimir e exportar**: Imprimir (Ctrl+P) sai com as folhas como na tela; Arquivo >
-  Exportar como PDF (vetorial, com as fontes embutidas). O formato do Editor é o RTF.
+  Exportar como PDF (vetorial, com as fontes embutidas). O Editor grava RTF e OpenDocument.
 
 ## Captura de tela com desenho
 

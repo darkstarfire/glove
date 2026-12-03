@@ -23,11 +23,14 @@ pub struct Opts {
     pub limit: Option<usize>,
     pub jobs: usize,
     pub check_originals: bool,
+    /// Native mode: the Editor opens and saves this format itself (`odt`; `docx` from
+    /// group 6). Without it, the baseline through RTF.
+    pub format: Option<String>,
 }
 
 impl Opts {
     pub fn parse(args: &[String]) -> Result<Opts, String> {
-        let mut o = Opts { own: false, corpus: false, only: None, limit: None, jobs: 4, check_originals: true };
+        let mut o = Opts { own: false, corpus: false, only: None, limit: None, jobs: 4, check_originals: true, format: None };
         let mut it = args.iter();
         while let Some(a) = it.next() {
             match a.as_str() {
@@ -37,6 +40,13 @@ impl Opts {
                 "--limit" => o.limit = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--limit needs a number")?),
                 "--jobs" => o.jobs = it.next().and_then(|v| v.parse().ok()).ok_or("--jobs needs a number")?,
                 "--no-original-check" => o.check_originals = false,
+                "--format" => {
+                    let f = it.next().ok_or("--format needs odt or docx")?.to_lowercase();
+                    if f != "odt" && f != "docx" {
+                        return Err(format!("unknown format {f}"));
+                    }
+                    o.format = Some(f);
+                }
                 other => return Err(format!("unknown option {other}")),
             }
         }
@@ -87,6 +97,9 @@ fn entries(o: &Opts) -> (Vec<Entry>, Vec<String>) {
     }
     if let Some(s) = &o.only {
         v.retain(|e| e.id.contains(s.as_str()));
+    }
+    if let Some(f) = &o.format {
+        v.retain(|e| &e.format == f);
     }
     if let Some(n) = o.limit {
         v.truncate(n);
@@ -158,54 +171,84 @@ pub fn run(args: &[String]) -> i32 {
     let mut results: Vec<DocResult> = docs.iter().map(|d| DocResult::new(&d.id, d.set, &d.format, &d.tags)).collect();
     let n = docs.len();
 
-    stage(&format!("{n} documents: original → RTF (LibreOffice)"));
-    let rtf = soffice::convert_many(&staged, "rtf", "rtf", &work.join("rtf"));
-
-    stage("the Editor opens and saves each RTF, and draws its PDF");
     let fonts = conformance::Fonts::new();
-    let mut ed_rtf: Vec<Option<PathBuf>> = vec![None; n];
     let mut ed_pdf: Vec<Option<PathBuf>> = vec![None; n];
-    let _ = std::fs::create_dir_all(work.join("ed"));
-    for i in 0..n {
-        let Some(Ok(src)) = rtf.get(&staged[i]) else {
-            results[i].problems.push("LibreOffice could not make RTF of the original".into());
-            continue;
-        };
-        let Ok(bytes) = std::fs::read(src) else { continue };
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (conformance::rtf_roundtrip(&bytes), conformance::rtf_to_pdf(&bytes, &fonts, &docs[i].id))));
-        match r {
-            Ok((Ok(saved), pdf)) => {
-                let p = work.join("ed").join(format!("{}.rtf", stem(i)));
-                if std::fs::write(&p, saved).is_ok() {
-                    ed_rtf[i] = Some(p);
-                }
-                match pdf {
-                    Ok(pdf) => {
-                        let p = work.join("ed").join(format!("{}.pdf", stem(i)));
-                        if std::fs::write(&p, pdf).is_ok() {
-                            ed_pdf[i] = Some(p);
-                        }
-                    }
-                    Err(e) => results[i].problems.push(format!("Editor PDF: {e}")),
-                }
-            }
-            Ok((Err(e), _)) => results[i].problems.push(format!("Editor could not open it: {e}")),
-            Err(_) => results[i].problems.push("Editor panicked on it".into()),
-        }
-    }
-
-    stage("saved RTF → original format (LibreOffice)");
     let mut saved: Vec<Option<PathBuf>> = vec![None; n];
-    for fmt in ["docx", "odt"] {
-        let group: Vec<PathBuf> = (0..n).filter(|&i| docs[i].format == fmt).filter_map(|i| ed_rtf[i].clone()).collect();
-        let got = soffice::convert_many(&group, filter_for(fmt), fmt, &work.join("saved"));
+    if o.format.is_some() {
+        stage("the Editor opens and saves each document itself, and draws its PDF");
+        let _ = std::fs::create_dir_all(work.join("saved"));
+        let _ = std::fs::create_dir_all(work.join("ed"));
         for i in 0..n {
-            if let Some(src) = &ed_rtf[i] {
-                if docs[i].format == fmt {
-                    match got.get(src) {
-                        Some(Ok(p)) => saved[i] = Some(p.clone()),
-                        Some(Err(e)) => results[i].problems.push(format!("LibreOffice could not turn the saved RTF into {fmt}: {e}")),
-                        None => {}
+            let Ok(bytes) = std::fs::read(&docs[i].path) else { continue };
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (conformance::odt_open_save(&bytes), conformance::odt_to_pdf(&bytes, &fonts, &docs[i].id))));
+            match r {
+                Ok((Ok((out, open, save)), pdf)) => {
+                    results[i].times = Some((open, save));
+                    let p = work.join("saved").join(format!("{}.{}", stem(i), docs[i].format));
+                    if std::fs::write(&p, out).is_ok() {
+                        saved[i] = Some(p);
+                    }
+                    match pdf {
+                        Ok(pdf) => {
+                            let p = work.join("ed").join(format!("{}.pdf", stem(i)));
+                            if std::fs::write(&p, pdf).is_ok() {
+                                ed_pdf[i] = Some(p);
+                            }
+                        }
+                        Err(e) => results[i].problems.push(format!("Editor PDF: {e}")),
+                    }
+                }
+                Ok((Err(e), _)) => results[i].problems.push(format!("Editor could not open it: {e}")),
+                Err(_) => results[i].problems.push("Editor panicked on it".into()),
+            }
+        }
+    } else {
+        stage(&format!("{n} documents: original → RTF (LibreOffice)"));
+        let rtf = soffice::convert_many(&staged, "rtf", "rtf", &work.join("rtf"));
+
+        stage("the Editor opens and saves each RTF, and draws its PDF");
+        let mut ed_rtf: Vec<Option<PathBuf>> = vec![None; n];
+        let _ = std::fs::create_dir_all(work.join("ed"));
+        for i in 0..n {
+            let Some(Ok(src)) = rtf.get(&staged[i]) else {
+                results[i].problems.push("LibreOffice could not make RTF of the original".into());
+                continue;
+            };
+            let Ok(bytes) = std::fs::read(src) else { continue };
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (conformance::rtf_roundtrip(&bytes), conformance::rtf_to_pdf(&bytes, &fonts, &docs[i].id))));
+            match r {
+                Ok((Ok(saved), pdf)) => {
+                    let p = work.join("ed").join(format!("{}.rtf", stem(i)));
+                    if std::fs::write(&p, saved).is_ok() {
+                        ed_rtf[i] = Some(p);
+                    }
+                    match pdf {
+                        Ok(pdf) => {
+                            let p = work.join("ed").join(format!("{}.pdf", stem(i)));
+                            if std::fs::write(&p, pdf).is_ok() {
+                                ed_pdf[i] = Some(p);
+                            }
+                        }
+                        Err(e) => results[i].problems.push(format!("Editor PDF: {e}")),
+                    }
+                }
+                Ok((Err(e), _)) => results[i].problems.push(format!("Editor could not open it: {e}")),
+                Err(_) => results[i].problems.push("Editor panicked on it".into()),
+            }
+        }
+
+        stage("saved RTF → original format (LibreOffice)");
+        for fmt in ["docx", "odt"] {
+            let group: Vec<PathBuf> = (0..n).filter(|&i| docs[i].format == fmt).filter_map(|i| ed_rtf[i].clone()).collect();
+            let got = soffice::convert_many(&group, filter_for(fmt), fmt, &work.join("saved"));
+            for i in 0..n {
+                if let Some(src) = &ed_rtf[i] {
+                    if docs[i].format == fmt {
+                        match got.get(src) {
+                            Some(Ok(p)) => saved[i] = Some(p.clone()),
+                            Some(Err(e)) => results[i].problems.push(format!("LibreOffice could not turn the saved RTF into {fmt}: {e}")),
+                            None => {}
+                        }
                     }
                 }
             }
@@ -227,7 +270,10 @@ pub fn run(args: &[String]) -> i32 {
             r.original_errors = tools::validate(&docs[i].path, OdfLevel::Extended).ok();
         }
         if let Some(s) = &saved[i] {
-            match tools::validate(s, OdfLevel::Conformance) {
+            // Native: what the original's program added (LibreOffice's `loext:`) is kept and
+            // given back, so the saved file is judged as the original, extended conformance.
+            let level = if o.format.is_some() { OdfLevel::Extended } else { OdfLevel::Conformance };
+            match tools::validate(s, level) {
                 Ok(e) => r.saved_errors = Some(e),
                 Err(e) => r.problems.push(format!("validator: {e}")),
             }
@@ -260,7 +306,11 @@ pub fn run(args: &[String]) -> i32 {
     results = judged;
 
     let title = "Office documents conformance";
-    match report::write(&results, title, "baseline (through RTF: what the Editor has before native ODT/DOCX)", &out) {
+    let mode = match &o.format {
+        Some(f) => format!("native {} (the Editor opens and saves the file itself; saved files judged with extended conformance, as their originals)", f.to_uppercase()),
+        None => "baseline (through RTF: what the Editor has before native ODT/DOCX)".to_string(),
+    };
+    match report::write(&results, title, &mode, &out) {
         Ok(html) => {
             println!("report  {}", html.display());
             println!("        {}", out.join("report.md").display());

@@ -4,6 +4,9 @@
 mod body;
 mod props;
 mod styles;
+mod write;
+
+pub use write::write;
 
 use std::rc::Rc;
 
@@ -54,7 +57,11 @@ fn parse(pkg: &Package, name: &str) -> Result<Option<dom::Document>, OpenError> 
 }
 
 pub fn read(bytes: &[u8]) -> Result<Doc, OpenError> {
-    let pkg = Package::read(bytes)?;
+    read_package(Package::read(bytes)?)
+}
+
+/// A document from a package already read (the writer reads its origin again this way).
+pub fn read_package(pkg: Package) -> Result<Doc, OpenError> {
     let mime = pkg.text("mimetype").map(str::trim);
     match mime {
         Some(MIME_TEXT | MIME_TEMPLATE) => {}

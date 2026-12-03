@@ -3080,7 +3080,7 @@ mod props_layout {
         let mut d = doc(&"palavra ".repeat(120));
         let data = Rc::new(ImageData { id: 77, bytes: Vec::new(), jpeg: false, px: (100, 60) });
         let an = Anchor { wrap, dist: [0.0, 9.0, 0.0, 0.0], ..Anchor::default() };
-        let img = Rc::new(CharStyle { image: Some(Image { data, w: 120.0, h: 60.0, src: None, anchor: Some(Rc::new(an)) }), ..CharStyle::default() });
+        let img = Rc::new(CharStyle { image: Some(Image { data, w: 120.0, h: 60.0, src: None, anchor: Some(Rc::new(an)), frame: None }), ..CharStyle::default() });
         let p = &mut d.paras[0];
         let base = p.runs[0].style.clone();
         p.text.insert(0, NOTE_CHAR);

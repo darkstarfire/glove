@@ -73,6 +73,10 @@ pub struct Master {
     pub name: String,
     pub layout: String,
     pub next: Option<String>,
+    /// Has a first-page header or footer element, even a hidden one (a first page without).
+    pub first_page: bool,
+    /// The element as it was, written back when nothing in it changed.
+    pub el: Element,
     pub header: Option<Element>,
     pub header_left: Option<Element>,
     pub header_first: Option<Element>,
@@ -100,6 +104,9 @@ pub struct Styles {
     pub layouts: HashMap<String, PageLayout>,
     pub masters: Vec<Master>,
 }
+
+/// `ListDef.source` of the headings' numbering (`text:outline-style`).
+pub const OUTLINE: &str = "text:outline-style";
 
 /// The role a named ODF style plays in the Editor's Style menu.
 fn role_of(name: &str) -> Option<Role> {
@@ -156,7 +163,8 @@ impl Styles {
             match el.name.as_str() {
                 "text:list-style" => s.add_list(el),
                 "text:outline-style" => {
-                    let def = list_def(el, 0, &s.fonts);
+                    let mut def = list_def(el, 0, &s.fonts);
+                    def.source = Some(OUTLINE.to_string());
                     if def.levels.iter().any(|l| l.format != NumFormat::None) {
                         s.outline = Some(def);
                     }
@@ -192,6 +200,8 @@ impl Styles {
                     footer: shown("style:footer"),
                     footer_left: shown("style:footer-left"),
                     footer_first: shown("style:footer-first"),
+                    first_page: mp.child("style:header-first").is_some() || mp.child("style:footer-first").is_some(),
+                    el: mp.clone(),
                 });
             }
         }
@@ -321,10 +331,15 @@ impl Styles {
             a.chars.apply(&mut cs);
             a.para.apply(&mut ps);
             cs.residue = a.char_res.clone();
-            ps.residue = a.para_res.clone();
+            let mut r = a.para_res.as_deref().cloned().unwrap_or(Residue { format: Some(crate::preserve::Format::Odt), ..Residue::default() });
+            r.para_chars = Some(Rc::new((a.chars.clone(), a.char_res.clone())));
+            r.style_attrs = a.el.attrs.iter().filter(|(k, _)| !matches!(k.as_str(), "style:name" | "style:family" | "style:parent-style-name" | "style:master-page-name" | "style:display-name")).cloned().collect();
+            ps.residue = Some(Rc::new(r));
             return (cs, ps);
         }
-        self.sheet.resolve(self.sheet.get(name).map(|_| name), None)
+        let (cs, mut ps) = self.sheet.resolve(self.sheet.get(name).map(|_| name), None);
+        ps.residue = Some(Rc::new(Residue { format: Some(crate::preserve::Format::Odt), para_chars: Some(Rc::new((CharProps::default(), None))), ..Residue::default() }));
+        (cs, ps)
     }
 
     /// The character values of a span with style `name` over the paragraph's `base`.

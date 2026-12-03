@@ -80,22 +80,17 @@ pub fn paddings(el: &Element) -> [Option<f32>; 4] {
 }
 
 /// The attributes of `style:text-properties` the Editor reads (the rest go to the residue).
-const TEXT_KNOWN: &[&str] = &[
+pub const TEXT_KNOWN: &[&str] = &[
     "fo:font-size",
     "style:font-name",
     "fo:font-family",
-    "style:font-family-generic",
-    "style:font-pitch",
     "fo:font-weight",
     "fo:font-style",
     "style:text-underline-style",
-    "style:text-underline-type",
     "style:text-underline-width",
     "style:text-underline-color",
-    "style:text-underline-mode",
     "style:text-line-through-style",
     "style:text-line-through-type",
-    "style:text-line-through-mode",
     "fo:color",
     "fo:background-color",
     "style:text-position",
@@ -105,7 +100,6 @@ const TEXT_KNOWN: &[&str] = &[
     "text:display",
     "fo:language",
     "fo:country",
-    "fo:script",
     "style:font-name-asian",
     "style:font-name-complex",
     "style:language-asian",
@@ -193,7 +187,7 @@ pub fn text_props(el: &Element, parent_size: f32, fonts: &HashMap<String, String
     (c, residue(el, TEXT_KNOWN))
 }
 
-const PARA_KNOWN: &[&str] = &[
+pub const PARA_KNOWN: &[&str] = &[
     "fo:text-align",
     "fo:margin-left",
     "fo:margin-right",
@@ -303,10 +297,28 @@ pub fn para_props(el: &Element) -> (ParaProps, Option<Rc<Residue>>) {
 }
 
 /// The attributes of `el` not in `known`, as a residue.
+/// One attribute alone, read as character properties.
+pub fn text_attr(k: &str, v: &str) -> CharProps {
+    let mut e = Element::new("style:text-properties");
+    e.attrs.push((k.to_string(), v.to_string()));
+    text_props(&e, 12.0, &HashMap::new()).0
+}
+
+/// One attribute alone, read as paragraph properties.
+pub fn para_attr(k: &str, v: &str) -> ParaProps {
+    let mut e = Element::new("style:paragraph-properties");
+    e.attrs.push((k.to_string(), v.to_string()));
+    para_props(&e).0
+}
+
 pub fn residue(el: &Element, known: &[&str]) -> Option<Rc<Residue>> {
     let attrs: Vec<(String, String)> = el.attrs.iter().filter(|(k, _)| !known.contains(&k.as_str())).cloned().collect();
-    let elements: Vec<String> = el.elements().filter(|e| e.name != "style:tab-stops").map(Element::to_xml).collect();
-    (!attrs.is_empty() || !elements.is_empty()).then(|| Rc::new(Residue { format: Some(Format::Odt), elements, attrs }))
+    // The known ones as written.
+    let orig: Vec<(String, String)> = el.attrs.iter().filter(|(k, _)| known.contains(&k.as_str())).cloned().collect();
+    // Tab stops are read into the Editor's positions; the element is kept too, so their kinds
+    // (centre, right, decimal, leaders) go back while the positions do not change.
+    let elements: Vec<String> = el.elements().map(Element::to_xml).collect();
+    (!attrs.is_empty() || !elements.is_empty() || !orig.is_empty()).then(|| Rc::new(Residue { format: Some(Format::Odt), elements, attrs, orig, para_chars: None, outline: None, in_list: None, style_attrs: Vec::new() }))
 }
 
 #[cfg(test)]

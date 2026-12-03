@@ -44,6 +44,9 @@ operations:
       - O usuário autorizou de forma permanente seguir direto da proposta para a implementação
         quando ele pede uma funcionalidade; não pare para pedir "aplica".
       - Siga as tarefas na ordem, testando cada uma (testes visuais só na sessão oculta).
+      - "Não pare entre tarefas nem entre grupos para resumir ou perguntar o próximo passo; siga
+        o tasks.md até a mudança inteira terminar. Mudanças longas são justamente o teste de que
+        o OpenSpec guia tarefas longas, e o andamento fica escrito no tasks.md para retomar."
       - Ao fim de cada etapa publicável e ao fim da mudança, com os testes passando, publique
         a versão do Glove OS (commit "Glove OS X.Y.Z" + tag vX.Y.Z, e o kit antes se mudou)
         sem perguntar, acompanhe a CI e avise o usuário.

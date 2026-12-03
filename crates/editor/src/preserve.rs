@@ -165,6 +165,20 @@ pub struct Residue {
     pub elements: Vec<String>,
     /// Attributes (ODF): qualified name and value.
     pub attrs: Vec<(String, String)>,
+    /// The attributes the Editor reads, as the file wrote them (ODF): they go back in place of
+    /// the Editor's spelling while they still say the same thing.
+    pub orig: Vec<(String, String)>,
+    /// A paragraph's (ODF): the characters its own style gave, and their residue; they go
+    /// back on the paragraph, the rest of the text in spans.
+    pub para_chars: Option<Rc<(crate::styles::CharProps, Option<Rc<Residue>>)>>,
+    /// A paragraph's (ODF): `text:h` and its level, or `text:p` (`None`), under the named
+    /// style it had; written the same while the style is the same.
+    pub outline: Option<(Option<Rc<str>>, Option<u8>)>,
+    /// A paragraph's (ODF) in a list with no label of its own: the list definition, the
+    /// level and whether it is the list's header (else it goes on an item).
+    pub in_list: Option<(u32, u8, bool)>,
+    /// A paragraph's (ODF): the other attributes of its automatic style (its list style…).
+    pub style_attrs: Vec<(String, String)>,
 }
 
 impl Residue {

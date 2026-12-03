@@ -33,6 +33,7 @@ struct ListCtx {
     level: u8,
     start: Option<u32>,
     label: bool,
+    header: bool,
 }
 
 /// A paragraph being built: its text and runs, and whether the last thing added was white
@@ -144,7 +145,7 @@ impl<'a> Reader<'a> {
         let next = m.next.as_deref().filter(|n| *n != name).and_then(|n| self.st.master(n)).cloned();
         let body = next.as_ref().unwrap_or(&m);
         let layout = self.st.layout_of(body);
-        let mut sec = Section { page: layout.page.clone(), columns: layout.columns, start, ..Section::default() };
+        let mut sec = Section { page: layout.page.clone(), columns: layout.columns, start, name: Some(Rc::from(m.name.as_str())), ..Section::default() };
         let story = |r: &mut Self, e: &Option<Element>| e.as_ref().map(|e| r.story(e, Auto::Styles));
         let header = HfStories { default: story(self, &body.header), first: None, even: story(self, &body.header_left) };
         let footer = HfStories { default: story(self, &body.footer), first: None, even: story(self, &body.footer_left) };
@@ -152,10 +153,12 @@ impl<'a> Reader<'a> {
         // and the body starts below it, as in Word; the footer's likewise.
         if let (Some(h), Some(room)) = (&header.default, layout.header_room) {
             sec.header_dist = sec.page.margin_top;
+            sec.header_space = room.spacing;
             sec.page.margin_top += room.with(story_height(h));
         }
         if let (Some(f), Some(room)) = (&footer.default, layout.footer_room) {
             sec.footer_dist = sec.page.margin_bottom;
+            sec.footer_space = room.spacing;
             sec.page.margin_bottom += room.with(story_height(f));
         }
         sec.header = header;
@@ -166,7 +169,7 @@ impl<'a> Reader<'a> {
         // First-page headers: the master's own (`style:header-first`), or the first
         // master's when the next page has another.
         let (hf, ff) = if next.is_some() { (m.header.clone(), m.footer.clone()) } else { (m.header_first.clone(), m.footer_first.clone()) };
-        if next.is_some() || m.header_first.is_some() || m.footer_first.is_some() {
+        if next.is_some() || m.first_page {
             sec.title_page = true;
             sec.header.first = story(self, &hf);
             sec.footer.first = story(self, &ff);
@@ -229,7 +232,10 @@ impl<'a> Reader<'a> {
                     // Anchored to the page: goes with the next paragraph.
                     let (cs, _) = self.st.para_style(None, set);
                     let mut b = Build::new();
+                    // Not into the paragraphs of its own text box.
+                    let held = std::mem::take(&mut self.carry);
                     self.inline_one(el, set, &Rc::new(cs), &mut b);
+                    self.carry = held;
                     for r in b.runs {
                         self.carry.push(r.style);
                     }
@@ -245,16 +251,40 @@ impl<'a> Reader<'a> {
     /// A `text:section`: its columns as a continuous section, and back after it.
     fn section(&mut self, el: &Element, set: Auto, ctx: &Ctx, out: &mut Vec<Para>) {
         let cols = el.attr("text:style-name").map(|n| self.st.other_props(n, set, "style:section-properties")).and_then(|p| p.child("style:columns").map(columns));
-        let change = ctx.top && cols.is_some_and(|c| c != self.secs.cur.columns);
+        let change = ctx.top && cols.is_some_and(|c| c != self.secs.cur.columns && (c.count > 1 || self.secs.cur.columns.count > 1));
         if change {
-            let next = Section { columns: cols.unwrap(), start: SectionStart::Continuous, ..self.secs.cur.clone() };
+            // The section's own attributes (its name) go back with it.
+            let attrs: Vec<(String, String)> = el.attrs.iter().filter(|(k, _)| k != "text:style-name").cloned().collect();
+            let residue = (!attrs.is_empty()).then(|| Rc::new(crate::preserve::Residue { format: Some(crate::preserve::Format::Odt), attrs, ..Default::default() }));
+            let next = Section { columns: cols.unwrap(), start: SectionStart::Continuous, residue, ..self.secs.cur.clone() };
             self.new_section(out, next);
         }
         let n0 = out.len();
         self.blocks(el, set, ctx, out);
         if change && out.len() > n0 {
-            let back = Section { columns: self.secs.page_columns, start: SectionStart::Continuous, ..self.secs.cur.clone() };
+            let back = Section { columns: self.secs.page_columns, start: SectionStart::Continuous, residue: None, ..self.secs.cur.clone() };
             self.new_section(out, back);
+        }
+        // Otherwise (one column, protected, hidden…): two markers keep the element around its
+        // paragraphs.
+        let plain = |p: &Para| p.style.cell.is_none() && p.style.foreign.is_none();
+        if !change && ctx.cell.is_none() && out.len() > n0 && plain(&out[n0]) && out.last().is_some_and(plain) {
+            let mut tag = String::from("<text:section");
+            for (k, v) in &el.attrs {
+                tag.push_str(&format!(" {k}=\""));
+                crate::office::xml::escape_attr(v, &mut tag);
+                tag.push('"');
+            }
+            tag.push('>');
+            let kind = ForeignKind::Other("text:section".into());
+            let (start, end) = Foreign::pair(Format::Odt, kind, tag, "</text:section>");
+            let first = &mut out[n0];
+            let st0 = Rc::new(CharStyle { foreign: Some(start), ..(*first.runs[0].style).clone() });
+            insert_object(first, 0, st0);
+            let last = out.last_mut().unwrap();
+            let st1 = Rc::new(CharStyle { foreign: Some(end), ..(*last.runs.last().unwrap().style).clone() });
+            let at = last.text.len();
+            insert_object(last, at, st1);
         }
     }
 
@@ -299,13 +329,16 @@ impl<'a> Reader<'a> {
             }
             first_item = false;
             let mut label = !header;
+            // Only the header's first paragraph opens it; the others go on in it.
+            let mut opens = header;
             for child in item.elements() {
                 match child.name.as_str() {
                     "text:list" => self.list(child, set, ctx, level + 1, style.clone(), out),
                     "text:p" | "text:h" => {
-                        let c = Ctx { list: Some(ListCtx { style: style.clone(), level, start: start.take(), label }), ..ctx.clone() };
+                        let c = Ctx { list: Some(ListCtx { style: style.clone(), level, start: start.take(), label, header: opens }), ..ctx.clone() };
                         self.paragraph(child, set, &c, out);
                         label = false;
+                        opens = false;
                     }
                     _ => self.blocks(&Element { children: vec![Node::Element(child.clone())], ..Element::default() }, set, ctx, out),
                 }
@@ -327,6 +360,12 @@ impl<'a> Reader<'a> {
             // The section begins the page already.
             ps.page_break_before = false;
         }
+        {
+            let level = el.is("text:h").then(|| el.attr("text:outline-level").and_then(|v| v.parse::<u8>().ok()).unwrap_or(1).clamp(1, 10));
+            let mut r = ps.residue.as_deref().cloned().unwrap_or(crate::preserve::Residue { format: Some(Format::Odt), ..Default::default() });
+            r.outline = Some((ps.style.clone(), level));
+            ps.residue = Some(Rc::new(r));
+        }
         if el.is("text:h") {
             let level = el.attr("text:outline-level").and_then(|v| v.parse::<u8>().ok()).unwrap_or(1).clamp(1, 10);
             if ctx.list.is_none() && el.attr("text:is-list-header") != Some("true") {
@@ -346,8 +385,19 @@ impl<'a> Reader<'a> {
             let def = style.and_then(|s| self.st.lists.get(s));
             if let Some(def) = def {
                 let lv = def.level(l.level);
-                ps.left_indent = lv.indent;
-                ps.first_indent = if l.label { -lv.hanging } else { 0.0 };
+                // The paragraph's own indents (in its automatic style) win over the level's.
+                let direct = sname.and_then(|n| self.st.auto(set).get(n)).map(|a| (a.para.left_indent.is_some(), a.para.first_indent.is_some())).unwrap_or((false, false));
+                if !direct.0 {
+                    ps.left_indent = lv.indent;
+                }
+                if !direct.1 {
+                    ps.first_indent = if l.label { -lv.hanging } else { 0.0 };
+                }
+                if !l.label {
+                    let mut r = ps.residue.as_deref().cloned().unwrap_or(crate::preserve::Residue { format: Some(Format::Odt), ..Default::default() });
+                    r.in_list = Some((def.id, l.level, l.header));
+                    ps.residue = Some(Rc::new(r));
+                }
                 if l.label {
                     ps.list = Some(List { numbered: !matches!(lv.format, NumFormat::Bullet), level: l.level, def: Some(def.id), start: l.start });
                 }
@@ -440,7 +490,19 @@ impl<'a> Reader<'a> {
             "draw:a" => {
                 // A link around a frame: the frame, with the whole kept for writing back.
                 if let Some(f) = e.child("draw:frame") {
+                    let n0 = b.runs.len();
                     self.frame(f, set, style, b);
+                    // A frame kept raw goes back inside its link.
+                    let whole = e.to_xml_ns(self.ns);
+                    for r in &mut b.runs[n0..] {
+                        if let Some(fo) = r.style.foreign.as_ref().filter(|fo| fo.xml.starts_with("<draw:frame")) {
+                            let mut fo = (**fo).clone();
+                            fo.xml = whole.clone();
+                            let mut c = (*r.style).clone();
+                            c.foreign = Some(Rc::new(fo));
+                            r.style = Rc::new(c);
+                        }
+                    }
                 } else {
                     b.object(with(&|c| c.foreign = Some(Rc::new(self.foreign(ForeignKind::Other("draw:a".into()), e)))));
                 }
@@ -522,6 +584,7 @@ impl<'a> Reader<'a> {
                 if anchor_type != "as-char" {
                     img.anchor = Some(Rc::new(self.anchor(e, set, img.w, img.h, anchor_type)));
                 }
+                img.frame = Some(Rc::new((e.to_xml_ns(self.ns), img.w, img.h, img.anchor.clone())));
                 let st = Rc::new(CharStyle { image: Some(img), note: None, link: None, ..(**style).clone() });
                 b.object(st);
                 return;
@@ -621,6 +684,11 @@ impl<'a> Reader<'a> {
         let id = self.next_table;
         self.next_table += 1;
         let mut props = TableProps { borders: false, ..TableProps::default() };
+        // The table's own attributes (its name), written back as they came.
+        let attrs: Vec<(String, String)> = el.attrs.iter().filter(|(k, _)| k != "table:style-name").cloned().collect();
+        if !attrs.is_empty() {
+            props.residue = Some(Rc::new(crate::preserve::Residue { format: Some(crate::preserve::Format::Odt), attrs, ..Default::default() }));
+        }
         if let Some(n) = el.attr("table:style-name") {
             if ctx.top && set == Auto::Content && !out.is_empty() {
                 let style = self.st.auto(set).get(n).map(|a| &a.el).or_else(|| self.st.named_other.get(n));
@@ -636,6 +704,7 @@ impl<'a> Reader<'a> {
                 _ => Align::Left,
             };
             props.indent = tp.attr("fo:margin-left").and_then(len).unwrap_or(0.0);
+            props.props_residue = super::props::residue(&tp, &["style:width", "table:align", "fo:margin-left"]);
             if props.align == Align::Left && tp.attr("table:align") == Some("margins") {
                 props.width = None;
             }
@@ -668,6 +737,7 @@ impl<'a> Reader<'a> {
                     rp.height = Some(h);
                 }
                 rp.cant_split = p.attr("fo:keep-together") == Some("always");
+                rp.residue = super::props::residue(&p, &["style:row-height", "style:min-row-height", "fo:keep-together"]);
             }
             if rp != RowProps::default() {
                 if props.rows.len() <= r as usize {
@@ -714,12 +784,21 @@ impl<'a> Reader<'a> {
                         ps.cell = Some(here);
                         out.push(Para::new("", Rc::new(cs), ps));
                     }
-                    if let Some(n) = cell.attr("table:style-name") {
-                        let p = self.st.other_props(n, set, "style:table-cell-properties");
-                        let cp = cell_props(&p);
-                        if !cp.is_default() {
-                            props.cells.insert((r, c), cp);
+                    let mut cp = cell.attr("table:style-name").map(|n| cell_props(&self.st.other_props(n, set, "style:table-cell-properties"))).unwrap_or_default();
+                    if let Some(e) = cell.attr("table:style-name").and_then(|n| self.st.auto(set).get(n).map(|a| &a.el).or_else(|| self.st.named_other.get(n))) {
+                        let attrs: Vec<(String, String)> = e.attrs.iter().filter(|(k, _)| !matches!(k.as_str(), "style:name" | "style:family" | "style:display-name")).cloned().collect();
+                        let kids: String = e.elements().filter(|c| !c.is("style:table-cell-properties")).map(Element::to_xml).collect();
+                        if !attrs.is_empty() || !kids.is_empty() {
+                            cp.extra = Some(Rc::new((attrs, kids)));
                         }
+                    }
+                    let skip = ["table:style-name", "table:number-columns-spanned", "table:number-rows-spanned", "table:number-columns-repeated"];
+                    let attrs: Vec<(String, String)> = cell.attrs.iter().filter(|(k, _)| !skip.contains(&k.as_str())).cloned().collect();
+                    if !attrs.is_empty() && attrs != [("office:value-type".to_string(), "string".to_string())] {
+                        cp.value = Some(Rc::new((cell_text(&out[n0..]), attrs)));
+                    }
+                    if !cp.is_default() {
+                        props.cells.insert((r, c), cp);
                     }
                     c += 1;
                 }
@@ -741,6 +820,11 @@ fn story_height(s: &Story) -> f32 {
         .sum()
 }
 
+/// The text of a cell's paragraphs, a line each.
+pub fn cell_text(paras: &[Para]) -> String {
+    paras.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join("\n")
+}
+
 /// A cell's look from `style:table-cell-properties`.
 fn cell_props(p: &Element) -> CellProps {
     let mut cp = CellProps { shading: p.attr("fo:background-color").and_then(color), borders: borders(p), ..CellProps::default() };
@@ -753,8 +837,25 @@ fn cell_props(p: &Element) -> CellProps {
         Some("bottom") => VAlign::Bottom,
         _ => VAlign::Top,
     };
+    cp.residue = super::props::residue(p, CELL_KNOWN);
     cp
 }
+
+/// The attributes of `style:table-cell-properties` the Editor reads.
+pub const CELL_KNOWN: &[&str] = &[
+    "fo:background-color",
+    "fo:border",
+    "fo:border-top",
+    "fo:border-right",
+    "fo:border-bottom",
+    "fo:border-left",
+    "fo:padding",
+    "fo:padding-top",
+    "fo:padding-right",
+    "fo:padding-bottom",
+    "fo:padding-left",
+    "style:vertical-align",
+];
 
 fn collect_columns(el: &Element, f: &mut dyn FnMut(&Element)) {
     for c in el.elements() {

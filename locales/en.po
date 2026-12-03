@@ -6794,3 +6794,15 @@ msgstr "The document has items the Editor keeps but doesn’t edit"
 
 msgid "Eles voltam para o arquivo ao salvar no mesmo formato."
 msgstr "They go back into the file when you save in the same format."
+
+msgid "Texto Rico (RTF)"
+msgstr "Rich Text (RTF)"
+
+msgid "OpenDocument (ODT)"
+msgstr "OpenDocument (ODT)"
+
+msgid "Texto Simples"
+msgstr "Plain Text"
+
+msgid "Documento do LibreOffice e do Word"
+msgstr "LibreOffice and Word document"

@@ -317,6 +317,14 @@ The Text Editor became a document editor: books, college papers, forms and repor
 another program. New documents save as **RTF** (opens in Word, LibreOffice and TextEdit);
 `.txt` stays plain text.
 
+- **OpenDocument (.odt)**: opens and saves LibreOffice files with their formatting, lists,
+  tables, notes, pictures, headers and pages. **Save** keeps the `.odt`. What the Editor does
+  not edit yet (comments, tracked changes, text boxes, shapes, tables of contents) shows as a
+  marker and goes back untouched on saving; the bottom bar says how many there are. In the
+  start grid, **OpenDocument** makes a document that saves as `.odt`.
+- **Save As…** (Ctrl+Shift+S) has a **Format** menu: Rich Text (RTF), OpenDocument (ODT),
+  Plain Text or PDF; choosing one changes the name's extension.
+
 - **Format bar** (above the ruler): paragraph style, font (opens the Fonts panel), size,
   B/I/U, text color, highlight, alignment, line spacing and list.
 - **Characters**: Format > Font (Bold Ctrl+B, Italic Ctrl+I, Underline Ctrl+U,
@@ -353,7 +361,7 @@ another program. New documents save as **RTF** (opens in Word, LibreOffice and T
 - **ABNT** (Brazilian academic standard): File > New with ABNT Template, or Format > Apply
   ABNT Formatting.
 - **Print and export**: Print (Ctrl+P) uses the laid-out pages; File > Export as PDF (vector,
-  embedded fonts). The Editor's format is RTF.
+  embedded fonts). The Editor writes RTF and OpenDocument.
 
 ## Screenshots with drawing
 

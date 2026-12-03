@@ -16,9 +16,11 @@
 //!   compare <a> <b>     the semantic judge: both through LibreOffice to flat ODT, normalized
 //!                       and compared in text, structure and effective properties
 //!   visual <a> <b>      LibreOffice's look of two documents (or PDFs), page by page
-//!   run [--own] [--corpus] [--only <text>] [--limit <n>] [--jobs <n>] [--no-original-check]
+//!   run [--format odt|docx] [--own] [--corpus] [--only <text>] [--limit <n>] [--jobs <n>]
+//!       [--no-original-check]
 //!                       open and save every document, judge it, write the report to
-//!                       target/office-conformance/ (report.md, report.html)
+//!                       target/office-conformance/ (report.md, report.html); with --format
+//!                       the Editor opens and saves that format itself (else the RTF baseline)
 //!   validate [--original] <file>...
 //!                       run the validator of each file's format: ODF 1.3 conformance or the
 //!                       Open XML SDK; --original allows the extensions of the program that made

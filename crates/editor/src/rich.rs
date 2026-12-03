@@ -134,6 +134,9 @@ pub struct Image {
     pub src: Option<Rc<str>>,
     /// Floating: placed by the anchor, not in the line.
     pub anchor: Option<Rc<Anchor>>,
+    /// The frame as the file had it (ODF `draw:frame`), with the size and anchor it had then:
+    /// written back as it was while neither changed.
+    pub frame: Option<Rc<(String, f32, f32, Option<Rc<Anchor>>)>>,
 }
 
 impl PartialEq for Image {
@@ -199,7 +202,7 @@ impl Image {
         };
         let px = image_size(&bytes, jpeg)?;
         let (w, h) = (px.0 as f32 * 0.75, px.1 as f32 * 0.75);
-        Some(Image { data: Rc::new(ImageData { id: next(), bytes, jpeg, px }), w, h, src: None, anchor: None })
+        Some(Image { data: Rc::new(ImageData { id: next(), bytes, jpeg, px }), w, h, src: None, anchor: None, frame: None })
     }
 
     /// O mesmo tamanho, cabendo em `max_w` × `max_h` (sem deformar).
@@ -442,6 +445,12 @@ pub struct CellProps {
     /// Inner margins: top, right, bottom, left; `None` = the table's.
     pub margins: Option<[f32; 4]>,
     pub residue: Option<Rc<Residue>>,
+    /// The cell's value (ODF `office:value-type`, `office:date-value`, a formula…) and the
+    /// text it had with it: written back while the text is the same.
+    pub value: Option<Rc<(String, Vec<(String, String)>)>>,
+    /// The rest of the cell's style (ODF): its attributes (a number format…) and its other
+    /// properties (of the paragraphs and characters in it), raw.
+    pub extra: Option<Rc<(Vec<(String, String)>, String)>>,
 }
 
 impl CellProps {
@@ -475,7 +484,10 @@ pub struct TableProps {
     pub indent: f32,
     /// The named table style, if any.
     pub style: Option<String>,
+    /// The attributes of `table:table` (its name…), written back as they came.
     pub residue: Option<Rc<Residue>>,
+    /// The table style's properties the Editor does not read.
+    pub props_residue: Option<Rc<Residue>>,
     /// Its width (points); `None` = the width of the column of text.
     pub width: Option<f32>,
 }
@@ -512,7 +524,7 @@ impl TableProps {
 
 impl Default for TableProps {
     fn default() -> Self {
-        Self { widths: Vec::new(), borders: true, cells: Default::default(), rows: Vec::new(), align: Align::Left, indent: 0.0, style: None, residue: None, width: None }
+        Self { widths: Vec::new(), borders: true, cells: Default::default(), rows: Vec::new(), align: Align::Left, indent: 0.0, style: None, residue: None, props_residue: None, width: None }
     }
 }
 
@@ -869,12 +881,18 @@ pub struct Section {
     /// (points).
     pub header_dist: f32,
     pub footer_dist: f32,
+    /// The space between the header and the body, and between the body and the footer
+    /// (part of the margin; ODF writes it apart).
+    pub header_space: f32,
+    pub footer_space: f32,
+    /// The name of the page style it came from (ODF master page), to write it back under it.
+    pub name: Option<Rc<str>>,
     pub residue: Option<Rc<Residue>>,
 }
 
 impl Default for Section {
     fn default() -> Self {
-        Section { page: PageSetup::default(), columns: Columns::default(), start: SectionStart::default(), title_page: false, header: HfStories::default(), footer: HfStories::default(), header_dist: 36.0, footer_dist: 36.0, residue: None }
+        Section { page: PageSetup::default(), columns: Columns::default(), start: SectionStart::default(), title_page: false, header: HfStories::default(), footer: HfStories::default(), header_dist: 36.0, footer_dist: 36.0, header_space: 14.0, footer_space: 14.0, name: None, residue: None }
     }
 }
 
