@@ -1,0 +1,66 @@
+//! office-conformance: measures how compatible the Editor's ODT and DOCX files are, without
+//! Microsoft Word (openspec/changes/office-documents, spec "format-conformance").
+//!
+//! A development tool only: a Cargo example, so `cargo build --release` (CI, packages) never
+//! builds it. Run with:
+//!
+//!     cargo run --release -p glove-edit --example office-conformance -- <command>
+//!
+//! Commands:
+//!   setup               download the validators (pinned version and SHA-256) to the cache
+//!   tools               show which tools are ready
+//!   fetch               download the corpus (crates/editor/tests/corpus.toml) to the cache,
+//!                       checking each file's SHA-256; files already there are not fetched again
+//!   validate [--original] <file>...
+//!                       run the validator of each file's format: ODF 1.3 conformance or the
+//!                       Open XML SDK; --original allows the extensions of the program that made
+//!                       the file (ODF extended conformance), for documents not saved by Glove
+//!
+//! Everything goes to `~/.cache/glove/tools` (or `$XDG_CACHE_HOME/glove/tools`); nothing needs
+//! sudo, and nothing here is used at run time by the Editor.
+
+mod corpus;
+mod tools;
+
+fn usage() -> ! {
+    eprintln!("usage: office-conformance setup | tools | fetch | validate [--original] <file>...");
+    std::process::exit(2);
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(cmd) = args.first() else { usage() };
+    let code = match cmd.as_str() {
+        "setup" => tools::setup(),
+        "tools" => tools::show(),
+        "fetch" => corpus::fetch(),
+        "validate" if args.len() > 1 => {
+            let original = args.iter().any(|a| a == "--original");
+            let level = if original { tools::OdfLevel::Extended } else { tools::OdfLevel::Conformance };
+            let files: Vec<&String> = args[1..].iter().filter(|a| *a != "--original").collect();
+            if files.is_empty() {
+                usage();
+            }
+            let mut bad = 0;
+            for f in files {
+                match tools::validate(std::path::Path::new(f), level) {
+                    Ok(errors) if errors.is_empty() => println!("ok      {f}"),
+                    Ok(errors) => {
+                        bad += 1;
+                        println!("ERRORS  {f}");
+                        for e in errors {
+                            println!("        {e}");
+                        }
+                    }
+                    Err(e) => {
+                        bad += 1;
+                        println!("FAILED  {f}: {e}");
+                    }
+                }
+            }
+            i32::from(bad > 0)
+        }
+        _ => usage(),
+    };
+    std::process::exit(code);
+}

@@ -1,0 +1,3071 @@
+# The compatibility corpus of the Editor's ODT and DOCX support (openspec/changes/office-documents).
+# Each document comes from another project's test suite, at a fixed commit, under its own licence;
+# none is stored in git: `office-conformance fetch` downloads them to ~/.cache/glove/docs-corpus
+# and refuses any file whose SHA-256 differs from the one recorded here.
+# Sources: LibreOffice sw/qa/extras test data (MPL-2.0), Apache POI test-data/document
+# (Apache-2.0) and the python-docx feature tests (MIT). Tags name the features each file
+# exercises, guessed from its name; "general" means no feature could be told from the name.
+
+[[doc]]
+id = "libreoffice/ooxmlexport/1-table-1-page.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/1-table-1-page.docx"
+license = "MPL-2.0"
+sha256 = "e0331f24a1f2cc988ab41cb8956f1d90f5740f0680c9fb6d28894b9abd23cc2d"
+size = 11658
+tags = ["table", "section", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/EquationAsScientificNumbering.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/EquationAsScientificNumbering.docx"
+license = "MPL-2.0"
+sha256 = "34b4729cb333ebd321bd48c171ecd45689cf4611086b836a2264bda0c9d8293b"
+size = 16850
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/1_page.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/1_page.docx"
+license = "MPL-2.0"
+sha256 = "454e14c2c6eb7cd54e0caef81cbfc99c3722edc43d2458cf623744639c201540"
+size = 20552
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/2col-header.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/2col-header.docx"
+license = "MPL-2.0"
+sha256 = "01ee36c8a1f2ea9e0082c2a6a46f435657a317cd0b14365eb3e171361cb5d348"
+size = 17060
+tags = ["header-footer"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/footnote.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/footnote.docx"
+license = "MPL-2.0"
+sha256 = "9c3ef260d32723c6e8195c47a504f40d275afa5b82d98d60faecf55a39f60eda"
+size = 15779
+tags = ["note"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/CommentDone.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/CommentDone.docx"
+license = "MPL-2.0"
+sha256 = "f0c35b661ee60f281a23d23b4ab99c97dd8820cd9d2bfa8efb1f37e02a910a79"
+size = 20946
+tags = ["comment"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TextEffects_InStyle.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TextEffects_InStyle.docx"
+license = "MPL-2.0"
+sha256 = "ef86f0b08ad34a04c1e72de7c7bb9ff4802e1c179a49cd39e2af037db7e7a431"
+size = 13028
+tags = ["tracked-changes", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/CT-with-frame.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/CT-with-frame.docx"
+license = "MPL-2.0"
+sha256 = "810cd0dffb0895d66e99c3ceb10a577612e279b62894405cd146d604b288c7d7"
+size = 13631
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/Chart_BorderLine_Style.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/Chart_BorderLine_Style.docx"
+license = "MPL-2.0"
+sha256 = "a4a783e2c23b8da8a54a1a4da8a61da08832c9465e009ba11bf0f6972b3fc044"
+size = 25288
+tags = ["shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/AnchorId.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/AnchorId.docx"
+license = "MPL-2.0"
+sha256 = "b1548a81a2992a1053736303451ea2ef7e93e68dd4f914584d837f4a319f0059"
+size = 17942
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/99_Fields.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/99_Fields.docx"
+license = "MPL-2.0"
+sha256 = "957a5a8cc989cd3183e89cda91a03a9bad78c2102c36f2d99c7d7c8812428a92"
+size = 15788
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/ColorOverwritten.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/ColorOverwritten.docx"
+license = "MPL-2.0"
+sha256 = "fa9d44e04c650f700f3aed543aa249d23a2446601eaa7e8980d2429ae2294dd6"
+size = 17647
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/2_table_doc.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/2_table_doc.docx"
+license = "MPL-2.0"
+sha256 = "06ef510c600a2ded4058f843afac1f30c04133641a8e018c46a7d08260b51533"
+size = 10090
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/NumberedList.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/NumberedList.docx"
+license = "MPL-2.0"
+sha256 = "ebb078d791b6deb4d0a2dae69a15a5274baf2ade815f07b336b394bb43af4c88"
+size = 55519
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/alphabeticalIndex_AutoColumn.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/alphabeticalIndex_AutoColumn.docx"
+license = "MPL-2.0"
+sha256 = "753422c49f8540ce7144aa6e6c6567ece777414d1a7e1eac37a0cae0ed6e50aa"
+size = 15891
+tags = ["section", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/chart-in-footer.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/chart-in-footer.docx"
+license = "MPL-2.0"
+sha256 = "79680f48b0365e48d532b7e712fc3e292b3867d147e80b7e68365b1912c722aa"
+size = 29207
+tags = ["header-footer", "shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf109310_endnoteStyleForMSO.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf109310_endnoteStyleForMSO.docx"
+license = "MPL-2.0"
+sha256 = "80583679cb92b7fe41bafbc0a56d2bd307f041c5d2caf608163cfb4640064ad5"
+size = 5109
+tags = ["note", "field", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/CommentReply.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/CommentReply.docx"
+license = "MPL-2.0"
+sha256 = "cfc3a47bb7a51a20624518af0852ea22ba0f6f7f546daeb14a54eb0f9fa72619"
+size = 10353
+tags = ["comment"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/UnknownStyleInRedline.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/UnknownStyleInRedline.docx"
+license = "MPL-2.0"
+sha256 = "09bca1e884e683133d59df4e5c7dc6b247d97d627f3a4386ccb795391a73561e"
+size = 14030
+tags = ["tracked-changes", "shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/LinkedTextBoxes.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/LinkedTextBoxes.docx"
+license = "MPL-2.0"
+sha256 = "d4854e58a66a7d15ed78d71de22f7ae499306228e4564a0bf58c1c7d64db5155"
+size = 62194
+tags = ["textbox", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/Chart_Plot_BorderLine_Style.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/Chart_Plot_BorderLine_Style.docx"
+license = "MPL-2.0"
+sha256 = "185f3a0eef1629c2e6361cdce8ebdfe1aeca5160e091bcbad590e7314215a3d0"
+size = 25114
+tags = ["shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/FigureAsLabelPicture.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/FigureAsLabelPicture.docx"
+license = "MPL-2.0"
+sha256 = "3f1a88bcf2e362eabeee332e0989e24cc58e891a068aa351527299210c02387e"
+size = 109122
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/IndexFieldFlagF.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/IndexFieldFlagF.docx"
+license = "MPL-2.0"
+sha256 = "9bb072caba9e51e44838fec7102e5586ac79aaec3522895a7e81337874070f15"
+size = 15781
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/Test_ThemeBorderColor.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/Test_ThemeBorderColor.docx"
+license = "MPL-2.0"
+sha256 = "6d96eb7a13f4beb0bf593eb4b71a9c0877d28c6b921eeb5bb1a7371ac174ce75"
+size = 14743
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TC-table-DnD-move.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TC-table-DnD-move.docx"
+license = "MPL-2.0"
+sha256 = "32419eb1c66dc5caf9b28c0dde8259c4e156cdeb7989368a8440c4f4aeb44648"
+size = 12977
+tags = ["table", "tracked-changes", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TextEffects_Props3d_Ligatures_NumForm_NumSpacing.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TextEffects_Props3d_Ligatures_NumForm_NumSpacing.docx"
+license = "MPL-2.0"
+sha256 = "61f688f1344c3f1346328105e36919edc53136243eb10f6b3baf5a923128d538"
+size = 12144
+tags = ["list", "field", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/alphabeticalIndex_MultipleColumns.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/alphabeticalIndex_MultipleColumns.docx"
+license = "MPL-2.0"
+sha256 = "2cc18cbc17a59cd6184009b7c225f8843113aa0f2f35bca6abecb2620c1ad07d"
+size = 15937
+tags = ["section", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/firstheadernofooter.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/firstheadernofooter.docx"
+license = "MPL-2.0"
+sha256 = "874ed45b1580e71606e8e9e278cbeacb12af020c3a2b0efe5900a41012fe5c61"
+size = 15621
+tags = ["header-footer"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf118361_RTLfootnoteSeparator.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf118361_RTLfootnoteSeparator.docx"
+license = "MPL-2.0"
+sha256 = "75a4a49bfd25b3c2e5c4e88708676633d5fe1264ab21c15d0c967b2f14e3f29c"
+size = 13551
+tags = ["note", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/annotation-formatting.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/annotation-formatting.docx"
+license = "MPL-2.0"
+sha256 = "82cf50dc33a937a4173e9fb9a95533c2f10094c5aa7fef6753175e343a680272"
+size = 14298
+tags = ["comment", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/del-then-format.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/del-then-format.docx"
+license = "MPL-2.0"
+sha256 = "7ec9d6428a6b5562aae0fd5c8b4c8f1dd69747c3c601b23a7bc971158a463c1e"
+size = 14457
+tags = ["tracked-changes", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TextFrameRotation.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TextFrameRotation.docx"
+license = "MPL-2.0"
+sha256 = "a1aa85b7f81d5adaaed033695bd8275cf97c8985b197cdb88fce83eb034d289d"
+size = 25798
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/EmbeddedExcelChart.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/EmbeddedExcelChart.docx"
+license = "MPL-2.0"
+sha256 = "475e994c539d028de601c26972a15ac40bbcd2448979cff5a6a62513cd1e93cf"
+size = 21785
+tags = ["shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/FileWithInvalidImageLink.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/FileWithInvalidImageLink.docx"
+license = "MPL-2.0"
+sha256 = "7740e2c2b5726edf7a031d803b2e4abf18792488c244419f9c8c97543be85a19"
+size = 15118
+tags = ["image", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/PreserveWfieldTOC.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/PreserveWfieldTOC.docx"
+license = "MPL-2.0"
+sha256 = "7d161ef7e9be8614c050965a123409178dc2f9e8bc0008e418478f70d0d0a855"
+size = 18485
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/Test_ThemePortionLevel_CharColor.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/Test_ThemePortionLevel_CharColor.docx"
+license = "MPL-2.0"
+sha256 = "a840c2ad5c2bdf5af45742ab34a1878481354a04e3bfdedcbfdff9f28c6b44f7"
+size = 14672
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TC-table-Separate-Move.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TC-table-Separate-Move.docx"
+license = "MPL-2.0"
+sha256 = "772e148f11193bc6cf6d9af7ffca0e643845a4caeca3fe7cc3ab89ede115a2fd"
+size = 13407
+tags = ["table", "tracked-changes", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TextEffects_StylisticSets_CntxtAlts.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TextEffects_StylisticSets_CntxtAlts.docx"
+license = "MPL-2.0"
+sha256 = "ace3872887257a45832db52a61d448bbf221343717a5b56e97a40b0769dffa1f"
+size = 11279
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/columnbreak.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/columnbreak.docx"
+license = "MPL-2.0"
+sha256 = "4307cc9e36df7be84dacd66e82556f62b3b91f49157df9fd9d7d15cf3a89b52a"
+size = 12703
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/footer-body-distance.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/footer-body-distance.docx"
+license = "MPL-2.0"
+sha256 = "7da6fa9fe142aaa025b324ed33c0c7b236579dd3661f74ad875ef12b2551ef0d"
+size = 17891
+tags = ["header-footer"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf123262_textFootnoteSeparators.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf123262_textFootnoteSeparators.docx"
+license = "MPL-2.0"
+sha256 = "fb57942dde62eda380061ed8565b3fde9666218e6ec568792c5511656d52c6ff"
+size = 29044
+tags = ["note", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/comment-annotationref.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/comment-annotationref.docx"
+license = "MPL-2.0"
+sha256 = "7c36017c47439cf2fd4adec2f34050bedefb2ea9479459be2cb6b2c6e47816dc"
+size = 10135
+tags = ["comment", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/fdo73596_RunInStyle.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/fdo73596_RunInStyle.docx"
+license = "MPL-2.0"
+sha256 = "c4eed35188771f96094b9eab548dbe9214c2a25f88d9c37784621c5aa41da8b0"
+size = 15886
+tags = ["tracked-changes", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/activex_textbox.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/activex_textbox.docx"
+license = "MPL-2.0"
+sha256 = "c270867d5db9cb6e8d7da4ad4e45e378053e48912a020fa4fe253a8e344ce90e"
+size = 16937
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/LineStyle_DashType.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/LineStyle_DashType.docx"
+license = "MPL-2.0"
+sha256 = "b09c881de3d526e90de0fb08b5e9ea74df3228e4a4c7be35ac9f2e1e80561d34"
+size = 22867
+tags = ["shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/ImageCrop.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/ImageCrop.docx"
+license = "MPL-2.0"
+sha256 = "01747a0de65a3d1a016a03b6968508d6e6196a06520ef2e00aafc602bf7ac308"
+size = 71650
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/PreserveXfieldTOC.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/PreserveXfieldTOC.docx"
+license = "MPL-2.0"
+sha256 = "f34419c3f3e33e7ec64cde6bcff7f0b5db9e0de04cc30137840ceda32a7cd1a8"
+size = 18620
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/Test_ThemeTextParaBackgroundColor.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/Test_ThemeTextParaBackgroundColor.docx"
+license = "MPL-2.0"
+sha256 = "100e1b16254629c7ad1cd67f4b5ba83930fc6fa11493c60160b4f4bcc7ba5a17"
+size = 15662
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TC-table-rowDND-front.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TC-table-rowDND-front.docx"
+license = "MPL-2.0"
+sha256 = "277741d373314a393fdaa07d55e51773e048cf5d8768e5edd847d212c90ad40c"
+size = 13389
+tags = ["table", "tracked-changes", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TextEffects_TextOutline.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TextEffects_TextOutline.docx"
+license = "MPL-2.0"
+sha256 = "a17d97e9f2ae1b1396a1bb1b463613be9b6429e353f390c32e15c2d386b2f9e2"
+size = 11918
+tags = ["list", "shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/default-sect-break-cols.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/default-sect-break-cols.docx"
+license = "MPL-2.0"
+sha256 = "014848541f9eef195371d912867ea19d7ca44ee88983bccc2e7b80befefb3230"
+size = 9993
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/footer-contain-hyperlink.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/footer-contain-hyperlink.docx"
+license = "MPL-2.0"
+sha256 = "fc93d16d33d9431c2b0bd7367df46ac475b9d7f4e869003db83c1720ee39828c"
+size = 12196
+tags = ["header-footer", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf143583_emptyParaAtEndOfFootnote.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf143583_emptyParaAtEndOfFootnote.docx"
+license = "MPL-2.0"
+sha256 = "07f48f9b92163859dbea2efc2ff097459163e1f12aa2965896f49f235cc30176"
+size = 8777
+tags = ["note", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/empty-annotation-mark.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/empty-annotation-mark.docx"
+license = "MPL-2.0"
+sha256 = "457a73ed8968fd1a56d32739597f45854e1b2133ac56ea5dcb113e25d32ebfbc"
+size = 13339
+tags = ["comment"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/groupshape-trackedchanges.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/groupshape-trackedchanges.docx"
+license = "MPL-2.0"
+sha256 = "f4b2445f98cfa979e339215acc3168ddabe494f73579c985d6138910e388b008"
+size = 17667
+tags = ["tracked-changes", "shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/btlr-textbox.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/btlr-textbox.docx"
+license = "MPL-2.0"
+sha256 = "7403d7eceda7e0c12b04d02a08d964268427746a6ad65893625ddfde0756e61e"
+size = 15965
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/LineStyle_DashType_VML.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/LineStyle_DashType_VML.docx"
+license = "MPL-2.0"
+sha256 = "dad05b6c921a422e93d2e26effa54257e577614304656c576f54bb49502fc3e2"
+size = 15661
+tags = ["shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/anchor-position.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/anchor-position.docx"
+license = "MPL-2.0"
+sha256 = "0eec40e74ae607731e34da2e0b7ba09ee6673906ffc87db85ddf2fc8e8877994"
+size = 14599
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/SdtContent.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/SdtContent.docx"
+license = "MPL-2.0"
+sha256 = "294dd44b3b36abd19fd850b3a4bf79713b037f273e95e562db5be9d551aa79f0"
+size = 24609
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/a4andborders.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/a4andborders.docx"
+license = "MPL-2.0"
+sha256 = "8a95e99b880d510dc782294ddab5bcb28a41420509e67efc184075a227629c2e"
+size = 10014
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TC-table-rowDND.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TC-table-rowDND.docx"
+license = "MPL-2.0"
+sha256 = "0c29c39f4a259ecd1f3620b808a331018f178461019b2d6344578139c9b51357"
+size = 13378
+tags = ["table", "tracked-changes", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/chtoutline.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/chtoutline.docx"
+license = "MPL-2.0"
+sha256 = "b4f13572cc09f1fc6ed8139ac2d88b882d601318093634bbab96353e0a42d5b5"
+size = 15406
+tags = ["list", "shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/deleted_pageref.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/deleted_pageref.docx"
+license = "MPL-2.0"
+sha256 = "c1f49793d359b676fe92d78ac0980332e5020f258381ee01730ffb5b6bf78fe1"
+size = 8545
+tags = ["section", "tracked-changes", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/footer-margin-lost.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/footer-margin-lost.docx"
+license = "MPL-2.0"
+sha256 = "3477d04b1d2cdb18e289abc633eeff74314444e4a8e247b289c3dc76fd81a75b"
+size = 21058
+tags = ["header-footer"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf165642_glossaryFootnote.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf165642_glossaryFootnote.docx"
+license = "MPL-2.0"
+sha256 = "91e935de3d1c7facad92b4ab65b42b9b1ae33e2aad436cf8ae6d56d3674ef78d"
+size = 7981
+tags = ["note"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/image-comment-at-char.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/image-comment-at-char.docx"
+license = "MPL-2.0"
+sha256 = "4939a74c4a45c470a3ec1abb620b0a3980ac70b226ccf4c2ac6ab42c1c803353"
+size = 6385
+tags = ["comment", "image", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/margins_from_style.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/margins_from_style.docx"
+license = "MPL-2.0"
+sha256 = "eb04d5c77e1b990b95609628b47e1a798ec54c255a82efbfce0bdd032e300c86"
+size = 13878
+tags = ["tracked-changes", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/dml-picture-in-textframe.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/dml-picture-in-textframe.docx"
+license = "MPL-2.0"
+sha256 = "c9760caf3775242ac764170bae50fa8f1d0b7de43e281b00a6526cf87c165cef"
+size = 17252
+tags = ["textbox", "image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/Shape.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/Shape.docx"
+license = "MPL-2.0"
+sha256 = "1c1ff420873fdfb048fe856ddfa0195a7dfbe5304f154a74b834df84e13b6827"
+size = 15602
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/graphic-object-fliph.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/graphic-object-fliph.docx"
+license = "MPL-2.0"
+sha256 = "afea52e02c86a281bd344fd8bd0c104feb5fcfb7823351ca40d7de69620e8d0e"
+size = 14408
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/StyleRef-DE.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/StyleRef-DE.docx"
+license = "MPL-2.0"
+sha256 = "40dc7aa769d2da507bd6b305359cb39e5db354d80562fcfbe5e0275603f9b0f6"
+size = 19230
+tags = ["field", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/bnc780044_spacing.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/bnc780044_spacing.docx"
+license = "MPL-2.0"
+sha256 = "e0936c44ac0bd283279cfe3c61f022acf26835afd8347e2a3ce1db54f22b38eb"
+size = 7437
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TableWithAboveCaptions.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TableWithAboveCaptions.docx"
+license = "MPL-2.0"
+sha256 = "4bce6a10b00d0e375f27b38bdf5b33c37e4f2f291d711c29ea4d1ada86814da0"
+size = 14761
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/cjklist30.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/cjklist30.docx"
+license = "MPL-2.0"
+sha256 = "4c64fff5bfc4a49e8c94aac95847dea0e752413acc1bed68af0dd7bff4ab017b"
+size = 13395
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/endingSectionProps.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/endingSectionProps.docx"
+license = "MPL-2.0"
+sha256 = "29a221ea933e16f591517561c08d20b2aaedd00ef3a91555e98e902c475be2ed"
+size = 6506
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/header-border.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/header-border.docx"
+license = "MPL-2.0"
+sha256 = "ce0e4221f60f6fae8faaf0ac70de21633c5a49d74c97002b1929d74c36ab6602"
+size = 15503
+tags = ["header-footer", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf82173_endnoteStyle.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf82173_endnoteStyle.docx"
+license = "MPL-2.0"
+sha256 = "90d5681dcf6cd597ab6f8b215c6854999d6f51fb9fae18202536d1b5339e8857"
+size = 14321
+tags = ["note", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/paragraphWithComments.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/paragraphWithComments.docx"
+license = "MPL-2.0"
+sha256 = "7f085b6035a39464b802b6f7be7df3bc9367e295e12113c35df83c0182a2de89"
+size = 14255
+tags = ["comment", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/rprchange_closed.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/rprchange_closed.docx"
+license = "MPL-2.0"
+sha256 = "b286e0dc69750e85b4cf8d9be15d7a2454c6df242677ee6e511c6d2cd00436cb"
+size = 24695
+tags = ["tracked-changes"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/dml-textframe-vertadjust.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/dml-textframe-vertadjust.docx"
+license = "MPL-2.0"
+sha256 = "6fcdcf6a0d63f1febc4578a8ce97e312c16089076fcd8abf33635c43d39011e1"
+size = 18296
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/ShapeOverlappingWithSdt.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/ShapeOverlappingWithSdt.docx"
+license = "MPL-2.0"
+sha256 = "69e16a20f4e87f4a7076a56e7d35c2a6822cd3da2a694a8bf7a35b4a56269879"
+size = 29760
+tags = ["shape", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/image-noborder.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/image-noborder.docx"
+license = "MPL-2.0"
+sha256 = "2f9d273da9aecee9f2f9ab6b3943a7272c79443cfed85de20de87cf8a5549c35"
+size = 14305
+tags = ["image", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TOC_field_b.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TOC_field_b.docx"
+license = "MPL-2.0"
+sha256 = "c629322a22daa3716dd631e68af6173573bf9243348da671845f998fefa08f68"
+size = 15114
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/defaultStyle.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/defaultStyle.docx"
+license = "MPL-2.0"
+sha256 = "25bf51eecc8ecb0d542d565b67c5b9e4aa8564329fc3fe721e957904f85cc949"
+size = 5126
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/Table_cell_auto_width_fdo69656.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/Table_cell_auto_width_fdo69656.docx"
+license = "MPL-2.0"
+sha256 = "f6d6e7d58ab69164269ed495075372ab1739bfd4be37e64b6f0487d9a56dc010"
+size = 18939
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/cjklist31.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/cjklist31.docx"
+license = "MPL-2.0"
+sha256 = "596e4512a4f871c4051e6959e92b6de4551d0a2f29fe65725b6ca59af6b41f44"
+size = 13406
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/fdo44689_start_page_0.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/fdo44689_start_page_0.docx"
+license = "MPL-2.0"
+sha256 = "5e3e161f0227516b499a71eef0a9bdc3f68b3b3d38681966a53474c2c4a312bc"
+size = 16875
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/inheritFirstHeader.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/inheritFirstHeader.docx"
+license = "MPL-2.0"
+sha256 = "813a93ebdf82c4779b6c4de19512a0a5f4f934aa96655e8bfe7c52795fb9a3a2"
+size = 15002
+tags = ["header-footer"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf82173_footnoteStyle.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf82173_footnoteStyle.docx"
+license = "MPL-2.0"
+sha256 = "7ddb0c2caca5e86b21fd81385f2cd8f5c3e60fcead4c10cef2b4de2ddda7a914"
+size = 14012
+tags = ["note", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/redline-range-comment.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/redline-range-comment.docx"
+license = "MPL-2.0"
+sha256 = "27f72a9f8f6f223900682a0627ea28c27923b2ae384cc35a0630a71f1f312d98"
+size = 17713
+tags = ["comment", "tracked-changes", "shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf105490_negativeMargins.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf105490_negativeMargins.docx"
+license = "MPL-2.0"
+sha256 = "afec089274e0abc9c6701b93d25a29358c4af796d61501c6eb3755da9d39ed65"
+size = 12389
+tags = ["tracked-changes"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/frame-wrap-auto.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/frame-wrap-auto.docx"
+license = "MPL-2.0"
+sha256 = "1adf1d29fb8bc2e0cfa80b7727ccdd990de6180388ad0d3aafb363b0e7a4c0fe"
+size = 10348
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TestVMLData.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TestVMLData.docx"
+license = "MPL-2.0"
+sha256 = "22765157a1ed404d3d49e078233195d5ead305b6bdfe4738433835d0c87a8306"
+size = 41168
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/image_data.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/image_data.docx"
+license = "MPL-2.0"
+sha256 = "8a9500281582daa58b6906053d6da5d97998742d40c631413784e078010d7e54"
+size = 41168
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TOC_field_f.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TOC_field_f.docx"
+license = "MPL-2.0"
+sha256 = "c9d7c4beff6340c5620662b326eb3c44eb92244907cd729583569020aa9bd949"
+size = 15697
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/dml-charheight-default.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/dml-charheight-default.docx"
+license = "MPL-2.0"
+sha256 = "47fcd954b83ee560359cb08c2b08b4d8589f2088bf238369c17a582630d41434"
+size = 15770
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/cell-btlr.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/cell-btlr.docx"
+license = "MPL-2.0"
+sha256 = "3a8bdff78d18f09679be2a98e2b367816a509e2f3c027f7b2955a5e79f48caf2"
+size = 4392
+tags = ["table"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/cjklist34.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/cjklist34.docx"
+license = "MPL-2.0"
+sha256 = "6560ad97b43998399f382c5132c5bab029069fb5c5dab23f55b2597a9af3960b"
+size = 13414
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/fdo44689_start_page_7.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/fdo44689_start_page_7.docx"
+license = "MPL-2.0"
+sha256 = "37a9680b75cf0ef8aa7232e22efcd840fd5cc88a2d59cb24dcab407d8d7e8c61"
+size = 16849
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/inline-sdt-header.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/inline-sdt-header.docx"
+license = "MPL-2.0"
+sha256 = "bae3108d62c4af1faf3ebcfbc3b1f5c38c7438ed2171b58b77d9441f3abc0684"
+size = 14930
+tags = ["header-footer", "shape", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf92470_footnoteRestart.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf92470_footnoteRestart.docx"
+license = "MPL-2.0"
+sha256 = "7a58c4296c62012d1184e772c1552744dee48efd19d0b9cb599c59100bdfd6a1"
+size = 5154
+tags = ["note"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf114734_commentFormating.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf114734_commentFormating.docx"
+license = "MPL-2.0"
+sha256 = "4b87b3b23c97447fb9ace413b2ff331f81fcf2baaa2eb46dc271a8a203c1e408"
+size = 10056
+tags = ["comment", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf118521_marginsLR.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf118521_marginsLR.docx"
+license = "MPL-2.0"
+sha256 = "d117086bf5b350b296e8b3a8932ce0300f577613c74e6fa63f45bb1d2e504887"
+size = 11538
+tags = ["tracked-changes"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/frame_size_export.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/frame_size_export.docx"
+license = "MPL-2.0"
+sha256 = "e9f1e3697454d611eb6aadf9b114a3addb79057e57ac13f1b8024b37abe95001"
+size = 13929
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/Test_CharUnderlineThemeColor.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/Test_CharUnderlineThemeColor.docx"
+license = "MPL-2.0"
+sha256 = "224bbd85866eb42f91ae58ff151f811b0ae57815cdf23c9b3d2336bbcdbf3b5b"
+size = 13339
+tags = ["shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/imgshadow.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/imgshadow.docx"
+license = "MPL-2.0"
+sha256 = "32d7f4c89eb69ae65f6d450b6d0beb95609355e49e15b93b1baa9bcf33bf104d"
+size = 29629
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TextEffects_Glow_Shadow_Reflection.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TextEffects_Glow_Shadow_Reflection.docx"
+license = "MPL-2.0"
+sha256 = "cc66a69b4d4fa32a81365da2c052b454838f69b8b5a901a6e2fe246a3fdb7c3c"
+size = 11925
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/dml-gradientfill-theme.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/dml-gradientfill-theme.docx"
+license = "MPL-2.0"
+sha256 = "7de905dc9ba165c16b2af0823271d98b76b5244b29f70d53abb5a411e2ac9eeb"
+size = 15771
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/cell-grid-span.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/cell-grid-span.docx"
+license = "MPL-2.0"
+sha256 = "67ccce1de64b28dddde4e701335b36a25400c2e045c235d595012473de48d8ca"
+size = 14652
+tags = ["table"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/cjklist35.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/cjklist35.docx"
+license = "MPL-2.0"
+sha256 = "6e8cb10bcee4520c79a4a06dc6ab9b62317a42ea719c2f2b3ea1ae3f5ee68293"
+size = 13394
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/multi-column-line-separator-SAVED.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/multi-column-line-separator-SAVED.docx"
+license = "MPL-2.0"
+sha256 = "7e49cdde216dc3a3a110abac64ef98bf10d5ef24bf0b9cbb7ba7b3510c0b4e2f"
+size = 5640
+tags = ["section", "shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/lost-footer-style.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/lost-footer-style.docx"
+license = "MPL-2.0"
+sha256 = "0d78964da389722cc55d0577cc1e90ce651537ff659980e9df6c9d9025cc6979"
+size = 17493
+tags = ["header-footer", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/testFootnote.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/testFootnote.docx"
+license = "MPL-2.0"
+sha256 = "9b5f1cf90f30905c09dbd61c13f13bf499bfdbd7761e75333cd6147735631316"
+size = 24191
+tags = ["note"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf139759_commentHighlightBackground.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf139759_commentHighlightBackground.docx"
+license = "MPL-2.0"
+sha256 = "00965693e36852f5278861c8230194a7c6599bbb3427dfa2f49dcb31956a7843"
+size = 10319
+tags = ["comment", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf119952_negativeMargins.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf119952_negativeMargins.docx"
+license = "MPL-2.0"
+sha256 = "29fd043aff780f8bc8c40be4ec20cdfae18503f0a217d7cea533eea056f5faaa"
+size = 23533
+tags = ["tracked-changes"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/groupshape-textbox.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/groupshape-textbox.docx"
+license = "MPL-2.0"
+sha256 = "2d56d69ba25f665ca1ec9801da5df56700bbe0106cf8034c5e54250d6964febb"
+size = 17394
+tags = ["textbox", "shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/TextEffects_Groupshapes.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/TextEffects_Groupshapes.docx"
+license = "MPL-2.0"
+sha256 = "91f0e35642b2424344fcce8997d305dadcdfab9945e3e7c92d9498b41d9190b0"
+size = 44427
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/n592908-picture.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/n592908-picture.docx"
+license = "MPL-2.0"
+sha256 = "06dcd8186f2347458b643b120bfb95e1045430c01a3a6ba6015366c75e5c8f69"
+size = 62593
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/Unsupportedtextfields.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/Unsupportedtextfields.docx"
+license = "MPL-2.0"
+sha256 = "b3f06485fae21d09a76a5dddef09564d50bdfd4e77f9db29734065c3009fdc81"
+size = 15608
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/dont-add-new-styles.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/dont-add-new-styles.docx"
+license = "MPL-2.0"
+sha256 = "3f87a2378fb7addab0b4a1ed9275fdba7c00fc9967e394272bf2684aa6e1ff3e"
+size = 13305
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/cell-sdt-redline.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/cell-sdt-redline.docx"
+license = "MPL-2.0"
+sha256 = "04bdf9ad34de06c3677fd46bc6549034d326e34bf8eea6832098fdc3daee0d1e"
+size = 11268
+tags = ["table", "tracked-changes", "shape", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/cjklist44.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/cjklist44.docx"
+license = "MPL-2.0"
+sha256 = "515f79edc1e9f31d213d4fc3553f598d6aaee00bd5c3919d22f66a2cb9e7128a"
+size = 13384
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/multi-column-separator-with-line.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/multi-column-separator-with-line.docx"
+license = "MPL-2.0"
+sha256 = "22b9d6c36eb8ef14885888be621f1cecce695f192410638d8e4dc29af971ad04"
+size = 11618
+tags = ["section", "shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/sdt-header.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/sdt-header.docx"
+license = "MPL-2.0"
+sha256 = "3ae4d4e72e972a676150b49c47cab4138a254c5f86c85f6c68ddc435b34caa73"
+size = 18551
+tags = ["header-footer", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf160814_commentOrder.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf160814_commentOrder.docx"
+license = "MPL-2.0"
+sha256 = "2cdd10d3d65497469ca478a5430ecd6923de58cb4c380c95e4507af82d9496bc"
+size = 16168
+tags = ["comment"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf129242_InsideBorders.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf129242_InsideBorders.docx"
+license = "MPL-2.0"
+sha256 = "4427a035c1610c2cb7ca5c3f3ae632536417f022e5666387c6fb7f81945b5145"
+size = 12222
+tags = ["tracked-changes", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/n592908-frame.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/n592908-frame.docx"
+license = "MPL-2.0"
+sha256 = "02dad884afdd4da17c6b9ed7ba3862ee826501eaa7d883a164a38a342c4be57c"
+size = 13589
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/WPGbodyPr.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/WPGbodyPr.docx"
+license = "MPL-2.0"
+sha256 = "fd565fa46fb5d38b36f76083e22617bb1c153503cdf6e7f975c2f1b8d12c6403"
+size = 24700
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/picture-artistic-effects-preservation.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/picture-artistic-effects-preservation.docx"
+license = "MPL-2.0"
+sha256 = "469a5520f4da9a01f9490e75ede4554a09af7d80394a574ca01533238022fe54"
+size = 17272
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/absolute-link.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/absolute-link.docx"
+license = "MPL-2.0"
+sha256 = "d6c57eeba58327f2c6d9a867fb15e689ddc00fa9f303c630797a5aa66efd8995"
+size = 10533
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/fdo73596_AlphaSeparator.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/fdo73596_AlphaSeparator.docx"
+license = "MPL-2.0"
+sha256 = "563123f360d60cb3602dcc0787574a7d9aa923c8fe7edec0f4690dd1c0074f04"
+size = 16099
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/conditionalstyles-tbllook.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/conditionalstyles-tbllook.docx"
+license = "MPL-2.0"
+sha256 = "acc6982e6b5f82efa0094407c587ac9d70ba8b5d6801245aaf90c400e58a2840"
+size = 11531
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/decimal-numbering-no-leveltext.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/decimal-numbering-no-leveltext.docx"
+license = "MPL-2.0"
+sha256 = "33d8229124a25622cf8c497564dab93d24e5047f42dba2feb6d06266430a99e4"
+size = 13517
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/multi-page-toc.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/multi-page-toc.docx"
+license = "MPL-2.0"
+sha256 = "88dbf98cd74204fe364cd426b5a6bc1c7b4c13906e41f876c57f213e0a7ab624"
+size = 18321
+tags = ["section", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/sdt-ignored-footer.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/sdt-ignored-footer.docx"
+license = "MPL-2.0"
+sha256 = "be75349e78764df6794c6365cf932e0d5d10f2b2277a6c2e4a8e8c9ef54325b6"
+size = 18299
+tags = ["header-footer", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf133861_RelativeAnchorWidthFromInsideOutsideMargin.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf133861_RelativeAnchorWidthFromInsideOutsideMargin.docx"
+license = "MPL-2.0"
+sha256 = "5be749bf5e6dde159950264aa2420f0c4911aeffcf38ce0feea981400e1bb3d0"
+size = 10536
+tags = ["tracked-changes", "image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tbrl-frame-vml.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tbrl-frame-vml.docx"
+license = "MPL-2.0"
+sha256 = "530928b58e412e74cbe62ed9109ef280cdc9870e85f4e6519211d4f16f517333"
+size = 22756
+tags = ["textbox", "shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/activex_option_button_group.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/activex_option_button_group.docx"
+license = "MPL-2.0"
+sha256 = "fa9616805e80cd5015a3593f82624048d205855928d335631face8a697255cda"
+size = 15877
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/picture-effects-preservation.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/picture-effects-preservation.docx"
+license = "MPL-2.0"
+sha256 = "bbecb56d45f1024fbfb6b6419296024e692284f450b158d26faf79ea566d72b5"
+size = 33275
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/activex_checkbox.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/activex_checkbox.docx"
+license = "MPL-2.0"
+sha256 = "0bd0b82e7deef81334dfbfe0cfdf2c27b2e99a9b4c7062b495b1af09dac119a2"
+size = 13851
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/font-name-is-empty.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/font-name-is-empty.docx"
+license = "MPL-2.0"
+sha256 = "cbd295896d67ab5abccf33c32b1b6e5b177f4e46e837ce85853203dce8fe52b4"
+size = 6991
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/dropdown-in-cell.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/dropdown-in-cell.docx"
+license = "MPL-2.0"
+sha256 = "c4ce128e150d5150a90fb6bb222f966e51c806f29c0ad4ad7068bfc072d31ce4"
+size = 13262
+tags = ["table", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/listWithLgl.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/listWithLgl.docx"
+license = "MPL-2.0"
+sha256 = "13fd0f120e2c7ea578c098e03f2d5bf871d24f6494c7df73c0aaed3cf246f7b9"
+size = 3009
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/page-background.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/page-background.docx"
+license = "MPL-2.0"
+sha256 = "fbb91d1d94bf72dbb4a8499ac49c63f93f551ee1eef89aa1bf2c90c412e77fbb"
+size = 10041
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf120760_ZOrderInHeader.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf120760_ZOrderInHeader.docx"
+license = "MPL-2.0"
+sha256 = "3101ba38813250678021470a255e2e2e4a19a1ccddb39602595b09efa16c4e94"
+size = 40418
+tags = ["header-footer"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf142486_LeftMarginShadowLeft.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf142486_LeftMarginShadowLeft.docx"
+license = "MPL-2.0"
+sha256 = "05044642afdd7934c090c2814cd035426564dee4515f4438f1413413aae683ef"
+size = 21616
+tags = ["tracked-changes"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tbrl-textbox.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tbrl-textbox.docx"
+license = "MPL-2.0"
+sha256 = "ae7c965b3db9bf4cdcbcc39868fc5b19d9e0d861a5a8aa02fd3a60191bd723aa"
+size = 17300
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/afterlines.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/afterlines.docx"
+license = "MPL-2.0"
+sha256 = "fe56a94e9a14170ea7c2290e485da79d00e9925498f1b8215c657d583aa32f91"
+size = 12622
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/picture-with-schemecolor.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/picture-with-schemecolor.docx"
+license = "MPL-2.0"
+sha256 = "c3d0f1b9ca482426c2e2aa7f6b32e6c11d1e601fbd8e9e5661de307c63588ec7"
+size = 35489
+tags = ["image", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/checkbox-control.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/checkbox-control.docx"
+license = "MPL-2.0"
+sha256 = "d7d0314cf914d33a1db1439054c716c2b582992b96e4d85e1259a3654facb192"
+size = 13493
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/Table-of-Figures.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/Table-of-Figures.odt"
+license = "MPL-2.0"
+sha256 = "3c84fcce585bb8a012645961c668e0e4f0450c206e0cd54617ca42d15a7f08fa"
+size = 9748
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/no-numlevel-but-indented.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/no-numlevel-but-indented.odt"
+license = "MPL-2.0"
+sha256 = "b690eff6942c23ab84e11addfaf13e192a1fb798485183be651a9c21e9a99fb1"
+size = 19535
+tags = ["list", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/page-graphic-background.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/page-graphic-background.odt"
+license = "MPL-2.0"
+sha256 = "3d4c34d947bf42a5f6a5a376b711b89c534da3049f1d72e6e77aa9f318123ce5"
+size = 32296
+tags = ["section", "image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf159158_zOrder_headerBehind.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf159158_zOrder_headerBehind.odt"
+license = "MPL-2.0"
+sha256 = "838eb0f06f607d71d987f30c97a61377ffd527573561cc09436c693c1cd9543c"
+size = 19537
+tags = ["header-footer"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf106062_nonHangingFootnote.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf106062_nonHangingFootnote.odt"
+license = "MPL-2.0"
+sha256 = "8d0bbcf949498b40567220388ec3ad74a9a117c63f9904e949c23c606e011b34"
+size = 14255
+tags = ["note"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/comment_initials.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/comment_initials.odt"
+license = "MPL-2.0"
+sha256 = "dd45e6c9a1e6d970c7502b94eb6a280c287b18546a24295671cae4769cd3707b"
+size = 9335
+tags = ["comment"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf170908_delText_sdt.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf170908_delText_sdt.odt"
+license = "MPL-2.0"
+sha256 = "1d626883f4398e9dc4a22f442b235e56448e28be22a6142aad3c3684ae0a5d11"
+size = 27656
+tags = ["tracked-changes", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/btlr-frame.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/btlr-frame.odt"
+license = "MPL-2.0"
+sha256 = "0fc0e3a7b3f7e1c6e3b106288e9906767f1ac4dad68bcdc2641006584dfdbee2"
+size = 8564
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/embedded_chart.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/embedded_chart.odt"
+license = "MPL-2.0"
+sha256 = "61bf16426752f927caf4a4aef1af2e649b2968700e0bf0639a873580c266f1a1"
+size = 23955
+tags = ["shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/SvgImageTest.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/SvgImageTest.odt"
+license = "MPL-2.0"
+sha256 = "6fdfba233af6e4bac60fd6b78b789af802f6e923531cd52a019ed9ea57af2edc"
+size = 13608
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/151384Hyperlink.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/151384Hyperlink.odt"
+license = "MPL-2.0"
+sha256 = "9af7a47bc25ab21bc357cdfb29f54a3d610b67277bd70fa966c56d0cfb700eb3"
+size = 9372
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/charborder.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/charborder.odt"
+license = "MPL-2.0"
+sha256 = "f9a7c580cf298500dff36704123c2cf8931c322bd561c7f81b615d25dacd0239"
+size = 8052
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/floattable-nested-cell-start.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/floattable-nested-cell-start.odt"
+license = "MPL-2.0"
+sha256 = "2b3c1a2c925d9c81bddc6903f7a46f92e7f53fcb495047679cbffe132b343983"
+size = 12811
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/number-portion-format.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/number-portion-format.odt"
+license = "MPL-2.0"
+sha256 = "4de5eaae64e398033034a92ca7b01fb610eb501c844d434d8b242e0408a0be1c"
+size = 8984
+tags = ["list", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/pageBreak_after.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/pageBreak_after.odt"
+license = "MPL-2.0"
+sha256 = "44ef1e5b32be34f56f7bdd71be174118c402ce61cfa55d034b42d2eb4c9a1b2b"
+size = 10162
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf108944_footnoteSeparator2.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf108944_footnoteSeparator2.odt"
+license = "MPL-2.0"
+sha256 = "27cfbf88221c818105de5ee09f90b55d86cba93ee9ef8623078a14786a294965"
+size = 10646
+tags = ["note", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/comment_with_children.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/comment_with_children.odt"
+license = "MPL-2.0"
+sha256 = "564f5f1dfe5fa671744f96672aef8240a73e03d566474e9654e746a6500de64d"
+size = 9499
+tags = ["comment"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/internal_hyperlink_frame.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/internal_hyperlink_frame.odt"
+license = "MPL-2.0"
+sha256 = "b21c2d8271b46442c7e1aa23d63e9afe58152deb2c88c81513651f0d756a62c6"
+size = 9021
+tags = ["textbox", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/missing_newline.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/missing_newline.odt"
+license = "MPL-2.0"
+sha256 = "c2ef90ff99f43be2369043c969d520f3b1d8775b3b14fcda739c152ed37b3124"
+size = 10524
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/embedded_images.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/embedded_images.odt"
+license = "MPL-2.0"
+sha256 = "f48265f9ca8c0c35966a3b83d8d8e8d094f8776db25652857f0e98a40805fcf1"
+size = 19334
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/Simple-TOC.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/Simple-TOC.odt"
+license = "MPL-2.0"
+sha256 = "f729f1619140b72401a067f8a4fcce4c4401e60dacf7df35e4f42b4aedbed884"
+size = 10289
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/paragraph-mark-nonempty.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/paragraph-mark-nonempty.odt"
+license = "MPL-2.0"
+sha256 = "edddb5c9c3b192859c3d1e1356b1b84aa96f221688b1d9229e443dc6082bb986"
+size = 8769
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/floattable-nested.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/floattable-nested.odt"
+license = "MPL-2.0"
+sha256 = "ed8c5e398a213dc4d0ebb41c44cac40188826ebbba60c1221b5f4a6a89ad6229"
+size = 11635
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/numlist-zhcn.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/numlist-zhcn.odt"
+license = "MPL-2.0"
+sha256 = "1f67d4ee6bd3c37b8e062812bbd8d2cdfea6a63cede96de137483c0c27a080ea"
+size = 10410
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/parasplit-on-section-border.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/parasplit-on-section-border.odt"
+license = "MPL-2.0"
+sha256 = "ef15afc577a7484b1584f6466b8e42fe2c02b684724997792e6e645e43022ef0"
+size = 17642
+tags = ["section", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf136441_commentInFootnote.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf136441_commentInFootnote.odt"
+license = "MPL-2.0"
+sha256 = "e8225f064a46a0b9cc51fc7e6fd81421d87c37d65943f338a69b1a3af71b3881"
+size = 11777
+tags = ["note", "comment"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/comments-nested.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/comments-nested.odt"
+license = "MPL-2.0"
+sha256 = "6923dc6d5d054bd954f8facb4bdec6a5c98b51620d32a204e3aa663c2b1247db"
+size = 11343
+tags = ["comment"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/nested-text-frames.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/nested-text-frames.odt"
+license = "MPL-2.0"
+sha256 = "06d2a6f3300324ad02ecb3438123797ea021acb881399d47d1ceab45cc5b1836"
+size = 13013
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf101122_noFillForCustomShape.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf101122_noFillForCustomShape.odt"
+license = "MPL-2.0"
+sha256 = "9ecf8603f2f1dbfaf5fbec247b37b558b164732a8978f870fc51ae994c485344"
+size = 15232
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/picture_colormode_black_white.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/picture_colormode_black_white.odt"
+license = "MPL-2.0"
+sha256 = "be64f320ac30e94ab4ea474d0b3fff2e447c9b8525f766d9476f2a80b42bab0f"
+size = 32725
+tags = ["image", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/empty-date-control.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/empty-date-control.odt"
+license = "MPL-2.0"
+sha256 = "a42cdafdaab2d9be3dee92276f7ed778ecdf382d46d0d3953335eccd14882963"
+size = 8668
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf121456_tabsOffset.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf121456_tabsOffset.odt"
+license = "MPL-2.0"
+sha256 = "ad31ac396dfcc22eef376346068cdd6c25d227349c34b47fd1a39ef26139a2db"
+size = 14208
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/internal_hyperlink_table.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/internal_hyperlink_table.odt"
+license = "MPL-2.0"
+sha256 = "db3692fd1c805dc5c4710507de15badfbaae769d63f41acc8023a6c900065750"
+size = 8866
+tags = ["table", "field", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/numlist-zhtw.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/numlist-zhtw.odt"
+license = "MPL-2.0"
+sha256 = "e4fea2361ac7d86291195bada26f125c1d052b34a1e0996ba2cdf217333d34b0"
+size = 10419
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/sectionprot.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/sectionprot.odt"
+license = "MPL-2.0"
+sha256 = "1528d5f2f31b96178994c65acd4da18704b10c7a50d802f14d15f1fabb8d5dd9"
+size = 8612
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf172169_linespacingFootnote.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf172169_linespacingFootnote.odt"
+license = "MPL-2.0"
+sha256 = "2b365f1d6bf1063235aedf172bc989a4d2a35f7979f2df8be8d0111ab0a4c4f5"
+size = 67769
+tags = ["note", "shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf104707_urlComment.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf104707_urlComment.odt"
+license = "MPL-2.0"
+sha256 = "193639b54db461b3907d954e8556a5c04de78a9c5f2f4bb6234998590d5059fd"
+size = 9942
+tags = ["comment"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf142486_FrameShadow.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf142486_FrameShadow.odt"
+license = "MPL-2.0"
+sha256 = "bf6a12e4d7a82de9f604f115ce87c5283fcee82ab7f0ac56c192997c3ea44b07"
+size = 14129
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/tdf112312_AutoFitForLegacyShapes.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/tdf112312_AutoFitForLegacyShapes.odt"
+license = "MPL-2.0"
+sha256 = "ac1428cc0a3d36dad6e8e4bfdb901dff49beb978653d6cb1d7d5c59dc6d70a86"
+size = 11123
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlexport/picture_colormode_watermark.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlexport/data/picture_colormode_watermark.odt"
+license = "MPL-2.0"
+sha256 = "971311304d638fb9b210a4d2581ccbd6d903c2ee961e9faafc131fe575b960e0"
+size = 32345
+tags = ["image", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/floating-table-section-columns.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/floating-table-section-columns.docx"
+license = "MPL-2.0"
+sha256 = "a998eddac7ced1b3519661356d5006dcafbf8873947b72a517d930f77cab3a4e"
+size = 5668
+tags = ["table", "section", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/__RefNumPara__.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/__RefNumPara__.docx"
+license = "MPL-2.0"
+sha256 = "c315ac2926a0beaa74c3785a9cecd827ff109c344cb065a2c87f55c74b606edf"
+size = 14701
+tags = ["list", "note", "field", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf75573_page1frame.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf75573_page1frame.docx"
+license = "MPL-2.0"
+sha256 = "af81b53e196c72c439c196a1e9808cb5bc0079ef6eea2f106acac72b50bed4b1"
+size = 29488
+tags = ["section", "textbox"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf74367_MarginsZeroed.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf74367_MarginsZeroed.docx"
+license = "MPL-2.0"
+sha256 = "04ec811b4c880ab0ef42ab235c8111c80184874be00320d9e7468f04625783f0"
+size = 12600
+tags = ["tracked-changes"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/btlr-frame-vml.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/btlr-frame-vml.docx"
+license = "MPL-2.0"
+sha256 = "520b5689a4f7e8958ec338f486ff74e61c88d8bc5ec71d9a60b9a54ce2c3d82b"
+size = 22765
+tags = ["textbox", "shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/WordArt.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/WordArt.docx"
+license = "MPL-2.0"
+sha256 = "699a49de0453fc5a200b3273b9b8627fc4bed05fa77dd68fddcd635cd0904981"
+size = 10417
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/image-hyperlink.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/image-hyperlink.docx"
+license = "MPL-2.0"
+sha256 = "0896e60662872628d39709e83745bb5c7a90524b4c1d533f03096baa43a14923"
+size = 13467
+tags = ["image", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/math-malformed_xml.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/math-malformed_xml.docx"
+license = "MPL-2.0"
+sha256 = "30c88782e665853021b628403cebd395634b2f774c9e59a3089eb7971490aa1d"
+size = 4320
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf156078_rightTabOutsideParaRightIndent.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf156078_rightTabOutsideParaRightIndent.docx"
+license = "MPL-2.0"
+sha256 = "ae46741f65b06cf9fc53900a20fcbaff1db9e57b21de350016f1dcc21ea5b06f"
+size = 2272
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/table_width.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/table_width.docx"
+license = "MPL-2.0"
+sha256 = "4c748aab78206fcff4428d0b329679a70ad3a201a677a266ada72fdf660fc682"
+size = 6572
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/numbering-circle.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/numbering-circle.docx"
+license = "MPL-2.0"
+sha256 = "4c61fc7730baecf784d392e9ab50a83a1538c33df5b629a180da7dc2764e5467"
+size = 4952
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/unbalanced-columns-compat.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/unbalanced-columns-compat.docx"
+license = "MPL-2.0"
+sha256 = "a07c5feb2f28fb6ae61fde80a5aad8d6013fe156981b97b66de813294c925aca"
+size = 10118
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/textbox-wps-only.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/textbox-wps-only.docx"
+license = "MPL-2.0"
+sha256 = "4729718d131f088e99ec03c8899a6faefdc0ac4d9368f7d86fdb8c0d427b7e95"
+size = 13988
+tags = ["textbox", "shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/dml-groupshape-paraadjust.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/dml-groupshape-paraadjust.docx"
+license = "MPL-2.0"
+sha256 = "4a084413f0324fe3c1e5d8253be119269e3cb498ac1443eaab100338e5f0144d"
+size = 17764
+tags = ["shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/image-lazy-read.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/image-lazy-read.docx"
+license = "MPL-2.0"
+sha256 = "20344bbabee9ed73d7733c4e3121c41ecf66a014b586d9f6889a7aac7c3270ba"
+size = 9392
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf152200-bad_fldChar_end.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf152200-bad_fldChar_end.docx"
+license = "MPL-2.0"
+sha256 = "4f481a79e7bdf648c4701c87f34a4d26a3abc3bf57453ebc5b543b953aa042e1"
+size = 10153
+tags = ["field", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf87533_bidi.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf87533_bidi.docx"
+license = "MPL-2.0"
+sha256 = "9594bbbc4d50dbc22b2c514fcbd6616b58c5193ffc7ed08ab519fa172b969f1a"
+size = 13857
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf141969-font_in_table_with_style.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf141969-font_in_table_with_style.docx"
+license = "MPL-2.0"
+sha256 = "228ff51fb994b04b38160cdf34087fdddbd50d422bb788e7153c0b24e3c49233"
+size = 2058
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf154695-ToC_no_numbers.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf154695-ToC_no_numbers.docx"
+license = "MPL-2.0"
+sha256 = "7b45bb820781f7bf89c081bdf7c4c2d58e05f26d41ba9a509335092fde0c7192"
+size = 16145
+tags = ["list", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/fdo75722-vml.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/fdo75722-vml.docx"
+license = "MPL-2.0"
+sha256 = "b1f7ac3bd0b541350c87e074be8f34131d88a46dc9b68177b110b8e0aee0ed68"
+size = 10146
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/linked-picture.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/linked-picture.docx"
+license = "MPL-2.0"
+sha256 = "e6018138ddea857d770e5dfdad8b26b21a5c67ff0d7623ddb69573c0c5f9fe44"
+size = 1731
+tags = ["image", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf153791-shd_overrides_fontRef.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf153791-shd_overrides_fontRef.docx"
+license = "MPL-2.0"
+sha256 = "18be1588523899eb38842c5847a92df8e3c7fd03a0878502bc3543f683553a3f"
+size = 16264
+tags = ["field", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf75573_lostTable.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf75573_lostTable.docx"
+license = "MPL-2.0"
+sha256 = "f21fc316c5726fc6e86bb5ab1fefd2e2c31c0dc5ace342bc2d1220980788c0ba"
+size = 25590
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/groupshape-child-rotation.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/groupshape-child-rotation.docx"
+license = "MPL-2.0"
+sha256 = "5f110430379917e35bf66783a7e23ec5ece5f5b4ff906a7c00c1a145c8a3b54b"
+size = 15960
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/ole-anchor.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/ole-anchor.docx"
+license = "MPL-2.0"
+sha256 = "75a99107b62904204e9741e62d9b6d010cdafa7cdbe84d5c0db95c6e40df6b8f"
+size = 12393
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf154319-ToC_with_s_and_d.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf154319-ToC_with_s_and_d.docx"
+license = "MPL-2.0"
+sha256 = "3904b4a334fe87c2d583f0c2b8e1a375a3a0ebc98e7d16ecf8801eb379489229"
+size = 18797
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/groupshape-fontname.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/groupshape-fontname.docx"
+license = "MPL-2.0"
+sha256 = "c4b6da8cc324511613dc13ab59ad90d519d260c4c45640b97fcf0ba0afd2174d"
+size = 61000
+tags = ["shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf143475_rotatedWord2007image.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf143475_rotatedWord2007image.docx"
+license = "MPL-2.0"
+sha256 = "c94359b6c747672c741b610588fda4c623942754f25f582c6c53d0fdc5b02a64"
+size = 30338
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf159897_broken_link.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf159897_broken_link.docx"
+license = "MPL-2.0"
+sha256 = "24edac1633bccd6da5de4620684e49204c36f2cb1888e7ccb36c27a7e1de0d76"
+size = 14150
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/groupshape-line.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/groupshape-line.docx"
+license = "MPL-2.0"
+sha256 = "12baa2d971ff2e2f6ecfa6ada49dc026b3c46df9fe002b9f51307a4d28117b16"
+size = 10291
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/groupshape-relsize.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/groupshape-relsize.docx"
+license = "MPL-2.0"
+sha256 = "94a29a6b36f63accb6f9dcb160b3f2f489dfe29c4edaec2fbe341afebbdc7cbf"
+size = 20145
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/groupshape-sdt.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/groupshape-sdt.docx"
+license = "MPL-2.0"
+sha256 = "83c47ec672afd0bce726f90582f40ebe96e10514c1f6da3bfec5bc9507db456c"
+size = 10742
+tags = ["shape", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/inline-formula-text-mode.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/inline-formula-text-mode.docx"
+license = "MPL-2.0"
+sha256 = "bd3bc66e050f6622250100464a95755c9c057e04eb11e4cbabc5b0597ac2adf9"
+size = 6814
+tags = ["shape", "field"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/line-rotation.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/line-rotation.docx"
+license = "MPL-2.0"
+sha256 = "936bae72ddaee74edf7d2a405702854ef8e0d2d4d3975a05394d85aca6c7f724"
+size = 14772
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/line-wps-only.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/line-wps-only.docx"
+license = "MPL-2.0"
+sha256 = "e7d811ebad124268e60ceaba409224b6a54f0b7f7e31092b5f6acaa71d60d9d8"
+size = 8721
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf131841_HighlightColorGroupedShape.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf131841_HighlightColorGroupedShape.docx"
+license = "MPL-2.0"
+sha256 = "835e48e2aebafcbf81be47b66f3da959224315b2622dd9ad3c3060d16d4e5a3e"
+size = 20448
+tags = ["shape", "style"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf143475_rotatedWord2007imageInline.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf143475_rotatedWord2007imageInline.docx"
+license = "MPL-2.0"
+sha256 = "0c3d8e788f36748a9f28db8b9d896efaa82d621d81ab5fcedcbdc64a6e95ffcf"
+size = 29345
+tags = ["shape", "image"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf143476_lockedCanvas_image_line.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf143476_lockedCanvas_image_line.docx"
+license = "MPL-2.0"
+sha256 = "fb0c11c0a7cd383087f11ac7c88378d2959a4546cf99b549e4925bf9793e0b96"
+size = 11649
+tags = ["shape", "image"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/tdf143476_lockedCanvas_twoShapes.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/tdf143476_lockedCanvas_twoShapes.docx"
+license = "MPL-2.0"
+sha256 = "bc15178900e4c2ebc5613e48868fe8a162e23e5a1f9eefdd17b0d8dc475f2231"
+size = 22179
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/vml-adjustments.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/vml-adjustments.docx"
+license = "MPL-2.0"
+sha256 = "ceb19f3eacca41bad378e28292e910d6e589098e3f377ed8809503afff79bd50"
+size = 12987
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/105975.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/105975.docx"
+license = "MPL-2.0"
+sha256 = "58bf86bf20896200b844c40e9a7ab8696e32f22021ffa85787dba995d0b38ffb"
+size = 12783
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/bnc773061.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/bnc773061.docx"
+license = "MPL-2.0"
+sha256 = "f823b2425313873d527be5036661919aa68b59c758b3ab2a6975f99abd021031"
+size = 8872
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/bnc779620.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/bnc779620.docx"
+license = "MPL-2.0"
+sha256 = "796c371e29f0b36d8e56922747c6278b5e3f8880a754a7ffc8d639b31142f8f5"
+size = 10299
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/bnc821804.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/bnc821804.docx"
+license = "MPL-2.0"
+sha256 = "6a66ac553967af5bf5c2986290fe97ab193a9f0396145aeb293ec7004f083a12"
+size = 5601
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/fdo43641.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/fdo43641.docx"
+license = "MPL-2.0"
+sha256 = "39e3d998341c172ecdcb2889cb5660de514437eba91c989724f9bfd29c1b13d1"
+size = 11966
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/fdo75722-dml.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/fdo75722-dml.docx"
+license = "MPL-2.0"
+sha256 = "0ef2d3ee29e7b4b8d1766e142c49fe41972bb2c970524bda978c4bf3c78c02ba"
+size = 15469
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/fdo76583.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/fdo76583.docx"
+license = "MPL-2.0"
+sha256 = "13f6ca33ab26b539a9f8f1073275c60182d7e4492b29326d2a8e2ff34ef7638f"
+size = 14007
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/fdo87488.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/fdo87488.docx"
+license = "MPL-2.0"
+sha256 = "3bb28c539ec84aab22ec548e64b561f7ea333dbe58dbdf70f502ccd791df8997"
+size = 26418
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/ink.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/ink.docx"
+license = "MPL-2.0"
+sha256 = "2eb1e3a85468ceaade3f4c36b22a1d9c4473e2277f18c2a0dad712dd2ea14f9d"
+size = 14339
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/ooxmlimport/n751017.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/ooxmlimport/data/n751017.docx"
+license = "MPL-2.0"
+sha256 = "cabe54513c4e415786151fce7d63512c4fa6d45fbece2b3440edbacaaf56aace"
+size = 10194
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfexport/btlr-cell.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/btlr-cell.odt"
+license = "MPL-2.0"
+sha256 = "091cc31936b22ef2c6b9efaa6b242d5f2aba5d0de4f4d278837fe94a0137f275"
+size = 9174
+tags = ["table"]
+
+[[doc]]
+id = "libreoffice/odfexport/arabic-zero-numbering.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/arabic-zero-numbering.odt"
+license = "MPL-2.0"
+sha256 = "d4ead520638ad46304bda7c51fa9d607e3e9fc5c22497f2ae0ead93ac776a7f9"
+size = 8730
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/odfexport/page-content-bottom.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/page-content-bottom.odt"
+license = "MPL-2.0"
+sha256 = "5c05c6d0acfdfe06eee156012b91c29f4539825b822c3fd206fbe2a1580376c1"
+size = 8502
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/odfexport/tdf104254_noHeaderWrapping.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/tdf104254_noHeaderWrapping.odt"
+license = "MPL-2.0"
+sha256 = "38f47166423262a2d07f479b1202d031e94e52e0bf3ef5e6cee3c361cf2a23c2"
+size = 63167
+tags = ["header-footer"]
+
+[[doc]]
+id = "libreoffice/odfexport/resolved-comment.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/resolved-comment.odt"
+license = "MPL-2.0"
+sha256 = "dea9f8a7bcf3047e1cf2f734195eda15d720ad2e61fc23bef5faaa7d6b835735"
+size = 8912
+tags = ["comment"]
+
+[[doc]]
+id = "libreoffice/odfexport/redlineTextFrame.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/redlineTextFrame.odt"
+license = "MPL-2.0"
+sha256 = "3ce0420b863a0a3b07071b5c9bb49db0c5f3fe7fa2d7785a8483018dc4377f76"
+size = 8560
+tags = ["tracked-changes", "textbox", "shape"]
+
+[[doc]]
+id = "libreoffice/odfexport/btlr-frame.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/btlr-frame.odt"
+license = "MPL-2.0"
+sha256 = "0fc0e3a7b3f7e1c6e3b106288e9906767f1ac4dad68bcdc2641006584dfdbee2"
+size = 8564
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/odfexport/shape-relsize.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/shape-relsize.odt"
+license = "MPL-2.0"
+sha256 = "86a39b9f2aa6e05825a4a8ce66d4041a8d553093407d6f10fabddfef613d511e"
+size = 10706
+tags = ["shape"]
+
+[[doc]]
+id = "libreoffice/odfexport/image-mimetype.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/image-mimetype.odt"
+license = "MPL-2.0"
+sha256 = "edf7ffce238f0f1c3d1c5ec65e44c9d55f6ec5c855d1a71f73b3246e3434c99d"
+size = 88597
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/odfexport/border_types.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/border_types.odt"
+license = "MPL-2.0"
+sha256 = "f7e3fb011b217ccc9fe4d067a5365c5c53e2148df51ebab1f3abc059300a5230"
+size = 10656
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/odfexport/nestedTableInFooter.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/nestedTableInFooter.odt"
+license = "MPL-2.0"
+sha256 = "b41cb668feec9ef9433366fe04d960f3a6bcf9b32dcab0268f6c157dfe7631ab"
+size = 8611
+tags = ["table", "header-footer", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/arabic-zero3-numbering.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/arabic-zero3-numbering.odt"
+license = "MPL-2.0"
+sha256 = "1d60ffd51cbece79909cbbdb611d3fe02b455e5e94de63aaf916d6dd72321c9b"
+size = 9166
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/odfexport/page-content-top.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/page-content-top.odt"
+license = "MPL-2.0"
+sha256 = "031567f412068cd9f3f06430dd6cc0ba73089bcb0771d349ea70a2d3fb0b1e3a"
+size = 8561
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/odfexport/z-index-header.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/z-index-header.odt"
+license = "MPL-2.0"
+sha256 = "2c03296631ee156a6af2c36f9de18a7430814b6b8556b5c440704d5d05610573"
+size = 9175
+tags = ["header-footer", "field"]
+
+[[doc]]
+id = "libreoffice/odfexport/framebackgrounds.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/framebackgrounds.odt"
+license = "MPL-2.0"
+sha256 = "08ec75756686564e0c7801e294c5fbc3a4b5f2cd05b4e2aecd07de60ad24c20c"
+size = 14327
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/odfexport/shape-with-hyperlink.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/shape-with-hyperlink.odt"
+license = "MPL-2.0"
+sha256 = "658ca56ed7ef7b9ac59be7b3034a77eea0ad1cd12cdc42dc9d9dba3c5c811866"
+size = 10149
+tags = ["shape", "field"]
+
+[[doc]]
+id = "libreoffice/odfexport/referencelanguage.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/referencelanguage.odt"
+license = "MPL-2.0"
+sha256 = "45769e4be643f4f511999a68dbb13e67ba9c2fea8aa03a9578ebef38c8df08ce"
+size = 16137
+tags = ["field", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/charborder.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/charborder.odt"
+license = "MPL-2.0"
+sha256 = "84bff71be8955184343ef4018210a66330e9e0dab71c2d506c3001b008eb05ba"
+size = 8704
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/odfexport/table-in-frame-in-table-in-header-base.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/table-in-frame-in-table-in-header-base.odt"
+license = "MPL-2.0"
+sha256 = "4d7fa2b2b1b330433ad4f29537b5f361552b05cad9804d46267717e9293ac008"
+size = 10398
+tags = ["table", "header-footer", "textbox", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/arabic-zero4-numbering.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/arabic-zero4-numbering.odt"
+license = "MPL-2.0"
+sha256 = "39e6c926763ee56bec7387fea2ffd90fc132f6a3e59b80a24b4c3bea8565e8ba"
+size = 8702
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/odfexport/pagestyle_background_lo64.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/pagestyle_background_lo64.odt"
+license = "MPL-2.0"
+sha256 = "c0868a5c6cc26119f5ebfdb98875142039ee971f5036627db1867de153970b8e"
+size = 9947
+tags = ["section", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/tdf111891_frameVertStyle.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/tdf111891_frameVertStyle.odt"
+license = "MPL-2.0"
+sha256 = "7d003ff74ce8e23e081e0847b7905b76a03e7eda905ec78095cfc612e5bcbf01"
+size = 8814
+tags = ["textbox", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/shapes-hyperlink.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/shapes-hyperlink.odt"
+license = "MPL-2.0"
+sha256 = "27182599ad872980bc18c1908c8c3e3f2c9146d12f2443de42f7143dc1888b6f"
+size = 12199
+tags = ["shape", "field"]
+
+[[doc]]
+id = "libreoffice/odfexport/user-field-decl-fly.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/user-field-decl-fly.odt"
+license = "MPL-2.0"
+sha256 = "a3e61a7a0fa2bd1cf101da603ad5b1e44139c20dc8b2a0a4ad861c9521e2d65b"
+size = 9167
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/odfexport/testTdf52065_centerTabs.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/testTdf52065_centerTabs.odt"
+license = "MPL-2.0"
+sha256 = "53af4c26d71e7eb7467f870c99f69d406e5128bb7f1840c5af44c3a4d140da98"
+size = 11274
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/odfexport/table_styles_1.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/table_styles_1.odt"
+license = "MPL-2.0"
+sha256 = "fe9a433734d77919eb68609b5a439bfe11f5b0bfadafbba25c9bad710d045238"
+size = 9874
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/arabic-zero5-numbering.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/arabic-zero5-numbering.odt"
+license = "MPL-2.0"
+sha256 = "3351ef110ef56cf92f4ea8cd0751b873c9e21d2f87e43d4d2e26f85b967377c7"
+size = 8779
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/odfexport/pagestyle_background_lo70.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/pagestyle_background_lo70.odt"
+license = "MPL-2.0"
+sha256 = "37218d1552ceda35f89a456eb4eeb828f702f32b4c9bf47d80e34ae756957434"
+size = 10125
+tags = ["section", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/textbox-rounded-corners.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/textbox-rounded-corners.odt"
+license = "MPL-2.0"
+sha256 = "64c8240a37eccc4be81046571dd8347892a17dcdf06b091602b4a0d85f0f9bc6"
+size = 13249
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/odfexport/user-field-decl.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/user-field-decl.odt"
+license = "MPL-2.0"
+sha256 = "f0081f7482ac537bc98e1cc52b2b15f510ba8ef163c4b3c02fbbe0219ece1a5d"
+size = 8597
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/odfexport/table_styles_2.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/table_styles_2.odt"
+license = "MPL-2.0"
+sha256 = "b4377f31ce83ad94f846a63941d47c6e8087fae4591dad8e3f128b317a2a6405"
+size = 10727
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/chapter-number-new-line.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/chapter-number-new-line.odt"
+license = "MPL-2.0"
+sha256 = "7d4b45ad68fc93f8be97bc8749d054eb752f3059823e70cee7258b0f4fcc93e8"
+size = 8649
+tags = ["list", "shape"]
+
+[[doc]]
+id = "libreoffice/odfexport/pagestyle_background_ooo33.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/pagestyle_background_ooo33.odt"
+license = "MPL-2.0"
+sha256 = "ac3cf35974f1da114e11abe8607e0f954fb0ff7c1a55a8550953f3b8773b2183"
+size = 9127
+tags = ["section", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/textframe-gradient.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/textframe-gradient.odt"
+license = "MPL-2.0"
+sha256 = "5d071986cdfc1462a376ea62c3759c93cc2d69cd6b0e6e4b3b3077c71adaa0b0"
+size = 9800
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/odfexport/table_styles_3.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/table_styles_3.odt"
+license = "MPL-2.0"
+sha256 = "ac5ff40ed831dbad053ccb832aa4bdc449d92bd67f502d026d12305da2a114a2"
+size = 9376
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/listformat.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/listformat.odt"
+license = "MPL-2.0"
+sha256 = "4cd45c4234ee26e83d701dee3a8b9b70f0703e966b3c559e61616e67755aa70e"
+size = 9221
+tags = ["list", "field"]
+
+[[doc]]
+id = "libreoffice/odfexport/relh-page.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/relh-page.odt"
+license = "MPL-2.0"
+sha256 = "2290a5e8b7d3ba74375d06ecbecba3ba8037f8767dee72012128de90fce94814"
+size = 10183
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/odfexport/textframe-transparent-shadow.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/textframe-transparent-shadow.odt"
+license = "MPL-2.0"
+sha256 = "3a258b6077abdf35979eec8fc85b4df1850af07c21906346efb29caaa59e402d"
+size = 9634
+tags = ["textbox"]
+
+[[doc]]
+id = "libreoffice/odfexport/table_styles_4.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/table_styles_4.odt"
+license = "MPL-2.0"
+sha256 = "9549d1c69c566e5272e1844b1ac5a7f1fd3ad4c7c15c467f02b2555944e69163"
+size = 9094
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/table_number_format_3.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/table_number_format_3.docx"
+license = "MPL-2.0"
+sha256 = "bd30579eb824a2a45cc57b848af1346def9652d6b45ac670a518767061643b54"
+size = 5130
+tags = ["table", "list", "field", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/arabic-zero-numbering.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/arabic-zero-numbering.docx"
+license = "MPL-2.0"
+sha256 = "ce6eb2c7a61365253946da9e32b36fc3288bd18c19a6a5c49f9ffc7e45401f1c"
+size = 5730
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/odfexport/footnote_spacing_hanging_para.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/footnote_spacing_hanging_para.docx"
+license = "MPL-2.0"
+sha256 = "1c21f06778ad572eb14d708b8c03b999503309e52b1e56c601af5984072cbfdd"
+size = 13638
+tags = ["note", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/Custom-Style-TOC.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/Custom-Style-TOC.docx"
+license = "MPL-2.0"
+sha256 = "fbbf1b731ded4e5b377760e936e2f0c2a81ddadb293c62c640795476e3ec0139"
+size = 13994
+tags = ["field", "style"]
+
+[[doc]]
+id = "libreoffice/odfexport/arabic-zero3-numbering.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/arabic-zero3-numbering.docx"
+license = "MPL-2.0"
+sha256 = "475b3f49350775c3e298ba3f6d7315c8b42bc46ccb329ecc6775a2d3084bc41e"
+size = 5934
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/odfexport/arabic-zero4-numbering.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/arabic-zero4-numbering.docx"
+license = "MPL-2.0"
+sha256 = "349ce5e9ad7a7654978eee05da1b33914af2298c3bead6f0f510a140465b7e13"
+size = 5238
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/odfexport/arabic-zero5-numbering.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/arabic-zero5-numbering.docx"
+license = "MPL-2.0"
+sha256 = "b84c018a9e3405f589fe142922736bdc824e06e83fac884ed2a19b7b99396a78"
+size = 14411
+tags = ["list"]
+
+[[doc]]
+id = "libreoffice/odfexport/listformat.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/listformat.docx"
+license = "MPL-2.0"
+sha256 = "54ad769f0d3202a5e0e62ff73997ab998fbb85dac3093b3a17d3bb685c2dbf91"
+size = 13082
+tags = ["list", "field"]
+
+[[doc]]
+id = "libreoffice/odfexport/2_MathType3.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/2_MathType3.docx"
+license = "MPL-2.0"
+sha256 = "0de992b50dbf14db5139ac7739d9ec1811c19155608013b7326b04a1cb91353c"
+size = 15260
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfexport/fdo58949.docx"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfexport/data/fdo58949.docx"
+license = "MPL-2.0"
+sha256 = "91bf3704ada1c1f0a2ed80130a51aa322d197a7ed7908461453f10f27dc5ad62"
+size = 26510
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/feature_table.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/feature_table.odt"
+license = "MPL-2.0"
+sha256 = "443a7c1c4a295e019c5cbd7697640a61e2d257b69fc11ae8f59c3c7efb029e19"
+size = 8251
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/odfimport/PageBackground.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/PageBackground.odt"
+license = "MPL-2.0"
+sha256 = "b16aeef1eb643e83ba30ee39c7396e6d6943725ded947356c487d92c8fef7104"
+size = 13301
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo79269_header.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo79269_header.odt"
+license = "MPL-2.0"
+sha256 = "e05dc9a7ea964569d5e6c945ffc4dce017ddc1b80f45dec40aa533a820936dd5"
+size = 8913
+tags = ["header-footer"]
+
+[[doc]]
+id = "libreoffice/odfimport/annotation-formatting.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/annotation-formatting.odt"
+license = "MPL-2.0"
+sha256 = "76f4d851f596151095492f57589ef7de6764f5a2be1cfcaf01b8a8b661d77e03"
+size = 11215
+tags = ["comment", "field"]
+
+[[doc]]
+id = "libreoffice/odfimport/spellmenu-redline.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/spellmenu-redline.odt"
+license = "MPL-2.0"
+sha256 = "3515e90985436131a417a7ba224c857a3e93f942c9657d6630c327534a227cb6"
+size = 7959
+tags = ["tracked-changes", "shape"]
+
+[[doc]]
+id = "libreoffice/odfimport/Word2010AsCharShape.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/Word2010AsCharShape.odt"
+license = "MPL-2.0"
+sha256 = "211ac56285e822d7810bf0d6f43ec5b6ffc002222dcdca2aec7d1b9129608ef2"
+size = 4604
+tags = ["shape", "style"]
+
+[[doc]]
+id = "libreoffice/odfimport/empty-svg-family-name.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/empty-svg-family-name.odt"
+license = "MPL-2.0"
+sha256 = "f4b69eb9448c941742f23bcb8892cac04f1c29ece47d3aacc3827b56f1fe1716"
+size = 12527
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/odfimport/BibliographyEntryField.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/BibliographyEntryField.odt"
+license = "MPL-2.0"
+sha256 = "e81e445b3a751496ffdf5dec47d451d2ea7bf6d09a49754d3a1416e87b95115b"
+size = 9194
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/odfimport/borders_ooo33.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/borders_ooo33.odt"
+license = "MPL-2.0"
+sha256 = "3473a4752c3e3492e63f43bf765b86b78c77d9e702906fe2c6f8e1bbf34b9e6b"
+size = 9890
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/odfimport/feature_table_merged-cells.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/feature_table_merged-cells.odt"
+license = "MPL-2.0"
+sha256 = "96b83adea89cb956caac47201c94d736508d9fd7958bfb943ca032f16d2c5c56"
+size = 8343
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/odfimport/tdf76349_1columnBreak.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/tdf76349_1columnBreak.odt"
+license = "MPL-2.0"
+sha256 = "5c91ada4fd87fe58cf2fed79dd151ce3ff9d44c499a48cb6260b8fd67c04eb87"
+size = 8561
+tags = ["section"]
+
+[[doc]]
+id = "libreoffice/odfimport/feature_image_jpg.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/feature_image_jpg.odt"
+license = "MPL-2.0"
+sha256 = "cddb4c68c9b9002e21420d4e013eaf0e6ac2fe0c338cea31603821582208f8d8"
+size = 63012
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/odfimport/dateFormFormats.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/dateFormFormats.odt"
+license = "MPL-2.0"
+sha256 = "af44166b7d4a2443214b5ed0c1df3e69152e6f77654f40aa47a72f689993eeba"
+size = 10664
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/odfimport/feature_text_background-color.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/feature_text_background-color.odt"
+license = "MPL-2.0"
+sha256 = "d4acfe26b02aad474929149a05d3cf97b77210b4e87f77c338e11854380a2067"
+size = 8341
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/odfimport/feature_table_merged-cells_all.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/feature_table_merged-cells_all.odt"
+license = "MPL-2.0"
+sha256 = "aee977f2d8cd4ac7463c615a1733e129549800e8ca7c81e497f897ac6f50da2e"
+size = 8299
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/odfimport/fill-image-name-missing-definition.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fill-image-name-missing-definition.odt"
+license = "MPL-2.0"
+sha256 = "ae5b33ed3521a5f3f513b6026ff81b27c0f6a2473c09d83f3e7c41479708fb45"
+size = 1824
+tags = ["image"]
+
+[[doc]]
+id = "libreoffice/odfimport/paste-first-para-direct-format.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/paste-first-para-direct-format.odt"
+license = "MPL-2.0"
+sha256 = "0cfb98f53004c317eafc6500505ab0e30a60f6f4b490fbe87c0c860d8630a5da"
+size = 8313
+tags = ["field", "style"]
+
+[[doc]]
+id = "libreoffice/odfimport/tdf109080_style_ns.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/tdf109080_style_ns.odt"
+license = "MPL-2.0"
+sha256 = "8b8c8e7ff76ee747e6c1350828daa69cbf96e143127e1db47e63d5fcdf5a336e"
+size = 9219
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/odfimport/feature_table_text.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/feature_table_text.odt"
+license = "MPL-2.0"
+sha256 = "350c4fe5c76b70cdf15f26f8ef3525c22aac4d1aadf535b0f9a1fec7ddaca905"
+size = 8588
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/odfimport/timeFormFormats.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/timeFormFormats.odt"
+license = "MPL-2.0"
+sha256 = "bc4cc7625964b863d50f526f8ece73f935b0ed222d1a4debe634630b95841711"
+size = 9518
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/odfimport/tdf41542_borderlessPadding.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/tdf41542_borderlessPadding.odt"
+license = "MPL-2.0"
+sha256 = "3d839cb2e31b2881e25a286278b5e784871dc223f5532cc38fc218edfc213729"
+size = 15669
+tags = ["style"]
+
+[[doc]]
+id = "libreoffice/odfimport/vmerge-cell-border.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/vmerge-cell-border.odt"
+license = "MPL-2.0"
+sha256 = "6d686ade4e8dbeeca583b1fed4654c7feb0626262512f35298d22aa4af719795"
+size = 8996
+tags = ["table", "style"]
+
+[[doc]]
+id = "libreoffice/odfimport/unreferenced_stream.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/unreferenced_stream.odt"
+license = "MPL-2.0"
+sha256 = "3c5f42ebd820a4af4b930a3214997226dfa8e8153b3d3b9784bcd29884c647e8"
+size = 10311
+tags = ["field"]
+
+[[doc]]
+id = "libreoffice/odfimport/ZoneMacroTest.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/ZoneMacroTest.odt"
+license = "MPL-2.0"
+sha256 = "5ea74543c2559c3020ada8a8b167ecf6837cabbf320596eb7e67a25bd6317b2b"
+size = 16240
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo37606.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo37606.odt"
+license = "MPL-2.0"
+sha256 = "2e281cdf7accb257062f4b76d867dfb7e24833aca8a06e8cce0201be08bfcc22"
+size = 11486
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo53210.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo53210.odt"
+license = "MPL-2.0"
+sha256 = "490ba8c9f5a7f5f61d5e6a0803690c29118b6d6ba19c7679872d3f336b3a0fbe"
+size = 11355
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo55814.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo55814.odt"
+license = "MPL-2.0"
+sha256 = "be3399cd1dde6d068018aabb64e3a4018e78aa747e8cc2e49cad2568a965c45c"
+size = 10200
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo56272.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo56272.odt"
+license = "MPL-2.0"
+sha256 = "b4d03b554e31f7b7b694c89e8d6136e57fce7b9076cd1f4a221b90ce2eff893c"
+size = 10522
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo60842.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo60842.odt"
+license = "MPL-2.0"
+sha256 = "ecea284a036657bf7397c45531690c89f22a028b8fcf7a554c8b8e66a9cfe0a5"
+size = 4300
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo68839.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo68839.odt"
+license = "MPL-2.0"
+sha256 = "c48bb38ae019829fca0c30aabdbecab6f5dea627b4e0eaa9ef3e5d4d35e6d6e9"
+size = 17657
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo69862.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo69862.odt"
+license = "MPL-2.0"
+sha256 = "12b22da63bdb167bd26b12fabd32afcd1f148c4a8cbe252896c32bd8c16f9c11"
+size = 9827
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo69979.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo69979.odt"
+license = "MPL-2.0"
+sha256 = "d06debf388721f24428167803f88c33c3e0c80ade74633455cb0456e05f3da8e"
+size = 9462
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo75872_aoo40.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo75872_aoo40.odt"
+license = "MPL-2.0"
+sha256 = "b5e8927f374b6f8e8baf25804ebd06d1f1f0a917aab989d0da7469d716c40fc7"
+size = 8625
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo75872_ooo33.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo75872_ooo33.odt"
+license = "MPL-2.0"
+sha256 = "a39b56c42e189d198dce51bce1e9101f2a224a53162e1a2c6a8ba91d988aeb22"
+size = 8348
+tags = ["general"]
+
+[[doc]]
+id = "libreoffice/odfimport/fdo79269.odt"
+url = "https://raw.githubusercontent.com/LibreOffice/core/c83979acc551116c614abf691a5fdd4a4fb37d3f/sw/qa/extras/odfimport/data/fdo79269.odt"
+license = "MPL-2.0"
+sha256 = "e9dc635880df980cc7ea3b93378f1ca31690ecdac3ca87bcf628bb2eb8d1aecf"
+size = 8883
+tags = ["general"]
+
+[[doc]]
+id = "poi/Bug66263-table.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/Bug66263-table.docx"
+license = "Apache-2.0"
+sha256 = "2d3aedaf149375071e54c10a898c1900b343fb22a7b2db9261a32b1452ed7737"
+size = 1970
+tags = ["table", "style"]
+
+[[doc]]
+id = "poi/ComplexNumberedLists.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/ComplexNumberedLists.docx"
+license = "Apache-2.0"
+sha256 = "297a085a7d433af2eeee7661e8db21539452cb585096484774a1e9f5f258b0b6"
+size = 14458
+tags = ["list"]
+
+[[doc]]
+id = "poi/DiffFirstPageHeadFoot.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/DiffFirstPageHeadFoot.docx"
+license = "Apache-2.0"
+sha256 = "e94332c7b86b1bbce960f93fec90078486ab8abc3913a024a24be391a0b42151"
+size = 14204
+tags = ["section"]
+
+[[doc]]
+id = "poi/EmptyDocumentWithHeaderFooter.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/EmptyDocumentWithHeaderFooter.docx"
+license = "Apache-2.0"
+sha256 = "a6ac4223c9b7217426a54303ca52307f3c69cd8cd05b7e788e43fab449b7b45c"
+size = 14549
+tags = ["header-footer"]
+
+[[doc]]
+id = "poi/endnotes.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/endnotes.docx"
+license = "Apache-2.0"
+sha256 = "6e2e1b2dabb0ae6b9b26ddd613dca446ba0710ecc8b4008722abc4ed592934e3"
+size = 13553
+tags = ["note"]
+
+[[doc]]
+id = "poi/comment.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/comment.docx"
+license = "Apache-2.0"
+sha256 = "23bbfe33e1acf7073253bd87552cbee5be0a07cbd08a479a4bf139f09b1dd6dc"
+size = 4926
+tags = ["comment"]
+
+[[doc]]
+id = "poi/bug56075-changeTracking_off.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/bug56075-changeTracking_off.docx"
+license = "Apache-2.0"
+sha256 = "bfe651932119ad2472b943b726f8ea7559d8ff0fb9c100b63cc0c28f8227de78"
+size = 12617
+tags = ["tracked-changes"]
+
+[[doc]]
+id = "poi/drawing.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/drawing.docx"
+license = "Apache-2.0"
+sha256 = "5e83462dd7ac3cf0a333fe09cf0837602dbd41775cdcec813a6e288b5d55dff8"
+size = 95247
+tags = ["shape"]
+
+[[doc]]
+id = "poi/VariousPictures.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/VariousPictures.docx"
+license = "Apache-2.0"
+sha256 = "c1eecbca7de9f99e21c677e1d5b045eaa1d5a442eff4c82f0cbe9af93726a070"
+size = 103677
+tags = ["image"]
+
+[[doc]]
+id = "poi/FieldCodes.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/FieldCodes.docx"
+license = "Apache-2.0"
+sha256 = "9247f85ab90b15f11d0cf14d0070fdcb5cdf47c65d6bc77cc32cb7ee682aad24"
+size = 17034
+tags = ["field"]
+
+[[doc]]
+id = "poi/Bug66263-paragraph.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/Bug66263-paragraph.docx"
+license = "Apache-2.0"
+sha256 = "41ccacadeda1ac97485b772404228b9a66c2339d46208271b932b7a4a6661998"
+size = 2012
+tags = ["style"]
+
+[[doc]]
+id = "poi/TestTableCellAlign.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/TestTableCellAlign.docx"
+license = "Apache-2.0"
+sha256 = "2968d4a5d5de21dce1cbeae3235e545cdf4bfd7ae508fe0eed3a9b032773ce17"
+size = 11712
+tags = ["table", "style"]
+
+[[doc]]
+id = "poi/Numbering.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/Numbering.docx"
+license = "Apache-2.0"
+sha256 = "776a59dcf0e290f1988602e6305e2d9cb2e31f631dc4aa751593c23cddbaad4d"
+size = 13808
+tags = ["list"]
+
+[[doc]]
+id = "poi/PageSpecificHeadFoot.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/PageSpecificHeadFoot.docx"
+license = "Apache-2.0"
+sha256 = "90bb8251b18c9f94e0b8fb91192413922a09dbe418a4a210116221054378eaad"
+size = 22994
+tags = ["section"]
+
+[[doc]]
+id = "poi/HeaderFooterUnicode.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/HeaderFooterUnicode.docx"
+license = "Apache-2.0"
+sha256 = "ec439ac0643294e1e2961b381983304e044444f3a8f0dc465a98adf9ebee0e67"
+size = 15079
+tags = ["header-footer"]
+
+[[doc]]
+id = "poi/footnotes.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/footnotes.docx"
+license = "Apache-2.0"
+sha256 = "9070094b27ff5201477f4de4b2c027730c66cb889106a1609c5adeed207a59c1"
+size = 12823
+tags = ["note"]
+
+[[doc]]
+id = "poi/documentProtection_comments_no_password.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/documentProtection_comments_no_password.docx"
+license = "Apache-2.0"
+sha256 = "d15cd04edecf3489c2028864e70736494a1c5259b6e92097e50457efd934d78c"
+size = 9868
+tags = ["comment"]
+
+[[doc]]
+id = "poi/bug56075-changeTracking_on.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/bug56075-changeTracking_on.docx"
+license = "Apache-2.0"
+sha256 = "9c837e12aaf3deac10ac20ac1bc08dc6bebdec14b553698063742b9bc12f8920"
+size = 12606
+tags = ["tracked-changes"]
+
+[[doc]]
+id = "poi/shapes-with-text.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/shapes-with-text.docx"
+license = "Apache-2.0"
+sha256 = "1ef4d8cbfd5e2333897ab3193b58ce445cee7e45476d39e5626a4c7097f72d95"
+size = 27520
+tags = ["shape"]
+
+[[doc]]
+id = "poi/FldSimple.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/FldSimple.docx"
+license = "Apache-2.0"
+sha256 = "6cf7364676d465e702cbbac44ca92331c525476e36a29c26f780cb9d7643b631"
+size = 12837
+tags = ["field"]
+
+[[doc]]
+id = "poi/Styles.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/Styles.docx"
+license = "Apache-2.0"
+sha256 = "63f3fe4c3b4fbdc211eca8fa7fd31a799ff4438afbf4ca6e771b3aef107c732e"
+size = 10905
+tags = ["style"]
+
+[[doc]]
+id = "poi/TestTableColumns.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/TestTableColumns.docx"
+license = "Apache-2.0"
+sha256 = "3b1965a295c4a5c24573a6d5f2ded93f7de3e7a46ffe26b881456f1c4ddd6335"
+size = 12672
+tags = ["table", "section", "style"]
+
+[[doc]]
+id = "poi/NumberingWOverrides.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/NumberingWOverrides.docx"
+license = "Apache-2.0"
+sha256 = "3754dee43880ce4c9e962eca41ac78c353999888282c9ada528efbb826e2bee6"
+size = 15190
+tags = ["list"]
+
+[[doc]]
+id = "poi/Headers.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/Headers.docx"
+license = "Apache-2.0"
+sha256 = "bdf91038f9a5454355e6393b7b74fd819a4adc480b4a7011a86e878403952b5b"
+size = 13076
+tags = ["header-footer"]
+
+[[doc]]
+id = "poi/form_footnotes.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/form_footnotes.docx"
+license = "Apache-2.0"
+sha256 = "a890294bfbdc63f6d03eab61efc1e98cb51d59f0920541150dd7082f9bdf31f1"
+size = 27824
+tags = ["note", "field"]
+
+[[doc]]
+id = "poi/testComment.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/testComment.docx"
+license = "Apache-2.0"
+sha256 = "06b63b13f0b78a7179151af52c2282557c1ed204899feee9fcef4ca575344f97"
+size = 65298
+tags = ["comment"]
+
+[[doc]]
+id = "poi/delins.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/delins.docx"
+license = "Apache-2.0"
+sha256 = "7ecad102602586be7f1371f117fc567ea47f3ed0ca703b353e003002f1ff8d3f"
+size = 17720
+tags = ["tracked-changes"]
+
+[[doc]]
+id = "poi/bookmarks.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/bookmarks.docx"
+license = "Apache-2.0"
+sha256 = "9b93eef9e2ce1ad0e28dc65beab73a896d5d1631a0b7fc73ec6ac279cf36b218"
+size = 10405
+tags = ["field"]
+
+[[doc]]
+id = "poi/WithTabs.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/WithTabs.docx"
+license = "Apache-2.0"
+sha256 = "c6460c33b3343b0656189d5cba344fadafea821f8982ea01619c5324fa87a266"
+size = 14190
+tags = ["style"]
+
+[[doc]]
+id = "poi/NumberingWithOutOfOrderId.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/NumberingWithOutOfOrderId.docx"
+license = "Apache-2.0"
+sha256 = "fa2843a6297bb3e874f9c6dc8aac944704fba4d0d631b94627be7dbeaf12ed0f"
+size = 12978
+tags = ["list"]
+
+[[doc]]
+id = "poi/headerFooter.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/headerFooter.docx"
+license = "Apache-2.0"
+sha256 = "0ad90c6ee8ec8b9fab1ae8219387eca8d934b739580918d76a1b6c911bc41913"
+size = 28423
+tags = ["header-footer"]
+
+[[doc]]
+id = "poi/documentProtection_trackedChanges_no_password.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/documentProtection_trackedChanges_no_password.docx"
+license = "Apache-2.0"
+sha256 = "f57113d70213bf8d2fb739fc980662a84e3530f3d1b128ab92d00ab587cd3eb4"
+size = 9940
+tags = ["tracked-changes"]
+
+[[doc]]
+id = "poi/checkboxes.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/checkboxes.docx"
+license = "Apache-2.0"
+sha256 = "06f1dc1370c772a020c6d5183c8b7c4fe30ad7a9fff108cb2f027128ddf5e209"
+size = 20800
+tags = ["field"]
+
+[[doc]]
+id = "poi/bug-paragraph-alignment.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/bug-paragraph-alignment.docx"
+license = "Apache-2.0"
+sha256 = "0a7a19175b8fb5fdce4755a51489a29109b358447dc99a2125642964be48e6ad"
+size = 11916
+tags = ["style"]
+
+[[doc]]
+id = "poi/deep-table-cell.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/deep-table-cell.docx"
+license = "Apache-2.0"
+sha256 = "31c5bfe1f68c98699cb356891de2e02fe223f633706d666c430ca79fd2cdf6bb"
+size = 17198
+tags = ["table", "style"]
+
+[[doc]]
+id = "poi/headerPic.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/headerPic.docx"
+license = "Apache-2.0"
+sha256 = "50d9b17f7575c8a91129fd8a3e6a70feec886480ab9f089e29a7f8ac7e5ed51a"
+size = 16206
+tags = ["header-footer", "image"]
+
+[[doc]]
+id = "poi/documentProtection_forms_no_password.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/documentProtection_forms_no_password.docx"
+license = "Apache-2.0"
+sha256 = "5c299d134577cb3a752548e6891701d2b3447570bd2bb0b38bf16efc026ee0a2"
+size = 9924
+tags = ["field"]
+
+[[doc]]
+id = "poi/rtl.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/rtl.docx"
+license = "Apache-2.0"
+sha256 = "d159b6ac6734f14a9ecf8e97ca5029bdcddbfae2d33ba0128aa774924e0b190d"
+size = 6838
+tags = ["style"]
+
+[[doc]]
+id = "poi/table-alignment.docx"
+url = "https://raw.githubusercontent.com/apache/poi/2915fbea02307270f9137d678ffaa79343f97f18/test-data/document/table-alignment.docx"
+license = "Apache-2.0"
+sha256 = "ee36729e0d050e529fea0b444006a194bea72b35cf8958ae58c6624c26156b41"
+size = 15519
+tags = ["table", "style"]
+
+[[doc]]
+id = "python-docx/blk-containing-table.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/blk-containing-table.docx"
+license = "MIT"
+sha256 = "5e036b49ff8d24f9f7eed8ae60a39f7a570f66f9bbebcf76b3ed8f2f28f89b3d"
+size = 25142
+tags = ["table", "style"]
+
+[[doc]]
+id = "python-docx/num-having-numbering-part.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/num-having-numbering-part.docx"
+license = "MIT"
+sha256 = "66b45ace7afa65acab6036bdc63d9416554576df633c13a6774bf41d4a60a47e"
+size = 24334
+tags = ["list"]
+
+[[doc]]
+id = "python-docx/doc-access-sections.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/doc-access-sections.docx"
+license = "MIT"
+sha256 = "871f058319e155fa5d76625a4e019d63f804e9b17da24f7047b38c6b1ee353d1"
+size = 25591
+tags = ["section"]
+
+[[doc]]
+id = "python-docx/doc-odd-even-hdrs.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/doc-odd-even-hdrs.docx"
+license = "MIT"
+sha256 = "2c29ec565cc971743f95ea7bba0b716c146c09ddfb9e5b414400b5fe33a387d7"
+size = 17711
+tags = ["header-footer"]
+
+[[doc]]
+id = "python-docx/fnt-color.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/fnt-color.docx"
+license = "MIT"
+sha256 = "b4f97dfacde60d114e91fcd38b85fb941b4d60537922eff07dbb460dff0fbe9d"
+size = 15846
+tags = ["note", "style"]
+
+[[doc]]
+id = "python-docx/comments-rich-para.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/comments-rich-para.docx"
+license = "MIT"
+sha256 = "8ee6b9bd84c59169bc7e5838003806edefb2c51920f40035b7879d4a3414deed"
+size = 20023
+tags = ["comment", "style"]
+
+[[doc]]
+id = "python-docx/par-hlink-frags.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/par-hlink-frags.docx"
+license = "MIT"
+sha256 = "28a23ab5ad87a927fcf1e82111ee6843e1f9bc29b3e2d825b869b41847a750bf"
+size = 12071
+tags = ["field"]
+
+[[doc]]
+id = "python-docx/par-known-paragraphs.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/par-known-paragraphs.docx"
+license = "MIT"
+sha256 = "0e1381929a0833057ef0095e42f0d34f9a456821b8e9053489b596b1b417b3c9"
+size = 27969
+tags = ["style"]
+
+[[doc]]
+id = "python-docx/blk-paras-and-tables.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/blk-paras-and-tables.docx"
+license = "MIT"
+sha256 = "93f40c8a23dbcbc75b073e0f7050a5f064e6aff58c1bc6c6003359122e9faf79"
+size = 15649
+tags = ["table", "style"]
+
+[[doc]]
+id = "python-docx/run-enumerated-props.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/run-enumerated-props.docx"
+license = "MIT"
+sha256 = "b66ecfd9c0c886b0454c2844b28f6be9be2ec93eb214ea60a2c741ad856e2d7b"
+size = 14645
+tags = ["list"]
+
+[[doc]]
+id = "python-docx/doc-add-section.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/doc-add-section.docx"
+license = "MIT"
+sha256 = "fc5879727f3c8b513c4b4a32dd58e37aa16aee6c0699b520d5536dee1670f68d"
+size = 17956
+tags = ["section"]
+
+[[doc]]
+id = "python-docx/hdr-header-footer.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/hdr-header-footer.docx"
+license = "MIT"
+sha256 = "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+size = 18079
+tags = ["header-footer"]
+
+[[doc]]
+id = "python-docx/par-hyperlinks.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/par-hyperlinks.docx"
+license = "MIT"
+sha256 = "206539619eb347b1cd5b3fe88031cc18327accfe5d34a886f3d9120115f6bdad"
+size = 12385
+tags = ["field"]
+
+[[doc]]
+id = "python-docx/par-known-styles.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/par-known-styles.docx"
+license = "MIT"
+sha256 = "0a2155da9b7eb69af16b33f0012e53f67d179d6bafa9ee2e460c0c91ff5e47db"
+size = 20901
+tags = ["style"]
+
+[[doc]]
+id = "python-docx/tbl-2x2-table.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/tbl-2x2-table.docx"
+license = "MIT"
+sha256 = "c2f09412ae551d52b6a35b974f1fc428f0c9a3de2ccacfdb7ab5d55985f137c2"
+size = 25129
+tags = ["table", "style"]
+
+[[doc]]
+id = "python-docx/par-rendered-page-breaks.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/par-rendered-page-breaks.docx"
+license = "MIT"
+sha256 = "a87b16cbd3b86bda5a5a3a7d02dde898094074455126dee89216b9e7a36ee960"
+size = 12244
+tags = ["section"]
+
+[[doc]]
+id = "python-docx/run-char-style.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/run-char-style.docx"
+license = "MIT"
+sha256 = "cd647c103be2a6f6af62f5d093236796ac2d515307ddf44dd774b74941b79d15"
+size = 26645
+tags = ["style"]
+
+[[doc]]
+id = "python-docx/tbl-cell-access.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/tbl-cell-access.docx"
+license = "MIT"
+sha256 = "dc01708a24c5e940c94b99b7ee496606e5f17152bc41cec211c9f8c72334cb22"
+size = 36051
+tags = ["table"]
+
+[[doc]]
+id = "python-docx/sct-first-page-hdrftr.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/sct-first-page-hdrftr.docx"
+license = "MIT"
+sha256 = "9e7e7b1bd132fe889d43d57fbe1e99c126544326fa21364695f2eec7cd336578"
+size = 14849
+tags = ["section", "header-footer"]
+
+[[doc]]
+id = "python-docx/sty-having-no-styles-part.docx"
+url = "https://raw.githubusercontent.com/python-openxml/python-docx/e45454602b53e8e572b179ccf1c91093ec9f4ed7/features/steps/test_files/sty-having-no-styles-part.docx"
+license = "MIT"
+sha256 = "b5e861d2d5cc53ba0d2ab3115bf51d270621c484c9b3fef6569c48ed9423b295"
+size = 8358
+tags = ["style"]

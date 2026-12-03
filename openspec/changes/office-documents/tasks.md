@@ -12,12 +12,12 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
 
 ## 1. Verificação de conformidade primeiro (medir antes de construir)
 
-- [ ] 1.1 Comando `office-conformance setup` (binário só de desenvolvimento em `crates/editor`,
+- [x] 1.1 Comando `office-conformance setup` (binário só de desenvolvimento em `crates/editor`,
   fora do `glove-apps`). Ele instala sem sudo em `~/.cache/glove/tools` o jar do ODF Validator
   (Maven Central) e o .NET local com o OOXML-Validator compilado (alternativa: `openxml-audit`).
   Verificar: `office-conformance tools` lista as duas ferramentas com versão, e um `.odt` e um
   `.docx` gerados pelo LibreOffice passam nos dois.
-- [ ] 1.2 `crates/editor/tests/corpus.toml` com 300–400 documentos (testes do Writer ooxml/odf
+- [x] 1.2 `crates/editor/tests/corpus.toml` com 300–400 documentos (testes do Writer ooxml/odf
   import/export, Apache POI, docx4j), cada um com URL presa a um commit, licença, SHA-256 e
   etiquetas de recurso. Comando `office-conformance fetch` para `~/.cache/glove/docs-corpus`.
   Verificar com teste de unidade:
