@@ -274,36 +274,38 @@ impl DocView {
     /// O documento todo em PDF (o modo página precisa estar diagramado).
     fn pdf_bytes(&self, doc: &Doc, fb: &FontBook) -> Vec<u8> {
         let mut w = Writer { fb, fonts: Vec::new(), images: Vec::new() };
-        let pg = &self.page;
-        let (pw, ph) = (pg.width, pg.height);
         let mut contents: Vec<String> = Vec::new();
-        for k in 0..self.pages {
+        let mut sizes: Vec<(f32, f32)> = Vec::new();
+        for (k, sh) in self.sheets.iter().enumerate() {
+            let pg = &sh.setup;
+            let ph = pg.height;
+            sizes.push((pg.width, ph));
             let mut out = String::new();
-            let top = self.page_top(k);
-            let px = self.page_x;
+            let top = sh.top;
+            let px = sh.x;
             let y = |yd: f32| ph - (yd - top);
             let on_page = |yd: f32| yd >= top - 0.5 && yd < top + ph;
             // Cell shading, under the text.
             for t in &self.tables {
-                for dy in std::iter::once(0.0).chain(t.repeats.iter().copied()) {
-                    for b in t.boxes.iter().filter(|b| dy == 0.0 || t.props.row(b.row).is_some_and(|r| r.header)) {
+                for (n, (dy, ddx)) in std::iter::once((0.0, 0.0)).chain(t.repeats.iter().copied()).enumerate() {
+                    for b in t.boxes.iter().filter(|b| n == 0 || t.props.row(b.row).is_some_and(|r| r.header)) {
                         let Some(color) = t.props.cell(b.row, b.col as u16).and_then(|c| c.shading) else { continue };
                         if !on_page(b.top + dy) {
                             continue;
                         }
-                        let x0 = self.col_x + t.bounds[b.col.min(t.bounds.len() - 1)] - px;
-                        let x1 = self.col_x + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)] - px;
+                        let x0 = self.col_x + b.dx + ddx + t.bounds[b.col.min(t.bounds.len() - 1)] - px;
+                        let x1 = self.col_x + b.dx + ddx + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)] - px;
                         Writer::rect(&mut out, x0, y(b.top + dy + b.h), x1 - x0, b.h, color);
                     }
                 }
             }
             // Header rows drawn again where the table goes on to a new page.
             for t in &self.tables {
-                for dy in &t.repeats {
+                for (dy, ddx) in &t.repeats {
                     for pi in t.first..t.header_end {
                         let p = &doc.paras[pi];
                         let l = self.lay(p);
-                        let x0 = self.col_x + self.para_x[pi] - px;
+                        let x0 = self.col_x + self.para_x[pi] + self.dx(pi, 0) + ddx - px;
                         for (li, ln) in l.lines.iter().enumerate() {
                             let ly = self.lys[pi][li] + dy;
                             if on_page(ly) {
@@ -316,7 +318,8 @@ impl DocView {
             // Texto (parágrafos e células).
             for (pi, p) in doc.paras.iter().enumerate() {
                 let l = self.lay(p);
-                let x0 = self.col_x + self.para_x[pi] - px;
+                let x00 = self.col_x + self.para_x[pi] - px;
+                let x0 = x00 + self.dx(pi, 0);
                 // A divider: a thin line across the column.
                 if p.style.tabs.first() == Some(&crate::rich::RULE_TAB) {
                     let ly = self.lys[pi][0];
@@ -331,6 +334,7 @@ impl DocView {
                     if !on_page(ly) {
                         continue;
                     }
+                    let x0 = x00 + self.dx(pi, li);
                     if li == 0 {
                         if let Some(Some(label)) = self.labels.get(pi) {
                             let st = crate::lists::style_for(&p.runs[0].style, label);
@@ -342,13 +346,13 @@ impl DocView {
             }
             // Bordas das tabelas: each side as the cell or the table says.
             for t in &self.tables {
-                for dy in std::iter::once(0.0).chain(t.repeats.iter().copied()) {
-                    for b in t.boxes.iter().filter(|b| dy == 0.0 || t.props.row(b.row).is_some_and(|r| r.header)) {
+                for (n, (dy, ddx)) in std::iter::once((0.0, 0.0)).chain(t.repeats.iter().copied()).enumerate() {
+                    for b in t.boxes.iter().filter(|b| n == 0 || t.props.row(b.row).is_some_and(|r| r.header)) {
                         if !on_page(b.top + dy) {
                             continue;
                         }
-                        let x0 = self.col_x + t.bounds[b.col.min(t.bounds.len() - 1)] - px;
-                        let x1 = self.col_x + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)] - px;
+                        let x0 = self.col_x + b.dx + ddx + t.bounds[b.col.min(t.bounds.len() - 1)] - px;
+                        let x1 = self.col_x + b.dx + ddx + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)] - px;
                         let (y0, y1) = (y(b.top + dy), y(b.top + dy + b.h));
                         let sides = [(x0, y0, x1, y0), (x1, y0, x1, y1), (x0, y1, x1, y1), (x0, y0, x0, y1)];
                         for (side, (ax, ay, bx, by)) in sides.into_iter().enumerate() {
@@ -364,14 +368,33 @@ impl DocView {
                 }
             }
             let _ = CELL_PAD;
-            // Cabeçalho e rodapé.
-            if !(k == 0 && self.title_page) {
+            // Lines between columns.
+            for b in self.bands.iter().filter(|b| b.sep && b.sheet == k) {
+                for c in 1..b.xs.len() {
+                    let x = (b.xs[c - 1] + b.w + b.xs[c]) / 2.0 - px;
+                    Writer::rect(&mut out, x, y(b.y1), 0.5, b.y1 - b.y0, [60, 60, 66, 255]);
+                }
+            }
+            // Cabeçalho e rodapé: the stories read from a file, or the simple ones.
+            for top_hf in [true, false] {
+                if let Some((st, y0)) = self.sheet_story(k, top_hf) {
+                    let mut yd = top + y0;
+                    for p in &st.paras {
+                        let Some(l) = self.story_lays.get(&p.id) else { continue };
+                        for ln in &l.lines {
+                            self.pdf_line(&mut w, &mut out, p, ln, pg.margin_left, yd + ln.y, &y);
+                        }
+                        yd += l.h;
+                    }
+                }
+            }
+            {
                 let st = CharStyle { size: 10.0, color: [80, 80, 86, 255], family: self.base_family.clone(), ..CharStyle::default() };
                 let (asc, _) = fb.metrics(&st);
                 let x0 = pg.margin_left;
-                let cw = self.width;
-                for (hf, base) in [(&self.header, pg.margin_top / 2.0 + asc / 2.0), (&self.footer, ph - pg.margin_bottom / 2.0 + asc / 2.0)] {
-                    if hf.is_empty() {
+                let cw = pg.width - pg.margin_left - pg.margin_right;
+                for (top_hf, hf, base) in [(true, &self.header, pg.margin_top / 2.0 + asc / 2.0), (false, &self.footer, ph - pg.margin_bottom / 2.0 + asc / 2.0)] {
+                    if hf.is_empty() || self.simple_hf_off(k, top_hf) {
                         continue;
                     }
                     let [l, m, r] = hf.fill(k + 1, self.pages, &self.title, &self.date);
@@ -383,13 +406,34 @@ impl DocView {
             }
             // Notas no pé da folha.
             if let Some(ids) = self.page_notes.get(k).filter(|v| !v.is_empty()) {
-                let total: f32 = NOTE_SEP + ids.iter().map(|id| self.note_lays.get(id).map_or(0.0, |l| l.3.h)).sum::<f32>();
+                let total: f32 = NOTE_SEP + ids.iter().map(|id| self.note_lays.get(id).map_or(0.0, |l| l.h)).sum::<f32>();
                 let mut yd = top + ph - pg.margin_bottom - total;
                 let x0 = pg.margin_left;
-                Writer::rect(&mut out, x0, y(yd + NOTE_SEP * 0.4), self.width / 3.0, 0.5, [60, 60, 66, 255]);
+                Writer::rect(&mut out, x0, y(yd + NOTE_SEP * 0.4), (pg.width - pg.margin_left - pg.margin_right) / 3.0, 0.5, [60, 60, 66, 255]);
                 yd += NOTE_SEP;
                 for id in ids {
-                    if let Some((_, _, para, lay)) = self.note_lays.get(id) {
+                    if let Some(nl) = self.note_lays.get(id) {
+                        for (para, lay) in &nl.paras {
+                            for ln in &lay.lines {
+                                self.pdf_line(&mut w, &mut out, para, ln, x0, yd + ln.y, &y);
+                            }
+                            yd += lay.h;
+                        }
+                    }
+                }
+            }
+            // Endnotes that fall on this sheet.
+            for (i, (id, ny, dx)) in self.endnotes.iter().enumerate() {
+                if !on_page(*ny) {
+                    continue;
+                }
+                let x0 = self.col_x + dx - px;
+                if i == 0 {
+                    Writer::rect(&mut out, x0, y(ny - NOTE_SEP), self.width / 3.0, 0.5, [60, 60, 66, 255]);
+                }
+                if let Some(nl) = self.note_lays.get(id) {
+                    let mut yd = *ny;
+                    for (para, lay) in &nl.paras {
                         for ln in &lay.lines {
                             self.pdf_line(&mut w, &mut out, para, ln, x0, yd + ln.y, &y);
                         }
@@ -454,10 +498,10 @@ impl DocView {
         }
         let xobjects = if xobjects.is_empty() { String::new() } else { format!(" /XObject << {xobjects}>>") };
         let mut kids = Vec::new();
-        for c in &contents {
+        for (i, c) in contents.iter().enumerate() {
             let page_id = objects.len() + 1;
             kids.push(format!("{page_id} 0 R"));
-            objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /Font << {font_refs}>>{xobjects} >> /Contents {} 0 R >>", num(pw), num(ph), page_id + 1).into_bytes());
+            objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /Font << {font_refs}>>{xobjects} >> /Contents {} 0 R >>", num(sizes[i].0), num(sizes[i].1), page_id + 1).into_bytes());
             objects.push(stream("", c.as_bytes()));
         }
         objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
@@ -477,7 +521,7 @@ pub fn export_pdf(doc: &Doc, fb: &FontBook, title: &str) -> Vec<u8> {
     v.page_mode = true;
     v.exact_only = true;
     v.title = title.to_string();
-    let area = doc.page.width + 2.0 * super::GAP;
+    let area = doc.sections().iter().map(|s| s.page.width).fold(0.0, f32::max) + 2.0 * super::GAP;
     v.ensure(doc, fb, area);
     v.pdf_bytes(doc, fb)
 }

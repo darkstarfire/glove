@@ -416,13 +416,15 @@ pub struct ParaStyle {
     pub foreign: Option<Rc<Foreign>>,
     /// The named paragraph style (`Doc.styles`); `None` = the role's standard style.
     pub style: Option<Rc<str>>,
+    /// The last paragraph of a section: the section it ends.
+    pub section_end: Option<Rc<Section>>,
     /// Paragraph properties the Editor does not model, written back as they came.
     pub residue: Option<Rc<Residue>>,
 }
 
 impl Default for ParaStyle {
     fn default() -> Self {
-        Self { align: Align::Left, first_indent: 0.0, left_indent: 0.0, right_indent: 0.0, line_spacing: 1.0, space_before: 0.0, space_after: 0.0, tabs: Vec::new(), role: Role::Body, list: None, page_break_before: false, cell: None, foreign: None, style: None, residue: None }
+        Self { align: Align::Left, first_indent: 0.0, left_indent: 0.0, right_indent: 0.0, line_spacing: 1.0, space_before: 0.0, space_after: 0.0, tabs: Vec::new(), role: Role::Body, list: None, page_break_before: false, cell: None, foreign: None, style: None, section_end: None, residue: None }
     }
 }
 
@@ -604,6 +606,103 @@ impl HeaderFooter {
 pub struct Note {
     pub id: u32,
     pub text: String,
+    /// The note as it was in the file, with its formatting and paragraphs; drawn instead of
+    /// `text` until the note is edited.
+    pub story: Option<Rc<Story>>,
+    /// An endnote (drawn at the end of the document, numbered apart).
+    pub endnote: bool,
+}
+
+/// Paragraphs outside the body: a header, a footer, a note, a text box. Drawn with the same
+/// layout as the body.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Story {
+    pub paras: Vec<Para>,
+}
+
+impl Story {
+    pub fn plain_text(&self) -> String {
+        self.paras.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join("\n")
+    }
+}
+
+/// How a section begins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SectionStart {
+    #[default]
+    NewPage,
+    /// On the same page, below what came before.
+    Continuous,
+    EvenPage,
+    OddPage,
+    NewColumn,
+}
+
+/// Text columns of a section (equal widths).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Columns {
+    pub count: u8,
+    /// Space between columns, in points.
+    pub gap: f32,
+    /// A line between them.
+    pub separator: bool,
+}
+
+impl Default for Columns {
+    fn default() -> Self {
+        Columns { count: 1, gap: 36.0, separator: false }
+    }
+}
+
+/// The headers or footers of a section, by page: every page, the first page, even pages.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HfStories {
+    pub default: Option<Rc<Story>>,
+    pub first: Option<Rc<Story>>,
+    pub even: Option<Rc<Story>>,
+}
+
+impl HfStories {
+    pub fn is_empty(&self) -> bool {
+        self.default.is_none() && self.first.is_none() && self.even.is_none()
+    }
+
+    /// The story of a page: `first` on the section's first page when it has a title page,
+    /// `even` on even pages when the document has different even pages, else `default`.
+    pub fn for_page(&self, first_of_section: bool, title_page: bool, even: bool, even_odd: bool) -> Option<&Rc<Story>> {
+        if first_of_section && title_page {
+            return self.first.as_ref();
+        }
+        if even && even_odd {
+            return self.even.as_ref().or(self.default.as_ref());
+        }
+        self.default.as_ref()
+    }
+}
+
+/// A part of the document with its own page, columns and headers. Each section but the last
+/// is marked on its last paragraph (`ParaStyle.section_end`), as Word does; the last one is
+/// the document's (`Doc.page`, `Doc.section`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Section {
+    pub page: PageSetup,
+    pub columns: Columns,
+    pub start: SectionStart,
+    /// The first page has its own header and footer.
+    pub title_page: bool,
+    pub header: HfStories,
+    pub footer: HfStories,
+    /// From the top edge of the sheet to the header, and from the bottom edge to the footer
+    /// (points).
+    pub header_dist: f32,
+    pub footer_dist: f32,
+    pub residue: Option<Rc<Residue>>,
+}
+
+impl Default for Section {
+    fn default() -> Self {
+        Section { page: PageSetup::default(), columns: Columns::default(), start: SectionStart::default(), title_page: false, header: HfStories::default(), footer: HfStories::default(), header_dist: 36.0, footer_dist: 36.0, residue: None }
+    }
 }
 
 /// O caractere que marca uma nota no texto (aparece como o número dela).
@@ -866,6 +965,11 @@ pub struct Doc {
     coalesce: bool,
     /// Muda a cada alteração (para refazer o que depende do documento inteiro).
     pub version: u64,
+    /// The last section's columns, start and header and footer stories (its page is
+    /// `page`; its simple header and footer are `header` and `footer`).
+    pub section: Section,
+    /// Even pages have their own headers and footers (the whole document, as in Word).
+    pub even_odd: bool,
     /// List definitions of the lists read from a file (`List.def`).
     pub lists: Vec<crate::lists::ListDef>,
     /// Named styles with inheritance (the roles' standard ones in a new document).
@@ -888,7 +992,7 @@ impl Doc {
     }
 
     pub fn with_style(style: Rc<CharStyle>, pstyle: ParaStyle) -> Self {
-        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next(), lists: Vec::new(), styles: crate::styles::StyleSheet::standard(), origin: None }
+        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next(), section: Section::default(), even_odd: false, lists: Vec::new(), styles: crate::styles::StyleSheet::standard(), origin: None }
     }
 
     /// Documento de texto simples, todo num estilo.
@@ -1084,7 +1188,7 @@ impl Doc {
     /// Insere uma nota de rodapé no cursor. Devolve o número interno dela.
     pub fn insert_note(&mut self, text: &str) -> u32 {
         let id = self.notes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
-        self.notes.push(Note { id, text: text.to_string() });
+        self.notes.push(Note { id, text: text.to_string(), story: None, endnote: false });
         let style = Rc::new(CharStyle { note: Some(id), script: 0, ..(*self.typing_style()).clone() });
         let (a, _) = self.selection();
         let pstyle = self.paras[a.p].style.clone();
@@ -1113,14 +1217,23 @@ impl Doc {
         out
     }
 
+    /// Every section in order; the last one is the document's (its page `page`, its title
+    /// page `title_page`).
+    pub fn sections(&self) -> Vec<Section> {
+        let mut out: Vec<Section> = self.paras.iter().filter_map(|p| p.style.section_end.as_deref().cloned()).collect();
+        out.push(Section { page: self.page.clone(), title_page: self.title_page, ..self.section.clone() });
+        out
+    }
+
     pub fn note_text(&self, id: u32) -> Option<&str> {
         self.notes.iter().find(|n| n.id == id).map(|n| n.text.as_str())
     }
 
     pub fn set_note_text(&mut self, id: u32, text: &str) {
         if let Some(n) = self.notes.iter_mut().find(|n| n.id == id) {
-            if n.text != text {
+            if n.text != text || n.story.is_some() {
                 n.text = text.to_string();
+                n.story = None;
                 self.modified = true;
                 self.version = next();
             }

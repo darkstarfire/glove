@@ -91,6 +91,8 @@ pub struct Foreign {
     pub pair: Option<(u64, Edge)>,
     /// Text it shows, if any (a field's last result), drawn in place of the marker.
     pub shown: Option<String>,
+    /// The paragraphs inside it (a text box), for drawing.
+    pub story: Option<Rc<crate::rich::Story>>,
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -102,7 +104,7 @@ pub fn next_id() -> u64 {
 
 impl Foreign {
     pub fn new(format: Format, kind: ForeignKind, xml: impl Into<String>) -> Foreign {
-        Foreign { id: next_id(), format, kind, xml: xml.into(), namespaces: vec![], pair: None, shown: None }
+        Foreign { id: next_id(), format, kind, xml: xml.into(), namespaces: vec![], pair: None, shown: None, story: None }
     }
 
     /// The two markers of a range: (start, end), sharing a pair id.

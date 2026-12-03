@@ -83,7 +83,8 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   e de fim e caixas de texto. A tela de Cabeçalho e Rodapé atual edita a história padrão.
   Verificar:
   - teste de paginação: retrato + paisagem com duas colunas dá as folhas certas;
-  - captura na sessão oculta;
+  - captura na sessão oculta (depois da 3.3, com o documento próprio de seções aberto pelo leitor
+    ODT, como a da 2.5);
   - RTF continua igual.
 - [ ] 2.7 Mais propriedades:
   - de caractere: versalete, caixa alta, espaçamento, oculto, idioma;

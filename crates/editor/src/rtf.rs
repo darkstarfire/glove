@@ -738,7 +738,7 @@ pub fn read(src: &[u8]) -> Result<Read, String> {
                 if closing == Dest::Note && st.dest != Dest::Note {
                     let id = r.notes.len() as u32 + 1;
                     let text = std::mem::take(&mut r.note_text).trim().to_string();
-                    r.notes.push(Note { id, text });
+                    r.notes.push(Note { id, text, story: None, endnote: false });
                     if st.dest == Dest::Text {
                         let mut s2 = st.clone();
                         s2.cs.note = Some(id);

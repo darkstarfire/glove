@@ -51,10 +51,53 @@ struct TableGeo {
     props: TableProps,
     /// Every cell drawn, with its whole height (a vertical merge spans rows).
     boxes: Vec<CellBox>,
-    /// Header rows (paragraphs `first..header_end`) drawn again this far down, on each page
-    /// the table goes on to.
-    repeats: Vec<f32>,
+    /// Header rows (paragraphs `first..header_end`) drawn again this far down and this far
+    /// to the side (another column), on each page or column the table goes on to.
+    repeats: Vec<(f32, f32)>,
     header_end: usize,
+    /// How far each row is from `col_x` to the side (its column of text).
+    row_dx: Vec<f32>,
+}
+
+/// A sheet in page mode: its top, its left (document points), its paper and its section.
+#[derive(Clone, Debug)]
+struct Sheet {
+    top: f32,
+    x: f32,
+    setup: PageSetup,
+    sec: usize,
+    /// The first sheet of its section.
+    first: bool,
+}
+
+/// Columns side by side on a sheet, from `y0` down to `y1` (the longest of them): the left of
+/// each and their width (document points). A sheet has one band per section on it.
+#[derive(Clone, Debug)]
+struct Band {
+    sheet: usize,
+    y0: f32,
+    y1: f32,
+    xs: Vec<f32>,
+    w: f32,
+    sep: bool,
+}
+
+/// Where a line is in the flow: its band, its column and how far it is from `col_x` to the
+/// side.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct LineAt {
+    band: u32,
+    col: u8,
+    dx: f32,
+}
+
+/// A note laid out: what it was laid out from (to know when to redo it), the width, its
+/// paragraphs and the whole height.
+struct NoteLay {
+    key: String,
+    w: f32,
+    paras: Vec<(Para, ParaLayout)>,
+    h: f32,
 }
 
 /// A cell as drawn: its row and grid column (for its properties), columns spanned, top and
@@ -66,6 +109,8 @@ struct CellBox {
     span: usize,
     top: f32,
     h: f32,
+    /// How far its column of text is from `col_x`.
+    dx: f32,
 }
 
 thread_local! {
@@ -97,16 +142,30 @@ pub struct DocView {
     total: f32,
     width: f32,
     col_x: f32,
-    /// Modo página: o papel, quantas folhas e onde fica a folha (x, pontos).
+    /// Modo página: o papel (o da última seção), quantas folhas e cada uma.
     page: PageSetup,
     pages: usize,
-    page_x: f32,
+    sheets: Vec<Sheet>,
+    /// Bands of columns on the sheets, in the order the text runs through them.
+    bands: Vec<Band>,
+    /// Some band has more than one column (the tops of the lines no longer grow with the
+    /// text).
+    multi: bool,
+    /// Where each line of each paragraph is in the flow (with `lys`).
+    lat: Vec<Vec<LineAt>>,
+    /// The sections (page mode), and the section of each paragraph.
+    secs: Vec<crate::rich::Section>,
+    para_sec: Vec<usize>,
+    /// Layouts of the header and footer paragraphs (by paragraph id).
+    story_lays: HashMap<u64, ParaLayout>,
+    even_odd: bool,
     /// Notas: número de cada uma, a diagramação delas e quais vão em cada folha.
     nums: NoteNums,
-    note_lays: HashMap<u32, (String, f32, Para, ParaLayout)>,
+    note_lays: HashMap<u32, NoteLay>,
     page_notes: Vec<Vec<u32>>,
-    /// Modo janela: as notas no fim do texto (número interno e topo).
-    endnotes: Vec<(u32, f32)>,
+    /// Notes after the text (all of them in the window view, the endnotes in page view):
+    /// note id, top and how far to the side.
+    endnotes: Vec<(u32, f32, f32)>,
     header: HeaderFooter,
     footer: HeaderFooter,
     title_page: bool,
@@ -207,16 +266,29 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, page_x: GAP, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
         &self.cache[&p.id]
     }
 
-    /// Topo de cada folha (pontos).
+    /// Topo de cada folha (pontos); past the last, where the next would be.
     fn page_top(&self, k: usize) -> f32 {
-        GAP + k as f32 * (self.page.height + GAP)
+        match self.sheets.get(k) {
+            Some(s) => s.top,
+            None => self.sheets.last().map_or(GAP, |s| s.top + s.setup.height + GAP),
+        }
+    }
+
+    /// The sheet at a height of the document (page mode).
+    fn sheet_at(&self, y: f32) -> usize {
+        self.sheets.partition_point(|s| s.top <= y).saturating_sub(1)
+    }
+
+    /// How far a line is from `col_x` to the side.
+    fn dx(&self, p: usize, li: usize) -> f32 {
+        self.lat.get(p).and_then(|v| v.get(li)).map_or(0.0, |a| a.dx)
     }
 
     /// Diagrama o que mudou e põe cada linha no lugar (numa coluna ou em folhas).
@@ -229,7 +301,7 @@ impl DocView {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (doc.version, area_w.to_bits(), self.page_mode, self.exact_only, doc.paras.len(), doc.title_page).hash(&mut h);
-            format!("{:?}{:?}{:?}{:?}", doc.page, doc.header, doc.footer, doc.page_num).hash(&mut h);
+            format!("{:?}{:?}{:?}{:?}{:?}{}", doc.page, doc.header, doc.footer, doc.page_num, doc.section, doc.even_odd).hash(&mut h);
             h.finish()
         };
         if !self.layout_pending && self.ensured == Some(key) {
@@ -242,20 +314,54 @@ impl DocView {
         self.title_page = doc.title_page;
         self.page_num = doc.page_num.clone();
         self.base_family = doc.paras[0].runs[0].style.family.clone();
-        let pg = &self.page;
-        let width = if self.page_mode { pg.width - pg.margin_left - pg.margin_right } else { area_w - 2.0 * MARGIN_X }.max(60.0);
+        self.even_odd = doc.even_odd;
+        // Sections: each with its paper and columns (in the window view, one column the
+        // width of the window).
+        self.secs = if self.page_mode { doc.sections() } else { vec![crate::rich::Section { page: doc.page.clone(), ..Default::default() }] };
+        let n = doc.paras.len();
+        self.para_sec = Vec::with_capacity(n);
+        let mut s = 0;
+        for p in &doc.paras {
+            self.para_sec.push(s.min(self.secs.len() - 1));
+            if p.style.section_end.is_some() && self.page_mode {
+                s += 1;
+            }
+        }
+        let page_mode = self.page_mode;
+        let col_w = |sec: &crate::rich::Section| {
+            if !page_mode {
+                return (area_w - 2.0 * MARGIN_X).max(60.0);
+            }
+            let pg = &sec.page;
+            let c = sec.columns.count.max(1) as f32;
+            ((pg.width - pg.margin_left - pg.margin_right - (c - 1.0) * sec.columns.gap) / c).max(60.0)
+        };
+        let text_w = |sec: &crate::rich::Section| if page_mode { (sec.page.width - sec.page.margin_left - sec.page.margin_right).max(60.0) } else { (area_w - 2.0 * MARGIN_X).max(60.0) };
+        let widths: Vec<f32> = self.secs.iter().map(col_w).collect();
+        let width = widths[0];
         self.width = width;
-        // Números das notas: mudou a ordem, as marcas mudam de largura.
+        // Notes go across the text of the last section.
+        let note_w = text_w(self.secs.last().unwrap());
+        // Números das notas (as de rodapé e as de fim, cada uma na sua conta): mudou a
+        // ordem, as marcas mudam de largura.
         let order = doc.note_order();
-        let nums: NoteNums = order.iter().enumerate().map(|(i, id)| (*id, i + 1)).collect();
+        let is_end = |id: &u32| doc.notes.iter().any(|n| n.id == *id && n.endnote);
+        let (mut fno, mut eno) = (0, 0);
+        let nums: NoteNums = order
+            .iter()
+            .map(|id| {
+                let c = if is_end(id) { &mut eno } else { &mut fno };
+                *c += 1;
+                (*id, *c)
+            })
+            .collect();
         if nums != self.nums {
             self.nums = nums;
             self.cache.retain(|_, l| l.ver == 0);
         }
         // Tabelas: cada célula com a sua largura (as colunas pelas frações da tabela).
-        let n = doc.paras.len();
         self.para_x = vec![0.0; n];
-        self.para_w = vec![width; n];
+        self.para_w = self.para_sec.iter().map(|&s| widths[s]).collect();
         self.tables.clear();
         let mut i = 0;
         while i < n {
@@ -267,6 +373,7 @@ impl DocView {
             let cols = doc.paras[i..end].iter().filter_map(|p| p.style.cell.map(|c| (c.col + c.span.max(1)) as usize)).max().unwrap_or(1);
             let props = doc.tables.get(&c0.table).cloned().unwrap_or_default();
             let fr = props.fractions(cols);
+            let width = widths[self.para_sec[i]];
             let mut bounds = vec![props.indent];
             for f in &fr {
                 let last = *bounds.last().unwrap();
@@ -280,7 +387,7 @@ impl DocView {
                 self.para_x[k] = x0 + ml;
                 self.para_w[k] = (x1 - x0 - ml - mr).max(12.0);
             }
-            self.tables.push(TableGeo { id: c0.table, bounds, rows: Vec::new(), first: i, end, props, boxes: Vec::new(), repeats: Vec::new(), header_end: i });
+            self.tables.push(TableGeo { id: c0.table, bounds, rows: Vec::new(), first: i, end, props, boxes: Vec::new(), repeats: Vec::new(), header_end: i, row_dx: Vec::new() });
             i = end;
         }
         let stale: Vec<usize> = (0..n)
@@ -298,18 +405,57 @@ impl DocView {
             let l = if estimate { estimate_para(p, w, fb) } else { layout_para(p, w, fb, &self.nums) };
             self.cache.insert(p.id, l);
         }
-        // O texto das notas, diagramado em letra menor.
+        // O texto das notas, diagramado em letra menor (a note read from a file keeps its
+        // own paragraphs, the number before the first).
         let note_style = std::rc::Rc::new(CharStyle { size: 9.0, family: self.base_family.clone(), ..CharStyle::default() });
-        for (i, id) in order.iter().enumerate() {
-            let text = format!("{}. {}", i + 1, doc.note_text(*id).unwrap_or(""));
-            let fresh = self.note_lays.get(id).is_some_and(|(t, w, _, _)| *t == text && (*w - width).abs() < 0.01);
-            if !fresh {
-                let para = Para::new(&text, note_style.clone(), ParaStyle { space_after: 2.0, ..ParaStyle::default() });
-                let lay = layout_para(&para, width, fb, &NoteNums::new());
-                self.note_lays.insert(*id, (text, width, para, lay));
+        for id in &order {
+            let num = self.nums.get(id).copied().unwrap_or(0);
+            let note = doc.notes.iter().find(|n| n.id == *id);
+            let story = note.and_then(|n| n.story.clone());
+            let key = match &story {
+                Some(st) => format!("{num}#{:p}", std::rc::Rc::as_ptr(st)),
+                None => format!("{num}. {}", note.map_or("", |n| n.text.as_str())),
+            };
+            let fresh = self.note_lays.get(id).is_some_and(|l| l.key == key && (l.w - note_w).abs() < 0.01);
+            if fresh {
+                continue;
             }
+            let paras: Vec<Para> = match &story {
+                Some(st) if !st.paras.is_empty() => {
+                    let mut ps = st.paras.clone();
+                    let first = &mut ps[0];
+                    let mark = format!("{num} ");
+                    let st0 = first.runs[0].style.clone();
+                    first.runs.insert(0, crate::rich::Run { len: mark.len(), style: std::rc::Rc::new(CharStyle { note: None, script: 1, ..(*st0).clone() }) });
+                    first.text.insert_str(0, &mark);
+                    ps
+                }
+                _ => vec![Para::new(&key, note_style.clone(), ParaStyle { space_after: 2.0, ..ParaStyle::default() })],
+            };
+            let paras: Vec<(Para, ParaLayout)> = paras.into_iter().map(|p| {
+                let l = layout_para(&p, note_w, fb, &NoteNums::new());
+                (p, l)
+            }).collect();
+            let h = paras.iter().map(|(_, l)| l.h).sum();
+            self.note_lays.insert(*id, NoteLay { key, w: note_w, paras, h });
         }
         self.note_lays.retain(|id, _| order.contains(id));
+        // Headers and footers read from a file: their paragraphs at the width of the text.
+        let mut keep = std::collections::HashSet::new();
+        for sec in &self.secs {
+            let w = text_w(sec);
+            for hf in [&sec.header, &sec.footer] {
+                for st in [&hf.default, &hf.first, &hf.even].into_iter().flatten() {
+                    for p in &st.paras {
+                        keep.insert(p.id);
+                        if !self.story_lays.get(&p.id).is_some_and(|l| l.ver == p.ver && (l.width - w).abs() < 0.01) {
+                            self.story_lays.insert(p.id, layout_para(p, w, fb, &self.nums));
+                        }
+                    }
+                }
+            }
+        }
+        self.story_lays.retain(|id, _| keep.contains(id));
         // Marcadores e números das listas.
         self.labels = crate::lists::labels(doc);
         self.place(doc, area_w, &order);
@@ -389,37 +535,42 @@ impl DocView {
     /// Puts every line in its place (in a column or on pages), from the layouts in the
     /// cache (exact or estimated).
     fn place(&mut self, doc: &Doc, area_w: f32, order: &[u32]) {
+        // Columns before a continuous section are balanced: placed once to know how much
+        // they hold, then again with the height each column gets.
+        let caps = self.place_pass(doc, area_w, order, &HashMap::new());
+        if !caps.is_empty() {
+            self.place_pass(doc, area_w, order, &caps);
+        }
+    }
+
+    /// One placement; `caps` limits the height of the columns of some bands. Gives the
+    /// bands that want balancing and their height.
+    fn place_pass(&mut self, doc: &Doc, area_w: f32, order: &[u32], caps: &HashMap<u32, f32>) -> HashMap<u32, f32> {
         let n = doc.paras.len();
-        let pg = self.page.clone();
-        let pg = &pg;
-        let note_h = |id: &u32, lays: &HashMap<u32, (String, f32, Para, ParaLayout)>| lays.get(id).map_or(0.0, |l| l.3.h);
+        let note_h = |id: &u32, lays: &HashMap<u32, NoteLay>| lays.get(id).map_or(0.0, |l| l.h);
+        let is_end = |id: &u32| doc.notes.iter().any(|n| n.id == *id && n.endnote);
         self.para_page = vec![0; n];
         self.lys = vec![Vec::new(); n];
+        self.lat = vec![Vec::new(); n];
         let paged = self.page_mode;
-        if paged {
-            // Folhas centralizadas; o texto corre de uma para a outra pelas linhas.
-            self.page_x = ((area_w - pg.width) / 2.0).max(GAP);
-            self.col_x = self.page_x + pg.margin_left;
-        } else {
-            self.col_x = MARGIN_X;
-        }
-        let room = if paged { (pg.height - pg.margin_top - pg.margin_bottom).max(40.0) } else { f32::INFINITY };
-        let (mt, ph) = (pg.margin_top, pg.height);
-        let top = |k: usize| if paged { GAP + k as f32 * (ph + GAP) + mt } else { MARGIN_Y };
-        let (mut page, mut y) = (0usize, 0.0f32);
-        // Notas de cada folha e a altura que elas ocupam na folha atual.
-        let mut page_notes: Vec<Vec<u32>> = vec![Vec::new()];
-        let mut notes_h = 0.0f32;
+        // Folhas centralizadas; o texto corre de uma para a outra pelas linhas.
+        let secs = std::mem::take(&mut self.secs);
+        self.col_x = if paged { ((area_w - secs[0].page.width) / 2.0).max(GAP) + secs[0].page.margin_left } else { MARGIN_X };
+        let mut f = Flow::new(paged, &secs, area_w, self.col_x, caps);
+        let mut want = HashMap::new();
         let mut placed: Vec<u32> = Vec::new();
         let mut ti = 0usize;
         let mut i = 0usize;
         while i < n {
             let p = &doc.paras[i];
-            if p.style.page_break_before && y > 0.0 && paged {
-                page += 1;
-                y = 0.0;
-                notes_h = 0.0;
-                page_notes.push(Vec::new());
+            // A new section: a new sheet, column or band, as it says.
+            if i > 0 && doc.paras[i - 1].style.section_end.is_some() && paged {
+                if let Some((b, cap)) = f.start_section(self.para_sec[i]) {
+                    want.insert(b, cap);
+                }
+            }
+            if p.style.page_break_before && !f.page_empty() && paged {
+                f.new_page();
             }
             // Tabela: linha a linha (a linha inteira na mesma folha).
             if p.style.cell.is_some() && ti < self.tables.len() && self.tables[ti].first == i {
@@ -486,6 +637,8 @@ impl DocView {
                 let header_h: f32 = rm[..n_header].iter().map(|r| r.h).sum();
                 let header_end = rm.get(n_header).and_then(|r| r.cells.first()).map_or(end, |c| c.2[0]);
                 let mut header_top = 0.0f32;
+                let mut header_dx = 0.0f32;
+                let mut row_dx = Vec::new();
                 let mut repeats = Vec::new();
                 let mut rows: Vec<(f32, f32, Vec<(usize, usize)>)> = Vec::new();
                 let mut boxes = Vec::new();
@@ -493,19 +646,18 @@ impl DocView {
                 let mut merge_y: HashMap<usize, f32> = HashMap::new();
                 for ri in 0..rm.len() {
                     let row_h = rm[ri].h;
-                    if paged && y + row_h > room && y > 0.0 {
-                        page += 1;
-                        y = 0.0;
-                        notes_h = 0.0;
-                        page_notes.push(Vec::new());
-                        if n_header > 0 && ri >= n_header && header_h + row_h <= room {
-                            repeats.push(top(page) - header_top);
-                            y += header_h;
+                    if paged && !f.fits(row_h + f.notes_h) && !f.at_top() {
+                        f.next_column();
+                        if n_header > 0 && ri >= n_header && f.fits(header_h + row_h) {
+                            repeats.push((f.abs_y() - header_top, f.dx() - header_dx));
+                            f.adv(header_h);
                         }
                     }
-                    let row_top = top(page) + y;
+                    let row_top = f.abs_y();
+                    let at = f.at();
                     if ri == 0 {
                         header_top = row_top;
+                        header_dx = at.dx;
                     }
                     for (col, span, q, vm) in &rm[ri].cells {
                         let full: f32 = if *vm == VMerge::Start { rm[ri..ri + span_rows(&rm, ri, *col)].iter().map(|r| r.h).sum() } else { row_h };
@@ -525,7 +677,8 @@ impl DocView {
                         for q in q {
                             let l = &self.cache[&doc.paras[*q].id];
                             self.lys[*q] = l.lines.iter().map(|ln| cy + ln.y).collect();
-                            self.para_page[*q] = page;
+                            self.lat[*q] = vec![at; l.lines.len()];
+                            self.para_page[*q] = f.k();
                             cy += l.h;
                         }
                         match vm {
@@ -537,28 +690,31 @@ impl DocView {
                             }
                         }
                         if *vm != VMerge::Continue {
-                            boxes.push(CellBox { row: rm[ri].row, col: *col, span: *span, top: row_top, h: full });
+                            boxes.push(CellBox { row: rm[ri].row, col: *col, span: *span, top: row_top, h: full, dx: at.dx });
                         }
                     }
                     rows.push((row_top, row_h, rm[ri].cells.iter().map(|cl| (cl.0, cl.1)).collect()));
-                    y += row_h;
+                    row_dx.push(at.dx);
+                    f.adv(row_h);
                 }
                 self.tables[ti].rows = rows;
                 self.tables[ti].boxes = boxes;
                 self.tables[ti].repeats = repeats;
                 self.tables[ti].header_end = if n_header > 0 { header_end } else { i };
-                y += TABLE_AFTER;
+                self.tables[ti].row_dx = row_dx;
+                f.adv(TABLE_AFTER);
                 ti += 1;
                 i = end;
                 continue;
             }
             let l = &self.cache[&p.id];
             let first_y = l.lines.first().map_or(0.0, |ln| ln.y);
-            // O espaço antes do parágrafo some no topo da folha.
-            if y > 0.0 || !paged {
-                y += first_y;
+            // O espaço antes do parágrafo some no topo da folha (or of a column).
+            if !f.at_top() || !paged {
+                f.adv(first_y);
             }
             let mut ys = Vec::with_capacity(l.lines.len());
+            let mut ats = Vec::with_capacity(l.lines.len());
             let mut first_page = None;
             for ln in &l.lines {
                 // Notas que a linha traz: precisam caber no pé da mesma folha.
@@ -566,54 +722,64 @@ impl DocView {
                 if paged {
                     for s in &ln.segs {
                         if let Some(id) = s.style.note {
-                            if !placed.contains(&id) && !new.contains(&id) {
+                            if !placed.contains(&id) && !new.contains(&id) && !is_end(&id) {
                                 new.push(id);
                             }
                         }
                     }
                 }
                 let add = |notes_h: f32| new.iter().map(|id| note_h(id, &self.note_lays)).sum::<f32>() + if notes_h == 0.0 && !new.is_empty() { NOTE_SEP } else { 0.0 };
-                if paged && y + ln.h + notes_h + add(notes_h) > room && y > 0.0 {
-                    page += 1;
-                    y = 0.0;
-                    notes_h = 0.0;
-                    page_notes.push(Vec::new());
+                if paged && !f.fits(ln.h + f.notes_h + add(f.notes_h)) && !f.at_top() {
+                    f.next_column();
                 }
-                ys.push(top(page) + y);
-                first_page.get_or_insert(page);
-                y += ln.h;
-                notes_h += add(notes_h);
+                ys.push(f.abs_y());
+                ats.push(f.at());
+                first_page.get_or_insert(f.k());
+                f.adv(ln.h);
+                f.notes_h += add(f.notes_h);
                 placed.extend(new.iter().copied());
-                page_notes[page].extend(new);
+                let k = f.k();
+                f.page_notes[k].extend(new);
             }
             let last_end = l.lines.last().map_or(0.0, |ln| ln.y + ln.h);
-            y += (l.h - last_end).max(0.0);
+            f.adv((l.h - last_end).max(0.0));
             self.lys[i] = ys;
-            self.para_page[i] = first_page.unwrap_or(page);
+            self.lat[i] = ats;
+            self.para_page[i] = first_page.unwrap_or(f.k());
             i += 1;
         }
+        // As notas que vão no fim (all of them in the window view), depois de um fio.
+        self.endnotes.clear();
+        let ends: Vec<u32> = order.iter().copied().filter(|id| !paged || is_end(id)).collect();
+        if !ends.is_empty() {
+            f.adv(NOTE_SEP * 1.5);
+            for id in ends {
+                let h = note_h(&id, &self.note_lays);
+                if paged && !f.fits(h) && !f.at_top() {
+                    f.next_column();
+                }
+                self.endnotes.push((id, f.abs_y(), f.dx()));
+                f.adv(h);
+            }
+        }
         if paged {
-            self.pages = page + 1;
-            self.page_notes = page_notes;
-            self.endnotes.clear();
+            self.page_notes = std::mem::take(&mut f.page_notes);
+            self.sheets = std::mem::take(&mut f.sheets);
+            self.pages = self.sheets.len();
             self.total = self.page_top(self.pages);
-            self.doc_w = self.page.width + 2.0 * GAP;
+            self.doc_w = self.sheets.iter().map(|s| s.setup.width).fold(0.0, f32::max) + 2.0 * GAP;
         } else {
             self.pages = 1;
             self.page_notes.clear();
-            // As notas vão no fim, depois de um fio.
-            self.endnotes.clear();
-            let mut y = MARGIN_Y + y;
-            if !order.is_empty() {
-                y += NOTE_SEP * 1.5;
-                for id in order {
-                    self.endnotes.push((*id, y));
-                    y += note_h(id, &self.note_lays);
-                }
-            }
-            self.total = y + MARGIN_Y;
+            self.sheets.clear();
+            self.total = f.abs_y() + MARGIN_Y;
             self.doc_w = area_w;
         }
+        self.bands = std::mem::take(&mut f.bands);
+        self.multi = self.bands.iter().any(|b| b.xs.len() > 1);
+        drop(f);
+        self.secs = secs;
+        want
     }
 
     /// Onde fica a posição (pontos, no espaço do documento).
@@ -622,16 +788,20 @@ impl DocView {
         let l = self.lay(p);
         let li = line_of(l, pos.o);
         let ln = &l.lines[li];
-        Caret { x: self.col_x + self.para_x[pos.p] + x_of(p, l, fb, li, pos.o), y: self.lys[pos.p][li], h: ln.h }
+        Caret { x: self.col_x + self.dx(pos.p, li) + self.para_x[pos.p] + x_of(p, l, fb, li, pos.o), y: self.lys[pos.p][li], h: ln.h }
     }
 
     /// Posição mais perto do ponto (pontos, no espaço do documento).
     pub fn hit(&self, doc: &Doc, fb: &FontBook, x: f32, y: f32) -> Pos {
         // Numa tabela: a célula pela linha e pela coluna.
-        let rx = x - self.col_x;
         for t in &self.tables {
             for (row_i, (top, h, cells)) in t.rows.iter().enumerate() {
                 if y < *top || y >= top + h {
+                    continue;
+                }
+                let rx = x - self.col_x - t.row_dx.get(row_i).copied().unwrap_or(0.0);
+                // In columns of text, a row side by side with another column is not hit.
+                if self.multi && (rx < t.bounds[0] - 18.0 || rx > t.bounds[t.bounds.len() - 1] + 18.0) {
                     continue;
                 }
                 let Some(&(col, span)) = cells.iter().find(|(c, sp)| rx >= t.bounds[*c] && rx < t.bounds[(c + sp).min(t.bounds.len() - 1)]).or(cells.first().filter(|_| rx < 0.0)).or(cells.last()) else { continue };
@@ -646,14 +816,53 @@ impl DocView {
                 return Pos::new(q, hit_line(&doc.paras[q], l, fb, li, rx - self.para_x[q]));
             }
         }
-        // O parágrafo: o último cuja primeira linha começa acima do ponto.
-        let pi = self.lys.partition_point(|ys| ys.first().is_some_and(|&t| t <= y)).saturating_sub(1).min(doc.paras.len() - 1);
+        // Where the point is in the flow: the band and the column under it (in one column,
+        // this is just the height).
+        let (band, col) = self.flow_at(x, y);
+        let key = |p: usize, li: usize| self.lat.get(p).and_then(|v| v.get(li)).map_or((0, 0), |a| (a.band, a.col));
+        let before = |p: usize, li: usize, ly: f32| {
+            let k = key(p, li);
+            k < (band, col) || (k == (band, col) && ly <= y)
+        };
+        // O parágrafo: o último cuja primeira linha começa antes do ponto.
+        let pi = partition(self.lys.len(), |k| self.lys[k].first().is_some_and(|&t| before(k, 0, t))).saturating_sub(1).min(doc.paras.len() - 1);
         let p = &doc.paras[pi];
         let l = self.lay(p);
         let ys = &self.lys[pi];
-        let li = (0..l.lines.len()).find(|&i| y < ys[i] + l.lines[i].h).unwrap_or(l.lines.len() - 1);
+        let li = (0..l.lines.len()).find(|&i| key(pi, i) > (band, col) || (key(pi, i) == (band, col) && y < ys[i] + l.lines[i].h)).unwrap_or(l.lines.len() - 1);
         // Acima de tudo, no topo de uma folha: a primeira linha do parágrafo.
-        Pos::new(pi, hit_line(p, l, fb, li, x - self.col_x - self.para_x[pi]))
+        Pos::new(pi, hit_line(p, l, fb, li, x - self.col_x - self.dx(pi, li) - self.para_x[pi]))
+    }
+
+    /// The paragraphs that may show between `top` and `top + h` (pixels of the document):
+    /// `first..end`.
+    fn visible(&self, doc: &Doc, top: f32, h: f32) -> (usize, usize) {
+        let z = self.zoom;
+        let n = doc.paras.len().min(self.lys.len());
+        if !self.multi {
+            let first = row_start(doc, self.lys.partition_point(|ys| ys.first().is_some_and(|&t| t * z - top < 0.0)).saturating_sub(1));
+            let end = (first..n).find(|&k| self.lys[k].first().is_some_and(|&t| t * z - top > h)).unwrap_or(n);
+            return (first, end);
+        }
+        // In columns the tops go up again in each column: by the sheet of the first line.
+        let sheet = |k: usize| self.lat[k].first().and_then(|a| self.bands.get(a.band as usize)).and_then(|b| self.sheets.get(b.sheet));
+        let first = row_start(doc, partition(n, |k| sheet(k).is_some_and(|s| (s.top + s.setup.height) * z - top < 0.0)).saturating_sub(1));
+        let end = (first..n).find(|&k| sheet(k).is_some_and(|s| s.top * z - top > h)).unwrap_or(n);
+        (first, end)
+    }
+
+    /// The band and the column at a point (document points).
+    fn flow_at(&self, x: f32, y: f32) -> (u32, u8) {
+        if !self.multi || self.bands.is_empty() {
+            return (self.bands.iter().rposition(|b| b.y0 <= y).unwrap_or(0) as u32, 0);
+        }
+        let k = self.sheet_at(y);
+        let on = |b: &Band| b.sheet == k;
+        let first = self.bands.iter().position(on).unwrap_or(0);
+        let bi = self.bands.iter().rposition(|b| on(b) && b.y0 <= y).unwrap_or(first);
+        let b = &self.bands[bi];
+        let col = (1..b.xs.len()).rev().find(|&c| x >= (b.xs[c - 1] + b.w + b.xs[c]) / 2.0).unwrap_or(0);
+        (bi as u32, col as u8)
     }
 
     /// Muda o zoom mantendo parado o ponto `at` da área (pixels a partir do canto).
@@ -683,7 +892,7 @@ impl DocView {
         let p = &doc.paras[doc.cursor.p];
         let Some(l) = self.cache.get(&p.id) else { return 0 };
         let y = self.lys[doc.cursor.p][line_of(l, doc.cursor.o)];
-        (((y - GAP) / (self.page.height + GAP)).floor().max(0.0) as usize).min(self.pages.saturating_sub(1))
+        self.sheet_at(y).min(self.pages.saturating_sub(1))
     }
 
     /// Largura da coluna de texto do parágrafo (pontos).
@@ -700,7 +909,7 @@ impl DocView {
             .map(|t| TableScreen {
                 first: t.first,
                 end: t.end,
-                xs: t.bounds.iter().map(|b| self.origin.0 + (self.col_x + b) * z).collect(),
+                xs: t.bounds.iter().map(|b| self.origin.0 + (self.col_x + t.row_dx.first().copied().unwrap_or(0.0) + b) * z).collect(),
                 rows: t.rows.iter().map(|(top, h, _)| (self.origin.1 + top * z - self.scroll, self.origin.1 + (top + h) * z - self.scroll)).collect(),
             })
             .collect()
@@ -723,7 +932,7 @@ impl DocView {
         for (li, ln) in l.lines.iter().enumerate() {
             if let Some(sg) = ln.segs.iter().find(|sg| sg.a == pos.o && sg.style.image.is_some()) {
                 let h = img.h * sg.w / img.w.max(0.01);
-                return Some((self.col_x + self.para_x[pos.p] + sg.x, self.lys[pos.p][li] + ln.base - h, sg.w, h));
+                return Some((self.col_x + self.dx(pos.p, li) + self.para_x[pos.p] + sg.x, self.lys[pos.p][li] + ln.base - h, sg.w, h));
             }
         }
         None
@@ -752,7 +961,7 @@ impl DocView {
         // Dentro do mesmo parágrafo, a linha vizinha direto.
         let target = li as i32 + delta;
         if target >= 0 && (target as usize) < l.lines.len() {
-            return Pos::new(pos.p, hit_line(&doc.paras[pos.p], l, fb, target as usize, x - self.col_x - self.para_x[pos.p]));
+            return Pos::new(pos.p, hit_line(&doc.paras[pos.p], l, fb, target as usize, x - self.col_x - self.dx(pos.p, target as usize) - self.para_x[pos.p]));
         }
         if delta < 0 {
             if pos.p == 0 {
@@ -828,7 +1037,8 @@ impl DocView {
             self.zoom_around(self.zoom * pinch, (pt.0 - r.x, pt.1 - r.y));
         }
         if self.page_mode && self.fit_width {
-            self.zoom = ((r.w - sb_w) / (doc.page.width + 2.0 * GAP)).clamp(ZOOM_MIN, ZOOM_MAX);
+            let w = if self.doc_w > 0.0 { self.doc_w } else { doc.page.width + 2.0 * GAP };
+            self.zoom = ((r.w - sb_w) / w).clamp(ZOOM_MIN, ZOOM_MAX);
         }
         let z = self.zoom;
         let width = (r.w - sb_w) / z;
@@ -869,11 +1079,11 @@ impl DocView {
             if resp.pressed {
                 let pt = ui.pointer();
                 let (x, y) = to_doc(pt.0, pt.1, self.scroll);
-                let rx = x - self.col_x;
                 self.col_drag = self.tables.iter().find_map(|t| {
-                    let inside = t.rows.iter().any(|(top, h, _)| y >= *top && y < top + h);
+                    let ri = t.rows.iter().position(|(top, h, _)| y >= *top && y < top + h)?;
+                    let rx = x - self.col_x - t.row_dx.get(ri).copied().unwrap_or(0.0);
                     let k = (1..t.bounds.len() - 1).find(|&k| (t.bounds[k] - rx).abs() <= 3.0 / z)?;
-                    inside.then_some((t.id, k))
+                    Some((t.id, k))
                 });
             }
         }
@@ -884,7 +1094,7 @@ impl DocView {
                         let pt = ui.pointer();
                         let (x, _) = to_doc(pt.0, pt.1, self.scroll);
                         let total = *t.bounds.last().unwrap();
-                        let rx = (x - self.col_x).clamp(t.bounds[k - 1] + 12.0, t.bounds[k + 1] - 12.0);
+                        let rx = (x - self.col_x - t.row_dx.first().copied().unwrap_or(0.0)).clamp(t.bounds[k - 1] + 12.0, t.bounds[k + 1] - 12.0);
                         let mut b = t.bounds.clone();
                         b[k] = rx;
                         let widths: Vec<f32> = b.windows(2).map(|w| (w[1] - w[0]) / total).collect();
@@ -1017,9 +1227,10 @@ impl DocView {
             if top < self.scroll {
                 // Na primeira linha de uma folha, mostra a folha desde o topo.
                 self.scroll = if self.page_mode {
-                    let k = ((c.y - GAP) / (self.page.height + GAP)).floor().max(0.0) as usize;
+                    let k = self.sheet_at(c.y);
                     let pt = self.page_top(k);
-                    if c.y - pt <= self.page.margin_top + 1.0 { (pt - GAP / 2.0) * z } else { top - 30.0 }
+                    let mt = self.sheets.get(k).map_or(self.page.margin_top, |s| s.setup.margin_top);
+                    if c.y - pt <= mt + 1.0 { (pt - GAP / 2.0) * z } else { top - 30.0 }
                 } else if c.y <= MARGIN_Y + 1.0 {
                     0.0
                 } else {
@@ -1064,7 +1275,7 @@ impl DocView {
         let base = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (z.to_bits(), hscroll.to_bits(), me.col_x.to_bits(), me.page_x.to_bits(), inner.w.to_bits(), active, me.page_mode, me.pages, glove_ui::paint::theme::dark()).hash(&mut h);
+            (z.to_bits(), hscroll.to_bits(), me.col_x.to_bits(), me.doc_w.to_bits(), inner.w.to_bits(), active, me.page_mode, me.pages, glove_ui::paint::theme::dark()).hash(&mut h);
             // In page view, what goes on the pages (headers, notes, numbers) follows the
             // whole document.
             if me.page_mode {
@@ -1079,9 +1290,10 @@ impl DocView {
                     (top.to_bits(), rh.to_bits()).hash(&mut h);
                 }
             }
-            for (id, (text, _, _, _)) in &me.note_lays {
-                (id, text).hash(&mut h);
+            for (id, l) in &me.note_lays {
+                (id, &l.key).hash(&mut h);
             }
+            me.bands.len().hash(&mut h);
             h.finish()
         };
         let (sel_a, sel_b) = docr.selection();
@@ -1090,14 +1302,12 @@ impl DocView {
             use std::hash::{Hash, Hasher};
             let mut k = std::collections::hash_map::DefaultHasher::new();
             base.hash(&mut k);
-            let first = row_start(docr, me.lys.partition_point(|ys| ys.first().is_some_and(|&t| t * z - top < 0.0)).saturating_sub(1));
-            for pi in first..docr.paras.len().min(me.lys.len()) {
+            let (first, end) = me.visible(docr, top, h);
+            for pi in first..end {
                 let ys = &me.lys[pi];
-                if ys.first().is_some_and(|&t| t * z - top > h) {
-                    break;
-                }
                 let p = &docr.paras[pi];
                 (p.id, p.ver, ys.first().map(|y| y.to_bits()), me.para_x.get(pi).map(|v| v.to_bits()), me.para_w.get(pi).map(|v| v.to_bits()), me.labels.get(pi)).hash(&mut k);
+                me.lat.get(pi).and_then(|v| v.last()).map(|a| (a.dx.to_bits(), a.band)).hash(&mut k);
                 // How many lines and where the last one is (an estimated layout replaced by
                 // the real one changes them, not the paragraph: the tile was left cut).
                 (ys.len(), ys.last().map(|y| y.to_bits()), me.cache.get(&p.id).map(|l| l.estimated)).hash(&mut k);
@@ -1429,17 +1639,19 @@ impl DocView {
         if !self.page_mode {
             return None;
         }
-        let pg = &self.page;
-        let k = ((y - GAP) / (pg.height + GAP)).floor();
-        if k < 0.0 || k as usize >= self.pages {
+        let k = self.sheet_at(y);
+        let sh = self.sheets.get(k)?;
+        let pg = &sh.setup;
+        if y < sh.top {
             return None;
         }
-        let yin = y - self.page_top(k as usize);
-        let xin = x - self.page_x - pg.margin_left;
-        if xin < -pg.margin_left || xin > self.width + pg.margin_right {
+        let yin = y - sh.top;
+        let xin = x - sh.x - pg.margin_left;
+        let tw = (pg.width - pg.margin_left - pg.margin_right).max(1.0);
+        if xin < -pg.margin_left || xin > tw + pg.margin_right {
             return None;
         }
-        let slot = ((xin / self.width.max(1.0)) * 3.0).floor().clamp(0.0, 2.0) as usize;
+        let slot = ((xin / tw) * 3.0).floor().clamp(0.0, 2.0) as usize;
         if (0.0..pg.margin_top).contains(&yin) {
             Some((true, slot))
         } else if yin > pg.height - pg.margin_bottom && yin <= pg.height {
@@ -1449,14 +1661,51 @@ impl DocView {
         }
     }
 
+    /// The header (`top`) or footer story of sheet `k`, with the top of its first line from
+    /// the top of the sheet (points), when the section has one for the sheet.
+    fn sheet_story(&self, k: usize, top: bool) -> Option<(&crate::rich::Story, f32)> {
+        let sh = self.sheets.get(k)?;
+        let sec = self.secs.get(sh.sec)?;
+        let set = if top { &sec.header } else { &sec.footer };
+        let st = set.for_page(sh.first, sec.title_page, (k + 1) % 2 == 0, self.even_odd)?;
+        let h: f32 = st.paras.iter().map(|p| self.story_lays.get(&p.id).map_or(0.0, |l| l.h)).sum();
+        let y = if top { sec.header_dist } else { sh.setup.height - sec.footer_dist - h };
+        Some((st, y))
+    }
+
+    /// The simple header and footer (the Editor's own) are left out on this sheet: the first
+    /// sheet of a section with a title page, or the section has its own stories.
+    fn simple_hf_off(&self, k: usize, top: bool) -> bool {
+        let Some(sh) = self.sheets.get(k) else { return false };
+        let Some(sec) = self.secs.get(sh.sec) else { return false };
+        let set = if top { &sec.header } else { &sec.footer };
+        (sh.first && sec.title_page) || !set.is_empty() && (set.default.is_some() || (sh.first && sec.title_page) || ((k + 1) % 2 == 0 && self.even_odd))
+    }
+
     /// Cabeçalho, rodapé e número de página de uma folha (topo da folha em `py`, pixels).
     fn draw_header_footer(&self, c: &mut Canvas, k: usize, px: f32, py: f32, fb: &FontBook) {
-        if k == 0 && self.title_page {
-            return;
-        }
         let z = self.zoom;
+        let Some(sh) = self.sheets.get(k) else { return };
+        let pg = &sh.setup;
+        let tw = (pg.width - pg.margin_left - pg.margin_right).max(20.0);
+        // Stories read from a file, laid out as paragraphs.
+        for top in [true, false] {
+            if let Some((st, y0)) = self.sheet_story(k, top) {
+                let mut y = py + y0 * z;
+                for p in &st.paras {
+                    let Some(l) = self.story_lays.get(&p.id) else { continue };
+                    for ln in &l.lines {
+                        self.draw_line(c, p, ln, px + pg.margin_left * z, y + ln.y * z, fb);
+                    }
+                    y += l.h * z;
+                }
+            }
+        }
         let pn = &self.page_num;
         for (top, hf) in [(true, &self.header), (false, &self.footer)] {
+            if self.simple_hf_off(k, top) {
+                continue;
+            }
             let pn_here = pn.on && pn.top == top && (k > 0 || pn.first);
             if hf.is_empty() && !pn_here {
                 continue;
@@ -1466,12 +1715,12 @@ impl DocView {
             let st = CharStyle { size: hf.size, color: [r, g, b, 255], family, bold: hf.bold, italic: hf.italic, ..CharStyle::default() };
             let face = fb.face(&st);
             let (asc, desc) = fb.metrics(&st);
-            let x0 = px + (self.page.margin_left + hf.indent) * z;
-            let w = (self.width - 2.0 * hf.indent).max(20.0) * z;
+            let x0 = px + (pg.margin_left + hf.indent) * z;
+            let w = (tw - 2.0 * hf.indent).max(20.0) * z;
             let base = if top {
-                py + (if hf.offset > 0.0 { hf.offset } else { self.page.margin_top / 2.0 + asc / 2.0 }) * z
+                py + (if hf.offset > 0.0 { hf.offset } else { pg.margin_top / 2.0 + asc / 2.0 }) * z
             } else {
-                py + (self.page.height - if hf.offset > 0.0 { hf.offset } else { self.page.margin_bottom / 2.0 - asc / 2.0 }) * z
+                py + (pg.height - if hf.offset > 0.0 { hf.offset } else { pg.margin_bottom / 2.0 - asc / 2.0 }) * z
             };
             let mut parts = hf.fill(k + 1, self.pages, &self.title, &self.date);
             if pn_here {
@@ -1505,10 +1754,10 @@ impl DocView {
             // Mesa cinza e as folhas brancas com sombra.
             let desk = if glove_ui::paint::theme::dark() { rgba(24, 24, 26, 255) } else { rgba(150, 152, 158, 255) };
             c.fill_rect(0.0, 0.0, view_w, view_h, &solid(desk));
-            let (pw, ph) = (self.page.width * z, self.page.height * z);
-            let px = self.page_x * z - hscroll;
-            for k in 0..self.pages {
-                let py = self.page_top(k) * z - scroll;
+            for (k, sh) in self.sheets.iter().enumerate() {
+                let (pw, ph) = (sh.setup.width * z, sh.setup.height * z);
+                let px = sh.x * z - hscroll;
+                let py = sh.top * z - scroll;
                 if py > view_h || py + ph < 0.0 {
                     continue;
                 }
@@ -1527,19 +1776,32 @@ impl DocView {
                 self.draw_header_footer(c, k, px, py, fb);
                 // Notas da folha, no pé, abaixo de um fio.
                 if let Some(ids) = self.page_notes.get(k).filter(|v| !v.is_empty()) {
-                    let total: f32 = NOTE_SEP + ids.iter().map(|id| self.note_lays.get(id).map_or(0.0, |l| l.3.h)).sum::<f32>();
-                    let mut y = py + (self.page.height - self.page.margin_bottom - total) * z;
-                    let x0 = px + self.page.margin_left * z;
-                    c.fill_rect(x0, y + NOTE_SEP * 0.4 * z, self.width * z / 3.0, 1.0, &solid(rgba(60, 60, 66, 255)));
+                    let total: f32 = NOTE_SEP + ids.iter().map(|id| self.note_lays.get(id).map_or(0.0, |l| l.h)).sum::<f32>();
+                    let mut y = py + (sh.setup.height - sh.setup.margin_bottom - total) * z;
+                    let x0 = px + sh.setup.margin_left * z;
+                    c.fill_rect(x0, y + NOTE_SEP * 0.4 * z, (sh.setup.width - sh.setup.margin_left - sh.setup.margin_right) * z / 3.0, 1.0, &solid(rgba(60, 60, 66, 255)));
                     y += NOTE_SEP * z;
                     for id in ids {
-                        if let Some((_, _, para, lay)) = self.note_lays.get(id) {
-                            for ln in &lay.lines {
-                                self.draw_line(c, para, ln, x0, y + ln.y * z, fb);
+                        if let Some(nl) = self.note_lays.get(id) {
+                            for (para, lay) in &nl.paras {
+                                for ln in &lay.lines {
+                                    self.draw_line(c, para, ln, x0, y + ln.y * z, fb);
+                                }
+                                y += lay.h * z;
                             }
-                            y += lay.h * z;
                         }
                     }
+                }
+            }
+            // A line between columns, as long as the longest of them.
+            for b in self.bands.iter().filter(|b| b.sep) {
+                let (y0, y1) = (b.y0 * z - scroll, b.y1 * z - scroll);
+                if y1 < 0.0 || y0 > view_h {
+                    continue;
+                }
+                for c2 in 1..b.xs.len() {
+                    let x = ((b.xs[c2 - 1] + b.w + b.xs[c2]) / 2.0) * z - hscroll;
+                    c.fill_rect(x.round(), y0, 1.0, y1 - y0, &solid(rgba(60, 60, 66, 255)));
                 }
             }
         } else {
@@ -1547,26 +1809,23 @@ impl DocView {
         }
         // Cell shading, under the text (also under the header rows drawn again).
         for t in &self.tables {
-            for dy in std::iter::once(0.0).chain(t.repeats.iter().copied()) {
-                for b in t.boxes.iter().filter(|b| dy == 0.0 || t.props.row(b.row).is_some_and(|r| r.header)) {
+            for (n, (dy, ddx)) in std::iter::once((0.0, 0.0)).chain(t.repeats.iter().copied()).enumerate() {
+                for b in t.boxes.iter().filter(|b| n == 0 || t.props.row(b.row).is_some_and(|r| r.header)) {
                     let Some(color) = t.props.cell(b.row, b.col as u16).and_then(|c| c.shading) else { continue };
                     let (y0, y1) = ((b.top + dy) * z - scroll, (b.top + dy + b.h) * z - scroll);
                     if y1 < 0.0 || y0 > view_h {
                         continue;
                     }
-                    let x0 = off.0 + t.bounds[b.col.min(t.bounds.len() - 1)] * z;
-                    let x1 = off.0 + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)] * z;
+                    let x0 = off.0 + (b.dx + ddx + t.bounds[b.col.min(t.bounds.len() - 1)]) * z;
+                    let x1 = off.0 + (b.dx + ddx + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)]) * z;
                     c.fill_rect(x0, y0, x1 - x0, y1 - y0, &solid(rgba(color[0], color[1], color[2], color[3])));
                 }
             }
         }
-        // Primeiro parágrafo visível.
-        let first = row_start(doc, self.lys.partition_point(|ys| ys.first().is_some_and(|&t| t * z - scroll < 0.0)).saturating_sub(1));
-        for pi in first..doc.paras.len() {
+        // Os parágrafos visíveis.
+        let (first, end) = self.visible(doc, scroll, view_h);
+        for pi in first..end {
             let ys = &self.lys[pi];
-            if ys.first().is_some_and(|&t| t * z - scroll > view_h) {
-                break;
-            }
             let p = &doc.paras[pi];
             let l = self.lay(p);
             // Quebra de página no modo janela: uma linha tracejada antes do parágrafo.
@@ -1578,7 +1837,8 @@ impl DocView {
                     x += 10.0;
                 }
             }
-            let px = off.0 + self.para_x[pi] * z;
+            let px0 = off.0 + self.para_x[pi] * z;
+            let px = px0 + self.dx(pi, 0) * z;
             // A divider: a thin line across the column, in the middle of its line.
             if p.style.tabs.first() == Some(&crate::rich::RULE_TAB) {
                 let mid = (ys[0] + l.lines[0].h / 2.0) * z - scroll;
@@ -1600,6 +1860,7 @@ impl DocView {
                 if ly > view_h || ly + ln.h * z < 0.0 {
                     continue;
                 }
+                let px = px0 + self.dx(pi, li) * z;
                 // Seleção: da posição inicial até a final; linha inteira no meio.
                 if has_sel && Pos::new(pi, ln.a) <= sel_b && Pos::new(pi, ln.b) >= sel_a && !(sel_b == Pos::new(pi, ln.a) && ln.a != ln.b) {
                     let last_line = li + 1 == l.lines.len();
@@ -1618,11 +1879,11 @@ impl DocView {
         }
         // Header rows again at the top of each page the table goes on to.
         for t in &self.tables {
-            for dy in &t.repeats {
+            for (dy, ddx) in &t.repeats {
                 for pi in t.first..t.header_end {
                     let p = &doc.paras[pi];
                     let l = self.lay(p);
-                    let px = off.0 + self.para_x[pi] * z;
+                    let px = off.0 + (self.para_x[pi] + self.dx(pi, 0) + ddx) * z;
                     for (li, ln) in l.lines.iter().enumerate() {
                         let ly = (self.lys[pi][li] + dy) * z - scroll;
                         if ly > view_h || ly + ln.h * z < 0.0 {
@@ -1636,14 +1897,14 @@ impl DocView {
         // Bordas das tabelas: each side of each cell as the cell or the table says; a table
         // without borders shows a light guide on the screen only (it does not print).
         for t in &self.tables {
-            for dy in std::iter::once(0.0).chain(t.repeats.iter().copied()) {
-                for b in t.boxes.iter().filter(|b| dy == 0.0 || t.props.row(b.row).is_some_and(|r| r.header)) {
+            for (n, (dy, ddx)) in std::iter::once((0.0, 0.0)).chain(t.repeats.iter().copied()).enumerate() {
+                for b in t.boxes.iter().filter(|b| n == 0 || t.props.row(b.row).is_some_and(|r| r.header)) {
                     let (y0, y1) = ((b.top + dy) * z - scroll, (b.top + dy + b.h) * z - scroll);
                     if y1 < 0.0 || y0 > view_h {
                         continue;
                     }
-                    let x0 = off.0 + t.bounds[b.col.min(t.bounds.len() - 1)] * z;
-                    let x1 = off.0 + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)] * z;
+                    let x0 = off.0 + (b.dx + ddx + t.bounds[b.col.min(t.bounds.len() - 1)]) * z;
+                    let x1 = off.0 + (b.dx + ddx + t.bounds[(b.col + b.span).min(t.bounds.len() - 1)]) * z;
                     let sides = [(x0, y0, x1, y0), (x1, y0, x1, y1), (x0, y1, x1, y1), (x0, y0, x0, y1)];
                     for (side, (ax, ay, bx, by)) in sides.into_iter().enumerate() {
                         let (w, color, dashed) = match t.props.border(b.row, b.col as u16, side) {
@@ -1670,13 +1931,17 @@ impl DocView {
             }
         }
         // Modo janela: as notas no fim do texto.
-        if let Some(&(_, y0)) = self.endnotes.first() {
+        if let Some(&(_, y0, dx0)) = self.endnotes.first() {
             let y = (y0 - NOTE_SEP) * z - scroll;
-            c.fill_rect(off.0, y, self.width * z / 3.0, 1.0, &solid(rgba(60, 60, 66, 255)));
-            for (id, ny) in &self.endnotes {
-                if let Some((_, _, para, lay)) = self.note_lays.get(id) {
-                    for ln in &lay.lines {
-                        self.draw_line(c, para, ln, off.0, ny * z - scroll + ln.y * z, fb);
+            c.fill_rect(off.0 + dx0 * z, y, self.width * z / 3.0, 1.0, &solid(rgba(60, 60, 66, 255)));
+            for (id, ny, dx) in &self.endnotes {
+                if let Some(nl) = self.note_lays.get(id) {
+                    let mut y = ny * z - scroll;
+                    for (para, lay) in &nl.paras {
+                        for ln in &lay.lines {
+                            self.draw_line(c, para, ln, off.0 + dx * z, y + ln.y * z, fb);
+                        }
+                        y += lay.h * z;
                     }
                 }
             }
@@ -1703,6 +1968,217 @@ impl DocView {
             let y = cpos.y * z - scroll;
             let _ = view_w;
             c.fill_rect(x, y, 1.0, ln.text_h * z, &solid(rgba(0, 0, 0, if active { 255 } else { 120 })));
+        }
+    }
+}
+
+/// The first of `0..n` for which `pred` is false (`pred` true then false, as
+/// `partition_point`).
+fn partition(n: usize, pred: impl Fn(usize) -> bool) -> usize {
+    let (mut lo, mut hi) = (0, n);
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if pred(mid) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// Where the text has got to while the lines are placed: the sheet, the band of columns, the
+/// column and the height in it, and the notes of the sheet.
+struct Flow<'a> {
+    paged: bool,
+    secs: &'a [crate::rich::Section],
+    area_w: f32,
+    /// Where `dx` counts from: the first column of the first sheet.
+    col_x: f32,
+    caps: &'a HashMap<u32, f32>,
+    sheets: Vec<Sheet>,
+    bands: Vec<Band>,
+    sec: usize,
+    col: usize,
+    /// Top of the band and the height reached, from the top of the text on the sheet.
+    band_top: f32,
+    y: f32,
+    /// The longest column of the band so far.
+    band_max: f32,
+    /// How much each column before the current one holds (for balancing).
+    col_used: Vec<f32>,
+    /// Notas de cada folha e a altura que elas ocupam na folha atual.
+    notes_h: f32,
+    page_notes: Vec<Vec<u32>>,
+}
+
+impl<'a> Flow<'a> {
+    fn new(paged: bool, secs: &'a [crate::rich::Section], area_w: f32, col_x: f32, caps: &'a HashMap<u32, f32>) -> Self {
+        let mut f = Flow { paged, secs, area_w, col_x, caps, sheets: Vec::new(), bands: Vec::new(), sec: 0, col: 0, band_top: 0.0, y: 0.0, band_max: 0.0, col_used: Vec::new(), notes_h: 0.0, page_notes: Vec::new() };
+        if paged {
+            f.new_sheet(0, true);
+        } else {
+            f.page_notes.push(Vec::new());
+            f.new_band();
+        }
+        f
+    }
+
+    fn k(&self) -> usize {
+        self.sheets.len().saturating_sub(1)
+    }
+
+    fn cols(&self) -> usize {
+        if self.paged { self.secs[self.sec].columns.count.max(1) as usize } else { 1 }
+    }
+
+    fn band_id(&self) -> u32 {
+        (self.bands.len() - 1) as u32
+    }
+
+    /// The height of the text on the sheet.
+    fn room(&self) -> f32 {
+        match self.sheets.last() {
+            Some(s) if self.paged => (s.setup.height - s.setup.margin_top - s.setup.margin_bottom).max(40.0),
+            _ => f32::INFINITY,
+        }
+    }
+
+    /// How far down the current column may go (a balanced column stops earlier; the last
+    /// column takes what is left).
+    fn limit(&self) -> f32 {
+        let mut l = self.room();
+        if self.col + 1 < self.cols() {
+            if let Some(c) = self.caps.get(&self.band_id()) {
+                l = l.min(self.band_top + c);
+            }
+        }
+        l
+    }
+
+    fn fits(&self, h: f32) -> bool {
+        self.y + h <= self.limit()
+    }
+
+    /// Nothing in the current column yet.
+    fn at_top(&self) -> bool {
+        self.y <= self.band_top + 0.001
+    }
+
+    /// Nothing on the sheet yet.
+    fn page_empty(&self) -> bool {
+        self.at_top() && self.col == 0 && self.band_top <= 0.001
+    }
+
+    /// The top of the text on the current sheet (document points).
+    fn top(&self) -> f32 {
+        match self.sheets.last() {
+            Some(s) if self.paged => s.top + s.setup.margin_top,
+            _ => MARGIN_Y,
+        }
+    }
+
+    fn abs_y(&self) -> f32 {
+        self.top() + self.y
+    }
+
+    fn dx(&self) -> f32 {
+        self.bands.last().map_or(self.col_x, |b| b.xs[self.col.min(b.xs.len() - 1)]) - self.col_x
+    }
+
+    fn at(&self) -> LineAt {
+        LineAt { band: self.band_id(), col: self.col as u8, dx: self.dx() }
+    }
+
+    /// Goes down `h` in the current column.
+    fn adv(&mut self, h: f32) {
+        self.y += h;
+        self.band_max = self.band_max.max(self.y);
+        let y1 = self.top() + self.band_max;
+        if let Some(b) = self.bands.last_mut() {
+            b.y1 = y1;
+        }
+    }
+
+    fn new_band(&mut self) {
+        let (xs, w, sep) = match self.sheets.last() {
+            Some(s) if self.paged => {
+                let sec = &self.secs[self.sec];
+                let n = sec.columns.count.max(1) as usize;
+                let pg = &s.setup;
+                let w = ((pg.width - pg.margin_left - pg.margin_right - (n as f32 - 1.0) * sec.columns.gap) / n as f32).max(60.0);
+                let xs = (0..n).map(|c| s.x + pg.margin_left + c as f32 * (w + sec.columns.gap)).collect();
+                (xs, w, sec.columns.separator && n > 1)
+            }
+            _ => (vec![self.col_x], (self.area_w - 2.0 * MARGIN_X).max(60.0), false),
+        };
+        let y0 = self.top() + self.band_top;
+        self.bands.push(Band { sheet: self.k(), y0, y1: y0, xs, w, sep });
+        self.col = 0;
+        self.y = self.band_top;
+        self.band_max = self.band_top;
+        self.col_used.clear();
+    }
+
+    fn new_sheet(&mut self, sec: usize, first: bool) {
+        let setup = self.secs[sec].page.clone();
+        let top = self.sheets.last().map_or(GAP, |s| s.top + s.setup.height + GAP);
+        let x = ((self.area_w - setup.width) / 2.0).max(GAP);
+        self.sheets.push(Sheet { top, x, setup, sec, first });
+        self.band_top = 0.0;
+        self.notes_h = 0.0;
+        self.page_notes.push(Vec::new());
+        self.new_band();
+    }
+
+    fn new_page(&mut self) {
+        self.new_sheet(self.sec, false);
+    }
+
+    /// The next column, or the next sheet after the last one.
+    fn next_column(&mut self) {
+        if self.col + 1 < self.cols() {
+            self.col_used.push(self.y - self.band_top);
+            self.col += 1;
+            self.y = self.band_top;
+        } else {
+            self.new_page();
+        }
+    }
+
+    /// Section `s` begins. Gives the band that ended, with the height of its columns
+    /// balanced, when a continuous section comes after columns.
+    fn start_section(&mut self, s: usize) -> Option<(u32, f32)> {
+        let cols = self.cols();
+        self.sec = s;
+        let sec = &self.secs[s];
+        match sec.start {
+            crate::rich::SectionStart::Continuous => {
+                let want = (cols > 1 && !self.caps.contains_key(&self.band_id())).then(|| {
+                    let total: f32 = self.col_used.iter().sum::<f32>() + (self.y - self.band_top);
+                    (self.band_id(), total / cols as f32 + 1.0)
+                });
+                self.band_top = self.band_max;
+                self.new_band();
+                want
+            }
+            crate::rich::SectionStart::NewColumn => {
+                self.next_column();
+                None
+            }
+            start => {
+                self.new_sheet(s, true);
+                // An even or odd page: a blank sheet before, if the number is wrong.
+                let even = self.sheets.len() % 2 == 0;
+                let wrong = matches!((start, even), (crate::rich::SectionStart::EvenPage, false) | (crate::rich::SectionStart::OddPage, true));
+                if wrong {
+                    if let Some(sh) = self.sheets.last_mut() {
+                        sh.first = false;
+                    }
+                    self.new_sheet(s, true);
+                }
+                None
+            }
         }
     }
 }
@@ -1876,7 +2352,7 @@ mod table_layout {
         let page2_top = v.page_top(1) + d.page.margin_top;
         let first_on_2 = t.rows.iter().find(|r| r.0 >= page2_top - 0.5).unwrap();
         assert!((first_on_2.0 - (page2_top + header_h)).abs() < 0.01);
-        assert!((t.rows[0].0 + t.repeats[0] - page2_top).abs() < 0.01, "the header drawn at the top of page 2");
+        assert!((t.rows[0].0 + t.repeats[0].0 - page2_top).abs() < 0.01, "the header drawn at the top of page 2");
     }
 
     /// Writes a PDF of a table with both merges, shading and a header row to
@@ -1912,3 +2388,129 @@ mod table_layout {
     }
 }
 
+
+#[cfg(test)]
+mod section_layout {
+    use super::*;
+    use crate::rich::{Columns, PageSetup, Section, SectionStart};
+    use std::rc::Rc;
+
+    /// `n` one-line paragraphs ("p0", "p1", …) with no space between them.
+    fn lines(n: usize) -> Doc {
+        let text: Vec<String> = (0..n).map(|i| format!("p{i}")).collect();
+        let ps = ParaStyle { space_before: 0.0, space_after: 0.0, ..ParaStyle::default() };
+        Doc::from_plain(&text.join("\n"), Rc::new(CharStyle::default()), ps)
+    }
+
+    fn landscape() -> PageSetup {
+        let p = PageSetup::default();
+        PageSetup { width: p.height, height: p.width, ..p }
+    }
+
+    fn laid(d: &Doc) -> DocView {
+        let fb = FontBook::new();
+        let mut v = DocView::new();
+        v.page_mode = true;
+        v.exact_only = true;
+        let w = d.sections().iter().map(|s| s.page.width).fold(0.0, f32::max);
+        v.ensure(d, &fb, w + 2.0 * GAP);
+        v
+    }
+
+    fn sheet_of(v: &DocView, p: usize) -> usize {
+        v.bands[v.lat[p][0].band as usize].sheet
+    }
+
+    /// Portrait text, then a landscape section in two columns: the sheets change paper, the
+    /// text runs down the first column and on into the second, and the third column's worth
+    /// goes to a new landscape sheet.
+    #[test]
+    fn portrait_then_landscape_in_two_columns() {
+        let fb = FontBook::new();
+        let probe = lines(1);
+        let h = layout_para(&probe.paras[0], 100.0, &fb, &NoteNums::new()).h;
+        let land = landscape();
+        let room = land.height - land.margin_top - land.margin_bottom;
+        let per_col = (room / h).floor() as usize;
+        // 3 portrait paragraphs, then two full columns and 3 lines more.
+        let mut d = lines(3 + 2 * per_col + 3);
+        d.paras[2].style.section_end = Some(Rc::new(Section::default()));
+        d.page = land.clone();
+        d.section = Section { columns: Columns { count: 2, gap: 36.0, separator: true }, start: SectionStart::NewPage, ..Section::default() };
+        let v = laid(&d);
+        assert_eq!(v.pages, 3, "one portrait sheet and two landscape ones");
+        assert!(v.sheets[0].setup.height > v.sheets[0].setup.width, "the first sheet is portrait");
+        assert!(v.sheets[1].setup.width > v.sheets[1].setup.height && v.sheets[2].setup.width > v.sheets[2].setup.height, "then landscape");
+        assert!(v.sheets[1].first && !v.sheets[2].first);
+        // Section 2 begins on sheet 1 at the top of its first column.
+        assert_eq!(sheet_of(&v, 3), 1);
+        assert_eq!(v.lat[3][0].col, 0);
+        assert!((v.lys[3][0] - (v.sheets[1].top + land.margin_top)).abs() < 0.01);
+        // The second column of sheet 1 starts at the top too, to the right.
+        let second = 3 + per_col;
+        assert_eq!((sheet_of(&v, second), v.lat[second][0].col), (1, 1), "the column after a full one");
+        assert!((v.lys[second][0] - v.lys[3][0]).abs() < 0.01);
+        let colw = (land.width - land.margin_left - land.margin_right - 36.0) / 2.0;
+        assert!((v.lat[second][0].dx - v.lat[3][0].dx - (colw + 36.0)).abs() < 0.01);
+        assert!((v.para_w[3] - colw).abs() < 0.01, "paragraphs as wide as a column");
+        // The last three lines on the next sheet.
+        let n = d.paras.len();
+        assert!((n - 3..n).all(|p| sheet_of(&v, p) == 2 && v.lat[p][0].col == 0));
+        // A click in the second column finds its paragraph.
+        let c = v.caret(&d, &fb, Pos::new(second + 1, 0));
+        assert_eq!(v.hit(&d, &fb, c.x + 1.0, c.y + 1.0).p, second + 1);
+        // The PDF has the two papers.
+        let pdf = String::from_utf8_lossy(&crate::view::export_pdf(&d, &fb, "Seções")).to_string();
+        assert!(pdf.contains("/MediaBox [0 0 595.28 841.89]") && pdf.contains("/MediaBox [0 0 841.89 595.28]"), "portrait and landscape pages");
+    }
+
+    /// Two columns followed by a continuous section: the columns share the text evenly and
+    /// the next section goes on below the longer of them, on the same sheet.
+    #[test]
+    fn columns_before_a_continuous_section_are_balanced() {
+        let mut d = lines(11);
+        d.paras[9].style.section_end = Some(Rc::new(Section { columns: Columns { count: 2, gap: 36.0, separator: false }, ..Section::default() }));
+        d.section = Section { start: SectionStart::Continuous, ..Section::default() };
+        let v = laid(&d);
+        assert_eq!(v.pages, 1);
+        let in_col1 = (0..10).filter(|&p| v.lat[p][0].col == 1).count();
+        assert_eq!(in_col1, 5, "ten lines, five in each column");
+        let bottom = (0..10).map(|p| v.lys[p][0]).fold(0.0, f32::max);
+        assert!(v.lys[10][0] > bottom, "the next section below the columns");
+        assert_eq!(v.lat[10][0].dx, 0.0);
+    }
+
+    /// A section that must begin on an odd page leaves a blank sheet when it would fall on
+    /// an even one.
+    #[test]
+    fn odd_page_section_skips_a_sheet() {
+        let mut d = lines(2);
+        d.paras[0].style.section_end = Some(Rc::new(Section::default()));
+        d.section = Section { start: SectionStart::OddPage, ..Section::default() };
+        let v = laid(&d);
+        assert_eq!(v.pages, 3);
+        assert_eq!(sheet_of(&v, 1), 2);
+    }
+
+    /// Writes a PDF with a portrait section, a landscape one in two columns with a line
+    /// between them, a header story and a note to `$GLOVE_SECTIONS_PDF`, to look at.
+    #[test]
+    #[ignore]
+    fn sections_pdf_to_look_at() {
+        let Some(out) = std::env::var_os("GLOVE_SECTIONS_PDF") else { return };
+        let words = "Texto corrido para encher as colunas e ver a quebra de uma para a outra. ";
+        let mut text = vec!["Seção em retrato".to_string(), words.repeat(6)];
+        for i in 0..14 {
+            text.push(format!("{i}. {}", words.repeat(3)));
+        }
+        let mut d = Doc::from_plain(&text.join("\n"), Rc::new(CharStyle::default()), ParaStyle::default());
+        d.paras[1].style.section_end = Some(Rc::new(Section::default()));
+        let st = Rc::new(crate::rich::Story { paras: vec![Para::new("Cabeçalho da seção em paisagem", Rc::new(CharStyle { italic: true, ..CharStyle::default() }), ParaStyle::default())] });
+        d.page = landscape();
+        d.section = Section { columns: Columns { count: 2, gap: 36.0, separator: true }, header: crate::rich::HfStories { default: Some(st), ..Default::default() }, ..Section::default() };
+        d.set_cursor(Pos::new(3, 4), false);
+        d.insert_note("Uma nota no rodapé da folha em paisagem.");
+        let fb = FontBook::new();
+        std::fs::write(out, crate::view::export_pdf(&d, &fb, "Seções")).unwrap();
+    }
+}

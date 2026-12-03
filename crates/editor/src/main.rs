@@ -247,9 +247,25 @@ impl Editor {
                 }
             }
         }
-        let hf = if footer { &self.doc.footer } else { &self.doc.header };
+        let mut hf = if footer { self.doc.footer.clone() } else { self.doc.header.clone() };
+        // A header read from a file (a story): the screen shows its text, split at the tabs
+        // into left, center and right, and saving puts the simple one in its place.
+        let story = if footer { &self.doc.section.footer.default } else { &self.doc.section.header.default };
+        let existed = !hf.is_empty() || story.is_some();
+        if hf.is_empty() {
+            if let Some(st) = story {
+                let text = st.plain_text().replace('\n', " ");
+                let mut parts = text.split('\t').map(|t| t.trim().to_string());
+                let (a, b, c) = (parts.next().unwrap_or_default(), parts.next(), parts.next());
+                match (b, c) {
+                    (Some(b), Some(c)) => (hf.left, hf.center, hf.right) = (a, b, c),
+                    (Some(b), None) => (hf.left, hf.right) = (a, b),
+                    _ => hf.left = a,
+                }
+            }
+        }
         self.view.page_mode = true;
-        self.sheet = Sheet::HeaderFooter(notes::HfSheet::new(footer, hf, self.doc.title_page, !hf.is_empty(), &fams));
+        self.sheet = Sheet::HeaderFooter(notes::HfSheet::new(footer, &hf, self.doc.title_page, existed, &fams));
     }
 
     fn new(path: Option<PathBuf>, fb: Rc<FontBook>) -> Self {
@@ -1124,8 +1140,10 @@ impl Editor {
                 };
                 if let Some(h) = new {
                     let (footer, tp) = (f.footer, f.title_page);
+                    let story = if footer { &mut self.doc.section.footer.default } else { &mut self.doc.section.header.default };
+                    let had_story = story.take().is_some();
                     let slot = if footer { &mut self.doc.footer } else { &mut self.doc.header };
-                    if *slot != h || tp != self.doc.title_page {
+                    if *slot != h || tp != self.doc.title_page || had_story {
                         *slot = h;
                         self.doc.title_page = tp;
                         self.doc.modified = true;
