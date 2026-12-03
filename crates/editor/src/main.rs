@@ -9,6 +9,7 @@ mod notes;
 mod office;
 mod pages;
 mod para;
+mod preserve;
 mod rich;
 mod rtf;
 mod table;

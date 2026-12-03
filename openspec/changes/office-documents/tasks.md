@@ -56,7 +56,7 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   - ler e regravar um zip mantém os bytes de cada parte;
   - no ODT o `mimetype` sai primeiro e sem compressão;
   - conversões de unidade com arredondamento conferido.
-- [ ] 2.2 `Origin` no `Doc` (formato e partes originais) e `Foreign`:
+- [x] 2.2 `Origin` no `Doc` (formato e partes originais) e `Foreign`:
   - na linha: `U+FFFC` com `CharStyle.foreign`;
   - em bloco: `ParaStyle.foreign`;
   - pares de início e fim;

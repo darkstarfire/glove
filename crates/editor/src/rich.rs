@@ -7,6 +7,8 @@
 //! e o que entrou, desfazer e refazer são exatos.
 
 use std::rc::Rc;
+
+use crate::preserve::{Edge, Foreign, Origin, Residue};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Estilo dos caracteres de um trecho. Medidas em pontos (1/72 de polegada).
@@ -30,6 +32,10 @@ pub struct CharStyle {
     pub image: Option<Image>,
     /// The address of a link (the Markdown mode keeps it to write it back).
     pub link: Option<Rc<str>>,
+    /// A preserved element: the character (`NOTE_CHAR`) stands for it.
+    pub foreign: Option<Rc<Foreign>>,
+    /// Character properties the Editor does not model, written back as they came.
+    pub residue: Option<Rc<Residue>>,
 }
 
 /// Os bytes de uma imagem do documento (PNG ou JPEG, como estavam no arquivo).
@@ -122,7 +128,7 @@ pub const DEFAULT_SIZE: f32 = 12.0;
 
 impl Default for CharStyle {
     fn default() -> Self {
-        Self { family: DEFAULT_FAMILY.into(), size: DEFAULT_SIZE, bold: false, italic: false, underline: false, strike: false, color: [0, 0, 0, 255], highlight: None, script: 0, note: None, image: None, link: None }
+        Self { family: DEFAULT_FAMILY.into(), size: DEFAULT_SIZE, bold: false, italic: false, underline: false, strike: false, color: [0, 0, 0, 255], highlight: None, script: 0, note: None, image: None, link: None, foreign: None, residue: None }
     }
 }
 
@@ -293,11 +299,15 @@ pub struct ParaStyle {
     /// Começa numa página nova.
     pub page_break_before: bool,
     pub cell: Option<Cell>,
+    /// A preserved block element (a whole paragraph stands for it; its text is empty).
+    pub foreign: Option<Rc<Foreign>>,
+    /// Paragraph properties the Editor does not model, written back as they came.
+    pub residue: Option<Rc<Residue>>,
 }
 
 impl Default for ParaStyle {
     fn default() -> Self {
-        Self { align: Align::Left, first_indent: 0.0, left_indent: 0.0, right_indent: 0.0, line_spacing: 1.0, space_before: 0.0, space_after: 0.0, tabs: Vec::new(), role: Role::Body, list: None, page_break_before: false, cell: None }
+        Self { align: Align::Left, first_indent: 0.0, left_indent: 0.0, right_indent: 0.0, line_spacing: 1.0, space_before: 0.0, space_after: 0.0, tabs: Vec::new(), role: Role::Body, list: None, page_break_before: false, cell: None, foreign: None, residue: None }
     }
 }
 
@@ -681,6 +691,13 @@ impl Pos {
 /// último podem ser pedaços de parágrafo.
 pub type Frag = Vec<Para>;
 
+/// Pair markers in `old` whose partner is neither in `old` nor brought back by `new`.
+fn orphan_markers(old: &[Para], new: &[Para]) -> Vec<(u64, Edge)> {
+    let markers = |f: &[Para]| -> Vec<(u64, Edge)> { f.iter().flat_map(|p| p.runs.iter().filter_map(|r| r.style.foreign.as_ref().and_then(|x| x.pair))).collect() };
+    let (gone, back) = (markers(old), markers(new));
+    gone.iter().filter(|(id, e)| !gone.contains(&(*id, e.other())) && !back.contains(&(*id, *e))).copied().collect()
+}
+
 /// Onde termina `frag` colado em `at`.
 fn frag_end(at: Pos, frag: &[Para]) -> Pos {
     match frag.len() {
@@ -734,6 +751,9 @@ pub struct Doc {
     coalesce: bool,
     /// Muda a cada alteração (para refazer o que depende do documento inteiro).
     pub version: u64,
+    /// The ODT or DOCX file it was opened from, for saving back in the same format.
+    #[allow(dead_code)] // read by the writers (tasks 4 and 6)
+    pub origin: Option<Rc<Origin>>,
 }
 
 impl Default for Doc {
@@ -748,7 +768,7 @@ impl Doc {
     }
 
     pub fn with_style(style: Rc<CharStyle>, pstyle: ParaStyle) -> Self {
-        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next() }
+        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next(), origin: None }
     }
 
     /// Documento de texto simples, todo num estilo.
@@ -896,8 +916,8 @@ impl Doc {
         // Com seleção: o estilo do primeiro caractere selecionado.
         let s = if self.has_selection() { p.style_after(a.o) } else { p.style_at(a.o) };
         // O que se digita depois de uma marca de nota não é nota.
-        if s.note.is_some() || s.image.is_some() {
-            return Rc::new(CharStyle { note: None, image: None, ..(**s).clone() });
+        if s.note.is_some() || s.image.is_some() || s.foreign.is_some() {
+            return Rc::new(CharStyle { note: None, image: None, foreign: None, ..(**s).clone() });
         }
         s.clone()
     }
@@ -1095,7 +1115,36 @@ impl Doc {
         let had_sel = !old.is_empty();
         self.cursor = end;
         self.anchor = end;
-        self.push(vec![Edit::Replace { at: a, old, new: frag }], before, coalesce && !had_sel);
+        let orphans = orphan_markers(&old, &frag);
+        let mut edits = vec![Edit::Replace { at: a, old, new: frag }];
+        // A marker of a pair (comment, bookmark, tracked change) never stays alone: removing one
+        // removes the other, in the same step of Undo.
+        for (pair, edge) in orphans {
+            let Some(at) = self.find_marker(pair, edge.other()) else { continue };
+            let len = NOTE_CHAR.len_utf8();
+            let removed = self.cut(at, Pos::new(at.p, at.o + len));
+            for c in [&mut self.cursor, &mut self.anchor] {
+                if c.p == at.p && c.o > at.o {
+                    c.o -= len;
+                }
+            }
+            edits.push(Edit::Replace { at, old: removed, new: Vec::new() });
+        }
+        let single = edits.len() == 1;
+        self.push(edits, before, coalesce && !had_sel && single);
+    }
+
+    /// Where the marker of `pair` at `edge` is.
+    fn find_marker(&self, pair: u64, edge: Edge) -> Option<Pos> {
+        for (i, p) in self.paras.iter().enumerate() {
+            for (a, _, st) in p.spans() {
+                if st.foreign.as_ref().and_then(|f| f.pair) == Some((pair, edge)) {
+                    // A run of the same marker repeated: the first one.
+                    return Some(Pos::new(i, a));
+                }
+            }
+        }
+        None
     }
 
     /// Digita `text` (pode ter quebras de linha) no estilo de digitação.
@@ -1472,6 +1521,80 @@ mod tests {
 
     fn snapshot(d: &Doc) -> Vec<(String, Vec<(usize, bool)>, ParaStyle)> {
         d.paras.iter().map(|p| (p.text.clone(), p.runs.iter().map(|r| (r.len, r.style.bold)).collect(), p.style.clone())).collect()
+    }
+
+    /// A paragraph "ab<marker>cd" where the marker is a foreign element.
+    fn with_foreign(f: Rc<crate::preserve::Foreign>) -> Para {
+        let plain = Rc::new(CharStyle::default());
+        let fs = Rc::new(CharStyle { foreign: Some(f), ..CharStyle::default() });
+        let mut p = Para::new("ab", plain.clone(), ParaStyle::default());
+        p.append(Para::new(&NOTE_CHAR.to_string(), fs, ParaStyle::default()));
+        p.append(Para::new("cd", plain, ParaStyle::default()));
+        p
+    }
+
+    fn foreigns(d: &Doc) -> Vec<Rc<crate::preserve::Foreign>> {
+        d.paras.iter().flat_map(|p| p.runs.iter().filter_map(|r| r.style.foreign.clone())).collect()
+    }
+
+    #[test]
+    fn foreign_survives_delete_and_undo() {
+        use crate::preserve::{Foreign, ForeignKind, Format};
+        let f = Rc::new(Foreign::new(Format::Docx, ForeignKind::Shape, "<w:drawing/>"));
+        let mut d = Doc::from_paras(vec![with_foreign(f.clone())]);
+        d.delete_range(Pos::new(0, 1), Pos::new(0, 2 + NOTE_CHAR.len_utf8() + 1));
+        assert_eq!(d.paras[0].text, "ad");
+        assert!(foreigns(&d).is_empty());
+        d.undo();
+        let back = foreigns(&d);
+        assert_eq!(back.len(), 1);
+        assert!(Rc::ptr_eq(&back[0], &f), "Undo gives back the same element");
+        // Copy and paste carry it too.
+        let frag = d.frag(Pos::new(0, 0), Pos::new(0, d.paras[0].text.len()));
+        d.set_cursor(d.end(), false);
+        d.insert_frag(frag);
+        let all = foreigns(&d);
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().all(|x| Rc::ptr_eq(x, &f)));
+        // Typing right after it does not make more of it.
+        d.set_cursor(Pos::new(0, 2 + NOTE_CHAR.len_utf8()), false);
+        assert!(d.typing_style().foreign.is_none());
+    }
+
+    #[test]
+    fn deleting_one_marker_of_a_pair_deletes_the_other() {
+        use crate::preserve::{Foreign, ForeignKind, Format};
+        let (start, end) = Foreign::pair(Format::Docx, ForeignKind::Comment, "<w:commentRangeStart w:id=\"0\"/>", "<w:commentRangeEnd w:id=\"0\"/>");
+        let plain = Rc::new(CharStyle::default());
+        let m = |f: &Rc<Foreign>| Para::new(&NOTE_CHAR.to_string(), Rc::new(CharStyle { foreign: Some(f.clone()), ..CharStyle::default() }), ParaStyle::default());
+        // "x[start]commented[end]y" in one paragraph, and a second paragraph.
+        let mut p = Para::new("x", plain.clone(), ParaStyle::default());
+        p.append(m(&start));
+        p.append(Para::new("commented", plain.clone(), ParaStyle::default()));
+        p.append(m(&end));
+        p.append(Para::new("y", plain.clone(), ParaStyle::default()));
+        let mut d = Doc::from_paras(vec![p, Para::new("next", plain, ParaStyle::default())]);
+        let before = d.paras[0].text.clone();
+        let l = NOTE_CHAR.len_utf8();
+        // Delete "x" and the start marker only.
+        d.set_cursor(Pos::new(1, 2), false);
+        d.delete_range(Pos::new(0, 0), Pos::new(0, 1 + l));
+        assert_eq!(d.paras[0].text, "commentedy");
+        assert!(foreigns(&d).is_empty(), "the end marker went with the start");
+        assert_eq!(d.cursor, Pos::new(0, 0));
+        d.undo();
+        assert_eq!(d.paras[0].text, before);
+        let back = foreigns(&d);
+        assert_eq!(back.len(), 2);
+        assert!(Rc::ptr_eq(&back[0], &start) && Rc::ptr_eq(&back[1], &end));
+        d.redo();
+        assert_eq!(d.paras[0].text, "commentedy");
+        d.undo();
+        // Deleting the whole range with both markers removes just that.
+        d.delete_range(Pos::new(0, 1), Pos::new(0, 1 + l + "commented".len() + l));
+        assert_eq!(d.paras[0].text, "xy");
+        d.undo();
+        assert_eq!(d.paras[0].text, before);
     }
 
     #[test]
