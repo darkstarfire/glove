@@ -95,7 +95,7 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   Verificar com testes de layout de cada propriedade e uma captura de imagem flutuante com o texto
   em volta (a captura depois da 3.3, com o documento próprio de imagem flutuante aberto pelo
   leitor ODT).
-- [ ] 2.8 Fontes com as mesmas medidas:
+- [x] 2.8 Fontes com as mesmas medidas:
   - tabela de equivalentes no `fontbook.rs` (Calibri → Carlito, Cambria → Caladea, Times New
     Roman / Arial / Courier New → Liberation);
   - `fonts-crosextra-carlito`, `fonts-crosextra-caladea` e `fonts-liberation2` nas dependências

@@ -87,6 +87,10 @@ libnotify-bin
 fonts-dejavu
 fonts-noto-core
 fonts-noto-color-emoji
+# Same measures as the Office fonts (Calibri, Cambria, Times New Roman, Arial, Courier New)
+fonts-crosextra-carlito
+fonts-crosextra-caladea
+fonts-liberation2
 
 # Navegador: o do Glove (glove-web, dependência do glove-os). O Firefox não vem mais:
 # quem quiser outro navegador instala pela Central de Apps.

@@ -23,6 +23,45 @@ pub struct FontBook {
     avg: RefCell<HashMap<(Face, u32), f32>>,
 }
 
+/// Fonts with the same measures as the Office ones: a document in Calibri laid out with
+/// Carlito breaks its lines and pages where Word does. The name in the document stays.
+pub const METRIC_TWINS: &[(&str, &str)] = &[
+    ("calibri", "Carlito"),
+    ("cambria", "Caladea"),
+    ("times new roman", "Liberation Serif"),
+    ("times", "Liberation Serif"),
+    ("arial", "Liberation Sans"),
+    ("helvetica", "Liberation Sans"),
+    ("arial narrow", "Liberation Sans Narrow"),
+    ("courier new", "Liberation Mono"),
+    ("courier", "Liberation Mono"),
+];
+
+/// The font with the same measures as `family`, if it has one.
+pub fn metric_twin(family: &str) -> Option<&'static str> {
+    let f = family.trim().to_lowercase();
+    METRIC_TWINS.iter().find(|(name, _)| *name == f).map(|(_, twin)| *twin)
+}
+
+/// The family fc-match gives for a pattern.
+fn fc_family(family: &str) -> Option<String> {
+    let out = std::process::Command::new("fc-match").args(["-f", "%{family}", family]).output().ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// The face of `family`, or of its twin with the same measures when that is installed.
+fn fc_match_twin(family: &str, bold: bool, italic: bool, truetype: bool) -> Option<(std::path::PathBuf, u32)> {
+    if let Some(twin) = metric_twin(family) {
+        // Only the twin itself (fc-match gives some face for any name).
+        if fc_family(twin).is_some_and(|f| f.split(',').any(|n| n.trim().eq_ignore_ascii_case(twin))) {
+            if let Some(m) = fc_match(twin, bold, italic, truetype) {
+                return Some(m);
+            }
+        }
+    }
+    fc_match(family, bold, italic, truetype)
+}
+
 /// Arquivo e índice da face (fc-match), se houver.
 fn fc_match(family: &str, bold: bool, italic: bool, truetype: bool) -> Option<(std::path::PathBuf, u32)> {
     let mut pat = family.replace([':', ','], " ");
@@ -60,7 +99,7 @@ impl FontBook {
         if let Some(f) = self.faces.borrow().get(&key) {
             return f.clone();
         }
-        let open = |tt: bool| fc_match(&s.family, s.bold, s.italic, tt).and_then(|(p, i)| Fonts::load_file(&p, i).map(|f| (f, (p, i))));
+        let open = |tt: bool| fc_match_twin(&s.family, s.bold, s.italic, tt).and_then(|(p, i)| Fonts::load_file(&p, i).map(|f| (f, (p, i))));
         let found = open(false).or_else(|| open(true));
         if let Some((_, f)) = &found {
             self.files.borrow_mut().insert(key.clone(), f.clone());
@@ -170,4 +209,38 @@ pub fn cased<'a>(s: &CharStyle, text: &'a str) -> Vec<(std::borrow::Cow<'a, str>
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn installed(family: &str) -> bool {
+        fc_family(family).is_some_and(|f| f.split(',').any(|n| n.trim().eq_ignore_ascii_case(family)))
+    }
+
+    /// An Office font measures as its twin when the twin is installed (Calibri as Carlito,
+    /// Arial as Liberation Sans…).
+    #[test]
+    fn office_fonts_measure_as_their_twins() {
+        assert_eq!(metric_twin("Calibri"), Some("Carlito"));
+        assert_eq!(metric_twin(" Times New Roman "), Some("Liberation Serif"));
+        assert_eq!(metric_twin("Garamond"), None);
+        let fb = FontBook::new();
+        let text = "The quick brown fox jumps over the lazy dog, 0123456789.";
+        let mut checked = 0;
+        for (office, twin) in [("Calibri", "Carlito"), ("Cambria", "Caladea"), ("Arial", "Liberation Sans"), ("Times New Roman", "Liberation Serif"), ("Courier New", "Liberation Mono")] {
+            if !installed(twin) {
+                eprintln!("{twin} not installed: {office} not checked");
+                continue;
+            }
+            for (bold, italic) in [(false, false), (true, false), (false, true)] {
+                let st = |family: &str| CharStyle { family: family.into(), bold, italic, ..CharStyle::default() };
+                let (a, b) = (fb.measure(&st(office), text), fb.measure(&st(twin), text));
+                assert!((a - b).abs() < 0.01, "{office} {bold}/{italic}: {a} vs {twin} {b}");
+            }
+            checked += 1;
+        }
+        assert!(checked > 0, "no twin installed to check against");
+    }
 }

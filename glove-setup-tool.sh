@@ -687,7 +687,9 @@ FIM
         # glove-mide-icons and jangada (the browser) are Depends (not Recommends) so
         # that updates install them.
         # qt-style-kvantum: the Qt apps drawn with the theme of the visual (Fase 29).
-        echo "Depends: glove (>= $version), base-files, glove-mide-icons, jangada, qt-style-kvantum"
+        # Carlito, Caladea and Liberation measure like Calibri, Cambria, Times New Roman,
+        # Arial and Courier New: Word documents keep their lines and pages in the Editor.
+        echo "Depends: glove (>= $version), base-files, glove-mide-icons, jangada, qt-style-kvantum, fonts-crosextra-carlito, fonts-crosextra-caladea, fonts-liberation2"
         echo "Recommends: plymouth, plymouth-label"
         # The gel wallpapers (glove-papeis, 0.12.58 and 0.12.59) were withdrawn: this
         # removes them on the next update.
