@@ -3035,6 +3035,8 @@ impl App for Files {
 }
 
 pub fn main() {
+    // "Open With" lists the Glove apps of this version (without waiting for a new session).
+    glove_config::register_file_apps_here();
     let args: Vec<String> = std::env::args().collect();
     if let Some(p) = args.iter().position(|a| a == "--appimage").and_then(|i| args.get(i + 1)) {
         appimage::main(PathBuf::from(p));

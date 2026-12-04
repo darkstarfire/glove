@@ -2330,6 +2330,8 @@ impl Tabs {
 }
 
 pub fn main() {
+    // The Glove Writer in "Open With" for the types of this version.
+    glove_config::register_file_apps_here();
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let flag = args.first().and_then(|a| a.to_str()).filter(|a| a.starts_with("--")).map(str::to_string);
     // `--new rich|md|odt|docx`: a new document of that kind (the start grid opens it so).
