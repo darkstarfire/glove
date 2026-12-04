@@ -12,7 +12,7 @@ use crate::layout::LINE_BREAK;
 use crate::lists::NumFormat;
 use crate::office::dom::{Element, Node};
 use crate::office::package::Package;
-use crate::preserve::{next_id, Edge, Foreign, ForeignKind, Format};
+use crate::preserve::{next_id, Annotation, AnnotationKind, Edge, Foreign, ForeignKind, Format};
 use crate::rich::{
     Align, Anchor, AnchorX, AnchorY, Cell, CellProps, CharStyle, Columns, Field, FieldKind, HfStories, Image, List, Note, Para, RowProps, Run, Section, SectionStart, Story, TableProps,
     VAlign, VMerge, Wrap, NOTE_CHAR,
@@ -105,15 +105,32 @@ pub struct Reader<'a> {
     /// Objects anchored to the page, waiting for the next paragraph.
     carry: Vec<Rc<CharStyle>>,
     pub even_odd: bool,
+    /// The tracked changes (`text:changed-region`) by id.
+    changes: HashMap<String, Rc<Annotation>>,
 }
 
 impl<'a> Reader<'a> {
     pub fn new(st: &'a Styles, pkg: &'a Package, ns: &'a HashMap<String, String>) -> Reader<'a> {
-        Reader { st, pkg, ns, notes: Vec::new(), tables: HashMap::new(), next_table: 1, pairs: HashMap::new(), secs: Sections { cur: Section::default(), page_columns: Columns::default(), started: false }, carry: Vec::new(), even_odd: false }
+        Reader { st, pkg, ns, notes: Vec::new(), tables: HashMap::new(), next_table: 1, pairs: HashMap::new(), secs: Sections { cur: Section::default(), page_columns: Columns::default(), started: false }, carry: Vec::new(), even_odd: false, changes: HashMap::new() }
     }
 
     /// The body (`office:text`) to paragraphs, and the last section.
     pub fn body(&mut self, text: &Element) -> (Vec<Para>, Section) {
+        if let Some(tc) = text.child("text:tracked-changes") {
+            for r in tc.children_named("text:changed-region") {
+                let Some(id) = r.attr("text:id").or(r.attr("xml:id")) else { continue };
+                let Some(c) = r.elements().next() else { continue };
+                let kind = match c.name.as_str() {
+                    "text:insertion" => AnnotationKind::Insertion,
+                    "text:deletion" => AnnotationKind::Deletion,
+                    _ => AnnotationKind::Format,
+                };
+                let info = c.child("office:change-info");
+                let text = if kind == AnnotationKind::Deletion { crate::preserve::paragraph_texts(c, &["text:p", "text:h"]) } else { vec![] };
+                let a = Annotation { kind, author: info.and_then(|i| i.child("dc:creator")).map(Element::text), date: info.and_then(|i| i.child("dc:date")).map(Element::text), text };
+                self.changes.insert(id.to_string(), Rc::new(a));
+            }
+        }
         // The first page's master: the first paragraph's, or "Standard", or the first one.
         let first_master = first_para(text)
             .and_then(|p| p.attr("text:style-name"))
@@ -356,6 +373,12 @@ impl<'a> Reader<'a> {
             }
         }
         let (cs, mut ps) = self.st.para_style(sname, set);
+        // The number the page it begins takes (`style:page-number`, not "auto").
+        if ctx.top && set == Auto::Content && (new_page || out.is_empty()) {
+            if let Some(n) = ps.residue.as_ref().and_then(|r| r.attrs.iter().find(|(k, _)| k == "style:page-number")).and_then(|(_, v)| v.parse::<u32>().ok()) {
+                self.secs.cur.page_start = Some(n);
+            }
+        }
         if new_page {
             // The section begins the page already.
             ps.page_break_before = false;
@@ -471,10 +494,18 @@ impl<'a> Reader<'a> {
             }
             "office:annotation" => {
                 let name = e.attr("office:name").map(str::to_string);
-                let f = match name {
-                    Some(n) => self.paired("comment", &n, true, ForeignKind::Comment, e),
-                    None => Rc::new(self.foreign(ForeignKind::Comment, e)),
+                let mut f = match name {
+                    Some(n) => (*self.paired("comment", &n, true, ForeignKind::Comment, e)).clone(),
+                    None => self.foreign(ForeignKind::Comment, e),
                 };
+                f.author = e.child("dc:creator").map(Element::text);
+                f.note = Some(Rc::new(Annotation {
+                    kind: AnnotationKind::Comment,
+                    author: f.author.clone(),
+                    date: e.child("dc:date").map(Element::text),
+                    text: crate::preserve::paragraph_texts(e, &["text:p", "text:h"]),
+                }));
+                let f = Rc::new(f);
                 b.object(with(&|c| c.foreign = Some(f.clone())));
             }
             "office:annotation-end" => {
@@ -482,10 +513,20 @@ impl<'a> Reader<'a> {
                 b.object(with(&|c| c.foreign = Some(f.clone())));
             }
             "text:change-start" | "text:change-end" => {
-                let f = self.paired("change", e.attr("text:change-id").unwrap_or_default(), e.is("text:change-start"), ForeignKind::TrackedChange, e);
+                let id = e.attr("text:change-id").unwrap_or_default();
+                let mut f = (*self.paired("change", id, e.is("text:change-start"), ForeignKind::TrackedChange, e)).clone();
+                f.note = self.changes.get(id).cloned();
+                f.author = f.note.as_ref().and_then(|n| n.author.clone());
+                let f = Rc::new(f);
                 b.object(with(&|c| c.foreign = Some(f.clone())));
             }
-            "text:change" => b.object(with(&|c| c.foreign = Some(Rc::new(self.foreign(ForeignKind::TrackedChange, e))))),
+            "text:change" => {
+                let mut f = self.foreign(ForeignKind::TrackedChange, e);
+                f.note = self.changes.get(e.attr("text:change-id").unwrap_or_default()).cloned();
+                f.author = f.note.as_ref().and_then(|n| n.author.clone());
+                let f = Rc::new(f);
+                b.object(with(&|c| c.foreign = Some(f.clone())));
+            }
             "draw:frame" => self.frame(e, set, style, b),
             "draw:a" => {
                 // A link around a frame: the frame, with the whole kept for writing back.
@@ -512,6 +553,20 @@ impl<'a> Reader<'a> {
                 let mut f = self.foreign(ForeignKind::Shape, e);
                 if e.attr("text:anchor-type") == Some("as-char") {
                     f.inline_size = e.attr("svg:width").and_then(len).zip(e.attr("svg:height").and_then(len));
+                }
+                // A rectangle or an ellipse: its look, size and place, to draw it in DOCX.
+                if let (Some(geom), Some(w), Some(h)) = (shape_geom(e), e.attr("svg:width").and_then(len), e.attr("svg:height").and_then(len)) {
+                    let anchor_type = e.attr("text:anchor-type").unwrap_or("paragraph");
+                    let mut look = self.box_look(e, set);
+                    look.geom = geom;
+                    // What a shape's style does not say is LibreOffice's default graphic style.
+                    look.fill = look.fill.or(Some([0x72, 0x9f, 0xcf, 255]));
+                    look.line = look.line.or(Some(crate::rich::Border { width: 0.5, color: [0x34, 0x65, 0xa4, 255], style: crate::rich::BorderStyle::Single }));
+                    f.look = Some(Rc::new(look));
+                    f.frame = Some((w, h, (anchor_type != "as-char").then(|| Rc::new(self.anchor(e, set, w, h, anchor_type)))));
+                    if e.child("text:p").is_some() || e.child("text:list").is_some() {
+                        f.story = Some(self.story(e, set));
+                    }
                 }
                 let f = Rc::new(f);
                 b.object(with(&|c| c.foreign = Some(f.clone())));
@@ -573,10 +628,13 @@ impl<'a> Reader<'a> {
         let w = e.attr("svg:width").and_then(len);
         let h = e.attr("svg:height").or(e.attr("fo:min-height")).and_then(len);
         let anchor_type = e.attr("text:anchor-type").unwrap_or("paragraph");
-        if let Some(img_el) = e.child("draw:image") {
+        // The first image the Editor can show: a frame may hold an SVG and its PNG after it.
+        let pick = e.children_named("draw:image").find_map(|img_el| {
             let href = img_el.attr("xlink:href").unwrap_or_default();
-            let data = self.pkg.data(href.trim_start_matches("./")).map(<[u8]>::to_vec);
-            if let Some(mut img) = data.and_then(Image::from_bytes) {
+            self.pkg.data(href.trim_start_matches("./")).map(<[u8]>::to_vec).and_then(Image::from_bytes)
+        });
+        if e.child("draw:image").is_some() {
+            if let Some(mut img) = pick {
                 if let (Some(w), Some(h)) = (w, h) {
                     img.w = w;
                     img.h = h;
@@ -595,6 +653,11 @@ impl<'a> Reader<'a> {
             let mut f = self.foreign(ForeignKind::TextBox, e);
             f.inline_size = inline_size;
             f.story = Some(self.story(tb, set));
+            f.look = Some(Rc::new(self.box_look(e, set)));
+            if let (Some(w), Some(h)) = (w, h) {
+                let anchor = (anchor_type != "as-char").then(|| Rc::new(self.anchor(e, set, w, h, anchor_type)));
+                f.frame = Some((w, h, anchor));
+            }
             b.object(Rc::new(CharStyle { foreign: Some(Rc::new(f)), ..(**style).clone() }));
             return;
         }
@@ -608,6 +671,45 @@ impl<'a> Reader<'a> {
         let mut f = self.foreign(kind, e);
         f.inline_size = inline_size;
         b.object(Rc::new(CharStyle { foreign: Some(Rc::new(f)), ..(**style).clone() }));
+    }
+
+    /// A text box's or a shape's line, fill and margins, from its graphic style.
+    fn box_look(&self, e: &Element, set: Auto) -> crate::preserve::BoxLook {
+        use super::props::{border, color, len};
+        let g = e.attr("draw:style-name").map(|n| self.st.other_props(n, set, "style:graphic-properties")).unwrap_or_default();
+        let side = |base: &str, f: &dyn Fn(&str) -> Option<f32>| -> Option<[f32; 4]> {
+            let all = g.attr(base).and_then(f);
+            let one = |s: &str| g.attr(&format!("{base}-{s}")).and_then(f).or(all);
+            let v = [one("top"), one("right"), one("bottom"), one("left")];
+            v.iter().any(Option::is_some).then(|| v.map(|x| x.unwrap_or(0.0)))
+        };
+        // What the style does not say: the default graphic style's, then ODF's (a solid line).
+        let dflt = self.st.default_graphic.as_ref();
+        let stroke = |n: &str| g.attr(n).or_else(|| dflt.and_then(|d| d.attr(n)));
+        let line = g.attr("fo:border").or(g.attr("fo:border-top")).and_then(border).or_else(|| match stroke("draw:stroke") {
+            Some("none") => Some(crate::rich::Border::NONE),
+            Some(_) => Some(crate::rich::Border {
+                width: stroke("svg:stroke-width").and_then(len).unwrap_or(0.5).max(0.5),
+                color: stroke("svg:stroke-color").and_then(color).unwrap_or([0, 0, 0, 255]),
+                style: crate::rich::BorderStyle::Single,
+            }),
+            None if dflt.is_some_and(|d| d.attr("svg:stroke-color").is_some()) => Some(crate::rich::Border {
+                width: stroke("svg:stroke-width").and_then(len).unwrap_or(0.5).max(0.5),
+                color: stroke("svg:stroke-color").and_then(color).unwrap_or([0, 0, 0, 255]),
+                style: crate::rich::BorderStyle::Single,
+            }),
+            None => None,
+        });
+        let fill = match g.attr("draw:fill") {
+            Some("none") => Some([0, 0, 0, 0]),
+            Some("solid") => g.attr("draw:fill-color").and_then(color).or(Some([0x72, 0x9f, 0xcf, 255])),
+            _ => match g.attr("fo:background-color") {
+                Some("transparent") => Some([0, 0, 0, 0]),
+                Some(c) => color(c),
+                None => None,
+            },
+        };
+        crate::preserve::BoxLook { line, fill, inset: side("fo:padding", &len), geom: Default::default() }
     }
 
     /// Where an anchored frame goes, from its position and its graphic style.
@@ -935,3 +1037,23 @@ fn insert_object(p: &mut Para, at: usize, st: Rc<CharStyle>) {
     p.text.insert(at, NOTE_CHAR);
     p.runs = runs;
 }
+
+/// The outline of a simple shape (`draw:rect`, `draw:ellipse`, a `draw:custom-shape` of those
+/// kinds); `None` for any other.
+fn shape_geom(e: &Element) -> Option<crate::preserve::Geom> {
+    use crate::preserve::Geom;
+    let round = |e: &Element| e.attr("draw:corner-radius").and_then(len).is_some_and(|r| r > 0.0);
+    match e.name.as_str() {
+        "draw:rect" if round(e) => Some(Geom::RoundRect),
+        "draw:rect" => Some(Geom::Rect),
+        "draw:ellipse" | "draw:circle" if e.attr("draw:kind").is_none_or(|k| k == "full") => Some(Geom::Ellipse),
+        "draw:custom-shape" => match e.child("draw:enhanced-geometry")?.attr("draw:type")? {
+            "rectangle" | "flowchart-process" => Some(Geom::Rect),
+            "round-rectangle" | "flowchart-alternate-process" => Some(Geom::RoundRect),
+            "ellipse" | "circle" | "flowchart-connector" => Some(Geom::Ellipse),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+

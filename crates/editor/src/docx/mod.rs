@@ -73,6 +73,42 @@ fn parse(pkg: &Package, name: &str) -> Result<Option<dom::Document>, OpenError> 
     }
 }
 
+/// The Word version the document is laid out as (`w:compatSetting` "compatibilityMode"): 15
+/// for Word 2013 and later, 14 and 12 for Word 2010 and 2007; 11 for an older file or one that
+/// does not say.
+pub fn compat_mode(pkg: &Package, main: &str) -> u32 {
+    compat(pkg, main).mode
+}
+
+/// What a Word document's settings say about its layout.
+pub struct Compat {
+    pub mode: u32,
+    /// `w:doNotUseHTMLParagraphAutoSpacing`: the spaces between paragraphs add up.
+    pub add_spacing: bool,
+    /// `w:adjustLineHeightInTable`: lines in tables follow the document grid.
+    pub grid_in_tables: bool,
+    /// `w:footnotePr/w:numRestart="eachPage"`: footnotes numbered again on each page.
+    pub notes_per_page: bool,
+}
+
+pub fn compat(pkg: &Package, main: &str) -> Compat {
+    let mut c = Compat { mode: 11, add_spacing: false, grid_in_tables: false, notes_per_page: false };
+    let Some(part) = rels_of(pkg, main).iter().find(|r| rel_is(r, "settings")).map(|r| crate::office::package::resolve(main, &r.target)) else { return c };
+    let Some(d) = pkg.text(&part).and_then(|x| crate::office::dom::parse(x.trim_start_matches('\u{FEFF}')).ok()) else { return c };
+    c.notes_per_page = restarts_each_page(&d.root);
+    if let Some(x) = d.root.child("w:compat") {
+        c.mode = x.children_named("w:compatSetting").find(|s| s.attr("w:name") == Some("compatibilityMode")).and_then(|s| s.attr("w:val")).and_then(|v| v.parse().ok()).unwrap_or(11);
+        c.add_spacing = x.child("w:doNotUseHTMLParagraphAutoSpacing").is_some();
+        c.grid_in_tables = x.child("w:adjustLineHeightInTable").is_some();
+    }
+    c
+}
+
+/// A `w:footnotePr` under `el` numbers footnotes again on each page.
+fn restarts_each_page(el: &crate::office::dom::Element) -> bool {
+    el.child("w:footnotePr").and_then(|f| f.child("w:numRestart")).and_then(|r| r.attr("w:val")) == Some("eachPage")
+}
+
 fn rels_of(pkg: &Package, part: &str) -> Vec<Rel> {
     pkg.text(&rels_name(part)).and_then(|x| read_rels(x).ok()).unwrap_or_default()
 }
@@ -157,6 +193,9 @@ pub fn read_package(pkg: Package) -> Result<Doc, OpenError> {
     d.tables = std::mem::take(&mut r.tables);
     d.even_odd = r.even_odd;
     d.page = last.page.clone();
+    d.background = doc.root.child("w:background").and_then(|b| props::color_of(b, &st.theme, "w:color"));
+    // The settings', or the last section's (where Word writes it too).
+    d.notes_per_page = compat(&pkg, &main).notes_per_page || body_el.child("w:sectPr").is_some_and(restarts_each_page);
     d.title_page = last.title_page;
     d.section = last;
     d.lists = st.numbering.lists();

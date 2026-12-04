@@ -18,10 +18,10 @@ use crate::lists::{ListDef, NumFormat, Suffix};
 use crate::office::dom::{self, Element};
 use crate::office::package::{read_rels, rels_name, resolve, write_rels, ContentTypes, Package, Rel};
 use crate::office::xml::{escape_attr, escape_text};
-use crate::preserve::{Edge, Foreign, ForeignKind, Format};
+use crate::preserve::{AnnotationKind, Edge, Foreign, ForeignKind, Format};
 use crate::rich::{
     Align, AnchorX, AnchorY, Border, BorderStyle, CellProps, CharStyle, Doc, FieldKind, HeaderFooter, Image, LineRule, Para, ParaBorders, ParaStyle, Section, SectionStart, Story,
-    Field, VAlign, VMerge, Wrap, NOTE_CHAR, RULE_TAB,
+    Field, TabKind, VAlign, VMerge, Wrap, NOTE_CHAR, RULE_TAB,
 };
 use crate::styles::{CharProps, ParaProps, StyleDef, StyleKind};
 
@@ -45,6 +45,7 @@ const CT_HEADER: &str = "application/vnd.openxmlformats-officedocument.wordproce
 const CT_FOOTER: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml";
 const CT_FOOTNOTES: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml";
 const CT_ENDNOTES: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml";
+const CT_COMMENTS: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml";
 const CT_CORE: &str = "application/vnd.openxmlformats-package.core-properties+xml";
 const CT_APP: &str = "application/vnd.openxmlformats-officedocument.extended-properties+xml";
 
@@ -107,6 +108,11 @@ fn emu(pt: f32) -> i64 {
     (pt * 12700.0).round() as i64
 }
 
+/// A colour as VML writes it (`#rrggbb`).
+fn vml_hex(c: [u8; 4]) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
 fn hex(c: [u8; 4]) -> String {
     format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2])
 }
@@ -123,6 +129,35 @@ fn highlight_name(c: [u8; 4]) -> Option<&'static str> {
         }
     }
     None
+}
+
+/// An ODF residue says there is a page break (`fo:break-before`, `fo:break-after`).
+fn odf_break(r: Option<&crate::preserve::Residue>, name: &str) -> bool {
+    r.filter(|r| r.format == Some(Format::Odt)).is_some_and(|r| r.attrs.iter().any(|(k, v)| k == name && v == "page"))
+}
+
+/// In a table that keeps each cell's border (ODF's "separating" model) the lines of two
+/// neighbours show side by side; Word draws one. An inner edge whose neighbour also has a line
+/// gets their two widths, so it looks as thick in Word.
+fn double_inner(cp: &mut crate::rich::CellProps, props: &crate::rich::TableProps, c: crate::rich::Cell) {
+    // The cell that starts at or before `col` in `row`.
+    let at = |row: i32, col: i32| -> Option<&crate::rich::CellProps> {
+        if row < 0 || col < 0 {
+            return None;
+        }
+        (0..=col).rev().find_map(|k| props.cell(row as u16, k as u16))
+    };
+    let (r, col, span) = (c.row as i32, c.col as i32, c.span.max(1) as i32);
+    // (side here, the neighbour, its side): top 0, right 1, bottom 2, left 3.
+    let sides = [(0, at(r - 1, col), 2), (1, props.cell(c.row, (col + span) as u16), 3), (2, at(r + 1, col), 0), (3, at(r, col - 1), 1)];
+    for (i, other, j) in sides {
+        let Some(o) = other.and_then(|o| o.borders[j].as_ref()) else { continue };
+        if let Some(b) = cp.borders[i].as_mut() {
+            if b.style == BorderStyle::Single && o.style == BorderStyle::Single && b.width > 0.0 && o.width > 0.0 {
+                b.width += o.width;
+            }
+        }
+    }
 }
 
 /// A border element (`w:top`…), width in eighths of a point (§17.3.4).
@@ -232,7 +267,9 @@ fn char_kids(c: &CharProps) -> Vec<(String, String)> {
 
 /// Paragraph properties as `w:pPr` children (§17.3.1): `full` is the paragraph's, `base` what
 /// its style gives (for the tab stops to clear).
-fn para_kids(p: &ParaProps, full: &ParaStyle, base: &ParaStyle) -> Vec<(String, String)> {
+/// `shift`: the tab stops were measured from the paragraph's indent (an ODT's), Word measures
+/// them from the margin.
+fn para_kids(p: &ParaProps, full: &ParaStyle, base: &ParaStyle, shift: bool) -> Vec<(String, String)> {
     let mut k = Vec::new();
     if let Some(v) = p.keep_next {
         k.push(on_off("w:keepNext", v));
@@ -273,15 +310,30 @@ fn para_kids(p: &ParaProps, full: &ParaStyle, base: &ParaStyle) -> Vec<(String, 
     if let Some(t) = &p.tabs {
         let mut s = String::from("<w:tabs>");
         let mut n = 0;
+        let sh = if shift { full.left_indent } else { 0.0 };
         for b in &base.tabs {
             if !t.iter().any(|x| (x - b).abs() < 0.05) {
-                s.push_str(&format!("<w:tab w:val=\"clear\" w:pos=\"{}\"/>", tw(*b)));
+                s.push_str(&format!("<w:tab w:val=\"clear\" w:pos=\"{}\"/>", tw(*b + sh)));
                 n += 1;
             }
         }
         for x in t {
             if *x > 0.0 {
-                s.push_str(&format!("<w:tab w:val=\"left\" w:pos=\"{}\"/>", tw(*x)));
+                let look = crate::rich::tab_look(p.tab_looks.as_ref(), *x);
+                let val = match look.map(|l| l.kind) {
+                    Some(TabKind::Center) => "center",
+                    Some(TabKind::Right) => "right",
+                    Some(TabKind::Decimal) => "decimal",
+                    _ => "left",
+                };
+                let leader = match look.and_then(|l| l.leader) {
+                    Some('.') => " w:leader=\"dot\"",
+                    Some('-') => " w:leader=\"hyphen\"",
+                    Some('_') => " w:leader=\"underscore\"",
+                    Some('·') => " w:leader=\"middleDot\"",
+                    _ => "",
+                };
+                s.push_str(&format!("<w:tab w:val=\"{val}\"{leader} w:pos=\"{}\"/>", tw(*x + sh)));
                 n += 1;
             }
         }
@@ -517,6 +569,37 @@ pub struct W<'a> {
     prev_verbatim: bool,
     /// The next paragraph is a changed part of this one: this one is written anew too.
     force_new: bool,
+    /// What came from another format and was written in Word markup.
+    conv: Converted,
+    /// The file is older than Word 2013 (`compat_mode` < 15).
+    old_indent: bool,
+    /// The document came from an ODT whose tables keep each cell's own border (the
+    /// "separating" model, LibreOffice's default): two neighbours' lines show side by side.
+    separate: bool,
+    /// The document came from an ODT whose tab stops are measured from the paragraph's indent
+    /// (`TabsRelativeToIndent`, LibreOffice's default).
+    tabs_rel: bool,
+    /// The next paragraph starts a page: what came before it (an ODT's paragraph or table)
+    /// had a page break after it, which Word has no markup for.
+    break_next: bool,
+}
+
+/// Comments, changes and text boxes from another format, as written (task 7.1).
+#[derive(Default)]
+struct Converted {
+    /// The next `w:id` of a comment, and of a change.
+    next_comment: u32,
+    next_change: u32,
+    /// The comments made (`w:comment`), for the comments part.
+    comments: String,
+    /// A comment's pair and its id.
+    ranges: HashMap<u64, u32>,
+    /// The opening `w:ins` of a change still open (an ODF change may span paragraphs: it is
+    /// closed at each paragraph's end and opened again in the next).
+    open_ins: Option<String>,
+    boxes: u32,
+    /// A bookmark's pair and its id.
+    marks: HashMap<u64, u32>,
 }
 
 /// The document as a Word package: `ext` is the extension it is saved with (`docx`, `docm`,
@@ -578,7 +661,29 @@ impl<'a> W<'a> {
                 }
             }
         }
+        // Comment ids after the file's.
+        let mut next_comment = 0;
+        if let Some(o) = orig {
+            if let Some(p) = rels.iter().find(|r| super::rel_is(r, "comments")).map(|r| resolve(&main, &r.target)) {
+                if let Some(d) = o.pkg.text(&p).and_then(|x| dom::parse(x).ok()) {
+                    for c in d.root.elements() {
+                        if let Some(id) = c.attr("w:id").and_then(|v| v.parse::<u32>().ok()) {
+                            next_comment = next_comment.max(id + 1);
+                        }
+                    }
+                }
+            }
+        }
         W {
+            old_indent: orig.is_some_and(|o| super::compat_mode(&o.pkg, &o.main) < 15),
+            break_next: false,
+            tabs_rel: doc.origin.as_deref().is_some_and(|o| {
+                o.format == Format::Odt && !o.package.text("settings.xml").is_some_and(|x| x.contains("\"TabsRelativeToIndent\" config:type=\"boolean\">false"))
+            }),
+            separate: doc.origin.as_deref().is_some_and(|o| {
+                o.format == Format::Odt && !o.package.text("styles.xml").is_some_and(|x| x.contains("table:border-model=\"collapsing\""))
+            }),
+            conv: Converted { next_comment, next_change: 900_000, ..Converted::default() },
             doc,
             orig,
             part: main.clone(),
@@ -960,6 +1065,10 @@ impl<'a> W<'a> {
         if rule {
             pd.tabs = None;
         }
+        if std::mem::take(&mut self.break_next) {
+            pd.page_break_before = Some(true);
+        }
+        self.break_next = odf_break(ps.residue.as_deref(), "fo:break-after");
         let res = ps.residue.as_deref().filter(|r| r.format == Some(Format::Docx));
         let mut kids: Vec<(String, String)> = Vec::new();
         if let Some(id) = self.para_style_id(ps) {
@@ -981,7 +1090,7 @@ impl<'a> W<'a> {
         if let Some(r) = res {
             kids.extend(self.spelling.paras(&r.orig, &mut pd, ps));
         }
-        kids.extend(para_kids(&pd, ps, &bp));
+        kids.extend(para_kids(&pd, ps, &bp, self.tabs_rel));
         if rule {
             kids.retain(|(n, _)| n != "w:pBdr");
             kids.push(("w:pBdr".into(), "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"auto\"/></w:pBdr>".into()));
@@ -1047,6 +1156,9 @@ impl<'a> W<'a> {
                 out.push_str("</w:hyperlink>");
             }
         };
+        if let Some(tag) = self.conv.open_ins.clone() {
+            out.push_str(&tag);
+        }
         for (a, b, st) in p.spans() {
             // The content control's markers are written outside the paragraph.
             if st.foreign.as_ref().is_some_and(|f| Some(f.id) == skip_first || Some(f.id) == skip_last) {
@@ -1058,7 +1170,7 @@ impl<'a> W<'a> {
             }
             let object = st.foreign.is_some() || st.image.is_some() || st.note.is_some() || st.field.is_some();
             // Markup around runs (changes, content controls, fields) never goes inside a link.
-            let para_level = st.foreign.as_deref().is_some_and(|f| f.format == Format::Docx && para_level(&f.xml));
+            let para_level = st.foreign.as_deref().is_some_and(|f| if f.format == Format::Docx { para_level(&f.xml) } else { matches!(f.kind, ForeignKind::Comment | ForeignKind::TrackedChange | ForeignKind::Bookmark) });
             let want = if para_level || self.in_field > 0 { None } else { st.link.clone() };
             if want != link {
                 close(out, &mut link);
@@ -1080,6 +1192,9 @@ impl<'a> W<'a> {
             }
         }
         close(out, &mut link);
+        if self.conv.open_ins.is_some() {
+            out.push_str("</w:ins>");
+        }
     }
 
     fn hyperlink_open(&mut self, l: &str) -> String {
@@ -1164,7 +1279,7 @@ fn para_level(xml: &str) -> bool {
 /// A `w:abstractNum` for a list definition (§17.9.1).
 fn abstract_xml(id: u32, d: &ListDef) -> String {
     let mut s = format!("<w:abstractNum w:abstractNumId=\"{id}\">");
-    let mut head: Vec<(String, String)> = d.residue.as_deref().map(|r| r.elements.iter().map(|x| (root_name(x).to_string(), x.clone())).collect()).unwrap_or_default();
+    let mut head: Vec<(String, String)> = d.residue.as_deref().filter(|r| r.format != Some(Format::Odt)).map(|r| r.elements.iter().map(|x| (root_name(x).to_string(), x.clone())).collect()).unwrap_or_default();
     if !head.iter().any(|(n, _)| n == "w:multiLevelType") {
         head.push(("w:multiLevelType".into(), "<w:multiLevelType w:val=\"hybridMultilevel\"/>".into()));
     }
@@ -1227,6 +1342,9 @@ impl<'a> W<'a> {
 
     fn foreign(&mut self, out: &mut String, f: &Foreign, st: &CharStyle, para: &ParaStyle, bc: &CharStyle) {
         if f.format != Format::Docx {
+            if self.converted(out, f) {
+                return;
+            }
             // From another format: its text, if it shows any.
             if let Some(t) = f.shown.as_deref().filter(|t| !t.is_empty()) {
                 let rpr = self.rpr(&CharStyle { foreign: None, ..st.clone() }, para, bc, &[]);
@@ -1253,6 +1371,174 @@ impl<'a> W<'a> {
             let rpr = self.rpr(&CharStyle { foreign: None, ..st.clone() }, para, bc, &[]);
             out.push_str(&format!("<w:r>{rpr}{}</w:r>", f.xml));
         }
+    }
+
+    /// A comment, a tracked change or a text box from another format, in Word markup (task
+    /// 7.1); false for anything else.
+    fn converted(&mut self, out: &mut String, f: &Foreign) -> bool {
+        use crate::office::convert as cv;
+        let now = now_utc();
+        // Word keeps comments in the body only (not in headers, footers or notes).
+        if f.kind == ForeignKind::Comment && self.part != self.main {
+            return true;
+        }
+        // A range's end says nothing but where it ends.
+        if let (ForeignKind::Comment, Some((pid, Edge::End))) = (&f.kind, f.pair) {
+            if let Some(id) = self.conv.ranges.get(&pid).copied() {
+                out.push_str(&format!("<w:commentRangeEnd w:id=\"{id}\"/>"));
+                out.push_str(&cv::docx_comment_ref(id));
+            }
+            return true;
+        }
+        match (&f.kind, f.note.as_deref()) {
+            (ForeignKind::Comment, Some(a)) => {
+                let whole = f.pair.is_some_and(|(pid, _)| self.whole_pairs.contains(&pid));
+                match f.pair {
+                    Some((pid, Edge::Start)) if whole => {
+                        let id = self.conv.next_comment;
+                        self.conv.next_comment += 1;
+                        self.conv.comments.push_str(&cv::docx_comment(id, a, &now));
+                        self.conv.ranges.insert(pid, id);
+                        out.push_str(&format!("<w:commentRangeStart w:id=\"{id}\"/>"));
+                    }
+                    // A comment on a point.
+                    _ => {
+                        let id = self.conv.next_comment;
+                        self.conv.next_comment += 1;
+                        self.conv.comments.push_str(&cv::docx_comment(id, a, &now));
+                        out.push_str(&cv::docx_comment_ref(id));
+                    }
+                }
+                true
+            }
+            (ForeignKind::TrackedChange, Some(a)) => {
+                match (a.kind, f.pair.map(|p| p.1)) {
+                    (AnnotationKind::Insertion, Some(Edge::Start)) => {
+                        let id = self.conv.next_change;
+                        self.conv.next_change += 1;
+                        let tag = cv::docx_ins_open(id, a, &now);
+                        out.push_str(&tag);
+                        self.conv.open_ins = Some(tag);
+                    }
+                    (AnnotationKind::Insertion, Some(Edge::End)) => {
+                        if self.conv.open_ins.take().is_some() {
+                            out.push_str("</w:ins>");
+                        }
+                    }
+                    (AnnotationKind::Deletion, None) => {
+                        let id = self.conv.next_change;
+                        self.conv.next_change += 1;
+                        out.push_str(&cv::docx_del(id, a, &now));
+                    }
+                    // A change of formatting has no counterpart here.
+                    _ => {}
+                }
+                true
+            }
+            (ForeignKind::TrackedChange, None) => true,
+            (ForeignKind::Bookmark, _) => {
+                let name = cv::xml_attr(&f.xml, "text:name").unwrap_or_default().to_string();
+                match f.pair {
+                    Some((pid, Edge::Start)) => {
+                        let id = self.conv.next_change;
+                        self.conv.next_change += 1;
+                        out.push_str(&format!("<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/>"));
+                        self.conv.marks.insert(pid, id);
+                    }
+                    Some((pid, Edge::End)) => {
+                        if let Some(id) = self.conv.marks.get(&pid) {
+                            out.push_str(&format!("<w:bookmarkEnd w:id=\"{id}\"/>"));
+                        }
+                    }
+                    // A bookmark on a point: an empty range.
+                    None => {
+                        let id = self.conv.next_change;
+                        self.conv.next_change += 1;
+                        out.push_str(&format!("<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/><w:bookmarkEnd w:id=\"{id}\"/>"));
+                    }
+                }
+                true
+            }
+            (ForeignKind::TextBox, _) if f.story.is_some() => {
+                self.text_box(out, f);
+                true
+            }
+            // A rectangle or an ellipse from an ODT.
+            (ForeignKind::Shape, _) if f.look.is_some() && f.frame.is_some() => {
+                self.text_box(out, f);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A text box read from an ODT: a VML rectangle (Word and LibreOffice both read it) where
+    /// the box was, with its paragraphs.
+    fn text_box(&mut self, out: &mut String, f: &Foreign) {
+        use crate::rich::{AnchorX, AnchorY, Wrap};
+        self.conv.boxes += 1;
+        let n = self.conv.boxes;
+        for (p, u) in [("v", "urn:schemas-microsoft-com:vml"), ("w10", "urn:schemas-microsoft-com:office:word")] {
+            if !self.ns.iter().any(|(q, _)| q == p) {
+                self.ns.push((p.into(), u.into()));
+            }
+        }
+        let (w, h) = crate::office::convert::textbox_size(f);
+        let anchor = f.frame.as_ref().and_then(|x| x.2.clone()).filter(|_| f.inline_size.is_none());
+        let mut css = String::new();
+        let mut wrap = String::new();
+        if let Some(a) = &anchor {
+            let hr = match a.from_x {
+                AnchorX::Page => "page",
+                AnchorX::Margin => "margin",
+                AnchorX::Column => "text",
+            };
+            let vr = match a.from_y {
+                AnchorY::Page => "page",
+                AnchorY::Margin => "margin",
+                AnchorY::Paragraph => "text",
+            };
+            let z = if a.wrap == Wrap::Behind { -(n as i64) } else { n as i64 };
+            css = format!("position:absolute;margin-left:{:.2}pt;margin-top:{:.2}pt;mso-position-horizontal-relative:{hr};mso-position-vertical-relative:{vr};z-index:{z};", a.x, a.y);
+            let t = match a.wrap {
+                Wrap::Square => "square",
+                Wrap::TopBottom => "topAndBottom",
+                Wrap::Behind | Wrap::Front => "none",
+            };
+            wrap = format!("<w10:wrap type=\"{t}\"/>");
+        }
+        let look = f.look.as_deref().cloned().unwrap_or_default();
+        let g = anchor.as_ref().map_or([0.0; 4], |a| a.dist.map(|d| d.max(0.0)));
+        css.push_str(&format!("mso-wrap-distance-top:{:.2}pt;mso-wrap-distance-right:{:.2}pt;mso-wrap-distance-bottom:{:.2}pt;mso-wrap-distance-left:{:.2}pt;", g[0], g[1], g[2], g[3]));
+        let mut attrs = String::new();
+        match &look.line {
+            Some(b) if !b.visible() => attrs.push_str(" stroked=\"f\""),
+            Some(b) => attrs.push_str(&format!(" strokecolor=\"{}\" strokeweight=\"{:.2}pt\"", vml_hex(b.color), b.width)),
+            None => attrs.push_str(" strokeweight=\"0.5pt\""),
+        }
+        match look.fill {
+            Some(c) if c[3] != 0 => attrs.push_str(&format!(" fillcolor=\"{}\"", vml_hex(c))),
+            _ => attrs.push_str(" filled=\"f\""),
+        }
+        let inset = look.inset.map(|i| format!(" inset=\"{:.2}pt,{:.2}pt,{:.2}pt,{:.2}pt\"", i[3], i[0], i[1], i[2])).unwrap_or_default();
+        let shape = match look.geom {
+            crate::preserve::Geom::Rect => "v:rect",
+            crate::preserve::Geom::RoundRect => "v:roundrect",
+            crate::preserve::Geom::Ellipse => "v:oval",
+        };
+        out.push_str(&format!("<w:r><w:pict><{shape} id=\"GloveTextBox{n}\" style=\"{css}width:{w:.2}pt;height:{h:.2}pt\"{attrs}>"));
+        if f.story.is_none() {
+            out.push_str(&format!("{wrap}</{shape}></w:pict></w:r>"));
+            return;
+        }
+        out.push_str(&format!("<v:textbox{inset}><w:txbxContent>"));
+        let paras = f.story.as_ref().map(|s| s.paras.clone()).unwrap_or_default();
+        if paras.is_empty() {
+            out.push_str("<w:p/>");
+        } else {
+            self.blocks(out, &paras, false);
+        }
+        out.push_str(&format!("</w:txbxContent></v:textbox>{wrap}</{shape}></w:pict></w:r>"));
     }
 
     fn field(&mut self, out: &mut String, f: &Field, st: &CharStyle, para: &ParaStyle, bc: &CharStyle) {
@@ -1469,7 +1755,16 @@ impl<'a> W<'a> {
         }
         let nrows = paras.iter().filter_map(|p| p.style.cell).map(|c| c.row as usize + 1).max().unwrap_or(1);
         let ncols = props.widths.len().max(paras.iter().filter_map(|p| p.style.cell).map(|c| (c.col + c.span) as usize).max().unwrap_or(1)).max(1);
-        let tres = props.props_residue.as_deref();
+        let tres = props.props_residue.as_deref().filter(|r| r.format == Some(Format::Docx));
+        // An ODT table's page break before it goes on its first paragraph.
+        if odf_break(props.props_residue.as_deref(), "fo:break-before") {
+            self.break_next = true;
+        }
+        let model = props.props_residue.as_deref().filter(|r| r.format == Some(Format::Odt)).and_then(|r| r.attrs.iter().find(|(k, _)| k == "table:border-model"));
+        let separate = match model {
+            Some((_, v)) => v == "separating",
+            None => self.separate,
+        };
         let look_el = tres.and_then(|r| r.elements.iter().find(|x| root_name(x) == "w:tblLook")).and_then(|x| Spelling::wrap(x, "w:tblPr"));
         let look = look_el.as_ref().and_then(|e| e.child("w:tblLook")).map(Look::read).unwrap_or_default();
         let tstyle = props.style.as_deref().and_then(|s| self.orig.and_then(|o| o.st.tables.get(s)));
@@ -1485,7 +1780,8 @@ impl<'a> W<'a> {
             "w:tblW".into(),
             match props.width {
                 Some(w) => format!("<w:tblW w:w=\"{}\" w:type=\"dxa\"/>", tw(w)),
-                None => "<w:tblW w:w=\"0\" w:type=\"auto\"/>".into(),
+                // The width of the column of text: 100% (§17.4.64, fiftieths of a percent).
+                None => "<w:tblW w:w=\"5000\" w:type=\"pct\"/>".into(),
             },
         ));
         match props.align {
@@ -1493,8 +1789,10 @@ impl<'a> W<'a> {
             Align::Right => kids.push(("w:jc".into(), "<w:jc w:val=\"right\"/>".into())),
             _ => {}
         }
-        if props.indent != 0.0 {
-            kids.push(("w:tblInd".into(), format!("<w:tblInd w:w=\"{}\" w:type=\"dxa\"/>", tw(props.indent))));
+        // A file older than Word 2013 measures the indent to the first cell's text.
+        let indent = if self.old_indent { props.indent + props.indent_margin } else { props.indent };
+        if tw(indent) != 0 {
+            kids.push(("w:tblInd".into(), format!("<w:tblInd w:w=\"{}\" w:type=\"dxa\"/>", tw(indent))));
         }
         match tres {
             Some(r) => kids.extend(r.elements.iter().map(|x| (root_name(x).to_string(), x.clone()))),
@@ -1536,7 +1834,7 @@ impl<'a> W<'a> {
             if rp.cant_split {
                 tr.push(("w:cantSplit".into(), "<w:cantSplit/>".into()));
             }
-            if let Some(res) = rp.residue.as_deref() {
+            if let Some(res) = rp.residue.as_deref().filter(|r| r.format == Some(Format::Docx)) {
                 tr.extend(res.elements.iter().map(|x| (root_name(x).to_string(), x.clone())));
             }
             out.push_str("<w:tr>");
@@ -1550,7 +1848,10 @@ impl<'a> W<'a> {
                 while j < paras.len() && paras[j].style.cell.is_some_and(|x| x.row == c.row && x.col == c.col) {
                     j += 1;
                 }
-                let cp = props.cell(c.row, c.col).cloned().unwrap_or_default();
+                let mut cp = props.cell(c.row, c.col).cloned().unwrap_or_default();
+                if separate {
+                    double_inner(&mut cp, &props, c);
+                }
                 let width: f32 = fr.iter().skip(c.col as usize).take(c.span as usize).sum::<f32>() * total;
                 out.push_str("<w:tc>");
                 out.push_str(&self.tc_pr(&cp, c, width));
@@ -1573,6 +1874,7 @@ impl<'a> W<'a> {
             out.push_str("</w:tr>");
         }
         out.push_str("</w:tbl>");
+        self.break_next = odf_break(props.props_residue.as_deref(), "fo:break-after");
     }
 
     fn tc_pr(&self, cp: &CellProps, c: crate::rich::Cell, width: f32) -> String {
@@ -1993,7 +2295,10 @@ impl<'a> W<'a> {
         let main = self.main.clone();
         // The body's relationships are `self.rels` while it is written.
         self.main_rels = std::mem::take(&mut self.rels);
-        let background = self.orig.and_then(|o| o.root.child("w:background")).map(Element::to_xml).unwrap_or_default();
+        let background = match self.orig {
+            Some(o) => o.root.child("w:background").map(Element::to_xml).unwrap_or_default(),
+            None => self.doc.background.map(|c| format!("<w:background w:color=\"{}\"/>", hex(c))).unwrap_or_default(),
+        };
         let doc = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document{root}>{background}<w:body>{body}</w:body></w:document>");
         self.pkg.set(&main, doc.into_bytes());
         for (name, tag, content) in std::mem::take(&mut self.new_parts) {
@@ -2003,6 +2308,7 @@ impl<'a> W<'a> {
         self.styles_part();
         self.numbering_part();
         self.notes_parts(&root);
+        self.comments_part(&root);
         if self.orig.is_none() {
             self.settings_part();
             self.fonts_part();
@@ -2139,9 +2445,14 @@ impl<'a> W<'a> {
         let mut c = CharProps::diff(&cs, &CharStyle { family: String::new(), size: 0.0, ..CharStyle::default() });
         c.family = Some(cs.family.clone());
         c.size = Some(cs.size);
-        let rpr = ordered(char_kids(&c), RPR_ORDER);
+        let mut kids = char_kids(&c);
+        let dflt = &sheet.defaults;
+        if dflt.kerning == Some(true) {
+            kids.push(("w:kern".into(), "<w:kern w:val=\"2\"/>".into()));
+        }
+        let rpr = ordered(kids, RPR_ORDER);
         let pd = ParaProps::diff(&ps, &ParaStyle::default());
-        let ppr = ordered(para_kids(&pd, &ps, &ParaStyle::default()), PPR_ORDER);
+        let ppr = ordered(para_kids(&pd, &ps, &ParaStyle::default(), self.tabs_rel), PPR_ORDER);
         format!("<w:docDefaults><w:rPrDefault><w:rPr>{rpr}</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>{ppr}</w:pPr></w:pPrDefault></w:docDefaults>")
     }
 
@@ -2171,7 +2482,8 @@ impl<'a> W<'a> {
         }
         attr(&mut out, "w:styleId", &s.id);
         out.push('>');
-        let mut kids: Vec<(String, String)> = vec![("w:name".into(), format!("<w:name w:val=\"{}\"/>", esc(&s.name)))];
+        // A comma separates a Word style's aliases: never in the name.
+        let mut kids: Vec<(String, String)> = vec![("w:name".into(), format!("<w:name w:val=\"{}\"/>", esc(&s.name.replace(',', ""))))];
         if let Some(b) = &s.based_on {
             kids.push(("w:basedOn".into(), format!("<w:basedOn w:val=\"{}\"/>", esc(b))));
         }
@@ -2190,7 +2502,7 @@ impl<'a> W<'a> {
             None => sheet.resolve(None, None),
         };
         let (_, full) = sheet.resolve(Some(&s.id), None);
-        let mut ppr = para_kids(&s.para, &full, &base);
+        let mut ppr = para_kids(&s.para, &full, &base, self.tabs_rel);
         ppr.extend(raw("w:pPr"));
         if let Some(l) = s.outline.filter(|l| (1..=9).contains(l)) {
             if !ppr.iter().any(|(n, _)| n == "w:outlineLvl") {
@@ -2201,6 +2513,13 @@ impl<'a> W<'a> {
             kids.push(("w:pPr".into(), format!("<w:pPr>{}</w:pPr>", ordered(ppr, PPR_ORDER))));
         }
         let mut rpr = char_kids(&s.chars);
+        // A style's run properties have no `w:highlight` (Office's schema): shading instead.
+        if let Some(i) = rpr.iter().position(|(n, _)| n == "w:highlight") {
+            rpr.remove(i);
+            if let (Some(Some(col)), false) = (s.chars.highlight, rpr.iter().any(|(n, _)| n == "w:shd")) {
+                rpr.push(("w:shd".into(), format!("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{}\"/>", hex(col))));
+            }
+        }
         rpr.extend(raw("w:rPr"));
         if !rpr.is_empty() {
             kids.push(("w:rPr".into(), format!("<w:rPr>{}</w:rPr>", ordered(rpr, RPR_ORDER))));
@@ -2259,10 +2578,34 @@ impl<'a> W<'a> {
         }
     }
 
+    /// The comments that came from another format: added to the file's comments part, or in
+    /// a new one (§17.13.4.2).
+    fn comments_part(&mut self, root: &str) {
+        let add = std::mem::take(&mut self.conv.comments);
+        if add.is_empty() {
+            return;
+        }
+        let part = self.body_part("comments", "word/comments.xml", CT_COMMENTS);
+        let xml = match self.pkg.text(&part).map(str::to_string) {
+            Some(mut x) => {
+                let at = x.rfind("</w:comments>").unwrap_or(x.len());
+                x.insert_str(at, &add);
+                x
+            }
+            None => format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:comments{root}>{add}</w:comments>"),
+        };
+        self.pkg.set(&part, xml.into_bytes());
+    }
+
     /// A new document's settings: Word 2013 and later (compatibility mode 15, MS-DOCX 2.3.1).
     fn settings_part(&mut self) {
         let part = self.body_part("settings", "word/settings.xml", CT_SETTINGS);
-        let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:settings xmlns:w=\"{W_NS}\"><w:zoom w:percent=\"100\"/><w:defaultTabStop w:val=\"720\"/>");
+        let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:settings xmlns:w=\"{W_NS}\"><w:zoom w:percent=\"100\"/>");
+        // The pages' colour shows (§17.15.1.25).
+        if self.doc.background.is_some() {
+            s.push_str("<w:displayBackgroundShape/>");
+        }
+        s.push_str("<w:defaultTabStop w:val=\"720\"/>");
         if self.doc.even_odd {
             s.push_str("<w:evenAndOddHeaders/>");
         }
@@ -2273,7 +2616,9 @@ impl<'a> W<'a> {
         if self.new_notes.iter().any(|n| n.0) {
             s.push_str("<w:endnotePr><w:endnote w:id=\"-1\"/><w:endnote w:id=\"0\"/></w:endnotePr>");
         }
-        s.push_str("<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat></w:settings>");
+        // The space after a paragraph and the space before the next add up, as the Editor lays
+        // them out (without this, Word's and LibreOffice's "HTML" spacing keeps the larger).
+        s.push_str("<w:compat><w:doNotUseHTMLParagraphAutoSpacing/><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat></w:settings>");
         self.pkg.set(&part, s.into_bytes());
     }
 

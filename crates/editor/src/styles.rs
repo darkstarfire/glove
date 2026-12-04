@@ -55,6 +55,8 @@ pub struct ParaProps {
     pub space_before: Option<f32>,
     pub space_after: Option<f32>,
     pub tabs: Option<Vec<f32>>,
+    /// The stops' kinds and leaders (with `tabs`).
+    pub tab_looks: Option<Rc<Vec<crate::rich::TabLook>>>,
     pub page_break_before: Option<bool>,
     pub line_rule: Option<crate::rich::LineRule>,
     pub keep_next: Option<bool>,
@@ -173,6 +175,7 @@ impl ParaProps {
         }
         if let Some(v) = &self.tabs {
             ps.tabs = v.clone();
+            ps.tab_looks = self.tab_looks.clone();
         }
         if let Some(v) = self.page_break_before {
             ps.page_break_before = v;
@@ -214,6 +217,7 @@ impl ParaProps {
             space_before: (!same(ps.space_before, base.space_before)).then_some(ps.space_before),
             space_after: (!same(ps.space_after, base.space_after)).then_some(ps.space_after),
             tabs: (!tabs_same).then(|| ps.tabs.clone()),
+            tab_looks: if tabs_same { None } else { ps.tab_looks.clone() },
             page_break_before: (ps.page_break_before != base.page_break_before).then_some(ps.page_break_before),
             line_rule: (ps.line_rule != base.line_rule).then_some(ps.line_rule),
             keep_next: (ps.keep_next != base.keep_next).then_some(ps.keep_next),
@@ -263,6 +267,16 @@ pub struct StyleSheet {
     pub styles: Vec<StyleDef>,
     pub default_chars: CharProps,
     pub default_para: ParaProps,
+    /// Defaults the Editor does not draw but carries between formats.
+    pub defaults: Defaults,
+}
+
+/// Document-wide text defaults the Editor does not model, read from the file's default style (ODF `style:default-style`,
+/// Word `w:docDefaults`), written into the other format's (task 7.2).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Defaults {
+    /// Pair kerning: ODF `style:letter-kerning`, Word `w:kern`.
+    pub kerning: Option<bool>,
 }
 
 /// The base paragraph style every standard style is based on (Word's "Normal").
@@ -327,7 +341,7 @@ impl StyleSheet {
             }
             styles.push(d);
         }
-        StyleSheet { styles, default_chars: CharProps::default(), default_para: ParaProps::default() }
+        StyleSheet { styles, default_chars: CharProps::default(), default_para: ParaProps::default(), defaults: Defaults::default() }
     }
 
     pub fn get(&self, id: &str) -> Option<&StyleDef> {

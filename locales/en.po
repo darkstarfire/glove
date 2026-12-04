@@ -6815,3 +6815,15 @@ msgstr "Word and LibreOffice document"
 
 msgid "Word (DOCX)"
 msgstr "Word (DOCX)"
+
+msgid "Alguns itens do documento não vão para o formato {}."
+msgstr "Some items in the document will not be saved in the {} format."
+
+msgid "Os outros itens e o texto são salvos normalmente."
+msgstr "The other items and the text are saved as usual."
+
+msgid "Exportar como OpenDocument…"
+msgstr "Export as OpenDocument…"
+
+msgid "Exportar como Word…"
+msgstr "Export as Word…"

@@ -15,7 +15,7 @@ use crate::layout::LINE_BREAK;
 use crate::lists::NumFormat;
 use crate::office::dom::{self, Element, Node};
 use crate::office::package::{read_rels, rels_name, resolve, Package, Rel};
-use crate::preserve::{next_id, Edge, Foreign, ForeignKind, Format};
+use crate::preserve::{next_id, Annotation, AnnotationKind, Edge, Foreign, ForeignKind, Format};
 use crate::rich::{
     Align, Anchor, AnchorX, AnchorY, Border, Cell, CellProps, CharStyle, Columns, Field, FieldKind, HfStories, Image, List, Note, PageSetup, Para, RowProps, Run, Section, SectionStart, Story,
     TableProps, VAlign, VMerge, Wrap, NOTE_CHAR,
@@ -96,6 +96,8 @@ pub struct Reader<'a> {
     next_table: u32,
     pairs: HashMap<(&'static str, String), u64>,
     pub even_odd: bool,
+    /// Word before 2013: a table's indent measures to the first cell's text.
+    old_indent: bool,
     /// Footnotes and endnotes by (endnote, id): the element and its part.
     note_src: HashMap<(bool, String), (Rc<Element>, String)>,
     comments: HashMap<String, Rc<Element>>,
@@ -132,6 +134,7 @@ impl<'a> Reader<'a> {
             next_table: 1,
             pairs: HashMap::new(),
             even_odd: false,
+            old_indent: false,
             note_src: HashMap::new(),
             comments: HashMap::new(),
             comments_part: String::new(),
@@ -172,6 +175,7 @@ impl<'a> Reader<'a> {
 
     /// The body (`w:body`) to paragraphs, and the last section.
     pub fn body(&mut self, body: &Element) -> Result<(Vec<Para>, Section), OpenError> {
+        self.old_indent = super::compat_mode(self.pkg, &self.main) < 15;
         if let Some(settings) = self.rels.iter().find(|r| super::rel_is(r, "settings")).map(|r| resolve(&self.main, &r.target)) {
             if let Some(d) = self.pkg.text(&settings).and_then(|x| dom::parse(x.trim_start_matches('\u{FEFF}')).ok()) {
                 self.even_odd = d.root.child("w:evenAndOddHeaders").is_some_and(on);
@@ -200,15 +204,16 @@ impl<'a> Reader<'a> {
                 append_src(last, &raw);
             }
         }
+        // Without a `w:sectPr` the page is Word's own: Letter, margins of 1.25 and 1 inch.
         let last = match body.child("w:sectPr") {
             Some(sp) => self.section(sp),
-            None => Section::default(),
+            None => Section { page: page_of(&Element::new("w:sectPr")), ..Section::default() },
         };
         Ok((out, last))
     }
 
     fn page(&self) -> PageSetup {
-        self.pages.get(self.sect).or(self.pages.last()).cloned().unwrap_or_default()
+        self.pages.get(self.sect).or(self.pages.last()).cloned().unwrap_or_else(|| page_of(&Element::new("w:sectPr")))
     }
 
     /// A `w:sectPr` as a section; header and footer kinds it does not name come from the
@@ -237,6 +242,8 @@ impl<'a> Reader<'a> {
             _ => SectionStart::NewPage,
         };
         s.title_page = sp.child("w:titlePg").is_some_and(on);
+        // Kept in the residue too, so it goes back as it came.
+        s.page_start = sp.child("w:pgNumType").and_then(|e| e.attr("w:start")).and_then(|v| v.parse().ok());
         let (mut header, mut footer) = self.prev_hf.clone();
         for (tag, hf) in [("w:headerReference", &mut header), ("w:footerReference", &mut footer)] {
             for r in sp.children_named(tag) {
@@ -583,6 +590,7 @@ impl<'a> Reader<'a> {
                 let f = self.paired("comment", &id, e.is("w:commentRangeStart"), ForeignKind::Comment, e);
                 let mut f = (*f).clone();
                 f.author = self.comments.get(&id).and_then(|c| c.attr("w:author")).map(str::to_string);
+                f.note = self.comment_note(&id);
                 self.object(b, style, f);
             }
             "w:moveFromRangeStart" | "w:moveFromRangeEnd" | "w:moveToRangeStart" | "w:moveToRangeEnd" => {
@@ -598,16 +606,19 @@ impl<'a> Reader<'a> {
                 let mut s = self.foreign_xml(ForeignKind::TrackedChange, open, &prefixes);
                 s.pair = Some((pid, Edge::Start));
                 s.author = e.attr("w:author").map(str::to_string);
+                s.note = Some(Rc::new(Annotation { kind: AnnotationKind::Insertion, author: s.author.clone(), date: e.attr("w:date").map(str::to_string), text: vec![] }));
                 let mut en = Foreign::new(Format::Docx, ForeignKind::TrackedChange, close);
                 en.pair = Some((pid, Edge::End));
                 en.author = s.author.clone();
+                en.note = s.note.clone();
                 self.object(b, style, s);
                 self.inline(e, style, para, b, coll);
                 self.object(b, style, en);
             }
             // Deleted text: not shown, kept whole.
             "w:del" | "w:moveFrom" => {
-                let f = self.foreign(ForeignKind::TrackedChange, e);
+                let mut f = self.foreign(ForeignKind::TrackedChange, e);
+                f.note = Some(Rc::new(Annotation { kind: AnnotationKind::Deletion, author: e.attr("w:author").map(str::to_string), date: e.attr("w:date").map(str::to_string), text: vec![e.text()] }));
                 self.object(b, style, f);
             }
             "w:sdt" => {
@@ -642,6 +653,17 @@ impl<'a> Reader<'a> {
                 self.object(b, style, f);
             }
         }
+    }
+
+    /// A comment of the comments part, by its id.
+    fn comment_note(&self, id: &str) -> Option<Rc<Annotation>> {
+        let c = self.comments.get(id)?;
+        Some(Rc::new(Annotation {
+            kind: AnnotationKind::Comment,
+            author: c.attr("w:author").map(str::to_string),
+            date: c.attr("w:date").map(str::to_string),
+            text: crate::preserve::paragraph_texts(c, &["w:p"]),
+        }))
     }
 
     /// One marker of a pair met in the file: the start makes the pair, the end finds it.
@@ -773,6 +795,7 @@ impl<'a> Reader<'a> {
                     let mut f = self.foreign(ForeignKind::Comment, el);
                     if let Some(com) = self.comments.get(&id).cloned() {
                         f.author = com.attr("w:author").map(str::to_string);
+                        f.note = self.comment_note(&id);
                         let part = self.comments_part.clone();
                         f.story = Some(self.story_in(&com, &part));
                     }
@@ -931,8 +954,17 @@ impl<'a> Reader<'a> {
         if inline.is_some() && w > 0.0 && h > 0.0 {
             f.inline_size = Some((w, h));
         }
+        let wsp = gd.and_then(|g| g.child("wps:wsp"));
         if let Some(t) = txbx {
             f.story = Some(self.story(t));
+            f.look = wsp.map(|sp| Rc::new(dml_look(sp, &self.st.theme)));
+            if w > 0.0 && h > 0.0 {
+                f.frame = Some((w, h, anchor_el.map(|a| Rc::new(self.anchor(a, w, h)))));
+            }
+        } else if let Some(sp) = wsp.filter(|sp| dml_geom(sp).is_some() && w > 0.0 && h > 0.0) {
+            // A rectangle or an ellipse without text: drawn alike in ODT.
+            f.look = Some(Rc::new(dml_look(sp, &self.st.theme)));
+            f.frame = Some((w, h, anchor_el.map(|a| Rc::new(self.anchor(a, w, h)))));
         }
         self.object(b, style, f);
     }
@@ -1030,6 +1062,14 @@ impl<'a> Reader<'a> {
         }
         if let Some(t) = txbx {
             f.story = Some(self.story(t));
+            f.look = shape.map(|sh| Rc::new(vml_look(sh)));
+            if let Some((w, h)) = size {
+                f.frame = Some((w, h, shape.and_then(vml_anchor).map(Rc::new)));
+            }
+        } else if let (Some(sh), Some((w, h))) = (shape.filter(|s| matches!(s.name.as_str(), "v:rect" | "v:oval" | "v:roundrect")), size) {
+            // A rectangle or an ellipse without text.
+            f.look = Some(Rc::new(vml_look(sh)));
+            f.frame = Some((w, h, vml_anchor(sh).map(Rc::new)));
         }
         self.object(b, style, f);
     }
@@ -1155,6 +1195,10 @@ impl<'a> Reader<'a> {
         let mut margins = [0.0, 5.4, 0.0, 5.4];
         if let Some(m) = eff.as_ref().and_then(|p| p.child("w:tblCellMar")) {
             read_margins(m, &mut margins);
+        }
+        if self.old_indent {
+            props.indent_margin = margins[1];
+            props.indent -= margins[1];
         }
         let mut rows = Vec::new();
         collect_rows(el, &mut rows);
@@ -1402,6 +1446,143 @@ fn math_text(e: &Element) -> String {
 }
 
 /// A length in a VML style ("width:120pt;height:3.5in").
+/// A DrawingML colour (`a:srgbClr`, `a:schemeClr`, `a:sysClr`) inside `el`.
+fn dml_color(el: &Element, theme: &super::styles::Theme) -> Option<[u8; 4]> {
+    let hex = |v: &str| u32::from_str_radix(v, 16).ok().map(|n| [(n >> 16) as u8, (n >> 8) as u8, n as u8, 255]);
+    if let Some(c) = el.child("a:srgbClr") {
+        return c.attr("val").and_then(hex);
+    }
+    if let Some(c) = el.child("a:sysClr") {
+        return c.attr("lastClr").and_then(hex);
+    }
+    let v = el.child("a:schemeClr")?.attr("val")?;
+    let name = match v {
+        "tx1" => "dk1",
+        "tx2" => "dk2",
+        "bg1" => "lt1",
+        "bg2" => "lt2",
+        other => other,
+    };
+    theme.color(name)
+}
+
+/// A DrawingML text box's line, fill and margins (`wps:wsp`).
+fn dml_look(sp: &Element, theme: &super::styles::Theme) -> crate::preserve::BoxLook {
+    use crate::rich::{Border, BorderStyle};
+    let emu = |e: &Element, a: &str, d: f32| e.attr(a).and_then(|v| v.parse::<f32>().ok()).map_or(d, |v| v / EMU);
+    let pr = sp.child("wps:spPr");
+    let style = sp.child("wps:style");
+    let style_ref = |n: &str| style.and_then(|s| s.child(n)).filter(|r| r.attr("idx").is_some_and(|i| i != "0"));
+    let line = match pr.and_then(|p| p.child("a:ln")) {
+        Some(ln) if ln.child("a:noFill").is_some() => Some(Border::NONE),
+        Some(ln) => {
+            let color = ln.child("a:solidFill").and_then(|f| dml_color(f, theme)).or_else(|| style_ref("a:lnRef").and_then(|r| dml_color(r, theme)));
+            match color {
+                Some(color) => Some(Border { width: emu(ln, "w", 0.75).max(0.5), color, style: BorderStyle::Single }),
+                None if ln.child("a:solidFill").is_none() && style_ref("a:lnRef").is_none() => Some(Border::NONE),
+                None => Some(Border { width: emu(ln, "w", 0.75).max(0.5), color: [0, 0, 0, 255], style: BorderStyle::Single }),
+            }
+        }
+        None => match style_ref("a:lnRef") {
+            Some(r) => Some(Border { width: 0.75, color: dml_color(r, theme).unwrap_or([0, 0, 0, 255]), style: BorderStyle::Single }),
+            None => Some(Border::NONE),
+        },
+    };
+    let fill = if pr.is_some_and(|p| p.child("a:noFill").is_some()) {
+        Some([0, 0, 0, 0])
+    } else if let Some(f) = pr.and_then(|p| p.child("a:solidFill")) {
+        dml_color(f, theme)
+    } else {
+        Some(style_ref("a:fillRef").and_then(|r| dml_color(r, theme)).unwrap_or([0, 0, 0, 0]))
+    };
+    let inset = sp.child("wps:bodyPr").map_or([3.6, 7.2, 3.6, 7.2], |b| [emu(b, "tIns", 45720.0), emu(b, "rIns", 91440.0), emu(b, "bIns", 45720.0), emu(b, "lIns", 91440.0)]);
+    crate::preserve::BoxLook { line, fill, inset: Some(inset), geom: dml_geom(sp).unwrap_or_default() }
+}
+
+/// The outline of a DrawingML shape (`a:prstGeom`) both formats draw alike.
+fn dml_geom(sp: &Element) -> Option<crate::preserve::Geom> {
+    use crate::preserve::Geom;
+    match sp.child("wps:spPr")?.child("a:prstGeom")?.attr("prst")? {
+        "rect" | "flowChartProcess" => Some(Geom::Rect),
+        "roundRect" | "flowChartAlternateProcess" => Some(Geom::RoundRect),
+        "ellipse" | "flowChartConnector" => Some(Geom::Ellipse),
+        _ => None,
+    }
+}
+
+/// A VML text box's line, fill and margins (`v:shape`, `v:rect`… with its `v:textbox`).
+fn vml_look(sh: &Element) -> crate::preserve::BoxLook {
+    use crate::rich::{Border, BorderStyle};
+    let off = |v: Option<&str>| matches!(v, Some("f" | "false" | "0"));
+    let color = |v: &str| {
+        let h = v.trim().split_whitespace().next()?.strip_prefix('#')?;
+        let h = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect() } else { h.to_string() };
+        u32::from_str_radix(&h, 16).ok().map(|n| [(n >> 16) as u8, (n >> 8) as u8, n as u8, 255])
+    };
+    let line = if off(sh.attr("stroked")) || sh.child("v:stroke").is_some_and(|s| off(s.attr("on"))) {
+        Border::NONE
+    } else {
+        let width = sh.attr("strokeweight").and_then(|w| super::props::measure(w).or_else(|| w.parse::<f32>().ok().map(|x| x / EMU))).unwrap_or(0.75);
+        Border { width: width.max(0.5), color: sh.attr("strokecolor").and_then(color).unwrap_or([0, 0, 0, 255]), style: BorderStyle::Single }
+    };
+    let fill = if off(sh.attr("filled")) || sh.child("v:fill").is_some_and(|f| off(f.attr("on"))) {
+        [0, 0, 0, 0]
+    } else {
+        sh.attr("fillcolor").and_then(color).unwrap_or([255, 255, 255, 255])
+    };
+    // `inset` is "left,top,right,bottom", each defaulting to 0.1in, 0.05in.
+    let mut inset = [3.6, 7.2, 3.6, 7.2];
+    if let Some(v) = sh.child("v:textbox").and_then(|t| t.attr("inset")) {
+        for (k, part) in v.split(',').enumerate().take(4) {
+            if let Some(x) = super::props::measure(part.trim()).or_else(|| part.trim().parse::<f32>().ok().map(|x| x / EMU)) {
+                inset[[3, 0, 1, 2][k]] = x;
+            }
+        }
+    }
+    let geom = match sh.name.as_str() {
+        "v:oval" => crate::preserve::Geom::Ellipse,
+        "v:roundrect" => crate::preserve::Geom::RoundRect,
+        _ => crate::preserve::Geom::Rect,
+    };
+    crate::preserve::BoxLook { line: Some(line), fill: Some(fill), inset: Some(inset), geom }
+}
+
+/// Where a floating VML shape goes (`position:absolute` in its style); `None` in the line.
+fn vml_anchor(sh: &Element) -> Option<Anchor> {
+    let css = sh.attr("style")?;
+    if !css.contains("position:absolute") {
+        return None;
+    }
+    let val = |k: &str| css.split(';').find_map(|kv| kv.split_once(':').filter(|(a, _)| a.trim() == k).map(|(_, v)| v.trim()));
+    let from_x = match val("mso-position-horizontal-relative") {
+        Some("page") => AnchorX::Page,
+        Some("margin") => AnchorX::Margin,
+        _ => AnchorX::Column,
+    };
+    let from_y = match val("mso-position-vertical-relative") {
+        Some("page") => AnchorY::Page,
+        Some("margin") => AnchorY::Margin,
+        _ => AnchorY::Paragraph,
+    };
+    let behind = val("z-index").and_then(|z| z.parse::<i64>().ok()).is_some_and(|z| z < 0);
+    let wrap = match sh.child("w10:wrap").and_then(|w| w.attr("type")) {
+        Some("square" | "tight" | "through") => Wrap::Square,
+        Some("topAndBottom") => Wrap::TopBottom,
+        _ if behind => Wrap::Behind,
+        _ => Wrap::Front,
+    };
+    let d = |k: &str| css_len(css, k).unwrap_or(0.0);
+    Some(Anchor {
+        from_x,
+        from_y,
+        x: css_len(css, "margin-left").or_else(|| css_len(css, "left")).unwrap_or(0.0),
+        y: css_len(css, "margin-top").or_else(|| css_len(css, "top")).unwrap_or(0.0),
+        wrap,
+        dist: [d("mso-wrap-distance-top"), d("mso-wrap-distance-right"), d("mso-wrap-distance-bottom"), d("mso-wrap-distance-left")],
+        residue: None,
+    })
+}
+
 fn css_len(css: &str, key: &str) -> Option<f32> {
     css.split(';').find_map(|kv| {
         let (k, v) = kv.split_once(':')?;

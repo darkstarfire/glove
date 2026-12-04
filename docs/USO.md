@@ -326,6 +326,10 @@ faculdade, formulário e relatório sem outro programa. Documento novo salva em 
   novo e pede um nome ao salvar. Arquivo com senha avisa e não abre. Na grade de início, **Word** cria um documento que salva em `.docx`.
 - **Salvar como…** (Ctrl+Shift+S) tem o menu **Formato**: Texto Rico (RTF), OpenDocument
   (ODT), Word (DOCX), Texto Simples ou PDF; escolher um troca a extensão do nome.
+  Entre OpenDocument e Word, comentários, alterações controladas, caixas de texto e
+  indicadores passam para o outro formato. Se algum item do documento não tiver como ir para o
+  formato escolhido (comentários num RTF, por exemplo), uma folha lista o que fica de fora e
+  pergunta se é para salvar mesmo assim.
 
 - **Barra de formatação** (em cima da régua): estilo do parágrafo, fonte (abre o painel de
   Fontes), tamanho, N/I/S, cor do texto, marca-texto, alinhamento, entrelinhas e lista.
@@ -368,7 +372,8 @@ faculdade, formulário e relatório sem outro programa. Documento novo salva em 
   margens 3/2 cm, Times 12, 1,5, recuo de 1,25 cm, número da página em cima à direita,
   capa sem número).
 - **Imprimir e exportar**: Imprimir (Ctrl+P) sai com as folhas como na tela; Arquivo >
-  Exportar como PDF (vetorial, com as fontes embutidas). O Editor grava RTF, OpenDocument e Word.
+  Exportar como PDF (vetorial, com as fontes embutidas) e como HTML. O Editor grava RTF, OpenDocument e Word;
+  no modo Markdown, Arquivo > Exportar como OpenDocument e Exportar como Word gravam a visualização.
 
 ## Captura de tela com desenho
 

@@ -493,6 +493,10 @@ pub struct TableProps {
     /// The table as read (DOCX), written back as it was while it and its paragraphs are the
     /// same.
     pub src: Option<Rc<str>>,
+    /// In a Word file older than Word 2013 `w:tblInd` measures to the text of the first cell,
+    /// not to its border: the cell margin taken from it when read, given back when written
+    /// to such a file.
+    pub indent_margin: f32,
 }
 
 impl TableProps {
@@ -527,7 +531,7 @@ impl TableProps {
 
 impl Default for TableProps {
     fn default() -> Self {
-        Self { widths: Vec::new(), borders: true, cells: Default::default(), rows: Vec::new(), align: Align::Left, indent: 0.0, style: None, residue: None, props_residue: None, width: None, src: None }
+        Self { widths: Vec::new(), borders: true, cells: Default::default(), rows: Vec::new(), align: Align::Left, indent: 0.0, style: None, residue: None, props_residue: None, width: None, src: None, indent_margin: 0.0 }
     }
 }
 
@@ -572,11 +576,36 @@ pub struct ParaStyle {
     pub shading: Option<[u8; 4]>,
     /// Paragraph properties the Editor does not model, written back as they came.
     pub residue: Option<Rc<Residue>>,
+    /// The kind and leader of the stops in `tabs`, by position, as the file said them; the
+    /// writers of the other format use it.
+    pub tab_looks: Option<Rc<Vec<TabLook>>>,
+}
+
+/// How a tab stop aligns the text after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabKind {
+    Left,
+    Center,
+    Right,
+    Decimal,
+}
+
+/// A tab stop's kind and the character that fills up to it (a leader: '.', '-', '_').
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TabLook {
+    pub pos: f32,
+    pub kind: TabKind,
+    pub leader: Option<char>,
+}
+
+/// The kind and leader of the stop at `x`, if the file said them.
+pub fn tab_look(looks: Option<&Rc<Vec<TabLook>>>, x: f32) -> Option<TabLook> {
+    looks?.iter().find(|t| (t.pos - x).abs() < 0.05).copied()
 }
 
 impl Default for ParaStyle {
     fn default() -> Self {
-        Self { align: Align::Left, first_indent: 0.0, left_indent: 0.0, right_indent: 0.0, line_spacing: 1.0, space_before: 0.0, space_after: 0.0, tabs: Vec::new(), role: Role::Body, list: None, page_break_before: false, cell: None, foreign: None, style: None, section_end: None, residue: None, line_rule: LineRule::Multiple, keep_next: false, keep_lines: false, widows: 0, orphans: 0, contextual: false, borders: None, shading: None }
+        Self { align: Align::Left, first_indent: 0.0, left_indent: 0.0, right_indent: 0.0, line_spacing: 1.0, space_before: 0.0, space_after: 0.0, tabs: Vec::new(), role: Role::Body, list: None, page_break_before: false, cell: None, foreign: None, style: None, section_end: None, residue: None, line_rule: LineRule::Multiple, keep_next: false, keep_lines: false, widows: 0, orphans: 0, contextual: false, borders: None, shading: None, tab_looks: None }
     }
 }
 
@@ -896,11 +925,14 @@ pub struct Section {
     /// The name of the page style it came from (ODF master page), to write it back under it.
     pub name: Option<Rc<str>>,
     pub residue: Option<Rc<Residue>>,
+    /// The number its first page takes (Word `w:pgNumType w:start`, ODF `style:page-number`);
+    /// `None` = on from the page before.
+    pub page_start: Option<u32>,
 }
 
 impl Default for Section {
     fn default() -> Self {
-        Section { page: PageSetup::default(), columns: Columns::default(), start: SectionStart::default(), title_page: false, header: HfStories::default(), footer: HfStories::default(), header_dist: 36.0, footer_dist: 36.0, header_space: 14.0, footer_space: 14.0, name: None, residue: None }
+        Section { page: PageSetup::default(), columns: Columns::default(), start: SectionStart::default(), title_page: false, header: HfStories::default(), footer: HfStories::default(), header_dist: 36.0, footer_dist: 36.0, header_space: 14.0, footer_space: 14.0, name: None, residue: None, page_start: None }
     }
 }
 
@@ -1179,6 +1211,11 @@ pub struct Doc {
     /// The ODT or DOCX file it was opened from, for saving back in the same format.
     #[allow(dead_code)] // read by the writers (tasks 4 and 6)
     pub origin: Option<Rc<Origin>>,
+    /// The colour of the pages (DOCX `w:background`, the ODF page style's background).
+    pub background: Option<[u8; 4]>,
+    /// Footnotes numbered again from 1 on each page (DOCX `w:numRestart="eachPage"`, ODF
+    /// `text:start-numbering-at="page"`); the file keeps the setting.
+    pub notes_per_page: bool,
 }
 
 impl Default for Doc {
@@ -1193,7 +1230,7 @@ impl Doc {
     }
 
     pub fn with_style(style: Rc<CharStyle>, pstyle: ParaStyle) -> Self {
-        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next(), section: Section::default(), even_odd: false, props: DocProps::default(), lists: Vec::new(), styles: crate::styles::StyleSheet::standard(), origin: None }
+        Self { paras: vec![Para::new("", style.clone(), pstyle.clone())], page: PageSetup::default(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: PageNumber::default(), toc: TocOptions::default(), notes: Vec::new(), tables: std::collections::HashMap::new(), body: (style.clone(), pstyle.clone()), cursor: Pos::default(), anchor: Pos::default(), typing: None, modified: false, undo: Vec::new(), redo: Vec::new(), coalesce: false, version: next(), section: Section::default(), even_odd: false, props: DocProps::default(), lists: Vec::new(), styles: crate::styles::StyleSheet::standard(), origin: None, background: None, notes_per_page: false }
     }
 
     /// Documento de texto simples, todo num estilo.

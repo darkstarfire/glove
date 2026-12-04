@@ -280,6 +280,30 @@ pub fn para_props(el: &Element, theme: &Theme) -> (ParaProps, ParaExtra, Option<
                 let mut v: Vec<f32> = e.children_named("w:tab").filter(|t| t.attr("w:val") != Some("clear")).filter_map(|t| t.attr("w:pos").and_then(twips)).collect();
                 v.sort_by(f32::total_cmp);
                 p.tabs = Some(v);
+                let looks: Vec<crate::rich::TabLook> = e
+                    .children_named("w:tab")
+                    .filter(|t| t.attr("w:val") != Some("clear"))
+                    .filter_map(|t| {
+                        let pos = t.attr("w:pos").and_then(twips)?;
+                        let kind = match t.attr("w:val") {
+                            Some("center") => crate::rich::TabKind::Center,
+                            Some("right" | "end") => crate::rich::TabKind::Right,
+                            Some("decimal") => crate::rich::TabKind::Decimal,
+                            _ => crate::rich::TabKind::Left,
+                        };
+                        let leader = match t.attr("w:leader") {
+                            Some("dot") => Some('.'),
+                            Some("hyphen") => Some('-'),
+                            Some("underscore" | "heavy") => Some('_'),
+                            Some("middleDot") => Some('·'),
+                            _ => None,
+                        };
+                        Some(crate::rich::TabLook { pos, kind, leader })
+                    })
+                    .collect();
+                if looks.iter().any(|t| t.kind != crate::rich::TabKind::Left || t.leader.is_some()) {
+                    p.tab_looks = Some(std::rc::Rc::new(looks));
+                }
             }
             "w:pageBreakBefore" => p.page_break_before = Some(on(e)),
             "w:keepNext" => p.keep_next = Some(on(e)),

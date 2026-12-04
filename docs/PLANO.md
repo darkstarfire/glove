@@ -2208,10 +2208,17 @@ mesmo app.
   - [x] Tabelas (0.15.51): botões + ao passar o mouse (coluna à esquerda e à direita da coluna sob
     o mouse, acima do cabeçalho; linha nova embaixo); botão direito numa célula com inserir linha
     acima/abaixo, coluna à esquerda/direita, apagar linha e coluna.
-- [ ] 28.3 OpenDocument (.odt): abrir e salvar no Texto Rico (o pacote zip com content.xml e
-  styles.xml), com estilos de parágrafo, listas, tabelas e imagens.
-- [ ] 28.4 Word (.docx): abrir e salvar (document.xml e o resto do pacote OOXML), na mesma medida.
-- [ ] 28.5 Exportar o Texto Rico como HTML e o Markdown como ODT/DOCX, quando os dois acima existirem.
+- [x] 28.3 OpenDocument (.odt): abrir e salvar no Texto Rico (o pacote zip com content.xml e
+  styles.xml), com estilos de parágrafo, listas, tabelas e imagens. Feito na mudança OpenSpec
+  `office-documents` (0.15.55–0.15.56): `crates/editor/src/odt`. O que o Editor não edita volta
+  intacto. Conformidade em `docs/office-formats/odt.md`.
+- [x] 28.4 Word (.docx): abrir e salvar (document.xml e o resto do pacote OOXML), na mesma medida.
+  Feito na mesma mudança (0.15.57): `crates/editor/src/docx`. Conformidade em
+  `docs/office-formats/docx.md`.
+- [x] 28.5 Exportar o Texto Rico como HTML e o Markdown como ODT/DOCX, quando os dois acima existirem.
+  Feito na mesma mudança, com a conversão entre ODT e DOCX: Salvar Como avisa o que não vai
+  para o outro formato. Resultados em `docs/office-formats/cross.md`. Como medir:
+  `docs/office-formats/README.md`. Normas e o que se aprendeu: `docs/office-formats/REFERENCES.md`.
 
 ## Fase 29 — Os apps GTK e Qt com a cara do Glove (pedido de 02/12/2026; em andamento)
 

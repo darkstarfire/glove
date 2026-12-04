@@ -32,9 +32,16 @@ pub fn generated() -> Vec<PathBuf> {
 
 /// `fixtures`: regenerates the ODT and DOCX files and validates them (LibreOffice's own
 /// extensions allowed: these are LibreOffice's files, not the Editor's).
-pub fn make() -> i32 {
-    let src = sources();
+pub fn make(only: Option<&str>) -> i32 {
+    let src: Vec<PathBuf> = sources().into_iter().filter(|s| only.is_none_or(|o| s.to_string_lossy().contains(o))).collect();
     let out = docs_dir();
+    // The converter keeps files already made: the old ones go first, to be made again.
+    for f in &src {
+        let stem = f.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        for ext in ["odt", "docx"] {
+            let _ = std::fs::remove_file(out.join(format!("{stem}.{ext}")));
+        }
+    }
     for (filter, ext) in [("odt", "odt"), ("docx:MS Word 2007 XML", "docx")] {
         match soffice::convert(&src, filter, ext, &out) {
             Ok(v) => {
@@ -55,8 +62,9 @@ pub fn make() -> i32 {
         }
     }
     let mut bad = 0;
-    for f in generated() {
-        match tools::validate(&f, OdfLevel::Extended) {
+    let made: Vec<PathBuf> = generated().into_iter().filter(|f| only.is_none_or(|o| f.to_string_lossy().contains(o))).collect();
+    for f in &made {
+        match tools::validate(f, OdfLevel::Extended) {
             Ok(e) if e.is_empty() => {}
             Ok(e) => {
                 bad += 1;
@@ -68,11 +76,12 @@ pub fn make() -> i32 {
             }
         }
     }
-    println!("checked {} files, {bad} with errors", generated().len());
+    println!("checked {} files, {bad} with errors", made.len());
     i32::from(bad > 0)
 }
 
-/// LibreOffice 26.8 writes two things in DOCX that the Open XML SDK rejects: a `w:rPrChange`
+/// LibreOffice 26.8 writes three things in DOCX that the Open XML SDK rejects: the same
+/// `id="shape_0"` on the VML fallback of every picture, a `w:rPrChange`
 /// without the former `w:rPr` (from an ODF format change, which keeps no former attributes) and
 /// `w:tblHeader w:val="true"` (an ST_OnOffOnly, so only `on`/`off`, or no value as Word writes).
 /// Fixed here so the fixtures are valid; the rest of each package is copied as it is.
@@ -117,6 +126,17 @@ fn fix_lo_xml(xml: &str) -> String {
             s.insert_str(open_end, "<w:rPr/>");
         }
         from = open_end;
+    }
+    // Every picture's VML fallback gets `id="shape_0"`: numbered, as the ids must be unique.
+    let mut n = 0;
+    let mut from = 0;
+    while let Some(i) = s[from..].find(r#"<v:shape id="shape_0""#) {
+        let at = from + i + r#"<v:shape id=""#.len();
+        if n > 0 {
+            s.replace_range(at..at + "shape_0".len(), &format!("shape_{n}"));
+        }
+        n += 1;
+        from = at;
     }
     s
 }

@@ -97,6 +97,11 @@ pub fn read_package(pkg: Package) -> Result<Doc, OpenError> {
     d.tables = std::mem::take(&mut r.tables);
     d.even_odd = r.even_odd;
     d.page = last.page.clone();
+    // Footnotes numbered again on each page (`text:notes-configuration`).
+    d.notes_per_page = styles_doc.as_ref().and_then(|s| s.root.child("office:styles")).is_some_and(|o| {
+        o.children_named("text:notes-configuration").any(|c| c.attr("text:note-class") != Some("endnote") && c.attr("text:start-numbering-at") == Some("page"))
+    });
+    d.background = last.name.as_deref().and_then(|n| st.master(n)).and_then(|m| st.layout_of(m).background);
     d.title_page = last.title_page;
     d.section = last;
     let mut lists: Vec<_> = st.lists.values().cloned().chain(st.outline.clone()).collect();

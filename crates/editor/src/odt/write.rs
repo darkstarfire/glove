@@ -16,7 +16,7 @@ use crate::office::dom::{self, Element, Node};
 use crate::office::package::{read_manifest, write_manifest, ManifestEntry, Package, Part};
 use crate::office::units::{odf_cm, odf_pt};
 use crate::office::xml::{escape_attr, escape_text};
-use crate::preserve::{Edge, Format, Residue};
+use crate::preserve::{Edge, Foreign, Format, Residue};
 use crate::rich::{
     Align, AnchorX, AnchorY, Border, BorderStyle, CellProps, CharStyle, Doc, FieldKind, HeaderFooter, Image, LineRule, ParaBorders, ParaStyle, Para, Role, RowProps, Section,
     SectionStart, Story, TableProps, VAlign, VMerge, Wrap, NOTE_CHAR, RULE_TAB,
@@ -191,7 +191,7 @@ fn border(b: &Border) -> String {
 /// to LibreOffice's names.
 fn odf_name(id: &str, mapped: bool) -> String {
     match id {
-        _ if !mapped && !id.is_empty() && id.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.')) => id.to_string(),
+        _ if !mapped && id.starts_with(|c: char| c.is_alphabetic() || c == '_') && id.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.')) => id.to_string(),
         "Normal" => "Standard".into(),
         "BodyText" => "Text_20_body".into(),
         "Heading1" => "Heading_20_1".into(),
@@ -202,7 +202,8 @@ fn odf_name(id: &str, mapped: bool) -> String {
         _ => {
             let mut s = String::new();
             for (i, c) in id.chars().enumerate() {
-                if c.is_alphanumeric() || c == '_' || (i > 0 && (c == '-' || c == '.')) {
+                // An NCName: no digit, `-` or `.` first.
+                if c.is_alphabetic() || c == '_' || (i > 0 && (c.is_alphanumeric() || c == '-' || c == '.')) {
                     s.push(c);
                 } else {
                     s.push_str(&format!("_{:x}_", c as u32));
@@ -224,7 +225,8 @@ fn text_attrs(c: &CharProps, face: &mut dyn FnMut(&str) -> String) -> Vec<(Strin
     if let Some(f) = &c.family {
         put("style:font-name", face(f));
     }
-    if let Some(s) = c.size {
+    // ODF sizes are positive (a Word style may say 0).
+    if let Some(s) = c.size.filter(|s| *s > 0.0) {
         put("fo:font-size", odf_pt(s));
     }
     if let Some(b) = c.bold {
@@ -367,22 +369,44 @@ fn para_attrs(p: &ParaProps, full: &ParaStyle) -> (Vec<(String, String)>, Option
     (v, p.tabs.as_ref().map(|t| t.iter().copied().filter(|x| *x >= 0.0).collect()))
 }
 
-/// `style:tab-stops` with left stops at these positions.
-fn tabs_el(t: &[f32]) -> Element {
+/// `style:tab-stops` at these positions, with the kinds and leaders the file said (left
+/// stops otherwise).
+fn tabs_el(t: &[f32], looks: Option<&Rc<Vec<crate::rich::TabLook>>>) -> Element {
+    use crate::rich::TabKind;
     let mut e = Element::new("style:tab-stops");
     for x in t {
         let mut s = Element::new("style:tab-stop");
         s.attrs.push(("style:position".into(), odf_cm(*x)));
+        if let Some(l) = crate::rich::tab_look(looks, *x) {
+            match l.kind {
+                TabKind::Left => {}
+                TabKind::Center => s.attrs.push(("style:type".into(), "center".into())),
+                TabKind::Right => s.attrs.push(("style:type".into(), "right".into())),
+                TabKind::Decimal => {
+                    s.attrs.push(("style:type".into(), "char".into()));
+                    s.attrs.push(("style:char".into(), ",".into()));
+                }
+            }
+            if let Some(c) = l.leader {
+                s.attrs.push(("style:leader-style".into(), if c == '_' { "solid" } else if c == '-' { "dash" } else { "dotted" }.into()));
+                s.attrs.push(("style:leader-text".into(), c.to_string()));
+            }
+        }
         e.children.push(Node::Element(s));
     }
     e
+}
+
+/// A residue read from an ODF file (another format's markup never goes into ODF).
+fn odf(r: Option<&Rc<Residue>>) -> Option<&Rc<Residue>> {
+    r.filter(|r| r.format.is_none_or(|f| f == Format::Odt))
 }
 
 /// The residue, and the file's own spelling of the attributes the Editor writes: in place of
 /// the Editor's while `same` says they mean the same, and where the Editor writes none while
 /// `holds` says the value still holds (an explicit "normal" the style would give anyway).
 fn with_residue_as(attrs: &mut Vec<(String, String)>, inner: &mut String, r: Option<&Rc<Residue>>, same: &dyn Fn(&str, &str, &str) -> bool, holds: &dyn Fn(&str, &str) -> bool) {
-    let Some(r) = r else { return };
+    let Some(r) = odf(r) else { return };
     for (k, v) in &r.attrs {
         if !attrs.iter().any(|(x, _)| x == k) {
             attrs.push((k.clone(), v.clone()));
@@ -605,6 +629,22 @@ struct W<'a> {
     sect_open: usize,
     /// The style of the last list written.
     last_list: Option<String>,
+    /// What came from another format and was written in ODF markup.
+    conv: Converted,
+}
+
+/// Comments and changes from another format, as written (task 7.1).
+#[derive(Default)]
+struct Converted {
+    n: u32,
+    /// The DOCX comment id and the `office:name` given to its range.
+    comments: HashMap<String, String>,
+    /// A change's pair and its `text:change-id`.
+    changes: HashMap<u64, String>,
+    /// `text:changed-region` elements for `text:tracked-changes`.
+    regions: String,
+    /// A bookmark's pair and its name.
+    marks: HashMap<u64, String>,
 }
 
 impl<'a> W<'a> {
@@ -634,6 +674,7 @@ impl<'a> W<'a> {
             pairs: HashMap::new(),
             sect_open: 0,
             last_list: None,
+            conv: Converted::default(),
         };
         let mut pairs = HashMap::new();
         scan_pairs(&doc.paras, &mut pairs);
@@ -805,6 +846,7 @@ impl<'a> W<'a> {
     fn para_props(&mut self, p: &ParaProps, full: &ParaStyle, residue: Option<&Rc<Residue>>, page_number: Option<u32>) -> String {
         let (mut attrs, tabs) = para_attrs(p, full);
         // The file's tab stops (with their kinds) while the positions are the same.
+        let residue = odf(residue);
         let raw_tabs = residue.and_then(|r| r.elements.iter().find(|e| e.starts_with("<style:tab-stops")));
         let raw_pos = raw_tabs.and_then(|x| dom::parse(&format!("<x xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\">{x}</x>")).ok()).map(|d| {
             let mut v = Vec::new();
@@ -819,7 +861,7 @@ impl<'a> W<'a> {
         let mut inner = match (&tabs, raw_tabs, &raw_pos) {
             (Some(t), Some(raw), Some(rp)) if same(t, rp) => raw.clone(),
             (None, Some(raw), _) => raw.clone(),
-            (Some(t), _, _) => tabs_el(t).to_xml(),
+            (Some(t), _, _) => tabs_el(t, p.tab_looks.as_ref()).to_xml(),
             _ => String::new(),
         };
         if let Some(n) = page_number {
@@ -938,7 +980,7 @@ impl<'a> W<'a> {
         let parent = base.as_deref().map(|x| odf_name(x, self.map_names));
         // The file's other attributes; its list style only while in that list.
         let mut extra = String::new();
-        if let Some(r) = &ps.residue {
+        if let Some(r) = odf(ps.residue.as_ref()) {
             for (k, v) in &r.style_attrs {
                 if k != "style:list-style-name" || ex.list_name.as_deref() == Some(v.as_str()) {
                     at(&mut extra, k, v);
@@ -1124,7 +1166,7 @@ impl<'a> W<'a> {
             self.image(out, img);
         } else if let Some(f) = &st.field {
             match &f.foreign {
-                Some(x) if !x.xml.is_empty() => out.push_str(&x.xml),
+                Some(x) if !x.xml.is_empty() && x.format == Format::Odt => out.push_str(&x.xml),
                 _ => match f.kind {
                     FieldKind::Page => {
                         out.push_str("<text:page-number text:select-page=\"current\">");
@@ -1163,9 +1205,93 @@ impl<'a> W<'a> {
                     return;
                 }
             }
+            if f.format != Format::Odt {
+                self.converted(out, f);
+                return;
+            }
             // The ends of an index belong to the block written whole; never in a line.
             if !f.xml.is_empty() && !INDEXES.iter().any(|i| f.xml.starts_with(i)) {
                 out.push_str(&self.upgraded(&f.xml));
+            }
+        }
+    }
+
+    /// Something read from another format: a comment, a tracked change or a text box in ODF
+    /// markup; anything else as the text it shows (task 7.1).
+    fn converted(&mut self, out: &mut String, f: &Foreign) {
+        use crate::office::convert as cv;
+        use crate::preserve::{AnnotationKind, ForeignKind};
+        let now = now_iso();
+        // The list of changes is in content.xml: a change in a header or footer stays as its
+        // text (an insertion) or goes (a deletion).
+        if f.kind == ForeignKind::TrackedChange && self.set != Set::Content {
+            return;
+        }
+        match (&f.kind, f.note.as_deref()) {
+            (ForeignKind::Comment, Some(a)) => {
+                let key = cv::xml_attr(&f.xml, "w:id").unwrap_or_default().to_string();
+                match f.pair.map(|p| p.1) {
+                    Some(Edge::Start) => {
+                        self.conv.n += 1;
+                        let name = format!("__Glove_Comment_{}", self.conv.n);
+                        out.push_str(&cv::odf_annotation(Some(&name), a, &now));
+                        self.conv.comments.insert(key, name);
+                    }
+                    Some(Edge::End) => {
+                        if let Some(name) = self.conv.comments.get(&key) {
+                            out.push_str(&format!("<office:annotation-end office:name=\"{name}\"/>"));
+                        }
+                    }
+                    // The reference: the comment itself unless its range already gave it.
+                    None => {
+                        if !self.conv.comments.contains_key(&key) {
+                            out.push_str(&cv::odf_annotation(None, a, &now));
+                        }
+                    }
+                }
+            }
+            (ForeignKind::TrackedChange, Some(a)) if a.kind == AnnotationKind::Insertion => match f.pair {
+                Some((pid, Edge::Start)) => {
+                    self.conv.n += 1;
+                    let id = format!("ctGlove{}", self.conv.n);
+                    self.conv.regions.push_str(&cv::odf_region(&id, a, &now));
+                    out.push_str(&format!("<text:change-start text:change-id=\"{id}\"/>"));
+                    self.conv.changes.insert(pid, id);
+                }
+                Some((pid, Edge::End)) => {
+                    if let Some(id) = self.conv.changes.get(&pid) {
+                        out.push_str(&format!("<text:change-end text:change-id=\"{id}\"/>"));
+                    }
+                }
+                None => {}
+            },
+            (ForeignKind::TrackedChange, Some(a)) if a.kind == AnnotationKind::Deletion => {
+                self.conv.n += 1;
+                let id = format!("ctGlove{}", self.conv.n);
+                self.conv.regions.push_str(&cv::odf_region(&id, a, &now));
+                out.push_str(&format!("<text:change text:change-id=\"{id}\"/>"));
+            }
+            (ForeignKind::Bookmark, _) => match f.pair {
+                Some((pid, Edge::Start)) => {
+                    if let Some(name) = cv::xml_attr(&f.xml, "w:name") {
+                        out.push_str(&format!("<text:bookmark-start text:name=\"{name}\"/>"));
+                        self.conv.marks.insert(pid, name.to_string());
+                    }
+                }
+                Some((pid, Edge::End)) => {
+                    if let Some(name) = self.conv.marks.get(&pid) {
+                        out.push_str(&format!("<text:bookmark-end text:name=\"{name}\"/>"));
+                    }
+                }
+                None => {}
+            },
+            (ForeignKind::TextBox, _) if f.story.is_some() => self.text_box(out, f),
+            // A rectangle or an ellipse from a DOCX.
+            (ForeignKind::Shape, _) if f.look.is_some() && f.frame.is_some() => self.text_box(out, f),
+            _ => {
+                if let Some(t) = f.shown.as_deref().filter(|t| !t.is_empty()) {
+                    escape_text(t, out);
+                }
             }
         }
     }
@@ -1233,37 +1359,7 @@ impl<'a> W<'a> {
             }
         }
         self.frames += 1;
-        let mut g = String::from("<style:graphic-properties");
-        let anchor_type = match &img.anchor {
-            None => {
-                g.push_str(" style:vertical-pos=\"top\" style:vertical-rel=\"baseline\"");
-                "as-char"
-            }
-            Some(a) => {
-                let (wrap, through) = match a.wrap {
-                    Wrap::Square => ("parallel", None),
-                    Wrap::TopBottom => ("none", None),
-                    Wrap::Behind => ("run-through", Some("background")),
-                    Wrap::Front => ("run-through", Some("foreground")),
-                };
-                at(&mut g, "style:wrap", wrap);
-                if wrap == "parallel" {
-                    at(&mut g, "style:number-wrapped-paragraphs", "no-limit");
-                }
-                if let Some(t) = through {
-                    at(&mut g, "style:run-through", t);
-                }
-                at(&mut g, "style:horizontal-pos", "from-left");
-                at(&mut g, "style:horizontal-rel", match a.from_x { AnchorX::Page => "page", AnchorX::Margin => "page-content", AnchorX::Column => "paragraph" });
-                at(&mut g, "style:vertical-pos", "from-top");
-                at(&mut g, "style:vertical-rel", match a.from_y { AnchorY::Page => "page", AnchorY::Margin => "page-content", AnchorY::Paragraph => "paragraph" });
-                for (i, n) in ["fo:margin-top", "fo:margin-right", "fo:margin-bottom", "fo:margin-left"].iter().enumerate() {
-                    at(&mut g, n, &odf_cm(a.dist[i].max(0.0)));
-                }
-                "paragraph"
-            }
-        };
-        g.push_str("/>");
+        let (g, anchor_type) = frame_props(&img.anchor, "");
         let style = self.autos().style("GFr", "graphic", "", &g);
         out.push_str("<draw:frame");
         at(out, "draw:style-name", &style);
@@ -1280,6 +1376,92 @@ impl<'a> W<'a> {
         at(out, "xlink:href", &href);
         at(out, "draw:mime-type", if img.data.jpeg { "image/jpeg" } else { "image/png" });
         out.push_str("/></draw:frame>");
+    }
+
+    /// A text box read from a DOCX: a frame with its paragraphs, where the box was.
+    fn text_box(&mut self, out: &mut String, f: &Foreign) {
+        self.frames += 1;
+        let (w, h) = crate::office::convert::textbox_size(f);
+        let anchor = f.frame.as_ref().and_then(|x| x.2.clone()).filter(|_| f.inline_size.is_none());
+        let look = f.look.as_deref().cloned().unwrap_or_default();
+        let mut extra = format!(" fo:border=\"{}\"", look.line.as_ref().map_or("0.5pt solid #000000".into(), border));
+        match look.fill {
+            Some(c) if c[3] != 0 => extra.push_str(&format!(" draw:fill=\"solid\" draw:fill-color=\"{0}\" fo:background-color=\"{0}\"", hex(c))),
+            _ => extra.push_str(" draw:fill=\"none\" fo:background-color=\"transparent\""),
+        }
+        match look.inset {
+            Some(i) => {
+                for (k, side) in ["top", "right", "bottom", "left"].iter().enumerate() {
+                    extra.push_str(&format!(" fo:padding-{side}=\"{}\"", odf_cm(i[k])));
+                }
+            }
+            None => extra.push_str(" fo:padding=\"0.1cm\""),
+        }
+        // A shape, or a box that is not a rectangle: a custom shape, with its line as a stroke.
+        let geom = match look.geom {
+            _ if f.kind == crate::preserve::ForeignKind::TextBox && look.geom == crate::preserve::Geom::Rect => None,
+            crate::preserve::Geom::Rect => Some("rectangle"),
+            crate::preserve::Geom::RoundRect => Some("round-rectangle"),
+            crate::preserve::Geom::Ellipse => Some("ellipse"),
+        };
+        if let Some(kind) = geom {
+            let mut extra = match &look.line {
+                Some(b) if b.visible() => format!(" draw:stroke=\"solid\" svg:stroke-width=\"{}\" svg:stroke-color=\"{}\"", odf_cm(b.width), hex(b.color)),
+                Some(_) => " draw:stroke=\"none\"".to_string(),
+                None => " draw:stroke=\"solid\" svg:stroke-color=\"#000000\"".to_string(),
+            };
+            match look.fill {
+                Some(c) if c[3] != 0 => extra.push_str(&format!(" draw:fill=\"solid\" draw:fill-color=\"{}\"", hex(c))),
+                _ => extra.push_str(" draw:fill=\"none\""),
+            }
+            if let Some(i) = look.inset {
+                for (k, side) in ["top", "right", "bottom", "left"].iter().enumerate() {
+                    extra.push_str(&format!(" fo:padding-{side}=\"{}\"", odf_cm(i[k])));
+                }
+            }
+            extra.push_str(" draw:textarea-vertical-align=\"top\"");
+            let (g, anchor_type) = frame_props(&anchor, &extra);
+            let style = self.autos().style("GSh", "graphic", "", &g);
+            out.push_str("<draw:custom-shape");
+            at(out, "draw:style-name", &style);
+            at(out, "draw:name", &format!("Glove Shape {}", self.frames));
+            at(out, "text:anchor-type", anchor_type);
+            if let Some(a) = &anchor {
+                at(out, "svg:x", &odf_cm(a.x));
+                at(out, "svg:y", &odf_cm(a.y));
+            }
+            at(out, "svg:width", &odf_cm(w));
+            at(out, "svg:height", &odf_cm(h));
+            at(out, "draw:z-index", &self.frames.to_string());
+            out.push('>');
+            let paras = f.story.as_ref().map(|s| s.paras.clone()).unwrap_or_default();
+            if !paras.is_empty() {
+                self.blocks(out, &paras, None, None);
+            }
+            out.push_str(&format!("<draw:enhanced-geometry svg:viewBox=\"0 0 21600 21600\" draw:type=\"{kind}\"/></draw:custom-shape>"));
+            return;
+        }
+        let (g, anchor_type) = frame_props(&anchor, &extra);
+        let style = self.autos().style("GFr", "graphic", "", &g);
+        out.push_str("<draw:frame");
+        at(out, "draw:style-name", &style);
+        at(out, "draw:name", &format!("Glove Text Box {}", self.frames));
+        at(out, "text:anchor-type", anchor_type);
+        if let Some(a) = &anchor {
+            at(out, "svg:x", &odf_cm(a.x));
+            at(out, "svg:y", &odf_cm(a.y));
+        }
+        at(out, "svg:width", &odf_cm(w));
+        at(out, "svg:height", &odf_cm(h));
+        at(out, "draw:z-index", &self.frames.to_string());
+        out.push_str("><draw:text-box>");
+        let paras = f.story.as_ref().map(|s| s.paras.clone()).unwrap_or_default();
+        if paras.is_empty() {
+            out.push_str("<text:p/>");
+        } else {
+            self.blocks(out, &paras, None, None);
+        }
+        out.push_str("</draw:text-box></draw:frame>");
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1430,7 +1612,14 @@ impl<'a> W<'a> {
             }
             if let Some(f) = &p.style.foreign {
                 close_lists(out, &mut lists);
-                out.push_str(&self.upgraded(&f.xml));
+                if f.format == Format::Odt {
+                    out.push_str(&self.upgraded(&f.xml));
+                } else if let Some(t) = f.shown.as_deref().filter(|t| !t.is_empty()) {
+                    // A block from another format: the text it shows, if any.
+                    out.push_str("<text:p>");
+                    escape_text(t, out);
+                    out.push_str("</text:p>");
+                }
                 i += 1;
                 continue;
             }
@@ -1564,7 +1753,7 @@ impl<'a> W<'a> {
         let tstyle = self.autos().style("GTab", "table", &a, &tp);
         out.push_str("<table:table");
         let mut named = false;
-        if let Some(r) = &props.residue {
+        if let Some(r) = odf(props.residue.as_ref()) {
             for (k, v) in &r.attrs {
                 named |= k == "table:name";
                 at(out, k, v);
@@ -1783,7 +1972,7 @@ impl<'a> W<'a> {
                 out.push_str("<text:section");
                 at(&mut out, "text:style-name", &style);
                 let mut named = false;
-                if let Some(r) = &sec.residue {
+                if let Some(r) = odf(sec.residue.as_ref()) {
                     for (k, v) in &r.attrs {
                         named |= k == "text:name";
                         at(&mut out, k, v);
@@ -1895,6 +2084,10 @@ impl<'a> W<'a> {
         at(&mut pl, "fo:margin-left", &odf_cm(page.margin_left));
         at(&mut pl, "fo:margin-right", &odf_cm(page.margin_right));
         at(&mut pl, "style:writing-mode", "lr-tb");
+        // The pages' colour of a document from another format (an ODT's stays in its styles).
+        if let Some(c) = doc.background.filter(|_| doc.origin.as_deref().is_none_or(|o| o.format != Format::Odt)) {
+            at(&mut pl, "fo:background-color", &hex(c));
+        }
         pl.push('>');
         columns_xml(&mut pl, &sec.columns);
         pl.push_str("</style:page-layout-properties>");
@@ -2088,6 +2281,21 @@ impl<'a> W<'a> {
             })
             .unwrap_or_default();
         let scripts: String = orig.and_then(|o| o.content.root.child("office:scripts")).map(Element::to_xml).unwrap_or_default();
+        // Changes from another format: in the file's list, or in a new one.
+        let regions = std::mem::take(&mut self.conv.regions);
+        let decls = if regions.is_empty() {
+            decls
+        } else if let Some(i) = decls.find("</text:tracked-changes>") {
+            format!("{}{regions}{}", &decls[..i], &decls[i..])
+        } else {
+            // After the forms, if any (the order of the prelude).
+            let at = if decls.starts_with("<office:forms") {
+                decls.find("</office:forms>").map(|i| i + "</office:forms>".len()).or_else(|| decls.find("/>").map(|i| i + 2)).unwrap_or(0)
+            } else {
+                0
+            };
+            format!("{}<text:tracked-changes>{regions}</text:tracked-changes>{}", &decls[..at], &decls[at..])
+        };
         let body_all = format!("{decls}{body}");
         // Keep the file's automatic styles that something still names.
         let new_content = std::mem::take(&mut self.content.out).concat();
@@ -2148,6 +2356,14 @@ impl<'a> W<'a> {
                     pkg.set("settings.xml", fixed.into_bytes());
                 }
             }
+        }
+        // A Word document written as ODT for the first time: LibreOffice's Word compatibility,
+        // as it keeps it when it opens the DOCX (otherwise tables, endnotes, tabs and frames
+        // come out as Writer lays them, not as Word does).
+        if orig.is_none() && self.doc.origin.as_ref().is_some_and(|o| o.format == Format::Docx) && !pkg.has("settings.xml") {
+            let o = self.doc.origin.as_ref().unwrap();
+            let c = crate::docx::main_part(&o.package).map(|(m, _)| crate::docx::compat(&o.package, &m)).ok();
+            pkg.set("settings.xml", word_settings(self.version(), c.as_ref()).into_bytes());
         }
         for (n, b) in std::mem::take(&mut self.new_pics) {
             pkg.set(&n, b);
@@ -2235,10 +2451,23 @@ impl<'a> W<'a> {
             }
             let (_, full) = self.sheet.resolve(None, None);
             let mut inner = self.para_props(&self.sheet.default_para.clone(), &full, None, None);
-            inner.push_str(&self.text_props(&tp, None, None));
+            let mut text = self.text_props(&tp, None, None);
+            // Defaults read from another format (kerning, language).
+            let mut extra = String::new();
+            let dflt = &self.sheet.defaults;
+            if let Some(k) = dflt.kerning {
+                at(&mut extra, "style:letter-kerning", if k { "true" } else { "false" });
+            }
+            if !extra.is_empty() {
+                text = if text.is_empty() { format!("<style:text-properties{extra}/>") } else { text.replacen("<style:text-properties", &format!("<style:text-properties{extra}"), 1) };
+            }
+            inner.push_str(&text);
             out.push_str("<style:default-style style:family=\"paragraph\">");
             out.push_str(&inner);
             out.push_str("</style:default-style>");
+            // Adjacent cells share one border, as the Editor and Word draw them (Writer's own
+            // model draws both).
+            out.push_str("<style:default-style style:family=\"table\"><style:table-properties table:border-model=\"collapsing\"/></style:default-style>");
         }
         // Styles the file did not have.
         let sheet_styles: Vec<StyleDef> = self.sheet.styles.iter().filter(|s| !done.contains(&s.id) && !(orig.is_some() && done.contains(&odf_name(&s.id, self.map_names)))).cloned().collect();
@@ -2275,9 +2504,9 @@ impl<'a> W<'a> {
         }
         s.push('>');
         let (mut pa, tabs) = para_attrs(&d.para, &full);
-        let pinner = tabs.map(|t| tabs_el(&t).to_xml()).unwrap_or_default();
+        let pinner = tabs.map(|t| tabs_el(&t, d.para.tab_looks.as_ref()).to_xml()).unwrap_or_default();
         let mut ta_res: Vec<(String, String)> = Vec::new();
-        if let Some(r) = &d.residue {
+        if let Some(r) = odf(d.residue.as_ref()) {
             for (k, v) in &r.attrs {
                 if is_text_attr(k) {
                     ta_res.push((k.clone(), v.clone()));
@@ -2345,7 +2574,7 @@ impl<'a> W<'a> {
             }
             c.children.retain(|n| !matches!(n, Node::Element(x) if x.name == "style:tab-stops"));
             if let Some(t) = tabs {
-                c.children.insert(0, Node::Element(tabs_el(&t)));
+                c.children.insert(0, Node::Element(tabs_el(&t, para.tab_looks.as_ref())));
             }
             if c.attrs.is_empty() && c.children.is_empty() {
                 if let Some(i) = idx {
@@ -2707,6 +2936,143 @@ fn media_type(name: &str) -> &'static str {
         "rdf" => "application/rdf+xml",
         _ => "application/octet-stream",
     }
+}
+
+/// The graphic properties of a frame (`extra`: more attributes, such as a border) and its
+/// anchor type: in the line, or anchored where `anchor` says.
+fn frame_props(anchor: &Option<Rc<crate::rich::Anchor>>, extra: &str) -> (String, &'static str) {
+    let mut g = String::from("<style:graphic-properties");
+    g.push_str(extra);
+    let anchor_type = match anchor {
+        None => {
+            g.push_str(" style:vertical-pos=\"top\" style:vertical-rel=\"baseline\"");
+            "as-char"
+        }
+        Some(a) => {
+            let (wrap, through) = match a.wrap {
+                Wrap::Square => ("parallel", None),
+                Wrap::TopBottom => ("none", None),
+                Wrap::Behind => ("run-through", Some("background")),
+                Wrap::Front => ("run-through", Some("foreground")),
+            };
+            at(&mut g, "style:wrap", wrap);
+            if wrap == "parallel" {
+                at(&mut g, "style:number-wrapped-paragraphs", "no-limit");
+            }
+            if let Some(t) = through {
+                at(&mut g, "style:run-through", t);
+            }
+            at(&mut g, "style:horizontal-pos", "from-left");
+            at(&mut g, "style:horizontal-rel", match a.from_x { AnchorX::Page => "page", AnchorX::Margin => "page-content", AnchorX::Column => "paragraph" });
+            at(&mut g, "style:vertical-pos", "from-top");
+            at(&mut g, "style:vertical-rel", match a.from_y { AnchorY::Page => "page", AnchorY::Margin => "page-content", AnchorY::Paragraph => "paragraph" });
+            for (i, n) in ["fo:margin-top", "fo:margin-right", "fo:margin-bottom", "fo:margin-left"].iter().enumerate() {
+                at(&mut g, n, &odf_cm(a.dist[i].max(0.0)));
+            }
+            "paragraph"
+        }
+    };
+    g.push_str("/>");
+    (g, anchor_type)
+}
+
+/// LibreOffice's layout options for a document from Word, as it sets them when it opens a DOCX
+/// (an option a file leaves out takes the value of old Writer files, not Word's).
+const WORD_COMPAT: &[(&str, bool)] = &[
+    ("AddExternalLeading", true),
+    ("AddFrameOffsets", true),
+    ("AddParaLineSpacingToTableCells", true),
+    ("AddParaSpacingToTableCells", true),
+    ("AddParaTableSpacing", true),
+    ("AddParaTableSpacingAtStart", true),
+    ("AddVerticalFrameOffsets", true),
+    ("AdjustTableLineHeightsToGridHeight", true),
+    ("AlignTabStopPosition", true),
+    ("ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph", true),
+    ("ApplyParagraphMarkFormatToNumbering", true),
+    ("ApplyTextAttrToEmptyLineAtEndOfParagraph", false),
+    ("AutoFirstLineIndentDisregardLineSpace", true),
+    ("BackgroundParaOverDrawings", true),
+    ("BalanceSpacesAndIdeographicSpaces", false),
+    ("ClipAsCharacterAnchoredWriterFlyFrames", false),
+    ("ClippedPictures", true),
+    ("CollapseEmptyCellPara", true),
+    ("ConsiderTextWrapOnObjPos", true),
+    ("ContinuousEndnotes", true),
+    ("DisableOffPagePositioning", true),
+    ("DoNotCaptureDrawObjsOnPage", true),
+    ("DoNotJustifyLinesWithManualBreak", false),
+    ("DoNotMirrorRtlDrawObjs", true),
+    ("DoNotResetParaAttrsForNumFont", false),
+    ("DropCapPunctuation", true),
+    ("EmptyDbFieldHidesPara", true),
+    ("FootnoteInColumnToPageEnd", true),
+    ("ForceTopAlignmentInCellWithFloatingAnchor", false),
+    ("FrameAutowidthWithMorePara", true),
+    ("GutterAtTop", false),
+    ("HeaderSpacingBelowLastPara", true),
+    ("HiddenParagraphMarkPerLineProperties", true),
+    ("HyphenateURLs", false),
+    ("IgnoreFirstLineIndentInNumbering", false),
+    ("IgnoreHiddenCharsForLineCalculation", true),
+    ("IgnoreTabsAndBlanksForLineCalculation", true),
+    ("InvertBorderSpacing", true),
+    ("IsKernAsianPunctuation", false),
+    ("JustifyLinesWithShrinking", false),
+    ("ListLabelAlignmentIgnoresDirection", false),
+    ("MathBaselineAlignment", true),
+    ("MinRowHeightInclBorder", true),
+    ("MsWordCompGridMetrics", true),
+    ("MsWordCompMinLineHeightByFly", true),
+    ("MsWordCompTrailingBlanks", true),
+    ("MsWordUlTrailSpace", false),
+    ("NoClippingWithWrapPolygon", true),
+    ("NoGapAfterNoteNumber", true),
+    ("NoNumberingShowFollowBy", true),
+    ("OutlineLevelYieldsNumbering", false),
+    ("PaintHellOverHeaderFooter", true),
+    ("PropLineSpacingShrinksFirstLine", true),
+    ("SmallCapsPercentage66", false),
+    ("StylesNoDefault", false),
+    ("SubtractFlysAnchoredAtFlys", false),
+    ("SurroundTextWrapSmall", true),
+    ("TabAtLeftIndentForParagraphsInList", true),
+    ("TabOverMargin", true),
+    ("TabOverSpacing", true),
+    ("TabOverflow", true),
+    ("TableRowKeep", true),
+    ("TabsRelativeToIndent", false),
+    ("TreatSingleColumnBreakAsPageBreak", true),
+    ("UnbreakableNumberings", true),
+    ("UnxForceZeroExtLeading", false),
+    ("UseFormerLineSpacing", false),
+    ("UseFormerObjectPositioning", false),
+    ("UseFormerTextWrapping", false),
+    ("UseOldNumbering", false),
+    ("UseOldPrinterMetrics", false),
+    ("UseVariableWidthNBSP", false),
+];
+
+/// `settings.xml` with Word's compatibility. LibreOffice resolves the `ooo:` of the set's name:
+/// without `xmlns:ooo` it ignores the whole set.
+fn word_settings(version: &str, c: Option<&crate::docx::Compat>) -> String {
+    let mut s = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-settings xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:config=\"urn:oasis:names:tc:opendocument:xmlns:config:1.0\" xmlns:ooo=\"http://openoffice.org/2004/office\" office:version=\"{version}\"><office:settings><config:config-item-set config:name=\"ooo:configuration-settings\">"
+    );
+    // Without it LibreOffice lays the text out with the printer's metrics, as in old files.
+    s.push_str("<config:config-item config:name=\"PrinterIndependentLayout\" config:type=\"string\">high-resolution</config:config-item>");
+    for (k, v) in WORD_COMPAT {
+        // Three follow the document's own settings, as LibreOffice reads them.
+        let v = match (*k, c) {
+            ("AddParaTableSpacing", Some(c)) => c.add_spacing,
+            ("AdjustTableLineHeightsToGridHeight", Some(c)) => c.grid_in_tables,
+            ("DoNotCaptureDrawObjsOnPage", Some(c)) => c.mode >= 12,
+            _ => *v,
+        };
+        s.push_str(&format!("<config:config-item config:name=\"{k}\" config:type=\"boolean\">{v}</config:config-item>"));
+    }
+    s.push_str("</config:config-item-set></office:settings></office:document-settings>");
+    s
 }
 
 /// Now, as ODF dates are written (local time, no zone).

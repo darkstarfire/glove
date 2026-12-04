@@ -292,6 +292,31 @@ pub fn para_props(el: &Element) -> (ParaProps, Option<Rc<Residue>>) {
     }
     if let Some(stops) = el.child("style:tab-stops") {
         p.tabs = Some(stops.children_named("style:tab-stop").filter_map(|t| t.attr("style:position").and_then(len)).collect());
+        let looks: Vec<crate::rich::TabLook> = stops
+            .children_named("style:tab-stop")
+            .filter_map(|t| {
+                let pos = t.attr("style:position").and_then(len)?;
+                let kind = match t.attr("style:type") {
+                    Some("center") => crate::rich::TabKind::Center,
+                    Some("right") => crate::rich::TabKind::Right,
+                    Some("char") => crate::rich::TabKind::Decimal,
+                    _ => crate::rich::TabKind::Left,
+                };
+                let leader = match t.attr("style:leader-text").and_then(|x| x.chars().next()) {
+                    Some(c) if c != ' ' => Some(c),
+                    _ => match t.attr("style:leader-style") {
+                        Some("dotted") => Some('.'),
+                        Some("dash" | "long-dash") => Some('-'),
+                        Some("solid") => Some('_'),
+                        _ => None,
+                    },
+                };
+                Some(crate::rich::TabLook { pos, kind, leader })
+            })
+            .collect();
+        if looks.iter().any(|t| t.kind != crate::rich::TabKind::Left || t.leader.is_some()) {
+            p.tab_looks = Some(std::rc::Rc::new(looks));
+        }
     }
     (p, residue(el, PARA_KNOWN))
 }

@@ -132,7 +132,11 @@ impl Geo<'_> {
 /// The height of a line whose text is `text_h` tall, by the paragraph's rule.
 fn line_h(ps: &crate::rich::ParaStyle, text_h: f32) -> f32 {
     match ps.line_rule {
-        crate::rich::LineRule::Multiple => text_h * ps.line_spacing.max(0.5),
+        // In whole twips, as Writer counts: the text's height rounded, the spaced line cut down.
+        crate::rich::LineRule::Multiple => {
+            let tw = (text_h * 20.0).round();
+            ((tw * ps.line_spacing.max(0.5) + 0.001).floor() / 20.0).max(0.05)
+        }
         crate::rich::LineRule::Exact(v) => v.max(1.0),
         crate::rich::LineRule::AtLeast(v) => text_h.max(v),
     }
@@ -415,9 +419,10 @@ pub fn layout_para_lead(p: &Para, width: f32, fb: &FontBook, nums: &NoteNums, ex
         let mut text_h = asc + desc;
         let mut h = line_h(ps, text_h);
         let exact = matches!(ps.line_rule, crate::rich::LineRule::Exact(_));
-        // A imagem aumenta a linha só no que passa da letra (o entrelinha não multiplica).
         if img_h > asc && !exact {
-            h += img_h - asc;
+            // A line the picture makes taller: the picture and the text under the baseline,
+            // the proportional spacing left out (as Writer lays it).
+            h = if matches!(ps.line_rule, crate::rich::LineRule::Multiple) { (img_h + desc).max(h) } else { h + img_h - asc };
             text_h += img_h - asc;
             asc = img_h;
         }
@@ -633,6 +638,34 @@ mod tests {
         let ln = l.lines.iter().find(|ln| ln.segs.iter().any(|s| s.style.image.is_some())).unwrap();
         assert!(ln.base >= 100.0 - 0.01);
         assert!(ln.h >= 100.0);
+    }
+
+    /// Proportional spacing in whole twips, as Writer counts it.
+    #[test]
+    fn proportional_lines_in_whole_twips() {
+        let fb = FontBook::new();
+        let st = Rc::new(CharStyle::default());
+        let l = layout_para(&Para::new("linha", st, ParaStyle { line_spacing: 1.15, ..ParaStyle::default() }), 300.0, &fb, &NoteNums::new());
+        let ln = &l.lines[0];
+        let tw = ln.h * 20.0;
+        assert!((tw - tw.round()).abs() < 0.01, "{}", ln.h);
+        assert_eq!(tw.round(), ((ln.text_h * 20.0).round() * 1.15 + 0.001).floor());
+    }
+
+    /// A picture taller than the letters: the line is the picture and the descent, without
+    /// the proportional spacing.
+    #[test]
+    fn picture_line_leaves_out_the_proportional_spacing() {
+        let fb = FontBook::new();
+        let data = Rc::new(ImageData { id: 1, bytes: Vec::new(), jpeg: false, px: (100, 50) });
+        let base = Rc::new(CharStyle::default());
+        let img = Rc::new(CharStyle { image: Some(Image { data, w: 100.0, h: 50.0, src: None, anchor: None, frame: None }), ..CharStyle::default() });
+        let mut p = Para::new("", img, ParaStyle { line_spacing: 1.5, ..ParaStyle::default() });
+        p.text.push(NOTE_CHAR);
+        p.runs[0].len = NOTE_CHAR.len_utf8();
+        let (_, desc) = fb.metrics(&base);
+        let ln = &layout_para(&p, 300.0, &fb, &NoteNums::new()).lines[0];
+        assert!((ln.h - (50.0 + desc)).abs() < 0.01, "{} vs {}", ln.h, 50.0 + desc);
     }
 
     #[test]

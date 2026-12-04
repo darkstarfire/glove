@@ -223,7 +223,7 @@ impl Styles {
     pub fn read(root: Option<&Element>, theme: Theme) -> Styles {
         let mut s = Styles {
             theme,
-            sheet: StyleSheet { styles: Vec::new(), default_chars: CharProps::default(), default_para: ParaProps::default() },
+            sheet: StyleSheet { styles: Vec::new(), default_chars: CharProps::default(), default_para: ParaProps::default(), defaults: Default::default() },
             numbering: Numbering::default(),
             default_para: None,
             default_char: None,
@@ -239,6 +239,8 @@ impl Styles {
             if let Some(rpr) = dd.child("w:rPrDefault").and_then(|e| e.child("w:rPr")) {
                 let (c, _) = run_props(rpr, &s.theme);
                 merge_chars(&mut s.sheet.default_chars, &c);
+                // Word kerns only from the size `w:kern` gives.
+                s.sheet.defaults.kerning = Some(rpr.child("w:kern").and_then(|k| k.attr("w:val")).and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v > 0));
             }
             if let Some(ppr) = dd.child("w:pPrDefault").and_then(|e| e.child("w:pPr")) {
                 let (p, _, _) = para_props(ppr, &s.theme);

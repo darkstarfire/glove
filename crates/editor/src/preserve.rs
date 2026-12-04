@@ -99,6 +99,74 @@ pub struct Foreign {
     /// Who wrote it, when the element itself does not say (a DOCX comment's reference: the
     /// author is in the comments part).
     pub author: Option<String>,
+    /// What a comment or a tracked change says, in terms both formats share, so it can be
+    /// written into the other one.
+    pub note: Option<Rc<Annotation>>,
+    /// A floating frame's size and where it goes (a text box), for writing it in the other
+    /// format.
+    pub frame: Option<(f32, f32, Option<Rc<crate::rich::Anchor>>)>,
+    /// A text box's line, fill and margins, for writing it in the other format.
+    pub look: Option<Rc<BoxLook>>,
+}
+
+/// How a text box looks, in terms both formats share. A `None` was not said by the file: the
+/// writer's default goes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BoxLook {
+    /// The line around it; a border of style none when it has none.
+    pub line: Option<crate::rich::Border>,
+    /// The fill; alpha 0 when it has none.
+    pub fill: Option<[u8; 4]>,
+    /// The space between the line and the text (points): top, right, bottom, left.
+    pub inset: Option<[f32; 4]>,
+    /// Its outline.
+    pub geom: Geom,
+}
+
+/// The outline of a box or a simple shape both formats draw alike.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Geom {
+    #[default]
+    Rect,
+    RoundRect,
+    Ellipse,
+}
+
+/// A comment or a tracked change, read from either format.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Annotation {
+    pub kind: AnnotationKind,
+    pub author: Option<String>,
+    /// ISO 8601, as the file wrote it.
+    pub date: Option<String>,
+    /// A comment's paragraphs, or the deleted text's.
+    pub text: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum AnnotationKind {
+    #[default]
+    Comment,
+    Insertion,
+    Deletion,
+    /// A change of formatting only (not carried to the other format).
+    Format,
+}
+
+/// The text of every paragraph inside `el` (elements named in `paras`), in order.
+pub fn paragraph_texts(el: &crate::office::dom::Element, paras: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    fn walk(e: &crate::office::dom::Element, paras: &[&str], out: &mut Vec<String>) {
+        for c in e.elements() {
+            if paras.contains(&c.name.as_str()) {
+                out.push(c.text());
+            } else {
+                walk(c, paras, out);
+            }
+        }
+    }
+    walk(el, paras, &mut out);
+    out
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -147,7 +215,7 @@ impl Foreign {
     }
 
     pub fn new(format: Format, kind: ForeignKind, xml: impl Into<String>) -> Foreign {
-        Foreign { id: next_id(), format, kind, xml: xml.into(), namespaces: vec![], pair: None, shown: None, story: None, inline_size: None, author: None }
+        Foreign { id: next_id(), format, kind, xml: xml.into(), namespaces: vec![], pair: None, shown: None, story: None, inline_size: None, author: None, note: None, frame: None, look: None }
     }
 
     /// The two markers of a range: (start, end), sharing a pair id.
@@ -217,6 +285,42 @@ pub fn census(doc: &crate::rich::Doc) -> Vec<(ForeignKind, usize)> {
         for r in &p.runs {
             if let Some(f) = &r.style.foreign {
                 // A Word comment counts by its reference; its range markers are extra.
+                let docx_range = f.format == Format::Docx && f.kind == ForeignKind::Comment && f.pair.is_some();
+                if f.pair.is_none_or(|(_, e)| e == Edge::Start) && !docx_range {
+                    add(&f.kind);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What would not go to a file of another format (`target`: ODT or DOCX; `None` for RTF, plain
+/// text or Markdown), counted like `census`. Between ODT and DOCX, comments, insertions and
+/// deletions, text boxes and bookmarks are converted and do not count (task 7.1).
+pub fn lost_in(doc: &crate::rich::Doc, target: Option<Format>) -> Vec<(ForeignKind, usize)> {
+    let converts = |f: &Foreign| match f.kind {
+        ForeignKind::Comment | ForeignKind::Bookmark => true,
+        ForeignKind::TextBox => f.story.is_some(),
+        ForeignKind::TrackedChange => f.note.as_deref().is_some_and(|n| matches!(n.kind, AnnotationKind::Insertion | AnnotationKind::Deletion)),
+        _ => false,
+    };
+    let lost = |f: &Foreign| match target {
+        Some(t) if t == f.format => false,
+        Some(_) => !converts(f),
+        None => true,
+    };
+    let mut out: Vec<(ForeignKind, usize)> = Vec::new();
+    let mut add = |k: &ForeignKind| match out.iter_mut().find(|(x, _)| x == k) {
+        Some(e) => e.1 += 1,
+        None => out.push((k.clone(), 1)),
+    };
+    for p in &doc.paras {
+        if let Some(f) = p.style.foreign.as_deref().filter(|f| lost(f)) {
+            add(&f.kind);
+        }
+        for r in &p.runs {
+            if let Some(f) = r.style.foreign.as_deref().filter(|f| lost(f)) {
                 let docx_range = f.format == Format::Docx && f.kind == ForeignKind::Comment && f.pair.is_some();
                 if f.pair.is_none_or(|(_, e)| e == Edge::Start) && !docx_range {
                     add(&f.kind);

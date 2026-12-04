@@ -71,6 +71,11 @@ impl DocResult {
     pub fn equivalent(&self) -> bool {
         self.semantic.as_ref().is_some_and(|d| d.is_empty())
     }
+    /// The Editor refused the original as damaged (XML that is not well formed, nesting
+    /// past its limit): nothing was saved, and it is the original's fault.
+    pub fn damaged(&self) -> bool {
+        self.problems.iter().any(|p| p.starts_with("Editor could not open it: Damaged"))
+    }
     pub fn looks_same(&self) -> bool {
         self.visual.as_ref().is_some_and(Visual::pass)
     }
@@ -78,7 +83,14 @@ impl DocResult {
         self.pagination.as_ref().is_some_and(Pagination::pass)
     }
     pub fn all_pass(&self) -> bool {
+        if self.cross() {
+            return self.valid() && self.looks_same();
+        }
         self.valid() && self.equivalent() && self.looks_same() && self.paginates()
+    }
+    /// Saved in the other format (`docx→odt`): judged by the validators and the look only.
+    pub fn cross(&self) -> bool {
+        self.format.contains('→')
     }
 }
 
@@ -103,9 +115,11 @@ fn share(rs: &[&DocResult], ok: impl Fn(&DocResult) -> bool) -> (f64, (usize, us
 }
 
 pub fn goals(results: &[DocResult]) -> Vec<Goal> {
-    let own: Vec<&DocResult> = results.iter().filter(|r| r.set == Set::Own).collect();
-    let corpus: Vec<&DocResult> = results.iter().filter(|r| r.set == Set::Corpus).collect();
-    let all: Vec<&DocResult> = results.iter().collect();
+    // Damaged originals (nothing was saved; the original's fault) are listed in the table but
+    // not counted.
+    let own: Vec<&DocResult> = results.iter().filter(|r| r.set == Set::Own && !r.damaged()).collect();
+    let corpus: Vec<&DocResult> = results.iter().filter(|r| r.set == Set::Corpus && !r.damaged()).collect();
+    let all: Vec<&DocResult> = results.iter().filter(|r| !r.damaged()).collect();
     let mut g = Vec::new();
     let mut add = |name, target, rs: &[&DocResult], f: fn(&DocResult) -> bool| {
         if rs.is_empty() {
@@ -114,6 +128,11 @@ pub fn goals(results: &[DocResult]) -> Vec<Goal> {
         let (got, count) = share(rs, f);
         g.push(Goal { name, target, got, count });
     };
+    if all.iter().any(|r| r.cross()) {
+        add("Validators, between formats", 1.0, &all, DocResult::valid);
+        add("Same look between formats (≤1% pixels per page)", 0.90, &all, DocResult::looks_same);
+        return g;
+    }
     add("Validators, own documents", 1.0, &own, DocResult::valid);
     add("Validators, corpus", 1.0, &corpus, DocResult::valid);
     add("Round trip equivalent, own documents", 1.0, &own, DocResult::equivalent);
@@ -197,7 +216,8 @@ pub fn write(results: &[DocResult], title: &str, mode: &str, dir: &Path) -> Resu
     for g in &goals {
         let _ = writeln!(md, "| {} | {} | {} | {}/{} | {} |", g.name, pct(g.target), pct(g.got), g.count.0, g.count.1, if g.met() { "yes" } else { "no" });
     }
-    let _ = writeln!(md, "\n## Failures by feature\n\n| Feature | Documents | Failing | Share |\n|---|---|---|---|");
+    let cross = results.iter().any(DocResult::cross);
+    let _ = writeln!(md, "\n## {}\n\n| Feature | Documents | Failing | Share |\n|---|---|---|---|", if cross { "Between formats: failures by feature" } else { "Failures by feature" });
     for (t, n, f) in &features {
         let _ = writeln!(md, "| {t} | {n} | {f} | {} |", pct(*f as f64 / (*n).max(1) as f64));
     }

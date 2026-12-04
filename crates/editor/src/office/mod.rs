@@ -8,5 +8,6 @@
 
 pub mod dom;
 pub mod package;
+pub mod convert;
 pub mod units;
 pub mod xml;

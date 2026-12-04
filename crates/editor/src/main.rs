@@ -80,6 +80,18 @@ pub mod conformance {
         Ok((out, open, t.elapsed().as_secs_f64() * 1000.0))
     }
 
+    /// Open a document in one format and save it in the other (`odt` → DOCX, `docx` → ODT),
+    /// as Save As does (task 7.2).
+    pub fn cross_save(src: &[u8], from: &str) -> Result<Vec<u8>, String> {
+        if from == "docx" {
+            let d = crate::docx::read(src).map_err(|e| format!("{e:?}"))?;
+            crate::odt::write(&d).map_err(|e| e.to_string())
+        } else {
+            let d = crate::odt::read(src).map_err(|e| format!("{e:?}"))?;
+            crate::docx::write(&d, "docx")
+        }
+    }
+
     /// The Editor's own PDF (its page layout) of an ODT document.
     pub fn odt_to_pdf(src: &[u8], fonts: &Fonts, title: &str) -> Result<Vec<u8>, String> {
         let d = crate::odt::read(src).map_err(|e| format!("{e:?}"))?;
@@ -153,6 +165,8 @@ enum Sheet {
     Error(String),
     /// A note with OK (the list of preserved items).
     Info(String, String),
+    /// Save in another format: what will not go to it, with Cancel and Save (task 7.1).
+    Lose { path: PathBuf, then_close: bool, format: String, lines: String },
     /// Imprimir (Ctrl+P).
     Print(glove_ui::print::PrintSheet),
     AskSave,
@@ -665,6 +679,14 @@ impl Editor {
     }
 
     fn save(&mut self, then_close: bool, ui: &mut Ui) {
+        let t = std::time::Instant::now();
+        self.save_file(then_close, ui);
+        if prof() {
+            eprintln!("glove-edit: saved in {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+
+    fn save_file(&mut self, then_close: bool, ui: &mut Ui) {
         // OpenDocument: the package written again (what the Editor kept goes back in it).
         if let Some(p) = self.path.clone().filter(|p| is_odt_path(p)) {
             let res = odt::write(&self.doc).map_err(|e| e.to_string()).and_then(|b| save_bytes(&p, &b).map_err(|e| e.to_string()));
@@ -724,6 +746,25 @@ impl Editor {
             return fb;
         }
         fb.with_formats(&[(tr!("Texto Rico (RTF)"), "rtf"), (tr!("OpenDocument (ODT)"), "odt"), (tr!("Word (DOCX)"), "docx"), (tr!("Texto Simples"), "txt"), ("PDF", "pdf")])
+    }
+
+    /// Saving to `p` in another format than the document came from: the format's name and
+    /// the lines of what will not go to it; `None` when everything goes.
+    fn lost_in(&self, p: &Path) -> Option<(String, String)> {
+        use crate::preserve::Format;
+        let (target, name) = match ext_of(p).as_deref() {
+            Some("odt" | "ott") => (Some(Format::Odt), "OpenDocument".to_string()),
+            Some("docx" | "dotx" | "docm" | "dotm") => (Some(Format::Docx), "Word".to_string()),
+            Some("rtf") => (None, "RTF".to_string()),
+            _ if self.md.is_some() => (None, "Markdown".to_string()),
+            _ => (None, tr!("Texto Simples").to_string()),
+        };
+        let lost = crate::preserve::lost_in(&self.doc, target);
+        if lost.is_empty() {
+            return None;
+        }
+        let lines: Vec<String> = lost.iter().map(|(k, n)| crate::preserve::census_line(k, *n)).collect();
+        Some((name, lines.join("\n")))
     }
 
     /// O que vai para o arquivo: texto simples (.txt ou modo simples) ou RTF.
@@ -854,10 +895,15 @@ impl Editor {
                     };
                 }
             }
-            Some("export-html") => {
+            Some(a @ ("export-html" | "export-odt" | "export-docx")) => {
+                let kind: &'static str = match a {
+                    "export-odt" => "odt",
+                    "export-docx" => "docx",
+                    _ => "html",
+                };
                 let dir = self.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)).or_else(|| Some(documents_dir()));
                 let stem = self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| tr!("Sem título").into());
-                self.sheet = Sheet::Export { fb: FileBrowser::save(dir, &format!("{stem}.html")), kind: "html" };
+                self.sheet = Sheet::Export { fb: FileBrowser::save(dir, &format!("{stem}.{kind}")), kind };
             }
             Some("new") => spawn_self(None),
             Some("open") => {
@@ -1210,6 +1256,25 @@ impl Editor {
             }
             return;
         }
+        if let Sheet::Lose { format, lines, .. } = &self.sheet {
+            let title = tr!("Alguns itens do documento não vão para o formato {}.", format);
+            let text = format!("{lines}\n\n{}", tr!("Os outros itens e o texto são salvos normalmente."));
+            match ui.alert(AlertKind::Caution, &title, &text, &[tr!("Cancelar"), tr!("Salvar")]) {
+                Some(1) => {
+                    if let Sheet::Lose { path, then_close, .. } = std::mem::replace(&mut self.sheet, Sheet::None) {
+                        self.path = Some(path);
+                        self.save(then_close, ui);
+                    }
+                    ui.redraw = true;
+                }
+                Some(_) => {
+                    self.sheet = Sheet::None;
+                    ui.redraw = true;
+                }
+                None => {}
+            }
+            return;
+        }
         if let Sheet::Info(title, text) = &self.sheet {
             let (title, text) = (title.clone(), text.clone());
             if ui.alert(AlertKind::Note, &title, &text, &["OK"]).is_some() {
@@ -1409,6 +1474,10 @@ impl Editor {
                     }
                     return;
                 }
+                if let Some((format, lines)) = self.lost_in(&p) {
+                    self.sheet = Sheet::Lose { path: p, then_close, format, lines };
+                    return;
+                }
                 self.path = Some(p);
                 self.save(then_close, ui);
             }
@@ -1419,9 +1488,19 @@ impl Editor {
                     self.sheet = Sheet::Error(tr!("Não consegui exportar “{}”: {}", p.display(), e));
                 }
             }
+            (Sheet::Export { kind: k @ ("odt" | "docx"), .. }, Choice::Picked(p)) => {
+                // Markdown as a word processor's document: the preview's paragraphs.
+                let doc = self.doc_for_pdf();
+                let res = if k == "odt" { odt::write(&doc).map_err(|e| e.to_string()) } else { docx::write(&doc, "docx") };
+                if let Err(e) = res.and_then(|b| save_bytes(&p, &b).map_err(|e| e.to_string())) {
+                    self.sheet = Sheet::Error(tr!("Não consegui exportar “{}”: {}", p.display(), e));
+                }
+            }
             (Sheet::Export { kind: "html", .. }, Choice::Picked(p)) => {
                 let title = self.path.as_ref().and_then(|q| q.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| self.name());
-                let html = md::to_html(&self.doc.plain_text(), &title);
+                // Rich text goes through Markdown (headings, emphasis, lists, tables, links).
+                let src = if self.md.is_some() { self.doc.plain_text() } else { md::to_markdown(&self.doc) };
+                let html = md::to_html(&src, &title);
                 if let Err(e) = save_bytes(&p, html.as_bytes()) {
                     self.sheet = Sheet::Error(tr!("Não consegui exportar “{}”: {}", p.display(), e));
                 }
@@ -1467,8 +1546,29 @@ fn save_bytes(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+thread_local! {
+    /// When the document being opened started loading (`GLOVE_PROF`): its first frame logs
+    /// how long it took to appear.
+    static OPENING: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// `GLOVE_PROF` is set: opening and saving log their times.
+fn prof() -> bool {
+    std::env::var_os("GLOVE_PROF").is_some()
+}
+
 /// Lê um arquivo: RTF vira documento rico; o resto, texto simples. Devolve se é simples.
 fn load(p: &Path) -> Result<(Doc, bool), String> {
+    let t = std::time::Instant::now();
+    let r = load_file(p);
+    if prof() {
+        eprintln!("glove-edit: {} read in {:.0} ms", p.display(), t.elapsed().as_secs_f64() * 1000.0);
+        OPENING.with(|o| o.set(Some(t)));
+    }
+    r
+}
+
+fn load_file(p: &Path) -> Result<(Doc, bool), String> {
     let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
     // OpenDocument: pelo conteúdo (o nome pode mentir) ou pela extensão.
     if odt::sniff(&bytes) || matches!(ext_of(p).as_deref(), Some("odt" | "ott")) {
@@ -1647,6 +1747,8 @@ impl Editor {
                     a if a.starts_with("md-") && self.md.is_some() => self.md_insert(a),
                     "md-view-source" | "md-view-split" | "md-view-preview" => {}
                     "export-html" => menu_action = Some("export-html"),
+                    "export-odt" => menu_action = Some("export-odt"),
+                    "export-docx" => menu_action = Some("export-docx"),
                     "layout-source" => menu_action = Some("layout-source"),
                     "layout-split" => menu_action = Some("layout-split"),
                     "layout-preview" => menu_action = Some("layout-preview"),
@@ -1941,7 +2043,9 @@ impl Editor {
                     MenuItem::new("page-setup", tr!("Configurar Página…"), "Ctrl+Shift+P").enabled(!self.plain),
                     MenuItem::Separator,
                     MenuItem::new("export-pdf", tr!("Exportar como PDF…"), "").enabled(!self.plain || self.md.is_some()),
-                    MenuItem::new("export-html", tr!("Exportar como HTML…"), "").enabled(self.md.is_some()),
+                    MenuItem::new("export-html", tr!("Exportar como HTML…"), "").enabled(!self.plain || self.md.is_some()),
+                    MenuItem::new("export-odt", tr!("Exportar como OpenDocument…"), "").enabled(self.md.is_some()),
+                    MenuItem::new("export-docx", tr!("Exportar como Word…"), "").enabled(self.md.is_some()),
                     MenuItem::new("print", tr!("Imprimir…"), "Ctrl+P"),
                 ],
             ),
@@ -2126,6 +2230,16 @@ impl Tabs {
 
 impl App for Tabs {
     fn ui(&mut self, ui: &mut Ui) {
+        self.frame(ui);
+        // The first frame after opening a document: how long until it was on screen.
+        if let Some(t) = OPENING.with(|o| o.take()) {
+            eprintln!("glove-edit: on screen {:.0} ms after opening began", t.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+}
+
+impl Tabs {
+    fn frame(&mut self, ui: &mut Ui) {
         let n = self.docs.len();
         let sheet_open = !matches!(self.docs[self.cur].sheet, Sheet::None);
         if !sheet_open {

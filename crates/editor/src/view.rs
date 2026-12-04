@@ -310,6 +310,17 @@ impl DocView {
     /// Diagrama o que mudou e põe cada linha no lugar (numa coluna ou em folhas).
     /// `area_w` = largura da área em pontos.
     fn ensure(&mut self, doc: &Doc, fb: &FontBook, area_w: f32) {
+        let (before, key) = (self.nums.clone(), self.ensured);
+        self.ensure_once(doc, fb, area_w);
+        // Footnotes numbered per page: the pages are known only after laying out; once more
+        // with them when anything was laid out.
+        if doc.notes_per_page && self.page_mode && (self.nums != before || self.ensured != key) {
+            self.ensured = None;
+            self.ensure_once(doc, fb, area_w);
+        }
+    }
+
+    fn ensure_once(&mut self, doc: &Doc, fb: &FontBook, area_w: f32) {
         // Nothing it depends on changed (the document, the width, the page view): the
         // lines are where they were. Going over the whole document on every frame (all the
         // paragraphs, lists, tables and the place of every line) took most of a frame.
@@ -363,9 +374,21 @@ impl DocView {
         let order = doc.note_order();
         let is_end = |id: &u32| doc.notes.iter().any(|n| n.id == *id && n.endnote);
         let (mut fno, mut eno) = (0, 0);
+        // Numbered again on each page: by the pages of the layout before (`renumber` lays
+        // out once more when they change).
+        let per_page = doc.notes_per_page && self.page_mode;
+        let note_page = |id: &u32| doc.paras.iter().position(|p| p.runs.iter().any(|r| r.style.note == Some(*id))).and_then(|k| self.para_page.get(k).copied());
+        let mut last_page = None;
         let nums: NoteNums = order
             .iter()
             .map(|id| {
+                if per_page && !is_end(id) {
+                    let pg = note_page(id);
+                    if pg != last_page {
+                        fno = 0;
+                        last_page = pg;
+                    }
+                }
                 let c = if is_end(id) { &mut eno } else { &mut fno };
                 *c += 1;
                 (*id, *c)
@@ -687,7 +710,23 @@ impl DocView {
                     want.insert(b, cap);
                 }
             }
-            if p.style.page_break_before && !f.page_empty() && paged {
+            // A page break before this one, or after the paragraph or table before it (ODF
+            // `fo:break-after`).
+            let after = i > 0 && {
+                let q = &doc.paras[i - 1];
+                let res = match q.style.cell {
+                    Some(c) if p.style.cell.is_none_or(|pc| pc.table != c.table) => doc.tables.get(&c.table).and_then(|t| t.props_residue.as_deref()),
+                    Some(_) => None,
+                    None => q.style.residue.as_deref(),
+                };
+                res.is_some_and(|r| r.attrs.iter().any(|(k, v)| k == "fo:break-after" && v == "page"))
+            };
+            // A table whose style breaks the page before it (ODF).
+            let table_before = p.style.cell.is_some_and(|c| {
+                (i == 0 || doc.paras[i - 1].style.cell.is_none_or(|q| q.table != c.table))
+                    && doc.tables.get(&c.table).and_then(|t| t.props_residue.as_deref()).is_some_and(|r| r.attrs.iter().any(|(k, v)| k == "fo:break-before" && v == "page"))
+            });
+            if (p.style.page_break_before || after || table_before) && !f.page_empty() && paged {
                 f.new_page();
             }
             // Tabela: linha a linha (a linha inteira na mesma folha).
@@ -700,7 +739,18 @@ impl DocView {
                     cells: Vec<(usize, usize, Vec<usize>, VMerge)>,
                     h: f32,
                 }
-                let pads = |row: u16, col: usize| props.cell(row, col as u16).and_then(|c| c.margins).map_or((CELL_PAD, CELL_PAD), |m| (m[0], m[2]));
+                // Room above and below a cell's text: its margins and the width of its borders,
+                // which LibreOffice adds to the row.
+                let line_w = |row: u16, col: usize, side: usize| props.border(row, col as u16, side).filter(|b| b.style != crate::rich::BorderStyle::None).map_or(0.0, |b| b.width);
+                // From a Word file a row takes only the line above it (the one below is the next
+                // row's), but the last row takes both.
+                let docx = doc.origin.as_ref().is_some_and(|o| o.format == crate::preserve::Format::Docx);
+                let last_row = doc.paras[end - 1].style.cell.map_or(0, |c| c.row);
+                let pads = |row: u16, col: usize| {
+                    let (t, b) = props.cell(row, col as u16).and_then(|c| c.margins).map_or((CELL_PAD, CELL_PAD), |m| (m[0], m[2]));
+                    let below = if docx && row != last_row { 0.0 } else { line_w(row, col, 2) };
+                    (t + line_w(row, col, 0), b + below)
+                };
                 let mut rm: Vec<RowM> = Vec::new();
                 let mut k = i;
                 while k < end {
@@ -764,7 +814,21 @@ impl DocView {
                 let mut merge_y: HashMap<usize, f32> = HashMap::new();
                 for ri in 0..rm.len() {
                     let row_h = rm[ri].h;
-                    if paged && !f.fits(row_h + f.notes_h) && !f.at_top() {
+                    // Notes in the row's cells: at the foot of the page the row lands on.
+                    let mut new: Vec<u32> = Vec::new();
+                    if paged {
+                        for q in rm[ri].cells.iter().flat_map(|c| c.2.iter()) {
+                            for s in self.cache[&doc.paras[*q].id].lines.iter().flat_map(|ln| ln.segs.iter()) {
+                                if let Some(id) = s.style.note {
+                                    if !placed.contains(&id) && !new.contains(&id) && !is_end(&id) {
+                                        new.push(id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let add = |notes_h: f32| new.iter().map(|id| note_h(id, &self.note_lays)).sum::<f32>() + if notes_h == 0.0 && !new.is_empty() { NOTE_SEP } else { 0.0 };
+                    if paged && !f.fits(row_h + f.notes_h + add(f.notes_h)) && !f.at_top() {
                         f.next_column();
                         if n_header > 0 && ri >= n_header && f.fits(header_h + row_h) {
                             repeats.push((f.abs_y() - header_top, f.dx() - header_dx));
@@ -814,13 +878,24 @@ impl DocView {
                     rows.push((row_top, row_h, rm[ri].cells.iter().map(|cl| (cl.0, cl.1)).collect()));
                     row_dx.push(at.dx);
                     f.adv(row_h);
+                    f.notes_h += add(f.notes_h);
+                    placed.extend(new.iter().copied());
+                    let k = f.k();
+                    f.page_notes[k].extend(new);
                 }
                 self.tables[ti].rows = rows;
                 self.tables[ti].boxes = boxes;
                 self.tables[ti].repeats = repeats;
                 self.tables[ti].header_end = if n_header > 0 { header_end } else { i };
                 self.tables[ti].row_dx = row_dx;
-                f.adv(TABLE_AFTER);
+                // The room after: the table's own in a file read (ODF `fo:margin-bottom`), the
+                // Editor's in its own documents.
+                let after = if doc.origin.is_some() {
+                    props.props_residue.as_ref().and_then(|r| r.attrs.iter().find(|(k, _)| k == "fo:margin-bottom")).and_then(|(_, v)| crate::office::units::pt_from_odf(v)).unwrap_or(0.0)
+                } else {
+                    TABLE_AFTER
+                };
+                f.adv(after);
                 ti += 1;
                 i = end;
                 continue;
@@ -849,11 +924,19 @@ impl DocView {
                     let lq = &self.cache[&q.id];
                     let m = (q.style.orphans.max(1) as usize).min(lq.lines.len());
                     need += lq.lines.first().map_or(0.0, |ln| ln.y) + lq.lines[..m].iter().map(|ln| ln.h).sum::<f32>();
+                    // The last of them fits when its text does (see `fit_h` below).
+                    if let (Some(ln), crate::rich::LineRule::Multiple) = (lq.lines[..m].last(), q.style.line_rule) {
+                        need -= ln.h - ln.h.min(ln.text_h.max(ln.base));
+                    }
                 }
                 if !f.fits(need + f.notes_h) && need <= f.room() {
                     f.next_column();
                 }
             }
+            // A line with proportional spacing fits at the bottom when its text does: the room
+            // the spacing adds under the text may hang into the margin, as in LibreOffice.
+            let multiple = matches!(p.style.line_rule, crate::rich::LineRule::Multiple);
+            let fit_h = |ln: &crate::layout::Line| if multiple { ln.h.min(ln.text_h.max(ln.base)) } else { ln.h };
             // Where the paragraph breaks: all on the next page (lines kept together, or too
             // few left at the bottom), or earlier so that enough go on to the next one.
             let mut forced = vec![false; l.lines.len()];
@@ -863,7 +946,7 @@ impl DocView {
                 let mut top = f.at_top();
                 let mut breaks = Vec::new();
                 for (li, ln) in l.lines.iter().enumerate() {
-                    if ln.h > cur && !top {
+                    if fit_h(ln) > cur && !top {
                         breaks.push(li);
                         cur = room;
                     }
@@ -895,8 +978,9 @@ impl DocView {
                     forced[0] = false;
                 }
             }
-            // O espaço antes do parágrafo some no topo da folha (or of a column).
-            if !f.at_top() || !paged {
+            // The space before a paragraph vanishes at the top of a sheet or column, except at the
+            // top of the document's first page, where LibreOffice and Word keep it.
+            if !f.at_top() || !paged || (f.sheets.len() <= 1 && f.page_empty()) {
                 f.adv(first_y);
             }
             let mut ys = Vec::with_capacity(l.lines.len());
@@ -915,7 +999,7 @@ impl DocView {
                     }
                 }
                 let add = |notes_h: f32| new.iter().map(|id| note_h(id, &self.note_lays)).sum::<f32>() + if notes_h == 0.0 && !new.is_empty() { NOTE_SEP } else { 0.0 };
-                if paged && (forced[li] || !f.fits(ln.h + f.notes_h + add(f.notes_h))) && !f.at_top() {
+                if paged && (forced[li] || !f.fits(fit_h(ln) + f.notes_h + add(f.notes_h))) && !f.at_top() {
                     f.next_column();
                 }
                 ys.push(f.abs_y());
@@ -938,6 +1022,12 @@ impl DocView {
         self.endnotes.clear();
         let ends: Vec<u32> = order.iter().copied().filter(|id| !paged || is_end(id)).collect();
         if !ends.is_empty() {
+            // LibreOffice Writer puts an ODT's endnotes on a page of their own; Word goes on
+            // after the text.
+            let odt = doc.origin.as_deref().is_some_and(|o| o.format == crate::preserve::Format::Odt);
+            if paged && odt && !f.at_top() {
+                f.new_page();
+            }
             f.adv(NOTE_SEP * 1.5);
             for id in ends {
                 let h = note_h(&id, &self.note_lays);
@@ -1879,6 +1969,22 @@ impl DocView {
         self.lat.get(p).and_then(|v| v.get(li)).and_then(|a| self.bands.get(a.band as usize)).map_or(0, |b| b.sheet) + 1
     }
 
+    /// The number sheet `k` shows: on from the sheet before, or the one its section starts
+    /// its pages at.
+    fn page_number(&self, k: usize) -> usize {
+        let mut n = 0usize;
+        for (i, sh) in self.sheets.iter().enumerate().take(k + 1) {
+            n = match self.secs.get(sh.sec).and_then(|s| s.page_start).filter(|_| sh.first) {
+                Some(s) => s as usize,
+                None => n + 1,
+            };
+            if i == k {
+                break;
+            }
+        }
+        n.max(if self.sheets.is_empty() { k + 1 } else { 0 })
+    }
+
     /// Background and lines around a paragraph, for each piece of it in one column: `px` the
     /// left of its column, `sy` the screen top (both pixels).
     fn draw_para_box(&self, c: &mut Canvas, pi: usize, p: &Para, l: &ParaLayout, px: f32, scroll: f32) {
@@ -2013,7 +2119,7 @@ impl DocView {
         let pg = &sh.setup;
         let tw = (pg.width - pg.margin_left - pg.margin_right).max(20.0);
         // Stories read from a file, laid out as paragraphs.
-        self.page_ctx.set(k + 1);
+        self.page_ctx.set(self.page_number(k));
         for top in [true, false] {
             if let Some((st, y0)) = self.sheet_story(k, top) {
                 let mut y = py + y0 * z;
@@ -2192,7 +2298,7 @@ impl DocView {
                     continue;
                 }
                 let px = px0 + self.dx(pi, li) * z;
-                self.page_ctx.set(self.page_of_line(pi, li));
+                self.page_ctx.set(self.page_number(self.page_of_line(pi, li) - 1));
                 // Seleção: da posição inicial até a final; linha inteira no meio.
                 if has_sel && Pos::new(pi, ln.a) <= sel_b && Pos::new(pi, ln.b) >= sel_a && !(sel_b == Pos::new(pi, ln.a) && ln.a != ln.b) {
                     let last_line = li + 1 == l.lines.len();
@@ -2756,6 +2862,32 @@ mod table_layout {
         assert!((t.rows[0].0 + t.repeats[0].0 - page2_top).abs() < 0.01, "the header drawn at the top of page 2");
     }
 
+    /// The borders' width goes into the row (both lines from an ODF file or the Editor's own,
+    /// only the one above from a Word file but in the last row).
+    #[test]
+    fn cell_borders_add_to_the_row() {
+        let mut d = table(3, 1, &|r, _| format!("linha {r}"));
+        let id = d.paras[0].style.cell.unwrap().table;
+        let set = |d: &mut Doc, w: f32| {
+            let b = crate::rich::Border { width: w, color: [0, 0, 0, 255], style: crate::rich::BorderStyle::Single };
+            let t = d.tables.get_mut(&id).unwrap();
+            t.borders = false;
+            for r in 0..3 {
+                t.cells.insert((r, 0), CellProps { borders: [Some(b); 4], margins: Some([2.0; 4]), ..CellProps::default() });
+            }
+        };
+        set(&mut d, 0.0);
+        let thin: Vec<f32> = laid(&d).tables[0].rows.iter().map(|r| r.1).collect();
+        set(&mut d, 2.0);
+        let rows: Vec<f32> = laid(&d).tables[0].rows.iter().map(|r| r.1).collect();
+        for (a, b) in thin.iter().zip(&rows) {
+            assert!((b - a - 4.0).abs() < 0.01, "{thin:?} {rows:?}");
+        }
+        d.origin = Some(std::rc::Rc::new(crate::preserve::Origin { format: crate::preserve::Format::Docx, package: Default::default() }));
+        let word: Vec<f32> = laid(&d).tables[0].rows.iter().map(|r| r.1).collect();
+        assert!((word[0] - thin[0] - 2.0).abs() < 0.01 && (word[2] - thin[2] - 4.0).abs() < 0.01, "{word:?}");
+    }
+
     /// Writes a PDF of a table with both merges, shading and a header row to
     /// `$GLOVE_TABLE_PDF`, to look at.
     #[test]
@@ -2935,6 +3067,89 @@ mod props_layout {
         Doc::from_plain(text, Rc::new(CharStyle::default()), ParaStyle::default())
     }
 
+    /// LibreOffice Writer puts an ODT's endnotes on a page of their own; a Word file's go on
+    /// after the text.
+    #[test]
+    fn odt_endnotes_on_a_page_of_their_own() {
+        let mut d = doc("Texto com nota.");
+        let id = d.insert_note("A nota de fim.");
+        d.notes.iter_mut().find(|n| n.id == id).unwrap().endnote = true;
+        assert_eq!(laid(&d).pages, 1);
+        let pkg = crate::office::package::Package::default();
+        d.origin = Some(Rc::new(crate::preserve::Origin { format: crate::preserve::Format::Odt, package: pkg.clone() }));
+        assert_eq!(laid(&d).pages, 2);
+        d.origin = Some(Rc::new(crate::preserve::Origin { format: crate::preserve::Format::Docx, package: pkg }));
+        assert_eq!(laid(&d).pages, 1);
+    }
+
+    #[test]
+    fn notes_in_table_cells_go_to_the_page_foot() {
+        let mut d = doc("Célula com nota.");
+        let id = d.insert_note("Nota na célula.");
+        let cell = crate::rich::Cell { table: 1, row: 0, col: 0, span: 1, vmerge: crate::rich::VMerge::None };
+        for p in d.paras.iter_mut() {
+            p.style.cell = Some(cell);
+        }
+        let end = d.paras.last().unwrap().clone();
+        d.paras.push(Para::new("depois", end.runs[0].style.clone(), ParaStyle::default()));
+        let v = laid(&d);
+        assert!(v.page_notes.first().is_some_and(|n| n.contains(&id)), "{:?}", v.page_notes);
+    }
+
+    /// With proportional spacing the last line on a page fits when its text does.
+    #[test]
+    fn proportional_last_line_fits_by_its_text() {
+        let st = Rc::new(CharStyle::default());
+        let ps = ParaStyle { line_spacing: 1.5, ..ParaStyle::default() };
+        let fb = FontBook::new();
+        let ln = layout_para(&Para::new("x", st.clone(), ps.clone()), 300.0, &fb, &NoteNums::new()).lines[0].clone();
+        let n = 10;
+        let mut d = doc("x");
+        d.paras = (0..2 * n).map(|_| Para::new("x", st.clone(), ps.clone())).collect();
+        // Room for n lines but the last one's spacing.
+        d.page.height = d.page.margin_top + d.page.margin_bottom + n as f32 * ln.h - (ln.h - ln.text_h) / 2.0;
+        let v = laid(&d);
+        assert_eq!((v.para_page[n - 1], v.para_page[n]), (0, 1));
+    }
+
+    /// An ODF paragraph with `fo:break-after`: the next one starts a page.
+    #[test]
+    fn break_after_starts_the_next_page() {
+        let mut d = doc("um\ndois");
+        assert_eq!(laid(&d).pages, 1);
+        let res = crate::preserve::Residue { format: Some(crate::preserve::Format::Odt), attrs: vec![("fo:break-after".into(), "page".into())], ..Default::default() };
+        d.paras[0].style.residue = Some(Rc::new(res));
+        let v = laid(&d);
+        assert_eq!((v.pages, v.para_page[1]), (2, 1));
+    }
+
+    /// Footnotes numbered again on each page.
+    #[test]
+    fn footnotes_numbered_per_page() {
+        let mut d = doc("um\ndois");
+        d.set_cursor(Pos::new(0, 2), false);
+        let a = d.insert_note("primeira");
+        d.set_cursor(Pos::new(1, 4), false);
+        let b = d.insert_note("segunda");
+        d.paras[1].style.page_break_before = true;
+        let v = laid(&d);
+        assert_eq!((v.nums[&a], v.nums[&b]), (1, 2));
+        d.notes_per_page = true;
+        let v = laid(&d);
+        assert_eq!((v.nums[&a], v.nums[&b]), (1, 1));
+    }
+
+    #[test]
+    fn first_page_keeps_the_space_before() {
+        let st = Rc::new(CharStyle::default());
+        let ps = ParaStyle { space_before: 12.0, ..ParaStyle::default() };
+        let mut d = doc("um");
+        d.paras = vec![Para::new("um", st.clone(), ps.clone()), Para::new("dois", st, ParaStyle { page_break_before: true, ..ps })];
+        let v = laid(&d);
+        let top = |k: usize| v.sheets[k].top;
+        assert!((v.lys[0][0] - top(0) - v.lys[1][0] + top(1) - 12.0).abs() < 0.01, "{} {}", v.lys[0][0] - top(0), v.lys[1][0] - top(1));
+    }
+
     #[test]
     fn capitals_spacing_and_hidden_text_measure_as_drawn() {
         let fb = FontBook::new();
@@ -3070,6 +3285,10 @@ mod props_layout {
         let li = v.cache[&d.paras[1].id].lines.len() - 1;
         v.page_ctx.set(v.page_of_line(1, li));
         assert_eq!(v.field_label(&field).unwrap().1, "2");
+        // Pages numbered from 7 (Word `w:pgNumType w:start`).
+        d.section.page_start = Some(7);
+        let v7 = laid(&d);
+        assert_eq!((v7.page_number(0), v7.page_number(1)), (7, 8));
         let n = Field::new(FieldKind::NumPages, "NUMPAGES", "9");
         assert_eq!(n.shown(1, v.pages, "", ""), "2");
         assert_eq!(Field::new(FieldKind::Other, "REF x", "guardado").shown(1, 2, "", ""), "guardado", "fields it does not compute show the kept result");

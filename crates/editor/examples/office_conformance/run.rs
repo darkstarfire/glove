@@ -26,11 +26,13 @@ pub struct Opts {
     /// Native mode: the Editor opens and saves this format itself (`odt`; `docx` from
     /// group 6). Without it, the baseline through RTF.
     pub format: Option<String>,
+    /// Between formats: each document saved in the other format (task 7.2).
+    pub cross: bool,
 }
 
 impl Opts {
     pub fn parse(args: &[String]) -> Result<Opts, String> {
-        let mut o = Opts { own: false, corpus: false, only: None, limit: None, jobs: 4, check_originals: true, format: None };
+        let mut o = Opts { own: false, corpus: false, only: None, limit: None, jobs: 4, check_originals: true, format: None, cross: false };
         let mut it = args.iter();
         while let Some(a) = it.next() {
             match a.as_str() {
@@ -40,6 +42,7 @@ impl Opts {
                 "--limit" => o.limit = Some(it.next().and_then(|v| v.parse().ok()).ok_or("--limit needs a number")?),
                 "--jobs" => o.jobs = it.next().and_then(|v| v.parse().ok()).ok_or("--jobs needs a number")?,
                 "--no-original-check" => o.check_originals = false,
+                "--cross" => o.cross = true,
                 "--format" => {
                     let f = it.next().ok_or("--format needs odt or docx")?.to_lowercase();
                     if f != "odt" && f != "docx" {
@@ -53,6 +56,10 @@ impl Opts {
         if !o.own && !o.corpus {
             o.own = true;
             o.corpus = true;
+        }
+        // The original's errors say nothing of a file in another format.
+        if o.cross {
+            o.check_originals = false;
         }
         Ok(o)
     }
@@ -174,7 +181,26 @@ pub fn run(args: &[String]) -> i32 {
     let fonts = conformance::Fonts::new();
     let mut ed_pdf: Vec<Option<PathBuf>> = vec![None; n];
     let mut saved: Vec<Option<PathBuf>> = vec![None; n];
-    if o.format.is_some() {
+    let other = |f: &str| if f == "docx" { "odt" } else { "docx" };
+    if o.cross {
+        stage("the Editor opens each document and saves it in the other format");
+        let _ = std::fs::create_dir_all(work.join("saved"));
+        for i in 0..n {
+            let Ok(bytes) = std::fs::read(&docs[i].path) else { continue };
+            let from = docs[i].format.clone();
+            results[i].format = format!("{from}→{}", other(&from));
+            match std::panic::catch_unwind(|| conformance::cross_save(&bytes, &from)) {
+                Ok(Ok(out)) => {
+                    let p = work.join("saved").join(format!("{}.{}", stem(i), other(&from)));
+                    if std::fs::write(&p, out).is_ok() {
+                        saved[i] = Some(p);
+                    }
+                }
+                Ok(Err(e)) => results[i].problems.push(format!("Editor could not open it: {e}")),
+                Err(_) => results[i].problems.push("Editor panicked on it".into()),
+            }
+        }
+    } else if o.format.is_some() {
         stage("the Editor opens and saves each document itself, and draws its PDF");
         let _ = std::fs::create_dir_all(work.join("saved"));
         let _ = std::fs::create_dir_all(work.join("ed"));
@@ -269,8 +295,11 @@ pub fn run(args: &[String]) -> i32 {
 
     stage("both to flat ODT and PDF (LibreOffice)");
     let saved_list: Vec<PathBuf> = saved.iter().flatten().cloned().collect();
-    let fo_o = soffice::convert_many(&staged, "fodt", "fodt", &work.join("fodt-original"));
-    let fo_s = soffice::convert_many(&saved_list, "fodt", "fodt", &work.join("fodt-saved"));
+    let (fo_o, fo_s) = if o.cross {
+        (Default::default(), Default::default())
+    } else {
+        (soffice::convert_many(&staged, "fodt", "fodt", &work.join("fodt-original")), soffice::convert_many(&saved_list, "fodt", "fodt", &work.join("fodt-saved")))
+    };
     let pdf_o = soffice::convert_many(&staged, "pdf", "pdf", &work.join("pdf-original"));
     let pdf_s = soffice::convert_many(&saved_list, "pdf", "pdf", &work.join("pdf-saved"));
 
@@ -284,12 +313,12 @@ pub fn run(args: &[String]) -> i32 {
         if let Some(s) = &saved[i] {
             // Native: what the original's program added (LibreOffice's `loext:`) is kept and
             // given back, so the saved file is judged as the original, extended conformance.
-            let level = if o.format.is_some() { OdfLevel::Extended } else { OdfLevel::Conformance };
+            let level = if o.format.is_some() || o.cross { OdfLevel::Extended } else { OdfLevel::Conformance };
             match tools::validate(s, level) {
                 Ok(e) => r.saved_errors = Some(e),
                 Err(e) => r.problems.push(format!("validator: {e}")),
             }
-            if let (Some(Ok(a)), Some(Ok(b))) = (fo_o.get(&staged[i]), fo_s.get(s)) {
+            if let (false, Some(Ok(a)), Some(Ok(b))) = (o.cross, fo_o.get(&staged[i]), fo_s.get(s)) {
                 let read = |p: &Path| std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|t| semantic::normalize(&t));
                 match (read(a), read(b)) {
                     (Ok(x), Ok(y)) => r.semantic = Some(semantic::compare(&x, &y)),
@@ -319,6 +348,7 @@ pub fn run(args: &[String]) -> i32 {
 
     let title = "Office documents conformance";
     let mode = match &o.format {
+        _ if o.cross => "between formats (the Editor opens each document and saves it in the other format, ODT ↔ DOCX; validators and LibreOffice's look)".to_string(),
         Some(f) => format!("native {} (the Editor opens and saves the file itself; saved files judged with extended conformance, as their originals)", f.to_uppercase()),
         None => "baseline (through RTF: what the Editor has before native ODT/DOCX)".to_string(),
     };
@@ -368,4 +398,27 @@ pub fn visual_command(a: &Path, b: &Path) -> i32 {
         Err(e) => eprintln!("error   report: {e}"),
     }
     i32::from(!pass)
+}
+
+/// `convert <in> <out>`: one document saved in the other format, as `run --cross` does.
+pub fn convert_command(input: &Path, out: &Path) -> i32 {
+    let from = input.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if from != "odt" && from != "docx" {
+        eprintln!("convert: {} is not an ODT or DOCX", input.display());
+        return 2;
+    }
+    let bytes = match std::fs::read(input) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("convert: {}: {e}", input.display());
+            return 1;
+        }
+    };
+    match conformance::cross_save(&bytes, &from).and_then(|o| std::fs::write(out, o).map_err(|e| e.to_string())) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("convert: {e}");
+            1
+        }
+    }
 }

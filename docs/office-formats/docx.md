@@ -30,17 +30,20 @@ para o git.
 
 | Meta | Alvo | Primeira execução | Agora | Documentos |
 |---|---|---|---|---|
-| Validadores, documentos próprios | 100% | 100% | 100% | 34/34 |
-| Validadores, corpus | 100% | 96,7% | 99,3% | 267/269 |
-| Ida e volta equivalente, documentos próprios | 100% | 2,9% | 100% | 34/34 |
-| Ida e volta equivalente, corpus | 98% | 88,8% | 99,3% | 267/269 |
-| Mesma aparência no LibreOffice (≤1% por página) | 95% | 96,7% | 99,3% | 301/303 |
-| Editor pagina como o LibreOffice | 90% | 64,7% | 64,7% | 196/303 |
-| 100 páginas abrem em ≤ 2 s | 100% | 100% | 100% | 1/1 |
-| 100 páginas gravam em ≤ 1 s | 100% | 100% | 100% | 1/1 |
+| Validadores, documentos próprios | 100% | 100% | 100% | 35/35 |
+| Validadores, corpus | 100% | 96,7% | 100% | 267/267 |
+| Ida e volta equivalente, documentos próprios | 100% | 2,9% | 100% | 35/35 |
+| Ida e volta equivalente, corpus | 98% | 88,8% | 100% | 267/267 |
+| Mesma aparência no LibreOffice (≤1% por página) | 95% | 96,7% | 100% | 302/302 |
+| Editor pagina como o LibreOffice | 90% | 64,7% | 90,7% | 274/302 |
+| 100 páginas abrem em ≤ 2 s | 100% | 100% | 100% | 2/2 |
+| 100 páginas gravam em ≤ 1 s | 100% | 100% | 100% | 2/2 |
 
-Os 2 documentos do corpus que faltam nos validadores e na ida e volta não chegam a ser
-gravados. O Editor os recusa como danificados, com aviso:
+Medido de novo em 04/12/2026, com 35 documentos próprios. A paginação subiu de 64,7% para
+90,7% com as regras da tarefa 8.1 (`REFERENCES.md`, "Paginação"). Os dois danificados do corpus
+(abaixo) saem de todas as metas, porque nada foi gravado.
+
+Os 2 documentos do corpus fora da conta não chegam a ser gravados. O Editor os recusa como danificados, com aviso:
 
 - `math-malformed_xml.docx` tem XML malformado (`</m:sPre>` onde devia vir `</m:t>`);
 - `deep-table-cell.docx` é um teste de estresse do Apache POI com 5000 tabelas aninhadas, mais

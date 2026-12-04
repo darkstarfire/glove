@@ -361,7 +361,7 @@ impl DocView {
             let px = sh.x;
             let y = |yd: f32| ph - (yd - top);
             let on_page = |yd: f32| yd >= top - 0.5 && yd < top + ph;
-            self.page_ctx.set(k + 1);
+            self.page_ctx.set(self.page_number(k));
             let floats = |front: bool| self.floats.iter().filter(move |f| (f.wrap != crate::rich::Wrap::Behind) == front && on_page(f.rect.1)).cloned().collect::<Vec<_>>();
             for f in floats(false) {
                 let (fx, fy, fw, fh) = f.rect;

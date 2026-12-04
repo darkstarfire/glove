@@ -27,16 +27,19 @@ para o git.
 
 | Meta | Alvo | Linha de base | Agora | Documentos |
 |---|---|---|---|---|
-| Validadores, documentos próprios | 100% | 1,5% | 100% | 34/34 |
+| Validadores, documentos próprios | 100% | 1,5% | 100% | 35/35 |
 | Validadores, corpus | 100% | 13,8% | 100% | 114/114 |
-| Ida e volta equivalente, documentos próprios | 100% | 0% | 100% | 34/34 |
+| Ida e volta equivalente, documentos próprios | 100% | 0% | 100% | 35/35 |
 | Ida e volta equivalente, corpus | 98% | 0% | 98,2% | 112/114 |
-| Mesma aparência no LibreOffice (≤1% por página) | 95% | 51,2% | 99,3% | 147/148 |
-| Editor pagina como o LibreOffice | 90% | 58,3% | 68,2% | 101/148 |
-| 100 páginas abrem em ≤ 2 s | 100% | — | 100% | 1/1 |
-| 100 páginas gravam em ≤ 1 s | 100% | — | 100% | 1/1 |
+| Mesma aparência no LibreOffice (≤1% por página) | 95% | 51,2% | 99,3% | 148/149 |
+| Editor pagina como o LibreOffice | 90% | 58,3% | 95,3% | 142/149 |
+| 100 páginas abrem em ≤ 2 s | 100% | — | 100% | 2/2 |
+| 100 páginas gravam em ≤ 1 s | 100% | — | 100% | 2/2 |
 
-A linha de base contava ODT e DOCX juntos. Os números de agora são só os do ODT.
+A linha de base contava ODT e DOCX juntos. Os números de agora são só os do ODT, medidos de
+novo em 04/12/2026 com os 35 documentos próprios (o 35, de 100 páginas com tabelas e imagens,
+entrou depois). A paginação subiu de 68,2% para 95,3% com as regras da tarefa 8.1
+(`REFERENCES.md`, "Paginação").
 
 ## O que fez a ida e volta chegar lá
 

@@ -21,6 +21,8 @@ pub struct FontBook {
     metrics: RefCell<HashMap<(Face, u32), (f32, f32)>>,
     /// (face, size) → average width of a letter in running text (layout estimates).
     avg: RefCell<HashMap<(Face, u32), f32>>,
+    /// Each face's line gap (`hhea` lineGap, or the typographic one), in ems.
+    gaps: RefCell<HashMap<Face, f32>>,
 }
 
 /// Fonts with the same measures as the Office ones: a document in Calibri laid out with
@@ -121,9 +123,31 @@ impl FontBook {
             return *m;
         }
         let (a, d, _, _) = self.face(s).v_metrics(size);
-        let m = (a, d);
+        // The font's line gap goes above the ascent, as in Word and LibreOffice (its "external
+        // leading", which both add): Liberation Serif 12 pt makes lines of 13.8 pt, not 13.3.
+        let m = (a + self.line_gap(s) * size, d);
         self.metrics.borrow_mut().insert(key, m);
         m
+    }
+
+    /// The line gap of the style's face, in ems (0 when the file cannot be read).
+    fn line_gap(&self, s: &CharStyle) -> f32 {
+        use ab_glyph::Font;
+        let key = (s.family.clone(), s.bold, s.italic);
+        if let Some(g) = self.gaps.borrow().get(&key) {
+            return *g;
+        }
+        let gap = self
+            .file(s)
+            .and_then(|(path, index)| {
+                let bytes = std::fs::read(path).ok()?;
+                let f = ab_glyph::FontRef::try_from_slice_and_index(&bytes, index).ok()?;
+                let upem = f.units_per_em()?;
+                Some((f.line_gap_unscaled() / upem).max(0.0))
+            })
+            .unwrap_or(0.0);
+        self.gaps.borrow_mut().insert(key, gap);
+        gap
     }
 
     /// The average width of a letter (with the spaces) in text of this style.

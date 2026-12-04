@@ -48,6 +48,8 @@ pub struct PageLayout {
     /// the footer from the bottom one.
     pub header_room: Option<HfRoom>,
     pub footer_room: Option<HfRoom>,
+    /// The page's colour (`fo:background-color`, a solid `draw:fill`).
+    pub background: Option<[u8; 4]>,
 }
 
 /// The height of a header or footer (fixed, or the least with its content growing it) and
@@ -102,6 +104,9 @@ pub struct Styles {
     pub outline: Option<ListDef>,
     pub layouts: HashMap<String, PageLayout>,
     pub masters: Vec<Master>,
+    /// The default graphic style's properties (`style:default-style` of family graphic): what
+    /// a frame's or a shape's own style does not say.
+    pub default_graphic: Option<Element>,
 }
 
 /// `ListDef.source` of the headings' numbering (`text:outline-style`).
@@ -125,7 +130,7 @@ impl Styles {
     /// Reads `styles.xml` (may be missing) and the styles of `content.xml`. List ids start at
     /// `first_list`.
     pub fn read(styles: Option<&Element>, content: &Element) -> Styles {
-        let mut s = Styles { sheet: StyleSheet { styles: Vec::new(), default_chars: CharProps::default(), default_para: ParaProps::default() }, ..Default::default() };
+        let mut s = Styles { sheet: StyleSheet { styles: Vec::new(), default_chars: CharProps::default(), default_para: ParaProps::default(), defaults: Default::default() }, ..Default::default() };
         for root in styles.into_iter().chain(std::iter::once(content)) {
             if let Some(decls) = root.child("office:font-face-decls") {
                 for f in decls.children_named("style:font-face") {
@@ -141,10 +146,14 @@ impl Styles {
         s.sheet.default_chars.size = Some(12.0);
         let named: Vec<&Element> = styles.and_then(|r| r.child("office:styles")).map(|e| e.elements().collect()).unwrap_or_default();
         for el in &named {
+            if el.is("style:default-style") && el.attr("style:family") == Some("graphic") {
+                s.default_graphic = el.child("style:graphic-properties").cloned();
+            }
             if el.is("style:default-style") && el.attr("style:family") == Some("paragraph") {
                 if let Some(tp) = el.child("style:text-properties") {
                     let (c, _) = text_props(tp, 12.0, &s.fonts);
                     merge_chars(&mut s.sheet.default_chars, &c);
+                    s.sheet.defaults.kerning = tp.attr("style:letter-kerning").map(|v| v == "true");
                 }
                 if let Some(pp) = el.child("style:paragraph-properties") {
                     let (p, _) = para_props(pp);
@@ -188,7 +197,9 @@ impl Styles {
         }
         if let Some(m) = styles.and_then(|r| r.child("office:master-styles")) {
             for mp in m.children_named("style:master-page") {
-                let shown = |n: &str| mp.child(n).filter(|e| e.attr("style:display") != Some("false")).cloned();
+                // LibreOffice before ODF 1.3 wrote the first page's as `loext:header-first`.
+                let any = |n: &str| mp.child(n).or_else(|| n.strip_prefix("style:").and_then(|l| mp.child(&format!("loext:{l}"))));
+                let shown = |n: &str| any(n).filter(|e| e.attr("style:display") != Some("false")).cloned();
                 s.masters.push(Master {
                     name: mp.attr("style:name").unwrap_or_default().to_string(),
                     layout: mp.attr("style:page-layout-name").unwrap_or_default().to_string(),
@@ -199,7 +210,7 @@ impl Styles {
                     footer: shown("style:footer"),
                     footer_left: shown("style:footer-left"),
                     footer_first: shown("style:footer-first"),
-                    first_page: mp.child("style:header-first").is_some() || mp.child("style:footer-first").is_some(),
+                    first_page: any("style:header-first").is_some() || any("style:footer-first").is_some(),
                     el: mp.clone(),
                 });
             }
@@ -516,9 +527,22 @@ fn page_layout(pl: &Element) -> PageLayout {
     pg.margin_right = g("fo:margin-right").or(m).unwrap_or(pg.margin_right);
     pg.margin_top = g("fo:margin-top").or(m).unwrap_or(pg.margin_top);
     pg.margin_bottom = g("fo:margin-bottom").or(m).unwrap_or(pg.margin_bottom);
+    // The page's padding (inside its border, if any) keeps the text further in, as Writer
+    // lays it: part of the margins here, written back as margins.
+    let pad = g("fo:padding");
+    pg.margin_left += g("fo:padding-left").or(pad).unwrap_or(0.0);
+    pg.margin_right += g("fo:padding-right").or(pad).unwrap_or(0.0);
+    pg.margin_top += g("fo:padding-top").or(pad).unwrap_or(0.0);
+    pg.margin_bottom += g("fo:padding-bottom").or(pad).unwrap_or(0.0);
     if let Some(c) = p.child("style:columns") {
         out.columns = columns(c);
     }
+    out.background = match p.attr("draw:fill") {
+        Some("solid") => p.attr("draw:fill-color").and_then(super::props::color),
+        Some("none") => None,
+        _ => p.attr("fo:background-color").and_then(super::props::color),
+    }
+    .filter(|c| *c != [255, 255, 255, 255]);
     let room = |n: &str, spacing: &str| {
         let hf = pl.child(n)?.child("style:header-footer-properties")?;
         let fixed = hf.attr("svg:height").and_then(len);

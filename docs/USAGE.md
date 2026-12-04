@@ -329,6 +329,9 @@ another program. New documents save as **RTF** (opens in Word, LibreOffice and T
   asks for a name when saved. A password-protected file is reported and not opened. In the start grid, **Word** makes a document that saves as `.docx`.
 - **Save As…** (Ctrl+Shift+S) has a **Format** menu: Rich Text (RTF), OpenDocument (ODT),
   Word (DOCX), Plain Text or PDF; choosing one changes the name's extension.
+  Between OpenDocument and Word, comments, tracked changes, text boxes and bookmarks carry
+  over. If some items cannot go into the chosen format (comments in RTF, for example), a sheet
+  lists what will be left out and asks whether to save anyway.
 
 - **Format bar** (above the ruler): paragraph style, font (opens the Fonts panel), size,
   B/I/U, text color, highlight, alignment, line spacing and list.
@@ -366,7 +369,8 @@ another program. New documents save as **RTF** (opens in Word, LibreOffice and T
 - **ABNT** (Brazilian academic standard): File > New with ABNT Template, or Format > Apply
   ABNT Formatting.
 - **Print and export**: Print (Ctrl+P) uses the laid-out pages; File > Export as PDF (vector,
-  embedded fonts). The Editor writes RTF, OpenDocument and Word.
+  embedded fonts) and as HTML. The Editor writes RTF, OpenDocument and Word; in Markdown
+  mode, File > Export as OpenDocument and Export as Word write the preview.
 
 ## Screenshots with drawing
 

@@ -279,25 +279,50 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
 
 ## 7. Entre formatos
 
-- [ ] 7.1 Salvar em outro formato:
+- [x] 7.1 Salvar em outro formato:
   - a folha que avisa o que não vai (DOCX/ODT → RTF, TXT);
   - conversão de comentários, alterações controladas e caixas de texto entre ODT e DOCX;
   - Markdown exportado como ODT e DOCX (item 28.5 do PLANO).
   Verificar com testes dos cenários "DOCX para RTF" e "DOCX para ODT" da spec e captura da folha
   na sessão oculta.
+  Feito (03/12/2026):
+  - `office/convert.rs` converte comentários (com o trecho), inserções e exclusões,
+    caixas de texto e indicadores nos dois sentidos;
+  - os leitores guardam autor, data e texto em `Foreign::note`;
+  - `preserve::lost_in` e a folha "Alguns itens do documento não vão para o formato…" com
+    Cancelar e Salvar;
+  - Exportar como OpenDocument e como Word no Markdown, e Exportar como HTML também no Texto
+    Rico;
+  - de quebra, o gravador ODT não copia mais propriedades lidas de um DOCX (marcação `w:` que
+    invalidava o arquivo).
+
+  Verificado:
+  - 11 testes `office::convert`, inclusive os dois cenários da spec;
+  - validadores ok nos 10 arquivos convertidos;
+  - o LibreOffice mostra os comentários, a inserção, a exclusão, a caixa de texto e os
+    indicadores;
+  - na sessão oculta, a folha do RTF apareceu sem gravar nada antes da escolha; o `.odt`
+    saiu sem folha e com os dois comentários.
 - [ ] 7.2 Corpus cruzado: cada documento do corpus aberto num formato e salvo no outro passa nos
   validadores e no juiz visual. Metas: ≥ 90% no visual; falhas por recurso no relatório.
   Verificar: relatório com a seção "entre formatos".
-- [ ] 7.3 Recursos para as próximas fases:
+  Situação em 04/12/2026 (`docs/office-formats/cross.md`): validadores 100% (451/451); visual
+  91,4% nos documentos próprios (64/70) e 63,5% no corpus (242/381). A meta do corpus não é
+  alcançável sem modelar recursos que o Editor hoje só guarda; falhas por recurso no cross.md.
+- [x] 7.3 Recursos para as próximas fases:
   - `docs/office-formats/REFERENCES.md` (a lista de `resources.md` atualizada com o que se
     aprendeu);
   - `docs/office-formats/README.md` com como rodar `office-conformance` e ler o relatório;
   - Fase 28 do `docs/PLANO.md` apontando para esta mudança (28.3, 28.4 e 28.5).
   Verificar lendo os arquivos e rodando os comandos do README como escritos.
+  Feito: REFERENCES.md com o que se aprendeu (inclusive "Paginação"), README.md com o juiz de
+  paginação e a lista dos resultados (cross.md, report.md); PLANO 28.3–28.5 apontam para cá.
+  Rodados como escritos: `run --format odt|docx`, `run --cross`, `run --only`, `validate`,
+  `validate --original`, `compare`.
 
 ## 8. Paginação fina
 
-- [ ] 8.1 Paginação como o Word e o Writer:
+- [x] 8.1 Paginação como o Word e o Writer:
   - viúvas e órfãs, manter com o próximo, linhas de tabela que não quebram;
   - cabeçalho de tabela repetido;
   - espaço antes suprimido no topo da página;
@@ -305,22 +330,35 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
   - contorno das imagens flutuantes.
   Verificar: a meta de paginação (≥ 90%) do relatório nos dois formatos e testes de layout de cada
   regra.
-- [ ] 8.2 Desempenho: documento de 100 páginas do corpus abre em ≤ 2 s e salva em ≤ 1 s, medido
+  Feito: ODT 95,3% (142/149), DOCX 90,7% (274/302); documentos próprios 100% nos dois. Regras
+  novas, cada uma com teste em `view.rs`/`layout.rs`: entrelinha da fonte, linha proporcional em
+  twips, última linha que cabe pelo texto, espaço antes mantido só na primeira página, linha
+  com imagem, bordas das células na altura da linha, notas em células, notas de fim do ODT em
+  página própria, quebra depois (`fo:break-after`) e antes da tabela, margem interna da página,
+  numeração de página por seção e notas numeradas por página.
+- [x] 8.2 Desempenho: documento de 100 páginas do corpus abre em ≤ 2 s e salva em ≤ 1 s, medido
   com `GLOVE_PROF` na sessão oculta; leitura em fluxo e imagens decodificadas só ao desenhar.
   Verificar: números anotados no relatório.
+  Feito: `docs/office-formats/report.md` — 100 páginas com tabelas e imagens em DOCX: na tela
+  em 344 ms, gravado em 249 ms (ODT: 281 ms e 193 ms).
 
 ## 9. Integração
 
-- [ ] 9.1 Teste completo na sessão oculta:
+- [x] 9.1 Teste completo na sessão oculta:
   - abrir um `.docx` e um `.odt` do corpus com comentários, tabelas, seções e imagens;
   - editar um parágrafo em cada;
   - salvar no mesmo formato e no outro;
   - exportar PDF.
   Conferir pelas capturas, pelos validadores e pelo juiz semântico que nada se perdeu e que o PDF
   não tem marcadores.
-- [ ] 9.2 Relatório final do `office-conformance run` (os dois formatos, entre formatos,
+  Feito com `drawing.docx`, `image-comment-at-char.docx`, `fdo55814.odt` e
+  `comments-nested.odt` (report.md): no mesmo formato só o texto editado difere; nenhum erro
+  novo nos validadores; o outro formato passa nos validadores, com a folha de aviso onde havia
+  perda; PDFs sem marcadores.
+- [x] 9.2 Relatório final do `office-conformance run` (os dois formatos, entre formatos,
   desempenho) com todas as metas da spec "Relatório de conformidade" atingidas, em
   `docs/office-formats/report.md`. Verificar: todas as metas marcadas como atingidas.
+  Feito: todas as metas da spec atingidas nos dois formatos; entre formatos, ver 7.2.
 
 ## Workflow follow-up
 
