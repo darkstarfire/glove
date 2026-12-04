@@ -213,7 +213,7 @@ pub(crate) fn pretty_app_name(app_id: &str) -> String {
         "glove.Preferences" => return tr!("Preferências").into(),
         "glove.Calculator" => return tr!("Calculadora").into(),
         "glove.Clock" => return tr!("Relógio").into(),
-        "glove.TextEditor" => return tr!("Editor de Texto").into(),
+        "glove.TextEditor" => return "Glove Writer".into(),
         "glove.Files" => return tr!("Arquivos").into(),
         "glove.Viewer" => return tr!("Visualizador").into(),
         "glove.Terminal" => return tr!("Terminal").into(),

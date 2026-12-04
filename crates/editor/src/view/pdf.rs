@@ -538,7 +538,7 @@ impl DocView {
         for u in utf16 {
             let _ = write!(t_hex, "{u:04X}");
         }
-        objects.push(format!("<< /Title <{t_hex}> /Producer (Glove Editor de Texto) >>").into_bytes());
+        objects.push(format!("<< /Title <{t_hex}> /Producer (Glove Writer) >>").into_bytes());
         let mut font_refs = String::new();
         for (i, f) in w.fonts.iter().enumerate() {
             let upem = f.font.units_per_em().unwrap_or(1000.0);

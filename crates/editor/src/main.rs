@@ -613,41 +613,40 @@ impl Editor {
         chosen
     }
 
-    /// A kind chosen in the start grid.
+    /// A kind chosen in the start grid. The start window stays as it is and the document opens
+    /// in a window of its own (to start more than one); in a tab, the tab becomes the document.
     fn choose_kind(&mut self, k: &str, ui: &mut Ui) {
         match k {
-            "kind-rich" => {
-                self.start = false;
-                self.doc = Doc::new();
-                self.plain = false;
-                self.view = DocView::new();
-                self.view.page_mode = true;
-            }
-            "kind-odt" => {
-                self.start = false;
-                self.doc = Doc::new();
-                self.plain = false;
-                self.new_ext = "odt";
-                self.view = DocView::new();
-                self.view.page_mode = true;
-            }
-            "kind-docx" => {
-                self.start = false;
-                self.doc = Doc::new();
-                self.plain = false;
-                self.new_ext = "docx";
-                self.view = DocView::new();
-                self.view.page_mode = true;
-            }
-            "kind-md" => {
-                self.start = false;
-                self.doc = md::source_doc("");
-                self.become_md();
-            }
             "open" => self.run_action(Some("open"), ui),
-            _ => {}
+            _ if self.alone() => spawn_kind(k),
+            _ => self.become_kind(k),
         }
         ui.redraw = true;
+    }
+
+    /// The window holds only this document (no tab strip above it).
+    fn alone(&self) -> bool {
+        self.tab_top == 0.0
+    }
+
+    /// Turns the start grid into a new document of the kind (`kind-rich`, `kind-md`,
+    /// `kind-odt`, `kind-docx`).
+    fn become_kind(&mut self, k: &str) {
+        self.start = false;
+        if k == "kind-md" {
+            self.doc = md::source_doc("");
+            self.become_md();
+            return;
+        }
+        self.doc = Doc::new();
+        self.plain = false;
+        self.new_ext = match k {
+            "kind-odt" => "odt",
+            "kind-docx" => "docx",
+            _ => "rtf",
+        };
+        self.view = DocView::new();
+        self.view.page_mode = true;
     }
 
     /// The bar of the Markdown mode: what the window shows (source, both, preview).
@@ -774,6 +773,11 @@ impl Editor {
 
     fn open(&mut self, p: PathBuf) -> Result<(), String> {
         let (doc, plain) = load(&p)?;
+        // The start window stays, to open more: the file goes to a window of its own.
+        if self.start && self.alone() {
+            spawn_self(Some(&p));
+            return Ok(());
+        }
         // Documento atual vazio e intocado: abre aqui; senão, numa janela nova.
         if self.start || (self.doc.is_empty() && !self.doc.modified && self.path.is_none()) {
             self.start = false;
@@ -1607,6 +1611,12 @@ fn spawn_abnt() {
     let _ = std::process::Command::new(exe).arg("--abnt").spawn();
 }
 
+/// Opens another window with a new document of a kind of the start grid (`kind-docx`…).
+fn spawn_kind(kind: &str) {
+    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-edit"))).unwrap_or_else(|| "glove-edit".into());
+    let _ = std::process::Command::new(exe).args(["--new", kind.trim_start_matches("kind-")]).spawn();
+}
+
 fn spawn_self(path: Option<&Path>) {
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-edit"))).unwrap_or_else(|| "glove-edit".into());
     let mut cmd = std::process::Command::new(exe);
@@ -2236,6 +2246,22 @@ impl App for Tabs {
             eprintln!("glove-edit: on screen {:.0} ms after opening began", t.elapsed().as_secs_f64() * 1000.0);
         }
     }
+
+    fn menus(&self) -> Vec<Menu> {
+        self.docs[self.cur.min(self.docs.len() - 1)].menus(self.docs.len())
+    }
+
+    fn close_requested(&mut self) -> bool {
+        // A primeira aba com alterações pergunta; as outras esperam a próxima vez.
+        match self.docs.iter().position(|d| d.doc.modified) {
+            Some(i) => {
+                self.cur = i;
+                self.docs[i].sheet = Sheet::AskSave;
+                false
+            }
+            None => true,
+        }
+    }
 }
 
 impl Tabs {
@@ -2301,34 +2327,23 @@ impl Tabs {
             ui.redraw = true;
         }
     }
-
-    fn menus(&self) -> Vec<Menu> {
-        self.docs[self.cur.min(self.docs.len() - 1)].menus(self.docs.len())
-    }
-
-    fn close_requested(&mut self) -> bool {
-        // A primeira aba com alterações pergunta; as outras esperam a próxima vez.
-        match self.docs.iter().position(|d| d.doc.modified) {
-            Some(i) => {
-                self.cur = i;
-                self.docs[i].sheet = Sheet::AskSave;
-                false
-            }
-            None => true,
-        }
-    }
 }
 
 pub fn main() {
-    let arg = std::env::args_os().nth(1);
-    let abnt_new = arg.as_deref() == Some(std::ffi::OsStr::new("--abnt"));
-    let path = arg.filter(|_| !abnt_new).map(PathBuf::from);
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let flag = args.first().and_then(|a| a.to_str()).filter(|a| a.starts_with("--")).map(str::to_string);
+    // `--new rich|md|odt|docx`: a new document of that kind (the start grid opens it so).
+    let kind = (flag.as_deref() == Some("--new")).then(|| args.get(1).and_then(|a| a.to_str()).unwrap_or("rich").to_string());
+    let path = args.first().filter(|_| flag.is_none()).map(PathBuf::from);
     let fb = Rc::new(FontBook::new());
     let mut ed = Editor::new(path, fb.clone());
-    if abnt_new {
+    if flag.as_deref() == Some("--abnt") {
         ed.doc = abnt::new_doc();
         ed.view.page_mode = true;
         ed.start = false;
+    }
+    if let Some(k) = kind {
+        ed.become_kind(&format!("kind-{k}"));
     }
     let title = ed.name();
     let opts = WindowOptions { title, app_id: "glove.TextEditor".into(), size: (760, 620), fixed: false, min_size: None };
@@ -2340,6 +2355,17 @@ pub fn main() {
 #[cfg(test)]
 mod tests {
     use super::find_all;
+
+    /// The menus reach the global bar through the `App` trait: an inherent `menus` beside it
+    /// would leave the bar empty (as in 0.15.58).
+    #[test]
+    fn the_menus_go_through_the_app_trait() {
+        use glove_ui::App;
+        let fb = std::rc::Rc::new(super::FontBook::new());
+        let tabs = super::Tabs { docs: vec![super::Editor::new(None, fb.clone())], cur: 0, fb };
+        let menus = App::menus(&tabs);
+        assert!(menus.len() >= 5, "{} menus", menus.len());
+    }
 
     #[test]
     fn localizar() {

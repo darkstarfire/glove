@@ -12,7 +12,7 @@ use glove_ui::Ui;
 const KINDS: [(&[&str], &str, Option<(&str, &str, &str)>); 7] = [
     (&["x-scheme-handler/http", "x-scheme-handler/https", "text/html"], "Navegador", None),
     (&["x-scheme-handler/mailto"], "E-mail", None),
-    (&["text/plain"], "Texto", Some(("glove-edit.desktop", "Editor de Texto (Glove)", "glove-edit"))),
+    (&["text/plain"], "Texto", Some(("glove-edit.desktop", "Glove Writer", "glove-edit"))),
     (&["image/png", "image/jpeg"], "Imagens", Some(("glove-view.desktop", "Visualizador (Glove)", "glove-view"))),
     (&["application/pdf"], "PDF", None),
     (&["audio/mpeg", "audio/ogg", "audio/flac"], "Música", None),
