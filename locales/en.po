@@ -6827,3 +6827,22 @@ msgstr "Export as OpenDocument…"
 
 msgid "Exportar como Word…"
 msgstr "Export as Word…"
+
+# Software Update: one list and one button (0.15.62)
+msgid "Instalar as atualizações."
+msgstr "Install the updates."
+
+msgid "Baixando e instalando…"
+msgstr "Downloading and installing…"
+
+msgid "Novidades da versão {} ({}):"
+msgstr "What's new in version {} ({}):"
+
+msgid "Aplicar Atualizações"
+msgstr "Apply Updates"
+
+msgid "Buscar Atualizações"
+msgstr "Check for Updates"
+
+msgid "1 atualização disponível:"
+msgstr "1 update available:"

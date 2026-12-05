@@ -17,7 +17,15 @@ fi
 git config --global --add safe.directory '*'
 ./glove-setup-tool.sh deb
 ./glove-setup-tool.sh glove-os
-./glove-setup-tool.sh mide-icons
+# The icon theme changes only when its version goes up: the package already published for
+# this version is taken as it is. Built again, it would come out with other dates inside,
+# and apt would offer the "same" glove-mide-icons 1.0 as an update after every release.
+mv=$(sed -n 's/^mide_icons_version=//p' glove-setup-tool.sh | head -1)
+mkdir -p pacotes
+if ! curl -fsSL --max-time 120 "${GLOVE_REPO:-https://fabioaacarneiro.github.io/glove}/pool/main/glove-mide-icons_${mv}_all.deb" -o "pacotes/glove-mide-icons_${mv}_all.deb"; then
+    rm -f "pacotes/glove-mide-icons_${mv}_all.deb"
+    ./glove-setup-tool.sh mide-icons
+fi
 # O navegador (a Jangada, repositório próprio): o pacote pronto da release dela. Sem ele
 # (a release ainda não saiu), compila do código daquela versão.
 jv=$(sed -n 's/^jangada_version=//p' glove-setup-tool.sh | head -1)

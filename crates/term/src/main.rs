@@ -252,6 +252,38 @@ impl Session {
         (Point::new(Line(row - offset), Column(col)), side)
     }
 
+    /// The web address under the pointer (Ctrl+click opens it). A long address the line
+    /// wrapped is read whole, from the line it starts on to the one it ends on.
+    fn link_at(&self, x: f32, y: f32) -> Option<String> {
+        let (pt, _) = self.point_at(x, y);
+        let grid = self.term.grid();
+        let (top, bottom) = (-(grid.history_size() as i32), self.lines as i32 - 1);
+        let last = Column(self.cols - 1);
+        let wraps = |l: i32| grid[Line(l)][last].flags.contains(Flags::WRAPLINE);
+        let mut first = pt.line.0;
+        while first > top && wraps(first - 1) {
+            first -= 1;
+        }
+        let mut end = pt.line.0;
+        while end < bottom && wraps(end) {
+            end += 1;
+        }
+        let mut text = String::new();
+        let mut at = 0;
+        for l in first..=end {
+            for c in 0..self.cols {
+                if l == pt.line.0 && c == pt.column.0 {
+                    at = text.len();
+                }
+                let cell = &grid[Line(l)][Column(c)];
+                if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                    text.push(cell.c);
+                }
+            }
+        }
+        glove_ui::links::url_at(&text, at)
+    }
+
     /// Teclas especiais → bytes para o shell (padrão xterm, com modificadores).
     fn key_bytes(&self, key: Key, combo: &str) -> Option<Vec<u8>> {
         let parts: Vec<&str> = combo.split('+').collect();
@@ -606,7 +638,11 @@ impl Session {
         let (px, py) = if resp.pressed || resp.down || wheel != 0.0 { ui.pointer() } else { (-1.0, -1.0) };
         let py = py - top;
         let to_program = mode.intersects(TermMode::MOUSE_MODE) && !ui.mods().shift;
-        if to_program {
+        // Ctrl+click on a web address opens it (also over programs that take the mouse).
+        let link = if resp.pressed && ui.mods().ctrl { self.link_at(px, py) } else { None };
+        if let Some(url) = link {
+            glove_ui::links::open_url(&url);
+        } else if to_program {
             // O programa (vim, htop…) recebe cliques, arrasto e roda.
             let (col, row) = self.cell_at(px, py);
             if resp.pressed {

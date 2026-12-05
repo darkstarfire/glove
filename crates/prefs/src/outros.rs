@@ -80,12 +80,10 @@ fn read_os_name() -> String {
 /// O que o painel está fazendo como administrador.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Op {
-    /// `apt update` (o Verificar Agora).
+    /// Buscar Atualizações: `apt update` (os repositórios de novo).
     Verificar,
-    /// Só o Glove (no apt, o glove e o glove-os; nas outras distribuições, o pacote dele).
-    Glove,
-    /// O sistema inteiro (`apt full-upgrade`).
-    Tudo,
+    /// Aplicar Atualizações: everything in the list, the system's and the Glove's.
+    Aplicar,
     /// Acrescentar o repositório do Glove (fora do Glove OS).
     Repositorio,
 }
@@ -104,6 +102,35 @@ pub fn apt_progress(line: &str) -> Option<(f32, String)> {
         "pmstatus" => Some((0.5 + pct / 200.0, text)),
         _ => None,
     }
+}
+
+/// A package of the Glove (it gets the Glove tag in the list).
+pub fn is_glove_package(name: &str) -> bool {
+    name == "glove" || name.starts_with("glove-") || name == "jangada"
+}
+
+/// The tags of the list: the Glove's in burgundy, the system's in dark green.
+const GLOVE_TAG: (u8, u8, u8) = (128, 0, 32);
+const SYSTEM_TAG: (u8, u8, u8) = (24, 104, 48);
+
+/// One list of updates: the new Glove from its repository (when newer than the installed
+/// one) and what the package manager has, each with its tag. The `glove` and `glove-os`
+/// packages are the Glove row already and do not come twice. (glove?, text)
+pub fn update_rows(glove: Option<&crate::atualizar::Nova>, packages: &[String]) -> Vec<(bool, String)> {
+    let mut rows = Vec::new();
+    if let Some(n) = glove {
+        let what = n.notas.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+        let what = what.split_once(": ").map_or(what, |(_, w)| w);
+        rows.push((true, format!("Glove OS {} — {}", n.versao, what)));
+    }
+    for p in packages {
+        let name = p.split_whitespace().next().unwrap_or("");
+        if glove.is_some() && (name == "glove" || name == "glove-os") {
+            continue;
+        }
+        rows.push((is_glove_package(name), p.clone()));
+    }
+    rows
 }
 
 #[derive(Default)]
@@ -128,6 +155,8 @@ pub struct Atualizacao {
     /// sistema ao abrir e depois de cada operação, não a cada quadro (rolar o painel
     /// rodava o dpkg dezenas de vezes por segundo e ficava lento).
     inst: Option<(String, bool)>,
+    /// The row chosen in the list (the Glove row shows what is new in it).
+    sel: Option<usize>,
 }
 
 impl Atualizacao {
@@ -149,22 +178,27 @@ impl Atualizacao {
         });
     }
 
-    /// O comando da operação. `versao`: a versão nova do Glove (fora do apt, o pacote é
-    /// buscado por ela). None se não há o que rodar (versão inesperada).
-    fn comando(op: Op, versao: &str) -> Option<Vec<String>> {
+    /// The new Glove, when the repository has one newer than the installed version.
+    fn glove_nova(&self) -> Option<&crate::atualizar::Nova> {
+        let inst = self.inst.as_ref().map(|i| i.0.as_str()).unwrap_or("");
+        self.glove.as_ref().and_then(|r| r.as_ref().ok()).filter(|n| crate::atualizar::mais_nova(&n.versao, inst))
+    }
+
+    /// O comando da operação. `versao`: a versão nova do Glove, quando há uma (fora do
+    /// apt, o pacote é buscado por ela). None se não há o que rodar (versão inesperada).
+    fn comando(op: Op, versao: Option<&str>) -> Option<Vec<String>> {
         use crate::atualizar as a;
         let apt = "DEBIAN_FRONTEND=noninteractive apt-get -o APT::Status-Fd=1 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -y";
         let sh = |c: String| vec!["sh".to_string(), "-c".to_string(), c];
         Some(match op {
             Op::Verificar => sh("apt-get update".into()),
-            Op::Glove if a::pacote() != a::Pacote::Apt => sh(a::script_atualizar(a::pacote(), versao, &a::repo_url())?),
-            Op::Glove => sh(format!(
-                "apt-get update -o Dir::Etc::sourcelist={} -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 && {apt} install --only-upgrade glove glove-os jangada",
-                crate::atualizar::SOURCES
-            )),
-            Op::Tudo => match upgrade_all() {
-                Some(c) => sh(c.into()),
-                None => sh(format!("{apt} full-upgrade")),
+            // apt: the lists again (the Glove's repository with the others) and everything.
+            Op::Aplicar => match upgrade_all() {
+                None => sh(format!("apt-get update && {apt} full-upgrade")),
+                Some(c) => match versao.filter(|_| a::pacote() != a::Pacote::Apt && a::pacote() != a::Pacote::Nenhum) {
+                    Some(v) => sh(format!("{c} && {}", a::script_atualizar(a::pacote(), v, &a::repo_url())?)),
+                    None => sh(c.into()),
+                },
             },
             Op::Repositorio => crate::atualizar::comando_repositorio(),
         })
@@ -173,15 +207,14 @@ impl Atualizacao {
     /// Roda como administrador: direto se o sudo não pede senha, senão pela folha.
     fn como_admin(&mut self, op: Op) {
         self.msg = None;
-        let versao = self.glove.as_ref().and_then(|r| r.as_ref().ok()).map(|n| n.versao.clone()).unwrap_or_default();
-        let Some(args) = Self::comando(op, &versao) else {
+        let versao = self.glove_nova().map(|n| n.versao.clone());
+        let Some(args) = Self::comando(op, versao.as_deref()) else {
             self.msg = Some(tr!("Não deu certo: {}", tr!("A resposta do repositório veio num formato inesperado.")));
             return;
         };
         let what = match op {
             Op::Verificar => tr!("Procurar atualizações."),
-            Op::Glove => tr!("Atualizar o Glove."),
-            Op::Tudo => tr!("Instalar as atualizações do sistema."),
+            Op::Aplicar => tr!("Instalar as atualizações."),
             Op::Repositorio => tr!("Adicionar o repositório do Glove."),
         };
         match crate::admin::sudo_state() {
@@ -193,11 +226,7 @@ impl Atualizacao {
 
     /// O comando informa o andamento (a barra)? Só o apt; os outros mostram o giratório.
     fn com_andamento(op: Op) -> bool {
-        match op {
-            Op::Verificar | Op::Repositorio => false,
-            Op::Glove => crate::atualizar::pacote() == crate::atualizar::Pacote::Apt,
-            Op::Tudo => upgrade_all().is_none(),
-        }
+        op == Op::Aplicar && upgrade_all().is_none()
     }
 
     fn start(&mut self, op: Op, args: Vec<String>, password: Option<String>) {
@@ -205,8 +234,8 @@ impl Atualizacao {
         self.fase = match op {
             Op::Verificar => tr!("Procurando atualizações…").into(),
             Op::Repositorio => tr!("Adicionando o repositório…").into(),
-            Op::Glove if !Self::com_andamento(op) => tr!("Baixando e instalando o Glove…").into(),
-            _ => tr!("Preparando…").into(),
+            Op::Aplicar if !Self::com_andamento(op) => tr!("Baixando e instalando…").into(),
+            Op::Aplicar => tr!("Preparando…").into(),
         };
         self.job = Some((op, crate::admin::run_stream(args, password)));
     }
@@ -250,8 +279,8 @@ impl Atualizacao {
             (_, Err(e)) => self.msg = Some(tr!("Não deu certo: {}", e)),
             (Op::Verificar, Ok(())) => self.msg = None,
             (Op::Repositorio, Ok(())) => self.msg = Some(tr!("Repositório do Glove adicionado.").into()),
-            (Op::Glove | Op::Tudo, Ok(())) => {
-                let glove_mudou = op == Op::Glove || self.list.as_ref().is_some_and(|l| l.iter().any(|p| p.starts_with("glove ") || p.starts_with("glove-os ")));
+            (Op::Aplicar, Ok(())) => {
+                let glove_mudou = self.glove_nova().is_some() || self.list.as_ref().is_some_and(|l| l.iter().any(|p| is_glove_package(p.split_whitespace().next().unwrap_or(""))));
                 self.atualizado |= glove_mudou;
                 self.msg = Some(if glove_mudou {
                     tr!("Atualizado. Encerre a sessão e entre de novo para usar o Glove novo.").into()
@@ -261,63 +290,14 @@ impl Atualizacao {
             }
         }
         // Depois de qualquer coisa, relê o que há para atualizar.
+        self.sel = None;
         self.glove = None;
         self.buscar_glove();
         self.ler_lista();
     }
 
-    /// A seção do Glove: versão instalada, a nova e o que há de novo.
-    fn glove(&mut self, ui: &mut Ui) {
-        use crate::atualizar as a;
-        if let Some(r) = self.nova.lock().unwrap().take() {
-            self.glove = Some(r);
-            self.buscando = false;
-        }
-        let (inst, configurado) = self.inst.get_or_insert_with(|| (a::instalada(), a::configurado())).clone();
-        ui.label_ex("Glove OS", 13.0, true, glove_ui::paint::draw::rgba(20, 20, 24, 255));
-        ui.small(&tr!("Versão instalada: {}", inst));
-        let busy = self.job.is_some();
-        if a::copia_local_sobrando() {
-            ui.paragraph(tr!("Atenção: há uma cópia antiga do Glove instalada pelo código em /usr/local, e a sessão a usa no lugar do pacote. Para removê-la, na pasta do código: ./glove-setup-tool.sh desinstalar (remove só a cópia de /usr/local) e reinicie o computador."));
-            ui.space(4.0);
-        }
-        match &self.glove {
-            None => ui.small(tr!("Consultando o repositório do Glove…")),
-            Some(Err(e)) => ui.small(e),
-            Some(Ok(n)) if a::mais_nova(&n.versao, &inst) => {
-                let t = tr!("Versão nova: {} ({})", n.versao, n.data);
-                ui.label_ex(&t, 12.0, true, glove_ui::paint::draw::rgba(30, 90, 170, 255));
-                ui.small(tr!("O que há de novo:"));
-                let linhas: Vec<String> = n.notas.lines().map(str::to_string).filter(|l| !l.trim().is_empty()).collect();
-                let mut sel = None;
-                ui.list(&mut sel, &linhas, ui.available_width(), 110.0 + crate::grow() * 0.5);
-                ui.space(4.0);
-                if a::pacote() == a::Pacote::Nenhum {
-                    // Sem pacote não há o que o gerenciador atualizar.
-                    ui.paragraph(tr!("O Glove foi instalado pelo código neste computador. Para atualizar, na pasta do código: git pull e ./glove-setup-tool.sh instalar"));
-                } else if !configurado {
-                    ui.small(tr!("Este sistema ainda não recebe as atualizações do Glove pelo gerenciador de pacotes."));
-                    ui.set_active(!busy);
-                    if ui.button(tr!("Adicionar o Repositório do Glove")) {
-                        self.como_admin(Op::Repositorio);
-                    }
-                    ui.set_active(true);
-                } else {
-                    ui.set_active(!busy && !self.atualizado);
-                    if ui.default_button(tr!("Atualizar o Glove")) {
-                        self.como_admin(Op::Glove);
-                    }
-                    ui.set_active(true);
-                }
-            }
-            Some(Ok(_)) => ui.small(tr!("O Glove está em dia.")),
-        }
-        ui.space(10.0);
-        ui.separator();
-        ui.space(8.0);
-    }
-
     pub fn ui(&mut self, ui: &mut Ui) {
+        use crate::atualizar as a;
         // Ao abrir: o que já se sabe (o Glove pelo repositório dele; o sistema pelo apt).
         if self.glove.is_none() && !self.buscando {
             self.buscar_glove();
@@ -329,28 +309,77 @@ impl Atualizacao {
             self.list = Some(l);
             self.lendo = false;
         }
+        if let Some(r) = self.nova.lock().unwrap().take() {
+            self.glove = Some(r);
+            self.buscando = false;
+        }
         if self.buscando || self.lendo {
             ui.wake_after(Duration::from_millis(300));
         }
         self.acompanhar(ui);
-        self.glove(ui);
-        let t = tr!("Sistema: {}", os_name());
-        ui.label(&t);
-        ui.space(6.0);
-        let Some((_, install)) = package_manager() else {
+        let (inst, configurado) = self.inst.get_or_insert_with(|| (a::instalada(), a::configurado())).clone();
+        ui.label_ex(&format!("Glove OS {inst}"), 13.0, true, glove_ui::paint::draw::rgba(20, 20, 24, 255));
+        ui.small(&os_name());
+        if a::copia_local_sobrando() {
+            ui.space(4.0);
+            ui.paragraph(tr!("Atenção: há uma cópia antiga do Glove instalada pelo código em /usr/local, e a sessão a usa no lugar do pacote. Para removê-la, na pasta do código: ./glove-setup-tool.sh desinstalar (remove só a cópia de /usr/local) e reinicie o computador."));
+        }
+        ui.space(10.0);
+        let Some(_) = package_manager() else {
             ui.small(tr!("Não achei o gerenciador de pacotes deste sistema (apt, pacman, dnf ou zypper)."));
             return;
         };
         let apt = package_manager().is_some_and(|p| p.0.starts_with("apt"));
         let busy = self.job.is_some();
-        let mut verificar = false;
-        ui.horizontal(|ui| {
+        let glove = self.glove_nova().cloned();
+        let packages = self.list.clone().unwrap_or_default();
+        let rows = update_rows(glove.as_ref(), &packages);
+        let searching = self.list.is_none() || self.glove.is_none();
+        // The list: what there is to update, the Glove's and the system's together.
+        match () {
+            _ if searching && rows.is_empty() => ui.small(tr!("Procurando atualizações…")),
+            _ if rows.is_empty() => ui.small(tr!("Tudo em dia.")),
+            _ => {
+                let t = if rows.len() == 1 { tr!("1 atualização disponível:").to_string() } else { tr!("{} atualizações disponíveis:", rows.len()) };
+                ui.label(&t);
+            }
+        }
+        ui.space(4.0);
+        let tags: Vec<Option<(String, glove_ui::paint::Color)>> = rows.iter().map(|(g, _)| {
+            let ((r, g_, b), name) = if *g { (GLOVE_TAG, "Glove".to_string()) } else { (SYSTEM_TAG, tr!("Sistema").to_string()) };
+            Some((name, glove_ui::paint::draw::rgba(r, g_, b, 255)))
+        }).collect();
+        let texts: Vec<String> = rows.iter().map(|(_, t)| t.clone()).collect();
+        ui.list_tagged(&mut self.sel, &texts, &tags, ui.available_width(), 200.0 + crate::grow() * 0.6);
+        // The Glove row chosen: what is new in it.
+        if let (Some(0), Some(n)) = (self.sel, glove.as_ref()) {
+            ui.space(4.0);
+            let t = tr!("Novidades da versão {} ({}):", n.versao, n.data);
+            ui.small(&t);
+            let notes: String = n.notas.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+            ui.paragraph(&notes);
+        }
+        if glove.is_some() && a::pacote() == a::Pacote::Nenhum {
+            ui.space(4.0);
+            ui.paragraph(tr!("O Glove foi instalado pelo código neste computador. Para atualizar, na pasta do código: git pull e ./glove-setup-tool.sh instalar"));
+        } else if glove.is_some() && apt && !configurado {
+            ui.space(4.0);
+            ui.small(tr!("Este sistema ainda não recebe as atualizações do Glove pelo gerenciador de pacotes."));
             ui.set_active(!busy);
-            verificar = ui.button(tr!("Verificar Agora"));
+            if ui.button(tr!("Adicionar o Repositório do Glove")) {
+                self.como_admin(Op::Repositorio);
+            }
             ui.set_active(true);
-        });
-        if verificar {
-            if apt {
+        }
+        ui.space(8.0);
+        // One button: Search, and once there is something, Apply.
+        let aplicar = !rows.is_empty() && !self.atualizado;
+        ui.set_active(!busy && !(searching && rows.is_empty()));
+        let label = if aplicar { tr!("Aplicar Atualizações") } else { tr!("Buscar Atualizações") };
+        if ui.default_button(label) {
+            if aplicar {
+                self.como_admin(Op::Aplicar);
+            } else if apt {
                 self.como_admin(Op::Verificar);
             } else {
                 self.glove = None;
@@ -358,6 +387,7 @@ impl Atualizacao {
                 self.ler_lista();
             }
         }
+        ui.set_active(true);
         // Em andamento: a barra e o que está sendo feito.
         if busy {
             ui.space(6.0);
@@ -379,26 +409,19 @@ impl Atualizacao {
         if self.atualizado && ui.button(tr!("Encerrar Sessão…")) {
             let _ = Command::new(sibling("glove-logout")).arg("logout").spawn();
         }
-        ui.space(8.0);
-        match &self.list {
-            None => ui.small(tr!("Procurando atualizações…")),
-            Some(l) if l.is_empty() => ui.small(tr!("Nenhuma atualização do sistema. (Verificar Agora consulta os repositórios de novo.)")),
-            Some(l) => {
-                let t = tr!("{} atualizações disponíveis:", l.len());
-                ui.label(&t);
-                let mut sel = None;
-                let l = l.clone();
-                ui.list(&mut sel, &l, ui.available_width(), 140.0 + crate::grow() * 0.5);
-                ui.space(6.0);
-                // A senha vai na janela de senha do sistema (no apt, no dnf, no pacman…).
-                let _ = (apt, install);
-                ui.set_active(!busy);
-                if ui.default_button(tr!("Instalar Tudo")) {
-                    self.como_admin(Op::Tudo);
-                }
-                ui.set_active(true);
-            }
-        }
+    }
+}
+
+#[cfg(test)]
+mod list_tests {
+    #[test]
+    fn one_list_with_the_glove_first() {
+        let n = crate::atualizar::Nova { versao: "0.15.62".into(), notas: "Glove OS 0.15.62: links que abrem\nmais".into(), data: "2026-12-05".into() };
+        let pk = ["glove 0.15.62".to_string(), "glove-mide-icons 1.0".into(), "firefox-esr 140.1".into(), "jangada 0.3".into()];
+        let rows = super::update_rows(Some(&n), &pk);
+        assert_eq!(rows, [(true, "Glove OS 0.15.62 — links que abrem".to_string()), (true, "glove-mide-icons 1.0".into()), (false, "firefox-esr 140.1".into()), (true, "jangada 0.3".into())]);
+        // Without a new Glove from its repository, its package from apt is a row.
+        assert_eq!(super::update_rows(None, &pk[..1]), [(true, "glove 0.15.62".to_string())]);
     }
 }
 

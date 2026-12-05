@@ -46,6 +46,8 @@ pub struct Glove {
     pub kde_decoration_state: smithay::wayland::shell::kde::decoration::KdeDecorationState,
     pub fractional_scale_state: FractionalScaleManagerState,
     pub viewporter_state: ViewporterState,
+    /// xdg-activation: the browser brings its window to the front when it gets a link.
+    pub activation_state: smithay::wayland::xdg_activation::XdgActivationState,
     /// linux-dmabuf (anunciado pelo backend, que sabe qual é a placa).
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
     pub dmabuf_global: Option<smithay::wayland::dmabuf::DmabufGlobal>,
@@ -265,6 +267,7 @@ impl Glove {
         // The gestures of the touchpad for the apps (the pinch zooms in them).
         let _ = smithay::wayland::pointer_gestures::PointerGesturesState::new::<Self>(&dh);
         let viewporter_state = ViewporterState::new::<Self>(&dh);
+        let activation_state = smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let mut seat_state = SeatState::new();
@@ -299,6 +302,7 @@ impl Glove {
             kde_decoration_state,
             fractional_scale_state,
             viewporter_state,
+            activation_state,
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_global: None,
             shm_state,

@@ -1,3 +1,4 @@
+mod activation;
 mod compositor;
 pub mod focus;
 mod x11;

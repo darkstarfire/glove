@@ -1432,6 +1432,11 @@ impl DocView {
                 self.last_click = Some((Instant::now(), pt, n));
                 let (x, y) = to_doc(pt.0, pt.1, self.scroll);
                 let pos = self.hit(doc, fb, x, y);
+                // Ctrl+click on a link (or on an address written out) opens it.
+                let opened = ui.mods().ctrl && link_at(doc, pos).map(|url| glove_ui::links::open_url(&url)).is_some();
+                if opened {
+                    self.last_click = None;
+                }
                 // Clique duplo numa marca de nota: abre a nota.
                 let at_note = {
                     let p = &doc.paras[pos.p];
@@ -1441,6 +1446,7 @@ impl DocView {
                 let (dx, dy) = to_doc(pt.0, pt.1, self.scroll);
                 let on_img = if ui.mods().shift { None } else { self.image_at(doc, fb, dx, dy) };
                 match n {
+                    _ if opened => {}
                     _ if on_img.is_some() => {
                         let a = on_img.unwrap();
                         doc.set_cursor(a, false);
@@ -1463,7 +1469,7 @@ impl DocView {
                     _ => doc.set_cursor(pos, ui.mods().shift),
                 }
                 self.want_x = None;
-                self.dragging = true;
+                self.dragging = !opened;
             }
         }
         if self.dragging {
@@ -2428,6 +2434,19 @@ fn partition(n: usize, pred: impl Fn(usize) -> bool) -> usize {
         }
     }
     lo
+}
+
+/// The address of the link at `pos`: the link of the text there (a hyperlink of a Word or
+/// OpenDocument file, of the Markdown preview), or a web address written out in the text.
+/// Links inside the document (`#bookmark`) are not for the browser.
+fn link_at(doc: &Doc, pos: Pos) -> Option<String> {
+    let p = doc.paras.get(pos.p)?;
+    let style = p.style_after(pos.o).link.clone().filter(|_| pos.o < p.text.len()).or_else(|| p.style_at(pos.o).link.clone());
+    match style {
+        Some(l) if !l.starts_with('#') && !l.is_empty() => Some(l.to_string()),
+        Some(_) => None,
+        None => glove_ui::links::url_at(&p.text, pos.o),
+    }
 }
 
 /// Where the text has got to while the lines are placed: the sheet, the band of columns, the
