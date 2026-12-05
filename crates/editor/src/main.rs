@@ -613,20 +613,14 @@ impl Editor {
         chosen
     }
 
-    /// A kind chosen in the start grid. The start window stays as it is and the document opens
-    /// in a window of its own (to start more than one); in a tab, the tab becomes the document.
+    /// A kind chosen in the start grid: this window (or tab) becomes the document; a new tab
+    /// (Ctrl+Shift+T or the + of the tab strip) shows the grid again, to start another.
     fn choose_kind(&mut self, k: &str, ui: &mut Ui) {
         match k {
             "open" => self.run_action(Some("open"), ui),
-            _ if self.alone() => spawn_kind(k),
             _ => self.become_kind(k),
         }
         ui.redraw = true;
-    }
-
-    /// The window holds only this document (no tab strip above it).
-    fn alone(&self) -> bool {
-        self.tab_top == 0.0
     }
 
     /// Turns the start grid into a new document of the kind (`kind-rich`, `kind-md`,
@@ -773,11 +767,6 @@ impl Editor {
 
     fn open(&mut self, p: PathBuf) -> Result<(), String> {
         let (doc, plain) = load(&p)?;
-        // The start window stays, to open more: the file goes to a window of its own.
-        if self.start && self.alone() {
-            spawn_self(Some(&p));
-            return Ok(());
-        }
         // Documento atual vazio e intocado: abre aqui; senão, numa janela nova.
         if self.start || (self.doc.is_empty() && !self.doc.modified && self.path.is_none()) {
             self.start = false;
@@ -1609,12 +1598,6 @@ fn plain_doc(text: &str) -> Doc {
 fn spawn_abnt() {
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-edit"))).unwrap_or_else(|| "glove-edit".into());
     let _ = std::process::Command::new(exe).arg("--abnt").spawn();
-}
-
-/// Opens another window with a new document of a kind of the start grid (`kind-docx`…).
-fn spawn_kind(kind: &str) {
-    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-edit"))).unwrap_or_else(|| "glove-edit".into());
-    let _ = std::process::Command::new(exe).args(["--new", kind.trim_start_matches("kind-")]).spawn();
 }
 
 fn spawn_self(path: Option<&Path>) {
