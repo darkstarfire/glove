@@ -6849,3 +6849,12 @@ msgstr "Check for Updates"
 
 msgid "1 atualização disponível:"
 msgstr "1 update available:"
+
+msgid "Usuário ou senha recusados pelo servidor."
+msgstr "The server refused the user name or password."
+
+msgid "O {} não aceita a senha normal da conta em outros apps: crie uma senha de app (precisa da verificação em duas etapas ligada) e use-a aqui."
+msgstr "{} does not accept the account's normal password in other apps: create an app password (two-step verification must be on) and use it here."
+
+msgid "Criar Senha de App…"
+msgstr "Create App Password…"

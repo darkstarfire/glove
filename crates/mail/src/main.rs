@@ -862,9 +862,36 @@ impl Correio {
         for (k, line) in [tr!("A senha fica guardada só para você,"), "em ~/.config/glove/mail.toml."].iter().enumerate() {
             ui.fonts.draw(ui.c, line, fx, y + 10.0 + k as f32 * 14.0, 10.0, false, rgba(120, 120, 126, 255));
         }
+        let mut app_password = None;
         if let Some(e) = &f.error {
-            let e = ui.fonts.ellipsize(e, 11.0, false, w - lw - 40.0);
-            ui.fonts.draw(ui.c, &e, lw + 28.0, h - 50.0, 11.0, false, rgba(170, 40, 30, 255));
+            // The message, in as many lines as it takes, ending just above the buttons.
+            let max = w - lw - 40.0;
+            let mut lines: Vec<String> = Vec::new();
+            for word in e.split_whitespace() {
+                match lines.last_mut() {
+                    Some(l) if ui.fonts.measure(&format!("{l} {word}"), 11.0, false) <= max => {
+                        l.push(' ');
+                        l.push_str(word);
+                    }
+                    _ => lines.push(word.to_string()),
+                }
+            }
+            let page = net::app_password_page(&f.a.imap_host).or_else(|| net::app_password_page(&f.a.smtp_host));
+            let bottom = if page.is_some() { h - 82.0 } else { h - 50.0 };
+            let n = lines.len() as f32;
+            for (k, l) in lines.iter().enumerate() {
+                ui.fonts.draw(ui.c, l, lw + 28.0, bottom - (n - 1.0 - k as f32) * 14.0, 11.0, false, rgba(170, 40, 30, 255));
+            }
+            app_password = page;
+        }
+        if let Some((_, url)) = app_password {
+            let label = tr!("Criar Senha de App…");
+            let bw = ui.text_width(label, 11.0, false) + 30.0;
+            let mut open = false;
+            ui.area(Rect::new(lw + 28.0, h - 72.0, bw, 26.0), |ui| open = ui.small_button(label));
+            if open {
+                glove_ui::links::open_url(url);
+            }
         }
         // Botões.
         let ready = !f.a.email.contains(' ') && f.a.email.contains('@') && !f.a.imap_host.trim().is_empty() && !f.a.smtp_host.trim().is_empty() && !f.testing;

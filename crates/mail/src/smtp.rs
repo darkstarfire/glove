@@ -57,6 +57,7 @@ pub fn send(host: &str, port: u16, sec: Security, user: &str, pass: &str, from: 
         caps = say(&mut c, &format!("EHLO {me}"), &[250])?;
     }
     if !user.is_empty() {
+        let pass = &net::clean_password(host, pass);
         let up = caps.to_uppercase();
         let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s.as_bytes());
         let r = if up.contains("PLAIN") || !up.contains("LOGIN") {
@@ -64,7 +65,7 @@ pub fn send(host: &str, port: u16, sec: Security, user: &str, pass: &str, from: 
         } else {
             say(&mut c, "AUTH LOGIN", &[334]).and_then(|_| say(&mut c, &b64(user), &[334])).and_then(|_| say(&mut c, &b64(pass), &[235]))
         };
-        r.map_err(|e| if e.starts_with("535") || e.starts_with("534") { tr!("O servidor de envio recusou o usuário ou a senha.").to_string() } else { e })?;
+        r.map_err(|e| if e.starts_with("535") || e.starts_with("534") { net::login_refused(host, tr!("O servidor de envio recusou o usuário ou a senha.").to_string()) } else { e })?;
     }
     say(&mut c, &format!("MAIL FROM:<{from}>"), &[250])?;
     for r in rcpt {

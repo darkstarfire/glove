@@ -13,7 +13,7 @@ const FOTO_SENHA: f32 = 120.0;
 const PASSO: f32 = 150.0;
 /// Campo da senha.
 const CAMPO_W: f32 = 220.0;
-const CAMPO_H: f32 = 28.0;
+const CAMPO_H: f32 = 30.0;
 
 fn branco(a: u8) -> glove_ui::paint::Color {
     rgba(255, 255, 255, a)
@@ -164,7 +164,9 @@ impl Login {
     /// A foto escolhida, o nome, a senha (com a seta de entrar) e Cancelar.
     fn senha_moderna(&mut self, ui: &mut Ui, sel: Option<usize>, w: f32, h: f32, busy: bool) {
         let cx = (w / 2.0 + self.shake_offset()).round();
-        let mut y = (h * 0.5 - FOTO_SENHA / 2.0).round();
+        // Centred, but above the Sleep/Restart/Shut Down row on short screens.
+        let bloco = FOTO_SENHA + if sel.is_some() { 46.0 } else { 32.0 + CAMPO_H } + CAMPO_H + 14.0 + if self.message.is_some() { 22.0 } else { 0.0 } + if self.sessions.len() > 1 { 34.0 } else { 0.0 } + 64.0;
+        let mut y = (h * 0.5 - FOTO_SENHA / 2.0).min(h - 96.0 - 21.0 - 16.0 - bloco).max(16.0).round();
         match sel {
             Some(i) => {
                 let (photo, login) = (self.photos[i].as_ref(), self.users[i].login.clone());
@@ -178,12 +180,7 @@ impl Login {
                 y += FOTO_SENHA + 22.0;
                 let mut name = std::mem::take(&mut self.other_name);
                 ui.set_enabled(!busy);
-                ui.area(Rect::new(cx - CAMPO_W / 2.0, y, CAMPO_W, CAMPO_H), |ui| {
-                    ui.text_field(&mut name, CAMPO_W);
-                });
-                if name.is_empty() {
-                    ui.fonts.draw(ui.c, tr!("Nome"), cx - CAMPO_W / 2.0 + 10.0, y + 18.0, 13.0, false, rgba(140, 140, 146, 255));
-                }
+                ui.glass_text_field_in(Rect::new(cx - CAMPO_W / 2.0, y, CAMPO_W, CAMPO_H), &mut name, tr!("Nome"), false);
                 self.other_name = name;
                 y += CAMPO_H + 10.0;
             }
@@ -193,10 +190,7 @@ impl Login {
         let focus = std::mem::take(&mut self.focus_password);
         let mut pw = std::mem::take(&mut self.password);
         let campo = Rect::new(cx - CAMPO_W / 2.0, y, CAMPO_W, CAMPO_H);
-        let mut go = ui.password_field_in(campo, &mut pw, focus);
-        if pw.is_empty() && !busy {
-            ui.fonts.draw(ui.c, tr!("Digite a senha"), campo.x + 10.0, campo.y + 18.0, 13.0, false, rgba(140, 140, 146, 255));
-        }
+        let mut go = ui.glass_password_field_in(campo, &mut pw, if busy { "" } else { tr!("Digite a senha") }, focus);
         if pw != self.password && !pw.is_empty() {
             self.message = None;
         }
@@ -227,7 +221,7 @@ impl Login {
             let mut i = self.session_idx;
             ui.set_enabled(!busy);
             ui.area(Rect::new(cx - CAMPO_W / 2.0, y, CAMPO_W, 24.0), |ui| {
-                ui.popup(&mut i, &names, CAMPO_W);
+                ui.glass_popup(&mut i, &names, CAMPO_W);
             });
             ui.set_enabled(true);
             self.session_idx = i;

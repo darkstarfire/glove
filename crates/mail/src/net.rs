@@ -127,3 +127,55 @@ pub fn send(c: &mut Conn, data: &[u8]) -> std::io::Result<()> {
     s.write_all(data)?;
     s.flush()
 }
+
+/// Providers that refuse the account's own password in other apps and want an "app
+/// password" made on the account page: the provider's name and that page.
+pub fn app_password_page(host: &str) -> Option<(&'static str, &'static str)> {
+    let h = host.trim().to_ascii_lowercase();
+    let is = |d: &str| h == d || h.ends_with(&format!(".{d}"));
+    if is("gmail.com") || is("googlemail.com") {
+        Some(("Gmail", "https://myaccount.google.com/apppasswords"))
+    } else if is("yahoo.com") || is("mail.yahoo.com") {
+        Some(("Yahoo", "https://login.yahoo.com/myaccount/security/app-password"))
+    } else if is("mail.me.com") || is("icloud.com") {
+        Some(("iCloud", "https://account.apple.com/account/manage"))
+    } else {
+        None
+    }
+}
+
+/// The password as the server wants it: app passwords are shown in groups ("abcd efgh
+/// ijkl mnop") and work only without the spaces.
+pub fn clean_password(host: &str, pass: &str) -> String {
+    if app_password_page(host).is_some() {
+        pass.chars().filter(|c| !c.is_whitespace()).collect()
+    } else {
+        pass.to_string()
+    }
+}
+
+/// What to say when the server refuses the login: for the providers that want an app
+/// password, how to get one.
+pub fn login_refused(host: &str, first: String) -> String {
+    match app_password_page(host) {
+        Some((name, _)) => format!(
+            "{first} {}",
+            tr!("O {} não aceita a senha normal da conta em outros apps: crie uma senha de app (precisa da verificação em duas etapas ligada) e use-a aqui.", name)
+        ),
+        None => first,
+    }
+}
+
+#[cfg(test)]
+mod app_password_tests {
+    use super::*;
+
+    #[test]
+    fn app_passwords_lose_the_spaces() {
+        assert_eq!(clean_password("imap.gmail.com", "abcd efgh ijkl mnop"), "abcdefghijklmnop");
+        assert_eq!(clean_password("smtp.gmail.com", " abcd efgh "), "abcdefgh");
+        assert_eq!(clean_password("mail.exemplo.com", "a b"), "a b");
+        assert!(app_password_page("imap.mail.yahoo.com").is_some());
+        assert!(app_password_page("notgmail.com").is_none());
+    }
+}

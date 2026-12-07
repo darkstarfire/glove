@@ -199,7 +199,14 @@ impl Imap {
         if !greet.starts_with(b"* OK") && !greet.starts_with(b"* PREAUTH") {
             return Err(tr!("Resposta estranha do servidor: {}", String::from_utf8_lossy(&greet).trim()));
         }
-        let r = s.cmd(&format!("LOGIN {} {}", quote(user), quote(pass))).map_err(|e| if e.contains("NO") || e.contains("AUTHENTICATIONFAILED") { "Usuário ou senha recusados pelo servidor.".to_string() } else { e })?;
+        let pass = net::clean_password(host, pass);
+        let r = s.cmd(&format!("LOGIN {} {}", quote(user), quote(&pass))).map_err(|e| {
+            if e.contains("NO") || e.contains("AUTHENTICATIONFAILED") {
+                net::login_refused(host, tr!("Usuário ou senha recusados pelo servidor.").to_string())
+            } else {
+                e
+            }
+        })?;
         let _ = r;
         if let Ok(r) = s.cmd("CAPABILITY") {
             s.caps = r.iter().map(|l| String::from_utf8_lossy(l).to_uppercase()).collect::<Vec<_>>().join(" ");
