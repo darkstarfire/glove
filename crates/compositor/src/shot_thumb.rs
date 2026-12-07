@@ -188,6 +188,11 @@ impl Glove {
             .ok();
     }
 
+    /// Sliding in or out (the next frame comes at the screen's vblank; the timer backs it up).
+    pub fn shot_thumb_animating(&self) -> bool {
+        self.shot_thumb.as_ref().is_some_and(|t| !t.dragging && t.animating())
+    }
+
     /// Is the point on the thumbnail?
     pub fn shot_thumb_at(&self, pos: Point<f64, Logical>) -> bool {
         self.shot_thumb.as_ref().is_some_and(|t| !t.dragging && t.leaving.is_none() && t.rect().to_f64().contains(pos))

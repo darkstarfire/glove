@@ -2184,7 +2184,9 @@ impl Glove {
         self.prepare_grade();
         self.prepare_mesas();
         self.prepare_avisos();
-        if self.avisos_animating() {
+        // Animations that follow the screen's vblank (their timers only back them up): the
+        // notices, the thumbnail of a screenshot and the icon hopping in the Dock.
+        if self.avisos_animating() || self.shot_thumb_animating() || !self.launching.is_empty() {
             self.dirty = true;
         }
 

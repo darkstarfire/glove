@@ -572,6 +572,11 @@ impl Glove {
         if e.close_tex.as_ref().is_none_or(|t| t.0 != sc.to_bits()) {
             e.close_tex = glove_paint::widgets::close_button(sc).map(|c| (sc.to_bits(), to_tex(c)));
         }
+        // Moving (coming in, going back, the others moving to new places, another desk):
+        // the next frame at the screen's vblank. The timer only backs it up and ends it.
+        if e.animating() || e.leaving.is_some() {
+            self.dirty = true;
+        }
         e.dim.resize((sw, sh));
         // A cor muda com a animação (muda também o "commit", senão a tela não é refeita).
         let a = (0.45 * e.progress()) as f32;

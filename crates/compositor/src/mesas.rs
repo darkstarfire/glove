@@ -235,6 +235,8 @@ impl Glove {
         // Janelas que fecharam no meio do deslizar.
         if let Some(s) = &mut self.mesas.slide {
             s.out.retain(|(w, _)| w.alive());
+            // Sliding: the next frame at the screen's vblank (the timer only backs it up).
+            self.dirty = true;
         }
         let Some(since) = self.mesas.hud_since else {
             self.mesas.hud = None;
@@ -247,6 +249,10 @@ impl Glove {
             return;
         }
         self.mesas.hud_alpha = if t <= HUD_SHOW { 1.0 } else { 1.0 - (t - HUD_SHOW).as_secs_f32() / HUD_FADE.as_secs_f32() };
+        if t > HUD_SHOW {
+            // Fading out: at the screen's vblank too.
+            self.dirty = true;
+        }
         let sc = self.scale() as f32;
         let key = (self.mesas.cur, self.desk_count(), self.theme_gen ^ sc.to_bits() as u64);
         if self.mesas.hud.as_ref().map(|h| h.0) != Some(key) {
