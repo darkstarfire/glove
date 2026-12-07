@@ -217,6 +217,8 @@ pub struct DocView {
     pasting: bool,
     /// Imagens abertas: a original e a reduzida para o tamanho da tela.
     pics: std::cell::RefCell<HashMap<u64, Pic>>,
+    /// Conta os desenhos de imagem (para saber qual foi usada há mais tempo).
+    pic_tick: std::cell::Cell<u64>,
     /// Puxando o canto de uma imagem: onde ela está e o tamanho novo (pontos).
     img_drag: Option<(Pos, f32, f32)>,
     /// Onde o documento começa na tela (pixels, já com a rolagem para os lados).
@@ -231,17 +233,58 @@ pub struct DocView {
     ensured: Option<u64>,
 }
 
+/// Memória máxima das imagens abertas (bytes): passou disso, as usadas há mais tempo
+/// são esquecidas (e abertas de novo dos bytes do documento se voltarem à tela).
+const PICS_MAX: usize = 256 << 20;
+
 /// Uma imagem do documento já aberta.
 struct Pic {
+    /// A imagem do documento (morta = apagada dele: esquecida).
+    data: std::rc::Weak<crate::rich::ImageData>,
+    /// A original aberta (None = ainda não aberta, ou esquecida para caber no limite).
     full: Option<std::rc::Rc<Pixmap>>,
+    /// Os bytes não abriram (um quadro cinza no lugar).
+    failed: bool,
+    /// A última metade feita da original (para o zoom não refazer as primeiras).
+    base: Option<Pixmap>,
     /// Reduzida para o último tamanho desenhado (largura e altura em pixels).
     scaled: Option<(u32, u32, Pixmap)>,
+    /// Quando foi desenhada pela última vez (`pic_tick`).
+    used: u64,
+}
+
+impl Pic {
+    fn bytes(&self) -> usize {
+        self.full.as_ref().map_or(0, |p| p.data().len()) + self.base.as_ref().map_or(0, |p| p.data().len()) + self.scaled.as_ref().map_or(0, |s| s.2.data().len())
+    }
+}
+
+/// Esquece as imagens apagadas do documento e, passado o limite, as usadas há mais
+/// tempo (menos a `keep`): primeiro a original e a metade (a cópia da tela fica),
+/// depois a imagem inteira.
+fn trim_pics(pics: &mut HashMap<u64, Pic>, keep: u64) {
+    pics.retain(|_, p| p.data.strong_count() > 0);
+    let mut total: usize = pics.values().map(Pic::bytes).sum();
+    while total > PICS_MAX {
+        let Some(id) = pics.iter().filter(|(k, p)| **k != keep && (p.full.is_some() || p.base.is_some())).min_by_key(|(_, p)| p.used).map(|(k, _)| *k) else { break };
+        let p = pics.get_mut(&id).unwrap();
+        let before = p.bytes();
+        p.full = None;
+        p.base = None;
+        total -= before - p.bytes();
+    }
+    while total > PICS_MAX {
+        let Some(id) = pics.iter().filter(|(k, _)| **k != keep).min_by_key(|(_, p)| p.used).map(|(k, _)| *k) else { break };
+        total -= pics.remove(&id).map_or(0, |p| p.bytes());
+    }
 }
 
 /// Reduz a imagem para `w` × `h` pixels (pela metade várias vezes e depois o
-/// resto, para não serrilhar uma foto grande).
-fn scale_pixmap(src: &Pixmap, w: u32, h: u32) -> Option<Pixmap> {
-    let mut cur: Option<Pixmap> = None;
+/// resto, para não serrilhar uma foto grande). `base`: uma metade já feita da mesma
+/// original, para começar dela; só serve se o caminho a partir da original também
+/// passasse por ela (o resultado é o mesmo). Devolve a reduzida e a última metade feita.
+fn scale_pixmap(src: &Pixmap, base: Option<Pixmap>, w: u32, h: u32) -> Option<(Pixmap, Option<Pixmap>)> {
+    let mut cur: Option<Pixmap> = base.filter(|b| b.width() >= w && b.height() >= h);
     loop {
         let s = cur.as_ref().unwrap_or(src);
         let half = s.width() / 2 >= w && s.height() / 2 >= h;
@@ -250,10 +293,10 @@ fn scale_pixmap(src: &Pixmap, w: u32, h: u32) -> Option<Pixmap> {
         let t = tiny_skia::Transform::from_scale(tw.max(1) as f32 / s.width() as f32, th.max(1) as f32 / s.height() as f32);
         let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
         out.draw_pixmap(0, 0, s.as_ref(), &paint, t, None);
-        cur = Some(out);
         if !half {
-            return cur;
+            return Some((out, cur));
         }
+        cur = Some(out);
     }
 }
 
@@ -282,7 +325,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -527,6 +570,8 @@ impl DocView {
             let ids: std::collections::HashSet<u64> = doc.paras.iter().map(|p| p.id).collect();
             self.cache.retain(|k, _| ids.contains(k));
         }
+        // As imagens apagadas do documento (nada mais aponta para elas).
+        self.pics.get_mut().retain(|_, p| p.data.strong_count() > 0);
     }
 
     /// Where each floating image goes, from its anchor and the place of its paragraph.
@@ -2053,19 +2098,37 @@ impl DocView {
         if wp > 8000 || hp > 8000 {
             return;
         }
+        let tick = self.pic_tick.get() + 1;
+        self.pic_tick.set(tick);
+        let id = img.data.id;
         let mut pics = self.pics.borrow_mut();
-        let pic = pics.entry(img.data.id).or_insert_with(|| Pic { full: glove_ui::image::decode_bytes(&img.data.bytes).ok().map(std::rc::Rc::new), scaled: None });
-        let Some(full) = pic.full.clone() else {
+        let pic = pics.entry(id).or_insert_with(|| Pic { data: std::rc::Rc::downgrade(&img.data), full: None, failed: false, base: None, scaled: None, used: 0 });
+        pic.used = tick;
+        let mut changed = false;
+        if !pic.failed && !pic.scaled.as_ref().is_some_and(|(sw, sh, _)| *sw == wp && *sh == hp) {
+            // Aberta só quando precisa (a primeira vez, ou de novo se foi esquecida).
+            if pic.full.is_none() {
+                pic.full = glove_ui::image::decode_bytes(&img.data.bytes).ok().map(std::rc::Rc::new);
+                pic.failed = pic.full.is_none();
+            }
+            if let Some(full) = pic.full.clone() {
+                let (scaled, base) = scale_pixmap(&full, pic.base.take(), wp, hp).map_or((None, None), |(p, b)| (Some((wp, hp, p)), b));
+                pic.scaled = scaled;
+                pic.base = base;
+            }
+            changed = true;
+        }
+        if pic.failed {
             // Não abriu: um quadro cinza no lugar.
             c.fill_rect(x, y, w, h, &solid(rgba(220, 220, 224, 255)));
             c.stroke(rrect(x + 0.5, y + 0.5, w - 1.0, h - 1.0, 0.0), &solid(rgba(150, 150, 156, 255)), 1.0);
             return;
-        };
-        if !pic.scaled.as_ref().is_some_and(|(sw, sh, _)| *sw == wp && *sh == hp) {
-            pic.scaled = scale_pixmap(&full, wp, hp).map(|p| (wp, hp, p));
         }
         if let Some((_, _, pm)) = &pic.scaled {
             c.blit_pixmap(pm, x, y);
+        }
+        if changed {
+            trim_pics(&mut pics, id);
         }
     }
 
@@ -3389,5 +3452,54 @@ mod props_layout {
         d.paras.push(pg);
         let fb = FontBook::new();
         std::fs::write(out, crate::view::export_pdf(&d, &fb, "Propriedades")).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod pics_cache {
+    use super::*;
+    use crate::rich::ImageData;
+    use std::rc::Rc;
+
+    fn photo(w: u32, h: u32) -> Pixmap {
+        let mut pm = Pixmap::new(w, h).unwrap();
+        for (i, px) in pm.data_mut().chunks_mut(4).enumerate() {
+            px.copy_from_slice(&[(i * 7) as u8, (i * 13) as u8, (i * 31) as u8, 255]);
+        }
+        pm
+    }
+
+    /// Começar da metade guardada dá o mesmo que começar da original (zoom passo a passo).
+    #[test]
+    fn metade_guardada_da_o_mesmo() {
+        let src = photo(1000, 700);
+        let mut base = None;
+        for (w, h) in [(300, 210), (270, 189), (330, 231), (120, 84), (600, 420), (110, 77)] {
+            let (a, _) = scale_pixmap(&src, None, w, h).unwrap();
+            let (b, nb) = scale_pixmap(&src, base.take(), w, h).unwrap();
+            assert_eq!(a.data(), b.data(), "{w}×{h}");
+            base = nb;
+        }
+    }
+
+    /// As apagadas saem; passado o limite, as usadas há mais tempo perdem a original
+    /// (a cópia da tela fica), e a que está sendo desenhada nunca sai.
+    #[test]
+    fn limite_e_apagadas() {
+        let big = Rc::new(photo(4096, 4096)); // 64 MB
+        let datas: Vec<Rc<ImageData>> = (0..6).map(|i| Rc::new(ImageData { id: i, bytes: Vec::new(), jpeg: false, px: (4096, 4096) })).collect();
+        let mut pics = HashMap::new();
+        for (i, d) in datas.iter().enumerate() {
+            pics.insert(d.id, Pic { data: Rc::downgrade(d), full: Some(big.clone()), failed: false, base: None, scaled: Some((10, 10, photo(10, 10))), used: i as u64 });
+        }
+        let gone = Rc::new(ImageData { id: 99, bytes: Vec::new(), jpeg: false, px: (1, 1) });
+        pics.insert(99, Pic { data: Rc::downgrade(&gone), full: None, failed: false, base: None, scaled: None, used: 100 });
+        drop(gone);
+        trim_pics(&mut pics, 0);
+        assert!(!pics.contains_key(&99));
+        assert!(pics.values().map(Pic::bytes).sum::<usize>() <= PICS_MAX);
+        assert!(pics[&0].full.is_some(), "a que está sendo desenhada fica");
+        assert!(pics[&1].full.is_none() && pics[&1].scaled.is_some(), "a mais antiga perde só a original");
+        assert!(pics[&5].full.is_some(), "a mais recente fica");
     }
 }
