@@ -120,6 +120,9 @@ pub struct Dashboard {
     cpu_prev: Option<(u64, u64)>,
     pub cpu: f32,
     pub mem: (f32, String),
+    /// The city of the time zone (for the Clock), looked up once a second while the
+    /// Dashboard is open instead of at every frame.
+    tz_city: String,
 }
 
 /// The file with the widgets, in the configuration folder of Glove.
@@ -434,6 +437,7 @@ impl Glove {
 
     /// Uma vez por segundo: processador e memória, previsão nova, relógio.
     fn dash_tick(&mut self) {
+        self.dashboard.tz_city = default_city();
         let has = |k: WidgetKind| self.dashboard.widgets.iter().any(|w| w.kind == k);
         if has(WidgetKind::Monitor) {
             if let Ok(t) = std::fs::read_to_string("/proc/stat") {
@@ -519,11 +523,14 @@ impl Glove {
         let now = crate::shell::local_now();
         let today = (now.3, now.2, now.1);
         let _ = wd;
-        let weather = self.dashboard.weather.lock().unwrap().clone();
+        // Read in place (no copy of the forecast each frame); the fetching thread only holds
+        // it for a moment.
+        let weather_lock = self.dashboard.weather.clone();
+        let weather = weather_lock.lock().unwrap();
         // O Relógio mostra a hora daqui: a cidade do fuso (com os acentos do Clima, se for a mesma).
-        let tz_city = default_city();
+        let tz_city = &self.dashboard.tz_city;
         let n = crate::search::normalize;
-        let clock_city = if n(&weather.city) == n(&tz_city) { weather.city.clone() } else { tz_city };
+        let clock_city = if n(&weather.city) == n(tz_city) { weather.city.clone() } else { tz_city.clone() };
         let focus = self.dashboard.focus;
         let editing = self.dashboard.editing_city.clone();
         let cpu = self.dashboard.cpu;
