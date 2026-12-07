@@ -15,10 +15,9 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use glove_config::tr;
-use glove_paint::Pixmap;
 use glove_recorder::{ActiveRecording, Encerramento, RecordingRequest};
 use smithay::{
-    backend::renderer::gles::GlesRenderer,
+    backend::renderer::gles::{GlesRenderer, GlesTexture},
     reexports::calloop::{
         channel::{channel, Event},
         timer::{TimeoutAction, Timer},
@@ -26,7 +25,7 @@ use smithay::{
     utils::{Logical, Rectangle},
 };
 
-use crate::{render::grab, shell::window_info, state::Glove, CalloopData};
+use crate::{render::grab_area, shell::window_info, state::Glove, CalloopData};
 
 /// Quadros por segundo. Com a tela parada, o `glove-recorder` repete o último quadro.
 const FPS: u32 = 30;
@@ -49,6 +48,9 @@ pub struct Gravacao {
     alvo: Rectangle<i32, Logical>,
     ultimo: Instant,
     inicio: Instant,
+    /// A textura em que cada quadro é desenhado, a mesma enquanto o tamanho da tela não
+    /// muda (sai junto com a gravação).
+    tela: Option<GlesTexture>,
 }
 
 impl Glove {
@@ -158,7 +160,7 @@ impl Glove {
                     notificar_gravacao(rec.caminho.clone(), &tr!("A gravação continua por software em um novo arquivo"), "");
                 }
                 let agora = Instant::now();
-                self.gravacao = Some(Gravacao { rec, recorte, alvo, ultimo: agora, inicio: agora });
+                self.gravacao = Some(Gravacao { rec, recorte, alvo, ultimo: agora, inicio: agora, tela: None });
                 self.dirty = true;
                 self.agendar_tique();
             }
@@ -240,27 +242,15 @@ pub fn quadro(state: &mut Glove, renderer: &mut GlesRenderer) {
     }
     g.ultimo = Instant::now();
     let recorte = g.recorte;
+    let mut tela = g.tela.take();
     // Com o mouse, como no Mac.
-    let Ok((pix, _)) = grab(state, renderer, true) else { return };
-    if let (Some(quadro), Some(g)) = (recorta(&pix, recorte), state.gravacao.as_ref()) {
-        g.rec.enviar(quadro);
+    let quadro = grab_area(state, renderer, &mut tela, recorte);
+    if let Some(g) = state.gravacao.as_mut() {
+        g.tela = tela;
+        if let Ok(Some(quadro)) = quadro {
+            g.rec.enviar(quadro);
+        }
     }
-}
-
-/// Copia o retângulo (RGBA, pixels físicos) de uma tela inteira.
-fn recorta(pix: &Pixmap, (x, y, w, h): Recorte) -> Option<Vec<u8>> {
-    let (pw, ph) = (pix.width() as usize, pix.height() as usize);
-    if x + w > pw || y + h > ph {
-        return None;
-    }
-    let stride = pw * 4;
-    let dados = pix.data();
-    let mut out = Vec::with_capacity(w * h * 4);
-    for linha in y..y + h {
-        let a = linha * stride + x * 4;
-        out.extend_from_slice(&dados[a..a + w * 4]);
-    }
-    Some(out)
 }
 
 /// Avisa como a gravação terminou. Se há um trecho utilizável, mostra o caminho com

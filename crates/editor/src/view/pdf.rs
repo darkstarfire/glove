@@ -75,7 +75,7 @@ fn image_objects(d: &crate::rich::ImageData, w: f32, h: f32, id: usize) -> Vec<V
         return vec![stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", &[255])];
     };
     let (tw, th) = (((w / 72.0 * 200.0).ceil() as u32).clamp(1, full.width()), ((h / 72.0 * 200.0).ceil() as u32).clamp(1, full.height()));
-    let pm = if tw < full.width() { super::scale_pixmap(&full, tw, th).unwrap_or(full) } else { full };
+    let pm = if tw < full.width() { super::scale_pixmap(&full, None, tw, th).map_or(full, |(p, _)| p) } else { full };
     let mut rgb = Vec::with_capacity((pm.width() * pm.height() * 3) as usize);
     let mut alpha = Vec::with_capacity((pm.width() * pm.height()) as usize);
     for px in pm.pixels() {

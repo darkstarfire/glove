@@ -31,6 +31,8 @@ pub const GENIE_MS: u64 = 500;
 pub const GENIE_FUNNEL_MS: u64 = 200;
 /// Intervalo mínimo entre quadros para as janelas minimizadas.
 pub const MINIMIZED_FRAME: Duration = Duration::from_millis(500);
+/// Selos (ícone do app no canto da miniatura) guardados no máximo.
+const BADGES: usize = 32;
 
 pub struct MinAnim {
     pub window: Window,
@@ -190,13 +192,23 @@ impl Glove {
         let app_id = window_info(w).1;
         let icon = glove_config::known_app(&self.config.dock_apps, &app_id).map(|a| glove_paint::icons::Icon::from_name(&a.icon))?;
         let sc = self.scale() as f32;
-        let key = (format!("{icon:?}"), size.round() as i32, sc.to_bits());
-        if let Some((_, t)) = self.badges.iter().find(|(k, _)| *k == key) {
-            return Some(t.clone());
+        // Com o tema na chave: trocado o tema, o selo é desenhado de novo.
+        let key = (format!("{icon:?}"), size.round() as i32, sc.to_bits(), self.theme_gen);
+        // O usado agora vai para o fim: os do começo são os usados há mais tempo.
+        if let Some(i) = self.badges.iter().position(|(k, _)| *k == key) {
+            let e = self.badges.remove(i);
+            let t = e.1.clone();
+            self.badges.push(e);
+            return Some(t);
         }
         let mut c = glove_paint::draw::Canvas::new(size, size, sc)?;
         glove_paint::icons::draw(&mut c, &self.fonts, icon, 0.0, 0.0, size, None);
         let t = Rc::new(to_tex(c));
+        // A ampliação do Dock muda o tamanho a cada quadro: no máximo BADGES selos guardados.
+        self.badges.retain(|(k, _)| k.3 == self.theme_gen);
+        while self.badges.len() >= BADGES {
+            self.badges.remove(0);
+        }
         self.badges.push((key, t.clone()));
         Some(t)
     }

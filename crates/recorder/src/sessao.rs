@@ -676,11 +676,20 @@ mod testes {
         (enc, t.elapsed())
     }
 
+    /// O ffmpeg existe e tem o codificador `aac` (há builds sem ele): senão, os testes
+    /// que gravam com ele são pulados.
+    fn ffmpeg_tem_aac() -> bool {
+        Command::new("ffmpeg")
+            .args(["-hide_banner", "-encoders"])
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.split_whitespace().nth(1) == Some("aac")))
+    }
+
     /// O bug: com áudio (entrada infinita), fechar o vídeo não encerrava o ffmpeg; ele
     /// era morto ao fim do prazo, a gravação saía "com erro" e a duração errada.
     #[test]
     fn parar_com_audio_finaliza_limpo_e_com_a_duracao_certa() {
-        if Command::new("ffmpeg").arg("-version").output().is_err() {
+        if !ffmpeg_tem_aac() {
             return;
         }
         let dir = std::env::temp_dir().join(format!("glove-recorder-audio-{}", std::process::id()));
@@ -703,7 +712,7 @@ mod testes {
     /// arquivo e a saída 255 do ffmpeg não conta como erro.
     #[test]
     fn sem_fim_pelo_eof_o_sigint_finaliza_sem_erro() {
-        if Command::new("ffmpeg").arg("-version").output().is_err() {
+        if !ffmpeg_tem_aac() {
             return;
         }
         let dir = std::env::temp_dir().join(format!("glove-recorder-sigint-{}", std::process::id()));
