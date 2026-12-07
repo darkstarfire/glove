@@ -1386,6 +1386,30 @@ pub fn render_frame(data: &mut CalloopData) {
     after_frame(state, backend.renderer(), &output);
 }
 
+/// The screen whose frames pace a window: the one showing most of it (the main one on a tie,
+/// so with mirrors or a single screen it is always the main one; also when it is on none).
+fn frame_output(state: &Glove, w: &smithay::desktop::Window) -> Option<smithay::output::Output> {
+    let primary = state.primary()?.clone();
+    let Some(bbox) = state.space.element_bbox(w) else { return Some(primary) };
+    let area = |o: &smithay::output::Output| state.space.output_geometry(o).and_then(|g| g.intersection(bbox)).map_or(0, |r| r.size.w as i64 * r.size.h as i64);
+    let mut best = (area(&primary), primary);
+    for o in state.space.outputs() {
+        let a = area(o);
+        if a > best.0 {
+            best = (a, o.clone());
+        }
+    }
+    Some(best.1)
+}
+
+/// After a frame of an extra screen (not a mirror): the windows on it hear "draw the next one".
+pub fn frames_on(state: &Glove, output: &smithay::output::Output) {
+    let time = state.start_time.elapsed();
+    for w in state.space.elements().filter(|w| frame_output(state, w).is_some_and(|o| o == *output)) {
+        w.send_frame(output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
+    }
+}
+
 /// Depois de cada quadro: captura de tela pedida e aviso de quadro aos apps.
 pub fn after_frame(state: &mut Glove, renderer: &mut GlesRenderer, output: &smithay::output::Output) {
     if let Some((path, area, sc)) = state.extra_shot.take() {
@@ -1421,7 +1445,8 @@ pub fn after_frame(state: &mut Glove, renderer: &mut GlesRenderer, output: &smit
     }
 
     let time = state.start_time.elapsed();
-    for w in state.space.elements() {
+    // Only the windows on this screen: those on an extra screen are told by its frames.
+    for w in state.space.elements().filter(|w| frame_output(state, w).is_none_or(|o| o == *output)) {
         w.send_frame(output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
     }
     // Menus, dicas e listas de apps X11 (override-redirect): o Xwayland só manda o

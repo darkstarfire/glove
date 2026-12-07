@@ -73,6 +73,9 @@ struct Head {
     last_refusal: Option<Instant>,
     /// When this screen was last set up from scratch because of refusals.
     rebuilt: Option<Instant>,
+    /// An extra screen (not a mirror) whose frame sent nothing: its windows hear "draw the
+    /// next one" one refresh later, from this timer (one at a time).
+    idle: Option<RegistrationToken>,
 }
 
 /// Time without refused frames after which a screen counts as well again.
@@ -446,7 +449,7 @@ impl Drm {
         };
         state.space.map_output(&output, p.pos);
         tracing::info!("monitor {} em {} (escala {}, posição {},{})", c.name, mode_string(&p.mode), p.scale, p.pos.0, p.pos.1);
-        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, scanout: scanout_flags(), refusals: 0, last_refusal: None, rebuilt: None })
+        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, scanout: scanout_flags(), refusals: 0, last_refusal: None, rebuilt: None, idle: None })
     }
 
     /// The part of a screen that talks to the GPU: a surface on `crtc` (its first frame
@@ -928,8 +931,32 @@ pub fn render_drm(data: &mut CalloopData) {
                 render::after_frame(state, renderer, &output);
             } else {
                 // Nothing went to the screen (no vblank comes): told one refresh later.
-                let hz = head.mode.vrefresh().clamp(24, 360) as u64;
-                idle_main = Some((output, Duration::from_micros(1_000_000 / hz)));
+                idle_main = Some((output, frame_time(&head.mode)));
+            }
+        } else if !mirror {
+            // An extra screen (not a mirror): the windows on it are told at its own rhythm.
+            let output = head.output.clone();
+            if presented {
+                if let Some(t) = head.idle.take() {
+                    state.loop_handle.remove(t);
+                }
+                render::frames_on(state, &output);
+            } else if head.idle.is_none() {
+                head.idle = state
+                    .loop_handle
+                    .insert_source(Timer::from_duration(frame_time(&head.mode)), move |_, _, data| {
+                        let CalloopData { state, backend, .. } = data;
+                        if let Backend::Drm(drm) = backend {
+                            if let Some(h) = drm.heads.iter_mut().find(|h| h.output == output) {
+                                h.idle = None;
+                            }
+                            if drm.active {
+                                render::frames_on(state, &output);
+                            }
+                        }
+                        TimeoutAction::Drop
+                    })
+                    .ok();
             }
         }
     }
@@ -944,6 +971,8 @@ pub fn render_drm(data: &mut CalloopData) {
         }
     }
     let Drm { heads, retry, idle_frame, .. } = &mut **drm;
+    // One refresh of the main screen (the tries below come at its rhythm).
+    let tick = heads.first().map_or(Duration::from_millis(16), |h| frame_time(&h.mode));
     if main_presented {
         // A frame went to the main screen: the apps were told with it.
         if let Some(t) = idle_frame.take() {
@@ -974,7 +1003,7 @@ pub fn render_drm(data: &mut CalloopData) {
     // A frame refused by the GPU: no vblank comes for it; one more try soon.
     if refused && !*retry {
         *retry = true;
-        let _ = state.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, data| {
+        let _ = state.loop_handle.insert_source(Timer::from_duration(tick), |_, _, data| {
             if let Backend::Drm(drm) = &mut data.backend {
                 drm.retry = false;
             }
@@ -985,7 +1014,7 @@ pub fn render_drm(data: &mut CalloopData) {
     let animating = state.chrome.dock_hide_anim.is_some() || state.chrome.dock_zoom_anim.is_some() || state.chrome.peek_anim.is_some() || !state.min_anims.is_empty();
     if state.dirty && animating && !*retry && heads.iter().all(|h| h.pending.is_none()) {
         *retry = true;
-        let _ = state.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(16)), |_, _, data| {
+        let _ = state.loop_handle.insert_source(Timer::from_duration(tick), |_, _, data| {
             if let Backend::Drm(drm) = &mut data.backend {
                 drm.retry = false;
             }
@@ -994,6 +1023,11 @@ pub fn render_drm(data: &mut CalloopData) {
             TimeoutAction::Drop
         });
     }
+}
+
+/// One refresh of a screen in `mode` (24 to 360 Hz).
+fn frame_time(mode: &DrmMode) -> Duration {
+    Duration::from_micros(1_000_000 / mode.vrefresh().clamp(24, 360) as u64)
 }
 
 /// What the screens may show straight from the apps' buffers at first.
