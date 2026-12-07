@@ -67,6 +67,14 @@ impl DeskItem {
             _ => self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         }
     }
+    /// The same as `key`, into a hasher (without building the text).
+    fn hash_key<H: std::hash::Hasher>(&self, h: &mut H) {
+        use std::hash::Hash;
+        match self.kind {
+            DeskKind::Disk | DeskKind::Removable => (DISK_KEY, self.path.as_os_str()).hash(h),
+            _ => self.path.file_name().unwrap_or_default().hash(h),
+        }
+    }
     /// Um arquivo da pasta Mesa (pode ir para o Lixo, ser renomeado…).
     pub fn is_file(&self) -> bool {
         !matches!(self.kind, DeskKind::Disk | DeskKind::Removable)
@@ -159,10 +167,21 @@ pub struct Desk {
     removable_prev: Vec<glove_config::discos::Mount>,
     /// Extensões à mostra na última leitura (mudou nas Preferências: relê os nomes).
     show_ext: Option<bool>,
-    layout_key: Option<(Vec<String>, (i32, i32, i32, i32), (u32, u32, bool), String)>,
+    /// What the last layout came from (a hash: no list of names built each frame).
+    layout_key: Option<u64>,
 }
 
 /// "a b'c" → 'a b'\''c' (para a linha de comando).
+/// Text written into a hasher as it is formatted (a key without building a `String`).
+struct HashText<'a, H: std::hash::Hasher>(&'a mut H);
+
+impl<H: std::hash::Hasher> std::fmt::Write for HashText<'_, H> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.0.write(s.as_bytes());
+        Ok(())
+    }
+}
+
 pub fn quote(p: &Path) -> String {
     format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"))
 }
@@ -570,13 +589,17 @@ impl Glove {
         let area = self.work_area();
         let cell = self.desk_cell();
         let d = &self.config.desk;
-        let key = (
-            self.desk.items.iter().map(|i| i.key()).collect::<Vec<_>>(),
-            (area.loc.x, area.loc.y, area.size.w, area.size.h),
-            (d.icon_size, d.text_size, d.label_right),
-            d.arrange.clone(),
-        );
-        if self.desk.layout_key.as_ref() == Some(&key) {
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            for it in &self.desk.items {
+                it.hash_key(&mut h);
+            }
+            self.desk.items.len().hash(&mut h);
+            ((area.loc.x, area.loc.y, area.size.w, area.size.h), (d.icon_size, d.text_size, d.label_right), &d.arrange).hash(&mut h);
+            h.finish()
+        };
+        if self.desk.layout_key == Some(key) {
             return;
         }
         let arrange = d.arrange.clone();
@@ -712,24 +735,27 @@ impl Glove {
         let style = self.desk_style();
         let sc = self.scale() as f32;
         let tgen = self.theme_gen;
-        for it in self.desk.items.clone() {
-            let selected = self.desk.selected.contains(&it.path);
-            let hot = self.desk.hot.as_ref() == Some(&it.path);
-            let rename = self.desk.rename.as_ref().filter(|r| r.0 == it.path).map(|r| (r.1.clone(), r.2));
+        // Each icon checked in place: no copy of the list nor text built each frame.
+        let desk = &mut self.desk;
+        for it in &desk.items {
+            let selected = desk.selected.contains(&it.path);
+            let hot = desk.hot.as_ref() == Some(&it.path);
+            let rename = desk.rename.as_ref().filter(|r| r.0 == it.path).map(|r| (r.1.as_str(), r.2));
             let key = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
-                (&it.name, format!("{:?}", it.icon), it.link, it.label, selected, hot, &rename, tgen, sc.to_bits()).hash(&mut h);
+                // The icon (it has no Hash) through its Debug text, written straight into the hasher.
+                let _ = std::fmt::Write::write_fmt(&mut HashText(&mut h), format_args!("{:?}", it.icon));
+                (&it.name, it.link, it.label, selected, hot, &rename, tgen, sc.to_bits()).hash(&mut h);
                 (style.icon.to_bits(), style.text.to_bits(), style.right).hash(&mut h);
                 h.finish()
             };
-            if self.desk.texs.get(&it.path).is_some_and(|(k, _)| *k == key) {
+            if desk.texs.get(&it.path).is_some_and(|(k, _)| *k == key) {
                 continue;
             }
-            let r = rename.as_ref().map(|(t, all)| (t.as_str(), *all));
             let tag = glove_config::arquivos::LABEL_COLORS.get((it.label as usize).wrapping_sub(1)).map(|&(r, g, b)| glove_paint::draw::rgba(r, g, b, 255));
-            if let Some(c) = chrome::desk_icon(&self.fonts, &self.theme, &style, it.icon, it.link, &it.name, tag, selected, hot, r, sc) {
-                self.desk.texs.insert(it.path.clone(), (key, to_tex(c)));
+            if let Some(c) = chrome::desk_icon(&self.fonts, &self.theme, &style, it.icon, it.link, &it.name, tag, selected, hot, rename, sc) {
+                desk.texs.insert(it.path.clone(), (key, to_tex(c)));
             }
         }
         // Retângulo de escolher.
@@ -1705,6 +1731,40 @@ mod tests {
         // A segunda célula fica embaixo da primeira (coluna por coluna).
         assert_eq!(cells[1].x, cells[0].x);
         assert!(cells[1].y > cells[0].y);
+    }
+
+    /// The layout key hashed in place tells the items apart as the stored key does, and
+    /// the icon key written into the hasher is the same as from its text.
+    #[test]
+    fn chaves_sem_montar_texto() {
+        use std::hash::Hasher;
+        let item = |name: &str, path: &str, kind: DeskKind| DeskItem { name: name.into(), path: PathBuf::from(path), kind, icon: Icon::File, link: false, modified: None, size: 0, label: 0 };
+        let hk = |it: &DeskItem| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            it.hash_key(&mut h);
+            h.finish()
+        };
+        let items = [
+            item("nota.txt", "/home/ana/Mesa/nota.txt", DeskKind::File),
+            item("nota.txt", "/outra/pasta/nota.txt", DeskKind::File),
+            item("USB", "/media/ana/USB", DeskKind::Removable),
+            item("Disco", "/", DeskKind::Disk),
+            item("Fotos", "/home/ana/Mesa/Fotos", DeskKind::Folder),
+        ];
+        for a in &items {
+            for b in &items {
+                assert_eq!(a.key() == b.key(), hk(a) == hk(b), "{} / {}", a.path.display(), b.path.display());
+            }
+        }
+        let text = |icon: Icon| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            let _ = std::fmt::Write::write_fmt(&mut HashText(&mut h), format_args!("{icon:?}"));
+            h.finish()
+        };
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        h.write(format!("{:?}", Icon::Clock(3, 15)).as_bytes());
+        assert_eq!(text(Icon::Clock(3, 15)), h.finish());
+        assert_ne!(text(Icon::Clock(3, 15)), text(Icon::Clock(3, 16)));
     }
 
     #[test]

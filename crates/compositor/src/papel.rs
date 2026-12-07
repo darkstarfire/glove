@@ -53,6 +53,8 @@ struct Anim {
     from_cache: bool,
     /// Cache deste vídeo neste tamanho e ritmo (pronto ou sendo feito).
     cache: std::path::PathBuf,
+    /// When it was last checked whether the cache is ready (once a second, not each frame).
+    cache_checked: std::time::Instant,
     /// (número do quadro, pixels RGBA) do último quadro que chegou.
     frame: Arc<Mutex<(u64, Vec<u8>)>>,
     seen: u64,
@@ -231,7 +233,7 @@ fn start_anim(path: &str, w: u32, h: u32, fps: u32) -> Option<Anim> {
             }
         }
     });
-    Some(Anim { child, from_cache, cache, frame, seen: 0, w, h, paused: false })
+    Some(Anim { child, from_cache, cache, cache_checked: std::time::Instant::now(), frame, seen: 0, w, h, paused: false })
 }
 
 /// Um pedaço (x, y, w, h em pixels do quadro) de um quadro RGBA de largura `fw`, copiado
@@ -395,7 +397,14 @@ impl Glove {
             }
         }
         // A cópia reduzida ficou pronta: troca o original por ela (bem mais leve).
-        let ready: Vec<String> = self.papel.anims.iter().filter(|(_, a)| !a.from_cache && a.cache.exists()).map(|(k, _)| k.clone()).collect();
+        // (Looked for on the disk once a second, not at every frame.)
+        let mut ready: Vec<String> = Vec::new();
+        for (k, a) in self.papel.anims.iter_mut().filter(|(_, a)| !a.from_cache && a.cache_checked.elapsed() >= Duration::from_secs(1)) {
+            a.cache_checked = std::time::Instant::now();
+            if a.cache.exists() {
+                ready.push(k.clone());
+            }
+        }
         for key in ready {
             let Some(old) = self.papel.anims.get(&key) else { continue };
             let (w, h) = (old.w, old.h);
@@ -482,10 +491,19 @@ impl Glove {
             // One copy for each monitor (in its shape, with the way the wallpaper is shown
             // there: the same, its own or its piece of the panorama) and the general one
             // (the main monitor's, for older login screens and other monitors).
-            let todas: Vec<(String, String, Fit, Option<Span>, i32, i32)> = wants.iter().map(|(s, w)| (s.name.clone(), w.style.clone(), w.fit, w.span, s.rect.2.max(1), s.rect.3.max(1))).collect();
-            let key = hash_of(&(todas.iter().map(|t| (&t.0, &t.1, t.2.id(), t.3.map(|p| (p.total_w as i32, p.total_h as i32, p.x as i32, p.y as i32)), t.4, t.5)).collect::<Vec<_>>(), tgen));
+            // The key straight from what each screen wants (the list is built only when it changed).
+            let key = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                for (s, w) in &wants {
+                    (&s.name, &w.style, w.fit.id(), w.span.map(|p| (p.total_w as i32, p.total_h as i32, p.x as i32, p.y as i32)), s.rect.2.max(1), s.rect.3.max(1)).hash(&mut h);
+                }
+                (wants.len(), tgen).hash(&mut h);
+                h.finish()
+            };
             if self.papel.stored != Some(key) {
                 self.papel.stored = Some(key);
+                let todas: Vec<(String, String, Fit, Option<Span>, i32, i32)> = wants.iter().map(|(s, w)| (s.name.clone(), w.style.clone(), w.fit, w.span, s.rect.2.max(1), s.rect.3.max(1))).collect();
                 let theme = self.theme.clone();
                 std::thread::spawn(move || {
                     let Some(login) = glove_config::login_wallpaper::current_login() else { return };
