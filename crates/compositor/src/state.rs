@@ -214,7 +214,7 @@ pub struct Glove {
     /// Lugar no Dock de onde cada janela está voltando.
     pub restore_slots: Vec<(Window, smithay::utils::Rectangle<f64, Logical>)>,
     /// Ícones de app já desenhados para o canto das miniaturas.
-    pub badges: Vec<((String, i32, u32), std::rc::Rc<crate::shell::Tex>)>,
+    pub badges: Vec<((String, i32, u32, u64), std::rc::Rc<crate::shell::Tex>)>,
     pub badge_places: Vec<(Window, (i32, i32), std::rc::Rc<crate::shell::Tex>)>,
     /// Último quadro entregue às minimizadas e se há um agendado.
     pub min_frame_last: std::time::Instant,
