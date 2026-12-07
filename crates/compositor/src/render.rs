@@ -1493,6 +1493,38 @@ pub(crate) fn grab(state: &Glove, renderer: &mut GlesRenderer, cursor: bool) -> 
     Ok((pm, sc))
 }
 
+/// Um quadro da gravação: a tela inteira (com o mouse) desenhada em `tex`, reaproveitada de
+/// um quadro para o outro (refeita só quando o tamanho da tela muda), e só o retângulo
+/// `(x, y, largura, altura)` (pixels físicos) copiado, direto da leitura da placa.
+/// `None`: o retângulo não cabe na tela.
+pub(crate) fn grab_area(state: &Glove, renderer: &mut GlesRenderer, tex: &mut Option<GlesTexture>, (x, y, cw, ch): (usize, usize, usize, usize)) -> Result<Option<Vec<u8>>, Box<dyn std::error::Error>> {
+    let (lw, lh) = state.output_size();
+    let sc = state.scale();
+    let (w, h) = ((lw as f64 * sc).round() as i32, (lh as f64 * sc).round() as i32);
+    let (pw, ph) = (w as usize, h as usize);
+    if x + cw > pw || y + ch > ph {
+        return Ok(None);
+    }
+    if tex.as_ref().is_none_or(|t| smithay::backend::renderer::Texture::size(t) != (w, h).into()) {
+        *tex = None;
+        *tex = Some(renderer.create_buffer(Fourcc::Abgr8888, (w, h).into())?);
+    }
+    let Some(tex) = tex.as_mut() else { return Ok(None) };
+    let elements = state.build_elements(renderer, true);
+    let mut fb = renderer.bind(tex)?;
+    let mut dt = OutputDamageTracker::new((w, h), sc, Transform::Normal);
+    dt.render_output(renderer, &mut fb, 0, &elements, [0.0, 0.0, 0.0, 1.0])?;
+    let mapping = renderer.copy_framebuffer(&fb, Rectangle::from_size((w, h).into()), Fourcc::Abgr8888)?;
+    let dados = renderer.map_texture(&mapping)?;
+    let stride = pw * 4;
+    let mut out = Vec::with_capacity(cw * ch * 4);
+    for linha in y..y + ch {
+        let a = linha * stride + x * 4;
+        out.extend_from_slice(&dados[a..a + cw * 4]);
+    }
+    Ok(Some(out))
+}
+
 fn screenshot(state: &Glove, renderer: &mut GlesRenderer, path: &std::path::Path, crop: Option<Rectangle<i32, Logical>>) -> Result<(), Box<dyn std::error::Error>> {
     let (lw, lh) = state.output_size();
     // Área fora do monitor principal (outro monitor): desenha só ela, na escala dele.
