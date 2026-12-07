@@ -29,6 +29,10 @@ use glove_ui::{
 
 /// Barra de ferramentas em metal, emendada no título (como no Tiger).
 const TOOLBAR_H: f32 = 40.0;
+/// Pastas lidas guardadas: passando disto, ficam só as que estão na tela (as outras são
+/// lidas de novo se voltarem). Navegar por uma árvore grande sem copiar nem mover nada
+/// guardava a lista de cada pasta visitada até fechar a janela.
+const LIST_CACHE_MAX: usize = 128;
 /// Menu da engrenagem: logo abaixo do botão.
 const GEAR_MENU_X: f32 = 12.0 + 5.0 * SEGMENT_W + 24.0;
 /// Faixa de baixo em metal, com o status.
@@ -1120,6 +1124,7 @@ impl Files {
             v.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
             let v = Rc::new(v);
             self.cache.insert(dir.to_path_buf(), (None, self.hidden, Ok(v.clone())));
+            self.trim_cache();
             return Ok(v);
         }
         // Pasta Rede: o que o gvfs vê na rede (buscado numa thread, relido a cada 10 s).
@@ -1162,7 +1167,19 @@ impl Files {
         }
         let v = read_dir(dir, self.hidden).map(Rc::new);
         self.cache.insert(dir.to_path_buf(), (mtime, self.hidden, v.clone()));
+        self.trim_cache();
         v
+    }
+
+    /// Mantém o cache das pastas lidas no limite: ficam as da tela (a base, as colunas,
+    /// as abertas na lista e a Lixeira, que acende o Esvaziar).
+    fn trim_cache(&mut self) {
+        if self.cache.len() <= LIST_CACHE_MAX {
+            return;
+        }
+        let trash = trash_dir().join("files");
+        let (base, columns, expanded) = (&self.base, &self.columns, &self.expanded);
+        trim_listing(&mut self.cache, |p| p == base || p == trash || columns.iter().any(|c| c == p) || expanded.contains(p));
     }
 
     fn go(&mut self, p: PathBuf) {
@@ -3152,6 +3169,25 @@ fn name_without_extension(name: &str, folder: bool) -> usize {
     match name.rfind('.') {
         Some(i) if i > 0 && i + 1 < name.len() => i,
         _ => name.len(),
+    }
+}
+
+/// Tira do cache as pastas que não estão na tela (`keep`).
+fn trim_listing<V>(cache: &mut HashMap<PathBuf, V>, keep: impl Fn(&Path) -> bool) {
+    cache.retain(|p, _| keep(p));
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn so_as_pastas_da_tela_ficam() {
+        let mut cache: HashMap<PathBuf, u32> = (0..200).map(|i| (PathBuf::from(format!("/fotos/{i}")), i)).collect();
+        let tela = [PathBuf::from("/fotos/3"), PathBuf::from("/fotos/150")];
+        trim_listing(&mut cache, |p| tela.iter().any(|t| t == p));
+        assert_eq!(cache.len(), 2);
+        assert_eq!(cache.get(Path::new("/fotos/150")), Some(&150));
     }
 }
 
