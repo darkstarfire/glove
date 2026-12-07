@@ -254,23 +254,48 @@ struct Pic {
 }
 
 impl Pic {
+    /// Deixa a cópia da tela em `wp` × `hp` (true = refez algo). Afastando o zoom, a
+    /// metade guardada basta e a original nem é aberta; senão, a original (aberta de
+    /// novo dos bytes se foi esquecida).
+    fn fit(&mut self, data: &crate::rich::ImageData, wp: u32, hp: u32) -> bool {
+        if self.failed || self.scaled.as_ref().is_some_and(|(sw, sh, _)| *sw == wp && *sh == hp) {
+            return false;
+        }
+        if let Some(b) = self.base.take_if(|b| b.width() >= wp && b.height() >= hp) {
+            // Começar da metade é o mesmo que passar por ela vindo da original.
+            let (scaled, base) = scale_pixmap(&b, None, wp, hp).map_or((None, None), |(p, nb)| (Some((wp, hp, p)), nb));
+            self.scaled = scaled;
+            self.base = Some(base.unwrap_or(b));
+            return true;
+        }
+        if self.full.is_none() {
+            self.full = glove_ui::image::decode_bytes(&data.bytes).ok().map(std::rc::Rc::new);
+            self.failed = self.full.is_none();
+        }
+        if let Some(full) = self.full.clone() {
+            let (scaled, base) = scale_pixmap(&full, self.base.take(), wp, hp).map_or((None, None), |(p, b)| (Some((wp, hp, p)), b));
+            self.scaled = scaled;
+            self.base = base;
+        }
+        true
+    }
+
     fn bytes(&self) -> usize {
         self.full.as_ref().map_or(0, |p| p.data().len()) + self.base.as_ref().map_or(0, |p| p.data().len()) + self.scaled.as_ref().map_or(0, |s| s.2.data().len())
     }
 }
 
 /// Esquece as imagens apagadas do documento e, passado o limite, as usadas há mais
-/// tempo (menos a `keep`): primeiro a original e a metade (a cópia da tela fica),
-/// depois a imagem inteira.
+/// tempo (menos a `keep`): primeiro só a original (a metade e a cópia da tela ficam,
+/// e o zoom para menos continua sem abrir nada), depois a imagem inteira.
 fn trim_pics(pics: &mut HashMap<u64, Pic>, keep: u64) {
     pics.retain(|_, p| p.data.strong_count() > 0);
     let mut total: usize = pics.values().map(Pic::bytes).sum();
     while total > PICS_MAX {
-        let Some(id) = pics.iter().filter(|(k, p)| **k != keep && (p.full.is_some() || p.base.is_some())).min_by_key(|(_, p)| p.used).map(|(k, _)| *k) else { break };
+        let Some(id) = pics.iter().filter(|(k, p)| **k != keep && p.full.is_some()).min_by_key(|(_, p)| p.used).map(|(k, _)| *k) else { break };
         let p = pics.get_mut(&id).unwrap();
         let before = p.bytes();
         p.full = None;
-        p.base = None;
         total -= before - p.bytes();
     }
     while total > PICS_MAX {
@@ -2104,20 +2129,7 @@ impl DocView {
         let mut pics = self.pics.borrow_mut();
         let pic = pics.entry(id).or_insert_with(|| Pic { data: std::rc::Rc::downgrade(&img.data), full: None, failed: false, base: None, scaled: None, used: 0 });
         pic.used = tick;
-        let mut changed = false;
-        if !pic.failed && !pic.scaled.as_ref().is_some_and(|(sw, sh, _)| *sw == wp && *sh == hp) {
-            // Aberta só quando precisa (a primeira vez, ou de novo se foi esquecida).
-            if pic.full.is_none() {
-                pic.full = glove_ui::image::decode_bytes(&img.data.bytes).ok().map(std::rc::Rc::new);
-                pic.failed = pic.full.is_none();
-            }
-            if let Some(full) = pic.full.clone() {
-                let (scaled, base) = scale_pixmap(&full, pic.base.take(), wp, hp).map_or((None, None), |(p, b)| (Some((wp, hp, p)), b));
-                pic.scaled = scaled;
-                pic.base = base;
-            }
-            changed = true;
-        }
+        let changed = pic.fit(&img.data, wp, hp);
         if pic.failed {
             // Não abriu: um quadro cinza no lugar.
             c.fill_rect(x, y, w, h, &solid(rgba(220, 220, 224, 255)));
@@ -3501,5 +3513,32 @@ mod pics_cache {
         assert!(pics[&0].full.is_some(), "a que está sendo desenhada fica");
         assert!(pics[&1].full.is_none() && pics[&1].scaled.is_some(), "a mais antiga perde só a original");
         assert!(pics[&5].full.is_some(), "a mais recente fica");
+    }
+
+    /// Várias fotos grandes passando de 256 MB: as mais antigas perdem só a original, e o
+    /// zoom para menos sai da metade guardada (sem abrir os bytes, igual pixel por pixel);
+    /// para mais além dela, precisa da original.
+    #[test]
+    fn zoom_para_menos_usa_a_metade_guardada() {
+        let big = Rc::new(photo(2048, 2048)); // 16 MB
+        let (scaled, base) = scale_pixmap(&big, None, 500, 500).unwrap();
+        let base = base.expect("2048 → 1024 → 512");
+        // Bytes vazios: se tentar abrir, falha (e `failed` acusa).
+        let datas: Vec<Rc<ImageData>> = (0..20).map(|i| Rc::new(ImageData { id: i, bytes: Vec::new(), jpeg: false, px: (2048, 2048) })).collect();
+        let mut pics = HashMap::new();
+        for (i, d) in datas.iter().enumerate() {
+            pics.insert(d.id, Pic { data: Rc::downgrade(d), full: Some(big.clone()), failed: false, base: Some(base.clone()), scaled: Some((500, 500, scaled.clone())), used: i as u64 });
+        }
+        trim_pics(&mut pics, 19);
+        assert!(pics.values().map(Pic::bytes).sum::<usize>() <= PICS_MAX);
+        assert_eq!(pics.len(), 20, "nenhuma saiu inteira");
+        let p = pics.get_mut(&0).unwrap();
+        assert!(p.full.is_none() && p.base.is_some() && p.scaled.is_some(), "a mais antiga guarda a metade e a cópia");
+        assert!(p.fit(&datas[0], 450, 450));
+        assert!(!p.failed && p.full.is_none(), "não abriu a original");
+        assert_eq!(p.scaled.as_ref().unwrap().2.data(), scale_pixmap(&big, None, 450, 450).unwrap().0.data());
+        assert!(!p.fit(&datas[0], 450, 450), "mesmo tamanho: nada a refazer");
+        assert!(p.fit(&datas[0], 600, 600));
+        assert!(p.failed, "maior que a metade: precisou abrir a original");
     }
 }
