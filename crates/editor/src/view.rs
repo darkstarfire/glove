@@ -231,6 +231,38 @@ pub struct DocView {
     pub exact_only: bool,
     /// The key of the last `ensure` that did its work (see there).
     ensured: Option<u64>,
+    /// The page, section, headers and footers the last layout used (see `ensure_once`),
+    /// with their text when a value is not equal to itself (NaN).
+    page_key: Option<(PageKey, Option<String>)>,
+    /// Goes up when they change (it is part of the `ensure_once` key).
+    page_gen: u64,
+}
+
+/// What of the page and the section the layout used: compared with `==` on every frame,
+/// without building text (the images of the headers compare by pointer).
+#[derive(PartialEq)]
+struct PageKey {
+    page: PageSetup,
+    header: HeaderFooter,
+    footer: HeaderFooter,
+    page_num: crate::rich::PageNumber,
+    section: crate::rich::Section,
+    even_odd: bool,
+}
+
+impl PageKey {
+    fn of(doc: &Doc) -> Self {
+        Self { page: doc.page.clone(), header: doc.header.clone(), footer: doc.footer.clone(), page_num: doc.page_num.clone(), section: doc.section.clone(), even_odd: doc.even_odd }
+    }
+
+    fn same(&self, doc: &Doc) -> bool {
+        self.page == doc.page && self.header == doc.header && self.footer == doc.footer && self.page_num == doc.page_num && self.section == doc.section && self.even_odd == doc.even_odd
+    }
+}
+
+/// The same values as text (only when one is NaN, which `==` never finds equal).
+fn page_text(doc: &Doc) -> String {
+    format!("{:?}{:?}{:?}{:?}{:?}{}", doc.page, doc.header, doc.footer, doc.page_num, doc.section, doc.even_odd)
 }
 
 /// Memória máxima das imagens abertas (bytes): passou disso, as usadas há mais tempo
@@ -350,7 +382,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None, page_key: None, page_gen: 0 }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -392,11 +424,25 @@ impl DocView {
         // Nothing it depends on changed (the document, the width, the page view): the
         // lines are where they were. Going over the whole document on every frame (all the
         // paragraphs, lists, tables and the place of every line) took most of a frame.
+        // The page, section, headers and footers change without `doc.version` too: compared
+        // with what the last layout used (formatting them as text on every frame wrote out
+        // every byte of a header's image).
+        let same = match &self.page_key {
+            Some((_, Some(t))) => *t == page_text(doc),
+            Some((k, None)) => k.same(doc),
+            None => false,
+        };
+        if !same {
+            let k = PageKey::of(doc);
+            #[allow(clippy::eq_op)]
+            let t = (k != k).then(|| page_text(doc));
+            self.page_key = Some((k, t));
+            self.page_gen += 1;
+        }
         let key = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (doc.version, area_w.to_bits(), self.page_mode, self.exact_only, doc.paras.len(), doc.title_page).hash(&mut h);
-            format!("{:?}{:?}{:?}{:?}{:?}{}", doc.page, doc.header, doc.footer, doc.page_num, doc.section, doc.even_odd).hash(&mut h);
+            (doc.version, area_w.to_bits(), self.page_mode, self.exact_only, doc.paras.len(), doc.title_page, self.page_gen).hash(&mut h);
             h.finish()
         };
         if !self.layout_pending && self.ensured == Some(key) {
@@ -3402,6 +3448,41 @@ mod props_layout {
         p.runs = vec![crate::rich::Run { len, style: img }, crate::rich::Run { len: rest, style: base }];
         p.ver += 1;
         d
+    }
+
+    /// A header with an image: nothing changed, nothing laid out again (the image is not
+    /// written out as text on every frame); the page or a header changed straight in the
+    /// document (without `version`), laid out again; a NaN measure does not lay out on
+    /// every frame.
+    #[test]
+    fn header_image_does_not_lay_out_every_frame() {
+        let mut d = doc("texto");
+        let data = Rc::new(ImageData { id: 78, bytes: vec![7; 200_000], jpeg: false, px: (100, 60) });
+        let img = Rc::new(CharStyle { image: Some(Image { data, w: 50.0, h: 30.0, src: None, anchor: None, frame: None }), ..CharStyle::default() });
+        let mut p = d.paras[0].clone();
+        p.text = NOTE_CHAR.to_string();
+        p.runs = vec![crate::rich::Run { len: NOTE_CHAR.len_utf8(), style: img }];
+        d.section.header.default = Some(Rc::new(crate::rich::Story { paras: vec![p], part: None }));
+        let fb = FontBook::new();
+        let w = d.page.width + 2.0 * GAP;
+        let mut v = laid(&d);
+        // Laid out again = `title_page` copied from the document again.
+        let redone = |v: &mut DocView, d: &Doc| {
+            v.title_page = !d.title_page;
+            v.ensure(d, &fb, w);
+            v.title_page == d.title_page
+        };
+        assert!(!redone(&mut v, &d), "nothing changed");
+        d.page.margin_top += 10.0;
+        assert!(redone(&mut v, &d), "the page changed");
+        assert!(!redone(&mut v, &d));
+        d.header.left = "x".into();
+        assert!(redone(&mut v, &d), "the header changed");
+        std::rc::Rc::make_mut(d.section.header.default.as_mut().unwrap()).paras.clear();
+        assert!(redone(&mut v, &d), "the header story changed");
+        d.page.margin_left = f32::NAN;
+        assert!(redone(&mut v, &d), "NaN");
+        assert!(!redone(&mut v, &d), "NaN: not on every frame");
     }
 
     #[test]
