@@ -2058,6 +2058,9 @@ msgstr "Are you sure you want to permanently erase the items in the Trash?"
 msgid "Esvaziar Lixeira"
 msgstr "Empty Trash"
 
+msgid "Esvaziar"
+msgstr "Empty"
+
 msgid "Movendo"
 msgstr "Moving"
 

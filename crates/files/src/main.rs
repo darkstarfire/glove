@@ -1315,9 +1315,24 @@ impl Files {
         if ui.segmented_in(Rect::new(gx, cy, SEGMENT_W + 8.0, SEGMENT_H), &[Glyph::Action], None, &[]).is_some() {
             self.gear_open = !self.gear_open;
         }
+        // In the Trash: "Esvaziar" to the left of the search field.
+        let trash = trash_dir().join("files");
+        let mut right = w - 12.0;
+        if self.current() == trash {
+            let label = [tr!("Esvaziar")];
+            let bw = ui.segmented_text_width(&label);
+            let has_items = self.cache.get(&trash).is_some_and(|(_, _, v)| v.as_ref().is_ok_and(|v| !v.is_empty()));
+            if right - bw - 100.0 > gx + SEGMENT_W + 20.0 {
+                right -= bw;
+                if ui.segmented_text_in(Rect::new(right, cy, bw, SEGMENT_H), &label, &[has_items]).is_some() {
+                    self.action("empty-trash", ui);
+                }
+                right -= 10.0;
+            }
+        }
         // Busca em cápsula, à direita: abre a Busca já procurando nesta pasta.
-        let sw = (w - gx - SEGMENT_W - 40.0).min(190.0);
-        if sw >= 90.0 && ui.search_field_in(Rect::new(w - 12.0 - sw, (TOOLBAR_H - SEARCH_H) / 2.0, sw, SEARCH_H), &mut self.search, tr!("Buscar")) {
+        let sw = (right - gx - SEGMENT_W - 28.0).min(190.0);
+        if sw >= 90.0 && ui.search_field_in(Rect::new(right - sw, (TOOLBAR_H - SEARCH_H) / 2.0, sw, SEARCH_H), &mut self.search, tr!("Buscar")) {
             // Busca: os resultados aparecem como uma pasta (que pode ser salva).
             let q = self.search.trim().to_string();
             if !q.is_empty() {
