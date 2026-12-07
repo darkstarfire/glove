@@ -567,6 +567,8 @@ impl Correio {
                     }
                 }
                 "accounts" => self.open_accounts(ui),
+                "help" => open_help("correio"),
+                "help-accounts" => open_help("senha de app"),
                 "print" => {
                     if let Some(row) = self.selected_row() {
                         let text = {
@@ -911,6 +913,19 @@ impl Correio {
         if editing {
             ui.area(Rect::new(12.0, h - 36.0, 90.0, 26.0), |ui| remove = ui.small_button(tr!("Remover")));
         }
+        // The round help button: the Help page on accounts and app passwords.
+        {
+            let (hx, hy, hr) = (lw + 40.0, h - 23.0, 11.0);
+            let resp = ui.hit(Rect::new(hx - hr, hy - hr, hr * 2.0, hr * 2.0));
+            ui.c.fill(circle(hx, hy, hr), &solid(rgba(150, 150, 156, 255)));
+            ui.c.fill(circle(hx, hy, hr - 1.0), &solid(if resp.down { rgba(205, 205, 210, 255) } else { rgba(250, 250, 252, 255) }));
+            let qw = ui.text_width("?", 13.0, true);
+            ui.fonts.draw(ui.c, "?", hx - qw / 2.0, hy + 4.5, 13.0, true, rgba(60, 60, 66, 255));
+            if resp.clicked {
+                open_help("senha de app");
+            }
+            ui.tooltip(Rect::new(hx - hr, hy - hr, hr * 2.0, hr * 2.0), tr!("Como configurar uma conta e criar uma senha de app"));
+        }
         if save && ready {
             f.testing = true;
             f.error = None;
@@ -1116,7 +1131,21 @@ impl App for Correio {
                     MenuItem::new("delete", tr!("Apagar"), "").enabled(has),
                 ],
             ),
+            Menu::new(
+                tr!("Ajuda"),
+                vec![
+                    MenuItem::new("help", tr!("Ajuda do Correio"), ""),
+                    MenuItem::new("help-accounts", tr!("Contas e Senha de App"), ""),
+                ],
+            ),
         ]
+    }
+}
+
+/// Opens the Glove Help at the topic whose title has `topic`.
+fn open_help(topic: &str) {
+    if let Ok(mut child) = std::process::Command::new("glove-help").arg(topic).spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 
