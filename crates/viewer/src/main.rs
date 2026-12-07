@@ -282,6 +282,12 @@ fn render_pdf_page(pdf: &Path, n: usize, dpi: u32, tag: &str) -> Result<Pixmap, 
     pm
 }
 
+/// Another document was opened (or the window closed): only the threads still hold these
+/// results, and nobody will show them.
+fn orphaned(jobs: &Arc<Mutex<Jobs>>) -> bool {
+    Arc::strong_count(jobs) == 1
+}
+
 /// Resultados das threads: páginas desenhadas e miniaturas.
 #[derive(Default)]
 struct Jobs {
@@ -405,7 +411,10 @@ impl Viewer {
         self.shown_dpi = 0;
         self.thumbs_started = false;
         self.side_scroll = 0.0;
-        *self.jobs.lock().unwrap() = Jobs::default();
+        // New results of their own: the threads of the document before (thumbnails, a page
+        // being drawn) keep the old ones, so nothing of it lands in this one (same page
+        // number or thumbnail index), and its thumbnails stop (`orphaned`).
+        self.jobs = Arc::default();
         if is_pdf(&p) {
             let info = std::process::Command::new("pdfinfo").arg(&p).output();
             match info {
@@ -569,6 +578,9 @@ impl Viewer {
                 let list = list.clone();
                 std::thread::spawn(move || {
                     for (i, p) in list.iter().enumerate() {
+                        if orphaned(&jobs) {
+                            return;
+                        }
                         if let Ok(img) = decode(p) {
                             let k = THUMB as f32 / img.width().max(img.height()) as f32;
                             let t = scaled(&img, k.min(1.0));
@@ -582,6 +594,9 @@ impl Viewer {
                 let (path, pages) = (path.clone(), *pages);
                 std::thread::spawn(move || {
                     for i in 0..pages.min(500) {
+                        if orphaned(&jobs) {
+                            return;
+                        }
                         if let Ok(t) = render_pdf_page(&path, i + 1, 14, "mini") {
                             jobs.lock().unwrap().thumbs.insert(i, t);
                         }
@@ -1455,6 +1470,22 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    /// Opening another document: the thread of the one before writes only into its own
+    /// results (never in the new ones) and knows it can stop.
+    #[test]
+    fn outro_documento_nao_recebe_as_miniaturas_do_anterior() {
+        use super::*;
+        let mut jobs: Arc<Mutex<Jobs>> = Arc::default();
+        let old = jobs.clone();
+        assert!(!orphaned(&old));
+        jobs = Arc::default();
+        // A thumbnail of the old folder arriving late.
+        old.lock().unwrap().thumbs.insert(0, Pixmap::new(1, 1).unwrap());
+        assert!(orphaned(&old));
+        assert!(jobs.lock().unwrap().thumbs.is_empty());
+        assert!(!orphaned(&jobs.clone()));
+    }
+
     #[test]
     fn le_o_pdfinfo() {
         let (n, s) = super::parse_pdfinfo("Title: x\nPages:          12\nPage size:      595.276 x 841.89 pts (A4)\n");
