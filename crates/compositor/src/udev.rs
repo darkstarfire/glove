@@ -834,6 +834,12 @@ pub fn render_drm(data: &mut CalloopData) {
         state.dirty = false;
         return;
     }
+    // Every screen still waits for its vblank: no frame can go out before it, and the vblank
+    // renders when something changed (`dirty` stays set for it). Preparing now was thrown
+    // away: a fast mouse or apps drawing prepared everything many times per frame.
+    if state.dirty && !drm.blanked && drm.heads.iter().all(|h| h.pending.is_some()) {
+        return;
+    }
     if state.dirty || drm.blanked {
         drm.blanked = false;
         state.dirty = false;
