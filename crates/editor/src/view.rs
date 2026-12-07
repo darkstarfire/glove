@@ -29,6 +29,9 @@ const MARGIN_Y: f32 = 14.0;
 /// Limites do zoom e os degraus de Aumentar/Diminuir.
 pub const ZOOM_MIN: f32 = 0.25;
 pub const ZOOM_MAX: f32 = 4.0;
+/// How long after the last step of a zoom (the wheel, the pinch) the document is painted
+/// sharp at the new size; until then the tiles already painted are stretched.
+const ZOOM_SETTLE: std::time::Duration = std::time::Duration::from_millis(160);
 pub const ZOOM_STEPS: [f32; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 /// Modo página: espaço entre as folhas e em volta delas (pontos).
 const GAP: f32 = 18.0;
@@ -154,6 +157,12 @@ pub struct DocView {
     /// the pointer, how far down it the pointer was (0..1) and the pointer's height in the
     /// view, to put it back under the pointer once the new lines are known.
     zoom_anchor: Option<(usize, f32, f32)>,
+    /// When the mouse wheel (with Ctrl) or the pinch last zoomed: until it stops, the tiles
+    /// already painted are shown stretched instead of painted again at every step.
+    zoom_gesture: Option<std::time::Instant>,
+    /// How the tiles were last painted: zoom, scroll, sideways scroll and where the text
+    /// column starts (what the stretched tiles are measured from).
+    painted: Option<(f32, f32, f32, f32)>,
     /// Altura total do documento (pontos), largura da coluna de texto e onde ela começa.
     total: f32,
     width: f32,
@@ -286,7 +295,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, zoom_gesture: None, painted: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -1338,6 +1347,21 @@ impl DocView {
         // Ctrl + roda do mouse: zoom em volta do ponteiro (o ponto debaixo dele fica parado).
         let wheel0 = if enabled { ui.scroll_in(r) } else { 0.0 };
         let ctrl_zoom = wheel0 != 0.0 && ui.mods().ctrl;
+        // A zoom in steps (the wheel, the pinch): the painted tiles are stretched until it stops.
+        let pinch0 = ui.pinch_in(r);
+        if ctrl_zoom || pinch0 != 1.0 {
+            self.zoom_gesture = Some(std::time::Instant::now());
+        }
+        let stretching = match self.zoom_gesture.map(|t| t.elapsed()) {
+            Some(e) if e < ZOOM_SETTLE => {
+                ui.wake_after(ZOOM_SETTLE - e + std::time::Duration::from_millis(5));
+                true
+            }
+            _ => {
+                self.zoom_gesture = None;
+                false
+            }
+        };
         if ctrl_zoom {
             // Um dente da roda (15) = 10%.
             let k = (-wheel0 * 1.1f32.ln() / 15.0).exp();
@@ -1345,7 +1369,7 @@ impl DocView {
             self.zoom_around(self.zoom * k, (pt.0 - r.x, pt.1 - r.y));
         }
         // The pinch of two fingers on the touchpad: opening zooms in, closing zooms out.
-        let pinch = ui.pinch_in(r);
+        let pinch = pinch0;
         if pinch != 1.0 {
             let pt = ui.pointer();
             self.zoom_around(self.zoom * pinch, (pt.0 - r.x, pt.1 - r.y));
@@ -1641,9 +1665,27 @@ impl DocView {
             }
             k.finish()
         };
-        ui.scroll_layer(me.layer, inner, scroll, me.content_h().max(inner.h), 128, content_key, |c: &mut Canvas, _: &glove_ui::paint::Fonts, top: f32, h: f32| {
-            me.draw(c, docr, fb, (hscroll, top), inner.w, h, active, false);
-        });
+        // While zooming: the tiles painted before, stretched to the new zoom (z / z0) and
+        // moved so each point of the document lands where the new zoom puts it.
+        let stretched = stretching
+            && me.painted.is_some_and(|(z0, s0, h0, col0)| {
+                let k = z / z0;
+                let shift = (k * h0 + (me.col_x - col0) * z - hscroll, k * s0 - scroll);
+                let bg = if !me.page_mode {
+                    rgba(255, 255, 255, 255)
+                } else if glove_ui::paint::theme::dark() {
+                    rgba(24, 24, 26, 255)
+                } else {
+                    rgba(150, 152, 158, 255)
+                };
+                ui.scroll_layer_stretched(me.layer, inner, k, shift, bg)
+            });
+        if !stretched {
+            ui.scroll_layer(me.layer, inner, scroll, me.content_h().max(inner.h), 128, content_key, |c: &mut Canvas, _: &glove_ui::paint::Fonts, top: f32, h: f32| {
+                me.draw(c, docr, fb, (hscroll, top), inner.w, h, active, false);
+            });
+        }
+        let painted = (!stretched).then_some((z, scroll, hscroll, me.col_x));
         me.marker_tips(ui, docr, fb, inner, (hscroll, scroll));
         if show_caret && !has_sel {
             if let Some((x, y, h)) = me.caret_rect(docr, fb, (hscroll, scroll)) {
@@ -1655,6 +1697,9 @@ impl DocView {
                     ui.c.set_clip(old);
                 }
             }
+        }
+        if painted.is_some() {
+            self.painted = painted;
         }
         changed
     }
@@ -2825,6 +2870,32 @@ mod zoom_tests {
 mod perf_probe {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    #[ignore]
+    fn zoom_step_timing() {
+        let fb = FontBook::new();
+        let line = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation.";
+        let mut doc = Doc::new();
+        doc.insert_text(&(0..600).map(|i| format!("{i} {line}")).collect::<Vec<_>>().join("\n"));
+        for page in [true, false] {
+            let mut v = DocView::new();
+            v.page_mode = page;
+            v.view_h = 700.0;
+            let settle = |v: &mut DocView, w: f32| {
+                v.ensure(&doc, &fb, w);
+                while v.layout_pending {
+                    v.ensure(&doc, &fb, w);
+                }
+            };
+            settle(&mut v, 900.0);
+            let t = Instant::now();
+            v.ensure(&doc, &fb, 900.0 / 1.1);
+            let first = t.elapsed();
+            settle(&mut v, 900.0 / 1.1);
+            println!("page={page}: páginas {} primeiro quadro {first:?} tudo {:?}", v.pages, t.elapsed());
+        }
+    }
 
     #[test]
     #[ignore]
