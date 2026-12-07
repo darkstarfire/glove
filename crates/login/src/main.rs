@@ -426,7 +426,7 @@ pub fn main() {
         }
     }
     let users = users::list();
-    let photos = users.iter().map(|u| u.photo.as_ref().and_then(|p| Pixmap::load_png(p).ok())).collect();
+    let photos = users.iter().map(|u| u.photo.as_ref().and_then(|p| glove_ui::paint::image::decode(p).ok())).collect();
     let host = std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()).unwrap_or_default();
     let session: Vec<String> = std::env::var("GLOVE_SESSION").unwrap_or_else(|_| "glove-session".into()).split_whitespace().map(str::to_string).collect();
     let sessions = sessoes::list(&session);

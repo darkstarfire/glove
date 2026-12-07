@@ -211,6 +211,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.start_avisos();
         // A bandeja de ícones (Telegram, Discord, Steam…) na barra de menu.
         state.start_bandeja();
+        // The photo of ~/.face for the login screen too (it cannot read a closed home).
+        if !state.nested {
+            std::thread::spawn(lock::share_photo);
+        }
         // Cópias de Segurança: confere de hora em hora (o app sai na hora se estiver
         // desligado, sem disco ou com uma cópia recente). A primeira, 10 min depois de entrar.
         event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(600)), |_, _, data| {

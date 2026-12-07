@@ -75,6 +75,34 @@ pub(crate) fn user_photo(login: &str) -> Option<glove_paint::Pixmap> {
     [Some(std::path::PathBuf::from("/var/lib/AccountsService/icons").join(login)), face].into_iter().flatten().find_map(|p| glove_paint::image::decode(&p).ok())
 }
 
+/// Hands ~/.face to AccountsService when it has no photo for the user, or an older one.
+/// The login screen runs as another user and reads only the photos of AccountsService
+/// (the home is usually closed to others): without this, the lock screen shows the photo
+/// and the login screen does not.
+pub(crate) fn share_photo() {
+    use std::os::unix::fs::MetadataExt;
+    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else { return };
+    let face = home.join(".face");
+    let Ok(fm) = std::fs::metadata(&face) else { return };
+    let Ok(uid) = std::fs::metadata("/proc/self").map(|m| m.uid()) else { return };
+    let Some(login) = std::env::var("USER").ok().filter(|s| !s.is_empty()) else { return };
+    let icon = std::path::PathBuf::from("/var/lib/AccountsService/icons").join(&login);
+    let newer = match std::fs::metadata(&icon) {
+        Ok(im) => fm.modified().ok() > im.modified().ok(),
+        Err(_) => true,
+    };
+    if !newer || glove_paint::image::decode(&face).is_err() {
+        return;
+    }
+    let path = format!("/org/freedesktop/Accounts/User{uid}");
+    let face = face.to_string_lossy().into_owned();
+    match std::process::Command::new("busctl").args(["call", "org.freedesktop.Accounts", &path, "org.freedesktop.Accounts.User", "SetIconFile", "s", &face]).output() {
+        Ok(o) if o.status.success() => tracing::info!("foto: ~/.face entregue ao AccountsService"),
+        Ok(o) => tracing::warn!("foto: o AccountsService recusou ~/.face: {}", String::from_utf8_lossy(&o.stderr).trim()),
+        Err(e) => tracing::warn!("foto: busctl: {e}"),
+    }
+}
+
 /// O que o logind avisa sobre repouso e hibernação (`watch_sleep`).
 pub enum SleepEvent {
     /// O pedido de espera foi aceito (na partida e a cada volta do repouso).
