@@ -50,6 +50,18 @@ pub struct Tex {
     pub size: Size<i32, Logical>,
     /// Tamanho real em pixels.
     pub px: (i32, i32),
+    /// A picture that changes every frame (the animated wallpaper): its GPU texture is kept
+    /// and each new frame goes into it, instead of a new texture each frame.
+    live: Option<RefCell<Live>>,
+}
+
+/// The pixels of the next frame of a live texture and the GPU texture they go into.
+struct Live {
+    /// RGBA, `px` pixels; kept between frames (filled again in place).
+    data: Vec<u8>,
+    /// New pixels not sent yet.
+    fresh: bool,
+    texture: Option<GlesTexture>,
 }
 
 impl Tex {
@@ -73,7 +85,57 @@ impl Tex {
                 Err(e) => tracing::warn!("textura: {e:?}"),
             }
         }
+        if let Some(live) = &self.live {
+            let mut l = live.borrow_mut();
+            if l.fresh {
+                l.fresh = false;
+                use smithay::backend::renderer::{ImportMem, Texture};
+                // The whole texture at once (no row length to set, as in GLES2), into the one
+                // already on the GPU when it has this size; the GPU waits for the frames still
+                // reading it, the CPU does not.
+                let same = l.texture.as_ref().is_some_and(|t| (t.width() as i32, t.height() as i32) == self.px);
+                let updated = same && l.texture.as_ref().is_some_and(|t| renderer.update_memory(t, &l.data, Rectangle::from_size(self.px.into())).is_ok());
+                if !updated {
+                    match renderer.import_memory(&l.data, Fourcc::Abgr8888, self.px.into(), false) {
+                        Ok(t) => l.texture = Some(t),
+                        Err(e) => tracing::warn!("textura: {e:?}"),
+                    }
+                }
+                // A new buffer for the same texture: its contents changed, so the screen is
+                // drawn again where it shows.
+                if let Some(t) = &l.texture {
+                    *self.gpu.borrow_mut() = Some(TextureBuffer::from_texture(renderer, t.clone(), 1, Transform::Normal, None));
+                }
+            }
+        }
         self.gpu.borrow().clone()
+    }
+
+    /// A texture for pictures that change every frame (`set_frame`), `px` pixels shown at
+    /// the logical size `size`.
+    pub fn live(px: (i32, i32), size: Size<i32, Logical>) -> Tex {
+        let live = Live { data: Vec::new(), fresh: false, texture: None };
+        Tex { pending: RefCell::new(None), cmds: RefCell::new(None), gpu: RefCell::new(None), size, px, live: Some(RefCell::new(live)) }
+    }
+
+    /// Made by `live` (and still of `px` pixels): it takes new frames in place.
+    pub fn takes_frames(&self, px: (i32, i32)) -> bool {
+        self.live.is_some() && self.px == px
+    }
+
+    /// The next frame: `fill` writes its RGBA pixels into the buffer kept from the frame
+    /// before (no new allocation); they go to the GPU at the next upload.
+    pub fn set_frame(&self, fill: impl FnOnce(&mut Vec<u8>)) {
+        if let Some(live) = &self.live {
+            let mut l = live.borrow_mut();
+            fill(&mut l.data);
+            l.fresh = true;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn frame_data(&self) -> Option<Vec<u8>> {
+        self.live.as_ref().map(|l| l.borrow().data.clone())
     }
 }
 
@@ -97,9 +159,9 @@ pub fn to_tex(mut c: Canvas) -> Tex {
     if c.gpu_on() {
         // Recorded for the GPU: only the list is kept (the canvas has no pixels).
         let cmds = c.take_gpu();
-        return Tex { pending: RefCell::new(None), cmds: RefCell::new(Some(cmds)), gpu: RefCell::new(None), size, px };
+        return Tex { pending: RefCell::new(None), cmds: RefCell::new(Some(cmds)), gpu: RefCell::new(None), size, px, live: None };
     }
-    Tex { pending: RefCell::new(Some(c)), cmds: RefCell::new(None), gpu: RefCell::new(None), size, px }
+    Tex { pending: RefCell::new(Some(c)), cmds: RefCell::new(None), gpu: RefCell::new(None), size, px, live: None }
 }
 
 // ---------------------------------------------------------------------------

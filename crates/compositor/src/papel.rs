@@ -20,7 +20,6 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use glove_paint::draw::Canvas;
 use glove_paint::wallpaper::{self, Fit, Span};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
@@ -235,23 +234,20 @@ fn start_anim(path: &str, w: u32, h: u32, fps: u32) -> Option<Anim> {
     Some(Anim { child, from_cache, cache, frame, seen: 0, w, h, paused: false })
 }
 
-/// Textura de um pedaço (x, y, w, h em pixels do quadro) de um quadro RGBA,
-/// mostrada no tamanho lógico `show` da tela.
-fn frame_tex(data: &[u8], fw: u32, part: (u32, u32, u32, u32), show: (i32, i32)) -> Option<Tex> {
+/// Um pedaço (x, y, w, h em pixels do quadro) de um quadro RGBA de largura `fw`, copiado
+/// para `dst` (que fica com w×h×4 bytes; a memória do quadro anterior é reaproveitada).
+/// Linhas fora do quadro ficam transparentes.
+fn copy_part(data: &[u8], fw: u32, part: (u32, u32, u32, u32), dst: &mut Vec<u8>) {
     let (x, y, w, h) = part;
-    let mut c = Canvas::new(w as f32, h as f32, 1.0)?;
-    let dst = c.pm.data_mut();
+    let n = w as usize * 4;
+    dst.clear();
+    dst.resize(n * h as usize, 0);
     for row in 0..h as usize {
         let si = ((y as usize + row) * fw as usize + x as usize) * 4;
-        let di = row * w as usize * 4;
-        let n = w as usize * 4;
         if si + n <= data.len() {
-            dst[di..di + n].copy_from_slice(&data[si..si + n]);
+            dst[row * n..(row + 1) * n].copy_from_slice(&data[si..si + n]);
         }
     }
-    let mut t = to_tex(c);
-    t.size = show.into();
-    Some(t)
 }
 
 impl Glove {
@@ -451,8 +447,15 @@ impl Glove {
                     }
                     None => (0, 0, a.w, a.h),
                 };
-                if let Some(t) = frame_tex(&f.1, a.w, part, (s.rect.2, s.rect.3)) {
-                    self.papel.texs.insert(s.name.clone(), t);
+                // The same texture of this screen takes the frame (no new picture or GPU
+                // texture each frame); a new one only when the size changes.
+                let px = (part.2 as i32, part.3 as i32);
+                if !self.papel.texs.get(&s.name).is_some_and(|t| t.takes_frames(px)) {
+                    self.papel.texs.insert(s.name.clone(), Tex::live(px, (s.rect.2, s.rect.3).into()));
+                }
+                if let Some(t) = self.papel.texs.get_mut(&s.name) {
+                    t.size = (s.rect.2, s.rect.3).into();
+                    t.set_frame(|buf| copy_part(&f.1, a.w, part, buf));
                     changed_primary |= s.name == first.name;
                 }
                 drop(f);
@@ -550,6 +553,56 @@ static FFMPEG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A frame of `w`×`h` pixels where each pixel says where it is: (x, y, 7, 255).
+    fn frame(w: u32, h: u32) -> Vec<u8> {
+        (0..h).flat_map(|y| (0..w).flat_map(move |x| [x as u8, y as u8, 7, 255])).collect()
+    }
+
+    #[test]
+    fn the_frame_goes_whole_or_in_its_piece() {
+        let f = frame(8, 6);
+        let mut dst = Vec::new();
+        // The whole frame: the same bytes.
+        copy_part(&f, 8, (0, 0, 8, 6), &mut dst);
+        assert_eq!(dst, f);
+        // The piece of one screen in a panorama: its rows and columns only.
+        copy_part(&f, 8, (3, 2, 4, 3), &mut dst);
+        assert_eq!(dst.len(), 4 * 3 * 4);
+        for row in 0..3u8 {
+            for col in 0..4u8 {
+                let i = (row as usize * 4 + col as usize) * 4;
+                assert_eq!(&dst[i..i + 4], &[3 + col, 2 + row, 7, 255]);
+            }
+        }
+        // Rows past the end of the frame stay transparent (as the empty canvas before).
+        copy_part(&f, 8, (0, 5, 8, 3), &mut dst);
+        assert_eq!(&dst[..8 * 4], &f[5 * 8 * 4..]);
+        assert!(dst[8 * 4..].iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn a_new_frame_reuses_the_memory_of_the_last() {
+        let t = Tex::live((8, 6), (8, 6).into());
+        assert!(t.takes_frames((8, 6)));
+        // Another size (the monitor changed): a new texture is made.
+        assert!(!t.takes_frames((8, 4)));
+        let (a, b) = (frame(8, 6), frame(8, 6).iter().map(|v| v.wrapping_add(1)).collect::<Vec<u8>>());
+        let mut at = std::ptr::null();
+        t.set_frame(|buf| {
+            copy_part(&a, 8, (0, 0, 8, 6), buf);
+            at = buf.as_ptr();
+        });
+        assert_eq!(t.frame_data().unwrap(), a);
+        t.set_frame(|buf| {
+            copy_part(&b, 8, (0, 0, 8, 6), buf);
+            assert_eq!(buf.as_ptr(), at, "o quadro novo usa a memória do anterior");
+        });
+        assert_eq!(t.frame_data().unwrap(), b);
+        // A picture that is not live takes no frames.
+        let still = crate::shell::to_tex(glove_paint::draw::Canvas::new(8.0, 6.0, 1.0).unwrap());
+        assert!(!still.takes_frames((8, 6)));
+    }
 
     #[test]
     fn filtro_e_cache() {
