@@ -150,6 +150,10 @@ pub struct DocView {
     pub fit_width: bool,
     /// Topo de cada linha de cada parágrafo (pontos, no espaço do documento).
     lys: Vec<Vec<f32>>,
+    /// A zoom fitted to the window (no pages) breaks the lines again: the paragraph under
+    /// the pointer, how far down it the pointer was (0..1) and the pointer's height in the
+    /// view, to put it back under the pointer once the new lines are known.
+    zoom_anchor: Option<(usize, f32, f32)>,
     /// Altura total do documento (pontos), largura da coluna de texto e onde ela começa.
     total: f32,
     width: f32,
@@ -282,7 +286,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -1150,8 +1154,35 @@ impl DocView {
             return;
         }
         self.zoom = new;
+        if !self.page_mode && self.zoom_anchor.is_none() {
+            self.zoom_anchor = self.anchor_at((self.scroll + at.1) / old).map(|(p, f)| (p, f, at.1));
+        }
         self.scroll = ((self.scroll + at.1) / old * new - at.1).max(0.0);
         self.hscroll = ((self.hscroll + at.0) / old * new - at.0).max(0.0);
+    }
+
+    /// The paragraph at height `y` of the document (points) and how far down it `y` is (0..1).
+    fn anchor_at(&self, y: f32) -> Option<(usize, f32)> {
+        let i = self.lys.iter().rposition(|l| l.first().is_some_and(|t| *t <= y))?;
+        let (top, bottom) = self.para_span(i)?;
+        Some((i, if bottom > top { ((y - top) / (bottom - top)).clamp(0.0, 1.0) } else { 0.0 }))
+    }
+
+    /// After a zoom with the lines broken again: the point that was under the pointer goes
+    /// back under it.
+    fn apply_zoom_anchor(&mut self) {
+        if let Some((p, frac, at_y)) = self.zoom_anchor.take() {
+            if let Some((top, bottom)) = self.para_span(p) {
+                self.scroll = ((top + frac * (bottom - top)) * self.zoom - at_y).max(0.0);
+            }
+        }
+    }
+
+    /// Top and bottom of paragraph `i` (points): from its first line to the next paragraph.
+    fn para_span(&self, i: usize) -> Option<(f32, f32)> {
+        let top = *self.lys.get(i)?.first()?;
+        let bottom = self.lys[i + 1..].iter().find_map(|l| l.first().copied()).unwrap_or(self.total);
+        Some((top, bottom.max(top)))
     }
 
     /// Quantas folhas (modo página) e em qual está o cursor.
@@ -1327,6 +1358,7 @@ impl DocView {
         let width = (r.w - sb_w) / z;
         self.view_h = r.h / z;
         self.ensure(doc, fb, width);
+        self.apply_zoom_anchor();
         let ver = doc.version;
         // Folha mais larga que a janela (zoom alto): barra de rolagem embaixo.
         let full = r;
@@ -2755,6 +2787,37 @@ fn draw_marker(c: &mut Canvas, f: &crate::preserve::Foreign, x: f32, ly: f32, ba
             c.fill_rect(x, top, t, base - top, &solid(color));
             c.fill_rect(x, top, fw, fh, &solid(color));
         }
+    }
+}
+
+#[cfg(test)]
+mod zoom_tests {
+    use super::*;
+
+    #[test]
+    fn the_zoom_keeps_the_text_under_the_pointer() {
+        let fb = FontBook::new();
+        let line = "Este é um parágrafo longo o bastante para quebrar a linha várias vezes quando a coluna fica mais estreita com o zoom maior.";
+        let mut doc = Doc::new();
+        doc.insert_text(&(0..60).map(|i| format!("{i} {line}")).collect::<Vec<_>>().join("\n"));
+        let mut v = DocView::new();
+        v.view_h = 600.0;
+        let settle = |v: &mut DocView, w: f32| {
+            v.ensure(&doc, &fb, w);
+            while v.layout_pending {
+                v.ensure(&doc, &fb, w);
+            }
+        };
+        settle(&mut v, 600.0);
+        v.scroll = v.total * 0.5;
+        let at = (100.0, 300.0);
+        let (p, _) = v.anchor_at(v.scroll + at.1).unwrap();
+        v.zoom_around(1.6, at);
+        settle(&mut v, 600.0 / 1.6);
+        v.apply_zoom_anchor();
+        // The same paragraph is under the pointer after the lines broke again.
+        let y = (v.scroll + at.1) / v.zoom;
+        assert_eq!(v.anchor_at(y).map(|a| a.0), Some(p));
     }
 }
 
