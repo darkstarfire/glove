@@ -33,7 +33,7 @@ use smithay::{
     reexports::{
         calloop::{
             timer::{TimeoutAction, Timer},
-            EventLoop,
+            EventLoop, RegistrationToken,
         },
         drm::control::{connector, crtc, Mode as DrmMode, ModeTypeFlags},
         input::{self as libinput, AccelProfile, ClickMethod, Libinput},
@@ -126,6 +126,11 @@ pub struct Drm {
     /// A frame without changes on screen while an animation still wants frames: a timer
     /// draws again (no vblank comes for a frame not sent).
     retry: bool,
+    /// A frame that sent nothing to the main screen: the apps hear "draw the next one" one
+    /// refresh later, from this timer (one at a time). Told at once, an app that keeps
+    /// drawing where it does not show (a video under another window) and the compositor
+    /// went round without a vblank to pace them, at hundreds of frames a second.
+    idle_frame: Option<RegistrationToken>,
 }
 
 /// Um conector com monitor ligado.
@@ -650,7 +655,7 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &Dis
         (w.clamp(32, 512), h.clamp(32, 512))
     };
 
-    let mut backend = Box::new(Drm { session: session.clone(), drm, gbm, renderer, heads: Vec::new(), mirror: false, active: true, devices: Vec::new(), cursor_size, blanked: false, retry: false });
+    let mut backend = Box::new(Drm { session: session.clone(), drm, gbm, renderer, heads: Vec::new(), mirror: false, active: true, devices: Vec::new(), cursor_size, blanked: false, retry: false, idle_frame: None });
     backend.configure(state, dh);
     if backend.heads.is_empty() {
         return Err("nenhum monitor pôde ser ligado".into());
@@ -843,6 +848,8 @@ pub fn render_drm(data: &mut CalloopData) {
     let Drm { heads, renderer, .. } = &mut **drm;
     let mut refused = false;
     let mut rebuild = Vec::new();
+    let mut idle_main: Option<(Output, Duration)> = None;
+    let mut main_presented = false;
     for (i, head) in heads.iter_mut().enumerate() {
         if head.pending.is_some() || !head.needs_frame {
             continue;
@@ -862,11 +869,13 @@ pub fn render_drm(data: &mut CalloopData) {
             crate::prof::build(t2 - t1);
             crate::prof::render(t2.elapsed());
         }
+        let mut presented = false;
         match rendered {
             Ok(r) => {
                 if !r.is_empty {
                     match head.compositor.queue_frame(()) {
                         Ok(()) => {
+                            presented = true;
                             head.pending = Some(Instant::now());
                             if head.refusals > 0 && head.last_refusal.is_none_or(|t| t.elapsed() >= CALM) {
                                 tracing::info!("{}: quadros entregues de novo, depois de {} recusados", head.name, head.refusals);
@@ -914,7 +923,14 @@ pub fn render_drm(data: &mut CalloopData) {
         }
         if i == 0 {
             let output = head.output.clone();
-            render::after_frame(state, renderer, &output);
+            if presented {
+                main_presented = true;
+                render::after_frame(state, renderer, &output);
+            } else {
+                // Nothing went to the screen (no vblank comes): told one refresh later.
+                let hz = head.mode.vrefresh().clamp(24, 360) as u64;
+                idle_main = Some((output, Duration::from_micros(1_000_000 / hz)));
+            }
         }
     }
     // Screens the GPU keeps refusing: set up from scratch (the next try draws on them).
@@ -927,7 +943,30 @@ pub fn render_drm(data: &mut CalloopData) {
             state.keep_pointer_inside();
         }
     }
-    let Drm { heads, retry, .. } = &mut **drm;
+    let Drm { heads, retry, idle_frame, .. } = &mut **drm;
+    if main_presented {
+        // A frame went to the main screen: the apps were told with it.
+        if let Some(t) = idle_frame.take() {
+            state.loop_handle.remove(t);
+        }
+    }
+    if let Some((output, wait)) = idle_main {
+        if idle_frame.is_none() {
+            *idle_frame = state
+                .loop_handle
+                .insert_source(Timer::from_duration(wait), move |_, _, data| {
+                    let CalloopData { state, backend, .. } = data;
+                    if let Backend::Drm(drm) = backend {
+                        drm.idle_frame = None;
+                        if drm.active {
+                            render::after_frame(state, &mut drm.renderer, &output);
+                        }
+                    }
+                    TimeoutAction::Drop
+                })
+                .ok();
+        }
+    }
     // Something still animates (the Dock coming up: its first frames are still out of the
     // screen, nothing changes) but no frame went to any screen, so no vblank will come to
     // ask for the next one: without this the animation stood still until the next event
