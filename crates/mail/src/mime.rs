@@ -218,6 +218,8 @@ pub struct Attachment {
     pub name: String,
     pub mime: String,
     pub data: Vec<u8>,
+    /// The Content-ID (without the < >): the HTML shows it with `cid:`.
+    pub cid: String,
 }
 
 #[derive(Clone, Default)]
@@ -231,6 +233,8 @@ pub struct Parsed {
     pub message_id: String,
     pub references: String,
     pub text: String,
+    /// The HTML of the message, when it has one (to be drawn by the engine of the Jangada).
+    pub html: Option<String>,
     pub attachments: Vec<Attachment>,
 }
 
@@ -243,6 +247,7 @@ pub fn parse(raw: &[u8]) -> Parsed {
     let mut html = Vec::new();
     walk(&h, &raw[body_at.min(raw.len())..], &mut plain, &mut html, &mut p.attachments, 0);
     p.text = if !plain.is_empty() { plain.join("\n\n") } else { html.iter().map(|x| html_to_text(x)).collect::<Vec<_>>().join("\n\n") };
+    p.html = (!html.is_empty()).then(|| html.join("\n<hr>\n"));
     p.text = p.text.replace("\r\n", "\n").trim_end().to_string();
     p
 }
@@ -274,7 +279,8 @@ fn walk(h: &[(String, String)], body: &[u8], plain: &mut Vec<String>, html: &mut
     };
     let is_text = kind.starts_with("text/plain") || kind.starts_with("text/html");
     if disp == "attachment" || (name.is_some() && !is_text) || (!is_text && !kind.is_empty() && !kind.starts_with("text/")) {
-        att.push(Attachment { name: name.unwrap_or_else(|| "anexo".into()), mime: kind, data });
+        let cid = header(h, "content-id").unwrap_or("").trim().trim_start_matches('<').trim_end_matches('>').to_string();
+        att.push(Attachment { name: name.unwrap_or_else(|| "anexo".into()), mime: kind, data, cid });
         return;
     }
     let cs = param("charset").unwrap_or_else(|| "utf-8".into());
@@ -366,7 +372,8 @@ pub fn html_to_text(s: &str) -> String {
             i = next;
         }
     }
-    let out = entities(&out);
+    // Zero-width characters out (they come as entities and also as they are).
+    let out: String = entities(&out).chars().filter(|c| !matches!(c, '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{00AD}' | '\u{FEFF}' | '\u{034F}' | '\u{200E}' | '\u{200F}')).collect();
     // No máximo uma linha em branco seguida.
     let mut clean = String::new();
     let mut blank = 0;
@@ -392,7 +399,7 @@ fn entities(s: &str) -> String {
     while let Some(a) = rest.find('&') {
         out.push_str(&rest[..a]);
         let tail = &rest[a..];
-        let end = tail.find(';').filter(|e| *e < 10);
+        let end = tail.find(';').filter(|e| *e < 17);
         let Some(e) = end else {
             out.push('&');
             rest = &tail[1..];
@@ -419,6 +426,36 @@ fn entities(s: &str) -> String {
             "ocirc" => Some('ô'),
             "agrave" => Some('à'),
             "hellip" => Some('…'),
+            // Invisible: they only space out the preview line of the newsletters.
+            "zwnj" | "zwj" | "shy" | "lrm" | "rlm" | "ZeroWidthSpace" => Some('\u{200B}'),
+            "rsquo" => Some('’'),
+            "lsquo" => Some('‘'),
+            "ldquo" => Some('“'),
+            "rdquo" => Some('”'),
+            "laquo" => Some('«'),
+            "raquo" => Some('»'),
+            "bull" => Some('•'),
+            "middot" => Some('·'),
+            "copy" => Some('©'),
+            "reg" => Some('®'),
+            "trade" => Some('™'),
+            "euro" => Some('€'),
+            "deg" => Some('°'),
+            "ordm" => Some('º'),
+            "ordf" => Some('ª'),
+            "Ccedil" => Some('Ç'),
+            "Atilde" => Some('Ã'),
+            "Otilde" => Some('Õ'),
+            "Aacute" => Some('Á'),
+            "Eacute" => Some('É'),
+            "Iacute" => Some('Í'),
+            "Oacute" => Some('Ó'),
+            "Uacute" => Some('Ú'),
+            "Acirc" => Some('Â'),
+            "Ecirc" => Some('Ê'),
+            "Ocirc" => Some('Ô'),
+            "Agrave" => Some('À'),
+            "uuml" => Some('ü'),
             "mdash" => Some('—'),
             "ndash" => Some('–'),
             _ if name.starts_with("#x") => u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32),
@@ -654,6 +691,14 @@ mod tests {
     fn so_html() {
         let raw = b"Subject: x\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><head><style>p{color:red}</style></head><body><p>Linha   um</p><p>Linha&nbsp;dois &amp; tr&#234;s</p><ul><li>item</li></ul></body></html>";
         assert_eq!(parse(raw).text, "Linha um\nLinha dois & três\n• item");
+    }
+
+    #[test]
+    fn invisiveis_e_html_guardado() {
+        let raw = b"Subject: x\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Oferta&zwnj;&nbsp;&zwnj;&ZeroWidthSpace; &ldquo;boa&rdquo; &mdash;&#8203;fim</p>";
+        let p = parse(raw);
+        assert_eq!(p.text, "Oferta  “boa” —fim");
+        assert!(p.html.is_some_and(|h| h.contains("&zwnj;")));
     }
 
     #[test]

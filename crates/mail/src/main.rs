@@ -8,6 +8,7 @@ mod mime;
 mod net;
 mod smtp;
 mod store;
+mod web;
 mod worker;
 
 use std::collections::HashMap;
@@ -37,6 +38,11 @@ const READER_WIN: u32 = 2000;
 struct ReadState {
     scroll: f32,
     cache: Option<(u32, i32, Vec<String>)>,
+    /// The HTML of the message ready for the engine (the `cid:` images inside) and
+    /// whether it asks for things from outside.
+    html: Option<(u32, std::rc::Rc<String>, bool)>,
+    /// The person let the images from outside come (this message only).
+    remote: Option<u32>,
 }
 /// Busca automática de mensagens novas.
 const AUTO_CHECK: Duration = Duration::from_secs(300);
@@ -207,6 +213,8 @@ struct Correio {
     /// What those windows show (kept: the worker holds only the last one opened).
     opened: HashMap<u32, mime::Parsed>,
     next_reader: u32,
+    /// The engine of the Jangada, for the HTML messages.
+    web: web::Web,
     /// The divider is being dragged (saved when it is let go).
     split_moved: bool,
     last_check: Instant,
@@ -383,6 +391,100 @@ impl Correio {
         }
     }
 
+    /// The body of an HTML message as the engine of the Jangada draws it: the image of the
+    /// whole message, scrolled here, with its links. False when it cannot (no HTML, or the
+    /// engine failed): then the text shows.
+    fn html_body(&mut self, ui: &mut Ui, r: Rect, row: &Row, st: &mut ReadState) -> bool {
+        if st.html.as_ref().map(|h| h.0) != Some(row.uid) {
+            let made = self.with_message(row.uid, |p| {
+                p.html.as_ref().map(|h| {
+                    let parts: Vec<(String, String, Vec<u8>)> = p.attachments.iter().filter(|a| !a.cid.is_empty()).map(|a| (a.cid.clone(), a.mime.clone(), a.data.clone())).collect();
+                    let html = web::inline_cids(h, &parts);
+                    let remote = web::has_remote(&html);
+                    (html, remote)
+                })
+            });
+            let Some(Some((html, remote))) = made else { return false };
+            st.html = Some((row.uid, std::rc::Rc::new(html), remote));
+            st.scroll = 0.0;
+        }
+        let Some((_, html, has_remote)) = st.html.clone() else { return false };
+        let remote = st.remote == Some(row.uid);
+        ui.c.fill_rect(r.x, r.y, r.w, r.h, &solid(Color::WHITE));
+        let mut r = r;
+        // Images from outside: blocked until asked for (they tell the sender you read it).
+        if has_remote && !remote {
+            let bar = Rect::new(r.x, r.y, r.w, 30.0);
+            ui.c.fill_rect(bar.x, bar.y, bar.w, bar.h, &solid(rgba(255, 248, 214, 255)));
+            ui.c.hline(bar.x, bar.y + bar.h - 1.0, bar.w, rgba(220, 205, 150, 255));
+            let label = tr!("Carregar Imagens");
+            // The button's own width (text + its rounded ends), kept inside the bar.
+            let bw = (ui.fonts.measure(label, 13.0, false) + 32.0).ceil();
+            let t = ui.fonts.ellipsize(tr!("As imagens de fora estão bloqueadas, para o remetente não saber que você abriu."), 11.0, false, bar.w - bw - 40.0);
+            ui.fonts.draw(ui.c, &t, bar.x + 14.0, bar.y + 19.0, 11.0, false, rgba(90, 70, 20, 255));
+            let mut load = false;
+            ui.area(Rect::new(bar.x + bar.w - bw - 10.0, bar.y + 4.0, bw, 22.0), |ui| load = ui.small_button(label));
+            if load {
+                st.remote = Some(row.uid);
+            }
+            r = Rect::new(r.x, r.y + bar.h, r.w, r.h - bar.h);
+        }
+        let key = web::Key { uid: row.uid, width: ((r.w - 4.0) / 4.0).round() as i32 * 4, scale_x100: (ui.c.scale * 100.0).round() as i32, remote };
+        let shown = match self.web.get(&key) {
+            Some(x) => Some(x),
+            None => {
+                if self.web.failed(&key) {
+                    return false;
+                }
+                self.web.request(key, &html);
+                if !self.web.usable() {
+                    return false;
+                }
+                // Meanwhile, the one of another width (stretched), if there is one.
+                self.web.any_of(row.uid, remote)
+            }
+        };
+        let Some(img) = shown else {
+            ui.fonts.draw(ui.c, tr!("Carregando…"), r.x + 20.0, r.y + 24.0, 12.0, false, rgba(110, 110, 116, 255));
+            return true;
+        };
+        // Points per CSS point: wider than the room, the message shrinks to fit (as on a phone).
+        let fit = (r.w / img.css_w).min(1.0);
+        let content_h = img.css_h * fit;
+        st.scroll = (st.scroll - ui.scroll_in(r)).clamp(0.0, (content_h - r.h).max(0.0));
+        let scroll = st.scroll;
+        let s = ui.c.scale;
+        // Image pixels per CSS point, and image pixels to screen pixels.
+        let ppc = img.px_w as f32 / img.css_w;
+        let k = fit * s / ppc;
+        let sh = web::Rendered::strip_h() as f32;
+        let (first, last) = (((scroll * ppc / fit) / sh).floor() as usize, (((scroll + r.h) * ppc / fit) / sh).ceil() as usize);
+        let img2 = img.clone();
+        ui.clipped(0x6d61696c, r, move |c, _| {
+            c.clear(Color::WHITE);
+            let paint = glove_ui::paint::tiny_skia::PixmapPaint { quality: glove_ui::paint::tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+            for (i, strip) in img2.strips.iter().enumerate().take(last + 1).skip(first) {
+                let y = i as f32 * sh * k - scroll * s;
+                c.draw_pixmap_t(strip.as_ref(), &paint, glove_ui::paint::tiny_skia::Transform::from_row(k, 0.0, 0.0, k, 0.0, y.round()));
+            }
+        });
+        // The links: the hand over them, the address in a tip, and a click opens it.
+        let resp = ui.hit(r);
+        if resp.hover {
+            let (px, py) = ui.pointer();
+            let (cx, cy) = ((px - r.x) / fit, (py - r.y + scroll) / fit);
+            if let Some((b, url)) = img.links.iter().find(|(b, _)| cx >= b[0] && cx < b[0] + b[2] && cy >= b[1] && cy < b[1] + b[3]) {
+                ui.set_cursor(Cursor::Hand);
+                let on = Rect::new(r.x + b[0] * fit, r.y + b[1] * fit - scroll, b[2] * fit, b[3] * fit);
+                ui.tooltip(on, url);
+                if resp.clicked {
+                    glove_ui::links::open_url(url);
+                }
+            }
+        }
+        true
+    }
+
     fn preview(&mut self, ui: &mut Ui, r: Rect, row: Option<Row>, st: &mut ReadState) {
         ui.c.fill_rect(r.x, r.y, r.w, r.h, &solid(Color::WHITE));
         let Some(row) = row else {
@@ -391,7 +493,13 @@ impl Correio {
             ui.fonts.draw(ui.c, t, r.x + (r.w - tw) / 2.0, r.y + r.h / 2.0, 12.0, false, rgba(150, 150, 156, 255));
             return;
         };
-        let (open_ok, attachments) = match self.with_message(row.uid, |p| p.attachments.iter().map(|a| (a.name.clone(), a.data.len())).collect::<Vec<_>>()) {
+        let html_shown = self.web.usable();
+        let (open_ok, attachments) = match self.with_message(row.uid, |p| {
+            // The images inside the HTML (`cid:`) are not attachments to save when the
+            // HTML is drawn.
+            let inline = |a: &mime::Attachment| html_shown && !a.cid.is_empty() && p.html.as_ref().is_some_and(|h| h.contains(&format!("cid:{}", a.cid)));
+            p.attachments.iter().enumerate().filter(|(_, a)| !inline(a)).map(|(i, a)| (i, a.name.clone(), a.data.len())).collect::<Vec<_>>()
+        }) {
             Some(a) => (true, a),
             None => (false, Vec::new()),
         };
@@ -412,8 +520,8 @@ impl Correio {
             y += 16.0;
         }
         // Anexos: nome, tamanho e Salvar.
-        for (i, (name, size)) in attachments.iter().enumerate() {
-            let label = format!("{name} ({})", size_text(*size));
+        for &(i, ref name, size) in &attachments {
+            let label = format!("{name} ({})", size_text(size));
             let label = ui.fonts.ellipsize(&label, 11.0, false, r.w - 190.0);
             icons::draw_bare(ui.c, ui.fonts, Icon::Clip, r.x + 74.0, y - 11.0, 16.0, None);
             ui.fonts.draw(ui.c, &label, r.x + 94.0, y + 2.0, 11.0, false, ink);
@@ -444,6 +552,10 @@ impl Correio {
         let body = Rect::new(r.x, y, r.w, r.y + r.h - y);
         if !open_ok {
             ui.fonts.draw(ui.c, tr!("Carregando…"), body.x + 20.0, body.y + 24.0, 12.0, false, grey);
+            return;
+        }
+        // HTML: drawn by the engine of the Jangada, when there is one.
+        if self.web.usable() && self.html_body(ui, body, &row, st) {
             return;
         }
         let max = body.w - 36.0;
@@ -1174,6 +1286,13 @@ impl App for Correio {
         if self.shared.lock().unwrap().busy.is_some() {
             ui.wake_after(Duration::from_millis(250));
         }
+        // A message the engine of the Jangada finished; while it works, look again soon.
+        if self.web.poll() {
+            ui.redraw = true;
+        }
+        if self.web.busy() {
+            ui.wake_after(Duration::from_millis(40));
+        }
         // The message the worker just opened, kept for the windows that show it.
         {
             let s = self.shared.lock().unwrap();
@@ -1319,6 +1438,7 @@ pub fn main() {
         readers: HashMap::new(),
         opened: HashMap::new(),
         next_reader: READER_WIN,
+        web: web::Web::new(),
         split_moved: false,
         last_check: Instant::now(),
         message: None,

@@ -6891,3 +6891,9 @@ msgstr "Message in a Separate Window"
 
 msgid "Abrir numa Janela Separada"
 msgstr "Open in a Separate Window"
+
+msgid "As imagens de fora estão bloqueadas, para o remetente não saber que você abriu."
+msgstr "Images from outside are blocked, so the sender can’t tell you opened it."
+
+msgid "Carregar Imagens"
+msgstr "Load Images"
