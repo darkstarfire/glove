@@ -1048,10 +1048,12 @@ impl Glove {
         }
         let ox = shift.x.round() as i32;
         let oy = shift.y.round() as i32;
-        for (w, (x, y), t) in &self.badge_places {
+        for (w, (x, y), size, t) in &self.badge_places {
             let r = Rectangle::new((*x as f64, *y as f64).into(), (1.0, 1.0).into());
             if !self.min_animating(w) && here(r) {
-                out.extend(mem(renderer, (*x - ox, *y - oy).into(), t, sc));
+                // At the size of now: the picture may be the larger one of the magnification.
+                let s = *size as f64;
+                out.extend(mem_scaled_alpha(renderer, ((*x - ox) as f64, (*y - oy) as f64), (s, s), t, sc, None));
             }
         }
         for (w, _) in &self.minimized {
