@@ -23,6 +23,9 @@ pub struct Rede {
     tab: usize,
     /// Endereços da interface mostrada e o formulário (endereço, máscara, roteador, DNS).
     ip: Option<(String, IpInfo)>,
+    /// The address of each connected interface (device, address), read with them: the
+    /// Network Status view shows them (it ran `nmcli` for each one at every frame).
+    addrs: Vec<(String, String)>,
     form: [String; 4],
     manual: bool,
     form_dirty: bool,
@@ -89,6 +92,7 @@ fn lock_glyph(ui: &mut Ui, x: f32, y: f32, ink: Color) {
 impl Rede {
     pub fn refresh(&mut self) {
         self.ifaces = rede::devices();
+        self.addrs = self.ifaces.iter().flatten().filter(|i| i.connected()).map(|i| (i.device.clone(), rede::ip_info(i).address)).collect();
         let has_wifi = self.ifaces.as_ref().is_some_and(|l| l.iter().any(|i| i.kind == "wifi"));
         if has_wifi {
             self.wifi_on = rede::wifi_enabled();
@@ -97,6 +101,13 @@ impl Rede {
             self.sel_net = sel.and_then(|s| self.nets.iter().position(|w| w.ssid == s));
         }
         self.load_ip(false);
+    }
+
+    /// The address shown for `i`: the one read for the interface being configured, or the
+    /// one read with the interfaces (only the connected ones have one).
+    fn address_of(&self, i: &Iface) -> String {
+        let read = || if i.connected() { self.addrs.iter().find(|(d, _)| *d == i.device).map(|(_, a)| a.clone()) } else { None };
+        self.ip.as_ref().filter(|(d, _)| *d == i.device).map(|(_, info)| info.address.clone()).or_else(read).unwrap_or_default()
     }
 
     fn shown_iface(&self) -> Option<Iface> {
@@ -209,7 +220,7 @@ impl Rede {
         let mut open = None;
         for (k, i) in ifaces.iter().enumerate() {
             let y = r.y + 4.0 + k as f32 * row_h;
-            let ip = self.ip.as_ref().filter(|(d, _)| *d == i.device).map(|(_, info)| info.address.clone()).unwrap_or_else(|| if i.connected() { rede::ip_info(i).address } else { String::new() });
+            let ip = self.address_of(i);
             let (c, title, text) = status_line(i, &ip);
             light(ui, r.x + 18.0, y + 16.0, c);
             ui.fonts.draw(ui.c, &title, r.x + 34.0, y + 20.0, 13.0, true, rgba(20, 20, 20, 255));
@@ -458,6 +469,25 @@ impl Rede {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn iface(device: &str, state: &str) -> Iface {
+        Iface { device: device.into(), kind: "ethernet".into(), state: state.into(), connection: String::new() }
+    }
+
+    #[test]
+    fn o_status_usa_os_enderecos_lidos_sem_perguntar_no_desenho() {
+        let mut r = Rede { addrs: vec![("eth0".into(), "10.0.0.2/24".into()), ("eth1".into(), "10.0.1.2/24".into())], ..Default::default() };
+        let (eth0, eth1, eth2) = (iface("eth0", "connected"), iface("eth1", "connected"), iface("eth2", "unavailable"));
+        assert_eq!(r.address_of(&eth0), "10.0.0.2/24");
+        // Not connected: no address, even with an old one read.
+        assert_eq!(r.address_of(&eth2), "");
+        // The interface being configured: its own reading comes first.
+        r.ip = Some(("eth1".into(), IpInfo { address: "192.168.0.9/24".into(), ..Default::default() }));
+        assert_eq!(r.address_of(&eth1), "192.168.0.9/24");
+        assert_eq!(r.address_of(&eth0), "10.0.0.2/24");
+    }
+
     #[test]
     fn frases_de_status() {
         let i = glove_config::rede::Iface { device: "wlp1s0".into(), kind: "wifi".into(), state: "connected".into(), connection: "Casa".into() };
