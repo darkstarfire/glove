@@ -40,6 +40,29 @@ pub struct Rede {
     message: Option<(bool, String)>,
 }
 
+/// What one reading of the NetworkManager brings (all of the `nmcli` of the pane, done
+/// apart from the window: `ler`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FotoRede {
+    /// None = sem NetworkManager.
+    pub ifaces: Option<Vec<Iface>>,
+    /// With a Wi-Fi interface: whether the Wi-Fi is on, and the networks in range.
+    pub wifi: Option<(Option<bool>, Vec<Wifi>)>,
+    /// The addresses of the connected interfaces and of the one shown: (device, info).
+    pub infos: Vec<(String, IpInfo)>,
+}
+
+/// Reads the interfaces, the Wi-Fi and the addresses (`show`: the interface shown, as
+/// in `Rede::show`). Only reads: `Rede::aplicar` puts it in the pane.
+pub fn ler(show: usize) -> FotoRede {
+    let ifaces = rede::devices();
+    let list = ifaces.as_deref().unwrap_or(&[]);
+    let wifi = list.iter().any(|i| i.kind == "wifi").then(|| (rede::wifi_enabled(), rede::wifi_list(false)));
+    let shown = show.checked_sub(1).and_then(|k| list.get(k)).map(|i| i.device.clone());
+    let infos = list.iter().filter(|i| i.connected() || shown.as_ref() == Some(&i.device)).map(|i| (i.device.clone(), rede::ip_info(i))).collect();
+    FotoRede { ifaces, wifi, infos }
+}
+
 /// Linha de status (como no 10.4): (cor da luz, título, frase).
 fn status_line(i: &Iface, ip: &str) -> (Color, String, String) {
     let name = i.label();
@@ -91,16 +114,27 @@ fn lock_glyph(ui: &mut Ui, x: f32, y: f32, ink: Color) {
 
 impl Rede {
     pub fn refresh(&mut self) {
-        self.ifaces = rede::devices();
-        self.addrs = self.ifaces.iter().flatten().filter(|i| i.connected()).map(|i| (i.device.clone(), rede::ip_info(i).address)).collect();
-        let has_wifi = self.ifaces.as_ref().is_some_and(|l| l.iter().any(|i| i.kind == "wifi"));
-        if has_wifi {
-            self.wifi_on = rede::wifi_enabled();
+        let f = ler(self.show);
+        self.aplicar(f);
+    }
+
+    /// Puts a reading in the pane, keeping what the user is doing: the network chosen
+    /// (found again by its name) and the address form being edited (`form_dirty`).
+    pub fn aplicar(&mut self, f: FotoRede) {
+        self.ifaces = f.ifaces;
+        if let Some((on, nets)) = f.wifi {
+            self.wifi_on = on;
             let sel = self.sel_net.and_then(|i| self.nets.get(i)).map(|w| w.ssid.clone());
-            self.nets = rede::wifi_list(false);
+            self.nets = nets;
             self.sel_net = sel.and_then(|s| self.nets.iter().position(|w| w.ssid == s));
         }
-        self.load_ip(false);
+        let connected: Vec<&str> = self.ifaces.iter().flatten().filter(|i| i.connected()).map(|i| i.device.as_str()).collect();
+        let addrs = f.infos.iter().filter(|(d, _)| connected.contains(&d.as_str())).map(|(d, info)| (d.clone(), info.address.clone())).collect();
+        self.addrs = addrs;
+        let shown = self.shown_iface().and_then(|i| f.infos.into_iter().find(|(d, _)| *d == i.device).map(|(_, info)| (i, info)));
+        if let Some((i, info)) = shown {
+            self.put_ip(&i, info, false);
+        }
     }
 
     /// The address shown for `i`: the one read for the interface being configured, or the
@@ -118,6 +152,11 @@ impl Rede {
     fn load_ip(&mut self, force: bool) {
         let Some(i) = self.shown_iface() else { return };
         let info = rede::ip_info(&i);
+        self.put_ip(&i, info, force);
+    }
+
+    /// The addresses read for `i`; the form is made again only if it is not being edited.
+    fn put_ip(&mut self, i: &Iface, info: IpInfo, force: bool) {
         let changed_iface = self.ip.as_ref().map(|(d, _)| d != &i.device).unwrap_or(true);
         if force || changed_iface || !self.form_dirty {
             let (addr, pre) = info.address.split_once('/').map(|(a, p)| (a.to_string(), p.parse().unwrap_or(24))).unwrap_or_default();
@@ -486,6 +525,56 @@ mod tests {
         r.ip = Some(("eth1".into(), IpInfo { address: "192.168.0.9/24".into(), ..Default::default() }));
         assert_eq!(r.address_of(&eth1), "192.168.0.9/24");
         assert_eq!(r.address_of(&eth0), "10.0.0.2/24");
+    }
+
+    fn wifi(ssid: &str) -> Wifi {
+        Wifi { ssid: ssid.into(), signal: 50, secure: true, in_use: false }
+    }
+
+    fn info(address: &str) -> IpInfo {
+        IpInfo { address: address.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_leitura_mantem_a_rede_escolhida_pelo_nome() {
+        let wlan = Iface { device: "wlan0".into(), kind: "wifi".into(), state: "connected".into(), connection: "Casa".into() };
+        let mut r = Rede::default();
+        r.aplicar(FotoRede { ifaces: Some(vec![wlan.clone()]), wifi: Some((Some(true), vec![wifi("Casa"), wifi("Vizinho")])), infos: vec![] });
+        r.sel_net = Some(1);
+        // The networks come back in another order: the same one stays chosen.
+        r.aplicar(FotoRede { ifaces: Some(vec![wlan.clone()]), wifi: Some((Some(true), vec![wifi("Vizinho"), wifi("Café"), wifi("Casa")])), infos: vec![] });
+        assert_eq!(r.sel_net, Some(0));
+        assert_eq!(r.nets.len(), 3);
+        // It is gone: nothing chosen.
+        r.aplicar(FotoRede { ifaces: Some(vec![wlan.clone()]), wifi: Some((Some(true), vec![wifi("Café")])), infos: vec![] });
+        assert_eq!(r.sel_net, None);
+        // A reading without Wi-Fi (no Wi-Fi interface) keeps the last list.
+        r.aplicar(FotoRede { ifaces: Some(vec![]), wifi: None, infos: vec![] });
+        assert_eq!(r.nets, [wifi("Café")]);
+        assert_eq!(r.wifi_on, Some(true));
+    }
+
+    #[test]
+    fn a_leitura_nao_sobrescreve_o_formulario_sendo_editado() {
+        let eth0 = iface("eth0", "connected");
+        let foto = |a: &str| FotoRede { ifaces: Some(vec![eth0.clone()]), wifi: None, infos: vec![("eth0".into(), info(a))] };
+        let mut r = Rede { show: 1, ..Default::default() };
+        r.aplicar(foto("10.0.0.2/24"));
+        assert_eq!(r.form[0], "10.0.0.2");
+        assert_eq!(r.form[1], "255.255.255.0");
+        // The user types a new address: a reading does not undo it.
+        r.form[0] = "10.0.0.50".into();
+        r.form_dirty = true;
+        r.aplicar(foto("10.0.0.3/24"));
+        assert_eq!(r.form[0], "10.0.0.50");
+        assert!(r.form_dirty);
+        // But what is shown about the interface is the new reading.
+        assert_eq!(r.ip.as_ref().map(|(_, i)| i.address.as_str()), Some("10.0.0.3/24"));
+        assert_eq!(r.addrs, [("eth0".to_string(), "10.0.0.3/24".to_string())]);
+        // Not being edited: the form follows the reading.
+        r.form_dirty = false;
+        r.aplicar(foto("10.0.0.4/24"));
+        assert_eq!(r.form[0], "10.0.0.4");
     }
 
     #[test]

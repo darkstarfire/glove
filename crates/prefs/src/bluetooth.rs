@@ -53,6 +53,42 @@ fn run(args: &[&str]) -> Result<(), String> {
     Err(text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or(tr!("o Bluetooth recusou")).trim().to_string())
 }
 
+/// What one reading of the Bluetooth brings (the `bluetoothctl` of the pane, done apart
+/// from the window: `ler`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum FotoBt {
+    /// No Bluetooth adapter in the computer.
+    SemAdaptador,
+    /// There is an adapter, but the Bluetooth did not answer (the service is not running).
+    Mudo,
+    /// The Bluetooth answered without a controller.
+    SemControlador,
+    Pronto { powered: bool, name: String, devices: Vec<Device> },
+}
+
+/// Reads the adapter and the devices (sorted: paired first). Only reads:
+/// `Bluetooth::aplicar` puts it in the pane.
+pub fn ler() -> FotoBt {
+    if !has_adapter() {
+        return FotoBt::SemAdaptador;
+    }
+    let Some(show) = ctl(&["show"]) else { return FotoBt::Mudo };
+    if !show.contains("Controller") {
+        return FotoBt::SemControlador;
+    }
+    let get = |k: &str| show.lines().find_map(|l| l.trim().strip_prefix(&format!("{k}: "))).unwrap_or("").to_string();
+    let paired = parse_devices(&ctl(&["devices", "Paired"]).unwrap_or_default());
+    let all = parse_devices(&ctl(&["devices"]).unwrap_or_default());
+    let connected = parse_devices(&ctl(&["devices", "Connected"]).unwrap_or_default());
+    let mut devices: Vec<Device> = all
+        .iter()
+        .map(|(mac, name)| Device { mac: mac.clone(), name: if name.is_empty() || name.replace('-', ":") == *mac { tr!("Aparelho sem nome").into() } else { name.clone() }, paired: paired.iter().any(|p| p.0 == *mac), connected: connected.iter().any(|c| c.0 == *mac) })
+        .collect();
+    // Pareados primeiro; os encontrados na busca depois.
+    devices.sort_by_key(|d| (!d.paired, !d.connected, d.name.to_lowercase()));
+    FotoBt::Pronto { powered: get("Powered") == "yes", name: get("Alias"), devices }
+}
+
 #[derive(Default)]
 pub struct Bluetooth {
     /// None = sem adaptador (ou sem o bluetoothctl).
@@ -77,38 +113,31 @@ impl Bluetooth {
         if self.retry_at.is_some_and(|t| Instant::now() < t) {
             return;
         }
+        let f = ler();
+        self.aplicar(f);
+    }
+
+    /// Puts a reading in the pane, keeping the device chosen (found again by its MAC).
+    /// Without an answer, it asks again only after 30 s (`retry_at`).
+    pub fn aplicar(&mut self, f: FotoBt) {
+        self.loaded = true;
         self.retry_at = None;
         self.silent = false;
-        // Sem adaptador não há o que perguntar.
-        if !has_adapter() {
-            self.powered = None;
-            return;
+        match f {
+            FotoBt::SemAdaptador | FotoBt::SemControlador => self.powered = None,
+            FotoBt::Mudo => {
+                self.powered = None;
+                self.silent = true;
+                self.retry_at = Some(Instant::now() + Duration::from_secs(30));
+            }
+            FotoBt::Pronto { powered, name, devices } => {
+                self.powered = Some(powered);
+                self.name = name;
+                let sel_mac = self.sel.and_then(|i| self.devices.get(i)).map(|d| d.mac.clone());
+                self.devices = devices;
+                self.sel = sel_mac.and_then(|m| self.devices.iter().position(|d| d.mac == m));
+            }
         }
-        let Some(show) = ctl(&["show"]) else {
-            self.powered = None;
-            self.silent = true;
-            self.retry_at = Some(Instant::now() + Duration::from_secs(30));
-            return;
-        };
-        if !show.contains("Controller") {
-            self.powered = None;
-            return;
-        }
-        let get = |k: &str| show.lines().find_map(|l| l.trim().strip_prefix(&format!("{k}: "))).unwrap_or("").to_string();
-        self.powered = Some(get("Powered") == "yes");
-        self.name = get("Alias");
-        let paired = parse_devices(&ctl(&["devices", "Paired"]).unwrap_or_default());
-        let all = parse_devices(&ctl(&["devices"]).unwrap_or_default());
-        let connected = parse_devices(&ctl(&["devices", "Connected"]).unwrap_or_default());
-        let sel_mac = self.sel.and_then(|i| self.devices.get(i)).map(|d| d.mac.clone());
-        let mut devs: Vec<Device> = all
-            .iter()
-            .map(|(mac, name)| Device { mac: mac.clone(), name: if name.is_empty() || name.replace('-', ":") == *mac { tr!("Aparelho sem nome").into() } else { name.clone() }, paired: paired.iter().any(|p| p.0 == *mac), connected: connected.iter().any(|c| c.0 == *mac) })
-            .collect();
-        // Pareados primeiro; os encontrados na busca depois.
-        devs.sort_by_key(|d| (!d.paired, !d.connected, d.name.to_lowercase()));
-        self.devices = devs;
-        self.sel = sel_mac.and_then(|m| self.devices.iter().position(|d| d.mac == m));
     }
 
     fn start(&mut self, what: String, ok: String, job: impl FnOnce() -> Result<(), String> + Send + 'static) {
@@ -245,6 +274,45 @@ impl Bluetooth {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn dev(mac: &str, name: &str) -> Device {
+        Device { mac: mac.into(), name: name.into(), paired: true, connected: false }
+    }
+
+    #[test]
+    fn a_leitura_mantem_o_aparelho_escolhido_pelo_mac() {
+        let mut b = Bluetooth::default();
+        b.aplicar(FotoBt::Pronto { powered: true, name: "pc".into(), devices: vec![dev("AA", "Fone"), dev("BB", "Teclado")] });
+        b.sel = Some(1);
+        // Another order (one connected went up): the same device stays chosen.
+        b.aplicar(FotoBt::Pronto { powered: true, name: "pc".into(), devices: vec![dev("CC", "Mouse"), dev("BB", "Teclado"), dev("AA", "Fone")] });
+        assert_eq!(b.sel, Some(1));
+        b.aplicar(FotoBt::Pronto { powered: true, name: "pc".into(), devices: vec![dev("BB", "Teclado")] });
+        assert_eq!(b.sel, Some(0));
+        // It is gone (forgotten): nothing chosen.
+        b.aplicar(FotoBt::Pronto { powered: false, name: "pc".into(), devices: vec![dev("AA", "Fone")] });
+        assert_eq!(b.sel, None);
+        assert_eq!(b.powered, Some(false));
+    }
+
+    #[test]
+    fn sem_resposta_so_pergunta_de_novo_depois_de_30_s() {
+        let mut b = Bluetooth::default();
+        b.aplicar(FotoBt::Mudo);
+        assert!(b.silent && b.powered.is_none());
+        assert!(b.retry_at.is_some_and(|t| t > Instant::now() + Duration::from_secs(25)));
+        // While it waits, a refresh asks nothing (and keeps the wait).
+        let wait = b.retry_at;
+        b.refresh();
+        assert_eq!(b.retry_at, wait);
+        // An answer clears the wait.
+        b.aplicar(FotoBt::Pronto { powered: true, name: "pc".into(), devices: vec![] });
+        assert!(!b.silent && b.retry_at.is_none());
+        b.aplicar(FotoBt::SemAdaptador);
+        assert!(!b.silent && b.powered.is_none() && b.retry_at.is_none());
+    }
+
     #[test]
     fn le_aparelhos() {
         let d = super::parse_devices("Device D4:17:61:7C:FE:8C POCO X7 Pro\nDevice F4:3D:26:FC:5D:B1 GD108BT5.0\nlixo\n");
