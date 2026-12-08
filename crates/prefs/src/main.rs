@@ -339,6 +339,8 @@ struct Prefs {
     sound_tab: usize,
     /// The last 2 s beat (the short beats between, of a reading under way, only take it).
     beat: Option<Instant>,
+    /// A reading of the Network or Bluetooth pane changed it at this beat.
+    mudou: bool,
     /// Leitura dos dispositivos de som em andamento (numa thread).
     audio_rx: Option<std::sync::mpsc::Receiver<Option<som::Snapshot>>>,
     /// An output or input being switched (the profile of the card may change): the
@@ -500,6 +502,7 @@ impl Prefs {
             access_tab: 0,
             sound_tab: 0,
             beat: None,
+            mudou: false,
             audio_rx: (pane == Pane::Som).then(som::status_async),
             save_pending: std::cell::Cell::new(false),
             last_save: std::cell::Cell::new(Instant::now() - Duration::from_secs(1)),
@@ -3049,10 +3052,10 @@ impl App for Prefs {
             self.revert();
         }
         if self.pane == Pane::Rede {
-            self.rede.receber();
+            self.mudou |= self.rede.receber();
         }
         if self.pane == Pane::Bluetooth {
-            self.bluetooth.receber();
+            self.mudou |= self.bluetooth.receber();
         }
         let beat = self.confirm.is_some() || self.beat.is_none_or(|t| t.elapsed() >= BATIDA - LEITURA);
         if !beat {
@@ -3069,6 +3072,11 @@ impl App for Prefs {
         if self.pane == Pane::Bluetooth {
             self.bluetooth.pedir(false);
         }
+    }
+
+    fn tick_redraw(&mut self) -> bool {
+        let mudou = std::mem::take(&mut self.mudou);
+        redesenhar_na_batida(self.pane, self.confirm.is_some(), mudou)
     }
 
     fn close_requested(&mut self) -> bool {
@@ -3098,6 +3106,17 @@ impl Prefs {
             }
             ui.redraw = true;
         }
+    }
+}
+
+/// Whether a beat redraws the window. The Network and Bluetooth panes only when a reading
+/// changed them (they were redrawn whole every 2 s, and now also take a reading in short
+/// beats); the others as before (the countdown of the confirmation, monitors, sound).
+fn redesenhar_na_batida(pane: Pane, confirm: bool, mudou: bool) -> bool {
+    if matches!(pane, Pane::Rede | Pane::Bluetooth) && !confirm {
+        mudou
+    } else {
+        true
     }
 }
 
@@ -3165,6 +3184,18 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rede_e_bluetooth_so_redesenham_na_batida_quando_a_leitura_muda() {
+        use super::{redesenhar_na_batida as r, Pane};
+        for p in [Pane::Rede, Pane::Bluetooth] {
+            assert!(!r(p, false, false), "{p:?} sem nada novo");
+            assert!(r(p, false, true), "{p:?} com leitura nova");
+        }
+        // The others as before; and the confirmation countdown always.
+        assert!(r(Pane::Monitor, false, false) && r(Pane::Som, false, false));
+        assert!(r(Pane::Rede, true, false));
+    }
+
     /// Todo atalho do Glove aparece em algum grupo do painel Atalhos.
     #[test]
     fn minutos() {
