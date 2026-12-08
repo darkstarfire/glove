@@ -327,7 +327,7 @@ impl App for Login {
                 if self.fake {
                     eprintln!("glove-login (--fake): systemctl {verb}");
                 } else {
-                    let _ = std::process::Command::new("systemctl").arg(verb).spawn();
+                    spawn_reaped(std::process::Command::new("systemctl").arg(verb));
                 }
             }
         }
@@ -410,6 +410,14 @@ fn com_tema(texto: &str, tema: &str) -> String {
 /// number of the process comes next). The folder is only deleted at the end when its name
 /// has this in it: never a configuration folder that came from somewhere else.
 const PREVIEW_DIR: &str = "glove-login-preview-";
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
+    }
+}
 
 pub fn main() {
     let fake = std::env::args().any(|a| a == "--fake");

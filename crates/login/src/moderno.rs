@@ -283,7 +283,7 @@ impl Login {
                 if self.fake {
                     eprintln!("glove-login (--fake): systemctl {verb}");
                 } else {
-                    let _ = std::process::Command::new("systemctl").arg(verb).spawn();
+                    crate::spawn_reaped(std::process::Command::new("systemctl").arg(verb));
                 }
             }
         }
