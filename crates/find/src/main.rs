@@ -78,6 +78,9 @@ fn kind_name(h: &Hit) -> &'static str {
     }
 }
 
+/// The table's order (column, ascending), the indexes of `view` in it and their rows.
+type Shown = ((usize, bool), Vec<usize>, Vec<TableRow>);
+
 struct Find {
     query: String,
     /// Onde buscar: (nome, pasta). A pasta pedida na linha de comando vem primeiro.
@@ -88,6 +91,9 @@ struct Find {
     generation: Arc<AtomicU64>,
     searching: bool,
     view: Vec<Hit>,
+    /// The rows of `view` in the table's order, for that order (column, ascending): made
+    /// again only when the results or the order change.
+    shown: Option<Shown>,
     /// Índice em `view` do item escolhido.
     selected: Option<usize>,
     table: TableState,
@@ -218,6 +224,7 @@ impl Find {
             generation: Arc::new(AtomicU64::new(0)),
             searching: false,
             view: Vec::new(),
+            shown: None,
             selected: None,
             table: TableState::sorted_by(0, true),
             wake_r: r,
@@ -230,6 +237,7 @@ impl Find {
         let geracao = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         self.shared = Arc::default();
         self.view.clear();
+        self.shown = None;
         self.selected = None;
         self.table.scroll = 0.0;
         if q.is_empty() {
@@ -243,6 +251,27 @@ impl Find {
     }
 }
 
+/// The order of `view` in the table, by column (0 name, 1 date, 2 size, 3 kind).
+fn sorted(view: &[Hit], (col, asc): (usize, bool)) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..view.len()).collect();
+    if col == 0 {
+        // Each name lowercased once (not at each comparison).
+        let mut names: Vec<(Option<String>, usize)> = view.iter().enumerate().map(|(i, h)| (h.path.file_name().map(|n| n.to_string_lossy().to_lowercase()), i)).collect();
+        names.sort_by(|a, b| if asc { a.0.cmp(&b.0) } else { b.0.cmp(&a.0) });
+        return names.into_iter().map(|(_, i)| i).collect();
+    }
+    order.sort_by(|&a, &b| {
+        let (x, y) = (&view[a], &view[b]);
+        let o = match col {
+            1 => x.modified.cmp(&y.modified),
+            2 => x.size.cmp(&y.size),
+            _ => kind_name(x).cmp(kind_name(y)),
+        };
+        if asc { o } else { o.reverse() }
+    });
+    order
+}
+
 impl App for Find {
     fn watch_fd(&self) -> Option<RawFd> {
         Some(self.wake_r.as_raw_fd())
@@ -253,6 +282,7 @@ impl App for Find {
         while unsafe { libc::read(self.wake_r.as_raw_fd(), buf.as_mut_ptr() as *mut _, buf.len()) } > 0 {}
         let s = self.shared.lock().unwrap();
         self.view = s.results.clone();
+        self.shown = None;
         if s.done {
             self.searching = false;
         }
@@ -299,35 +329,34 @@ impl App for Find {
 
         // Resultados numa tabela ordenável (Nome, Data, Tamanho, Tipo).
         let cols = [Column::new(tr!("Nome"), 0.4), Column::new(tr!("Data de modificação"), 0.26), Column::new(tr!("Tamanho"), 0.14).right(), Column::new(tr!("Tipo"), 0.2)];
-        let mut order: Vec<usize> = (0..self.view.len()).collect();
-        let (col, asc) = self.table.sort.unwrap_or((0, true));
-        let v = &self.view;
-        order.sort_by(|&a, &b| {
-            let (x, y) = (&v[a], &v[b]);
-            let o = match col {
-                1 => x.modified.cmp(&y.modified),
-                2 => x.size.cmp(&y.size),
-                3 => kind_name(x).cmp(kind_name(y)),
-                _ => x.path.file_name().map(|n| n.to_string_lossy().to_lowercase()).cmp(&y.path.file_name().map(|n| n.to_string_lossy().to_lowercase())),
-            };
-            if asc { o } else { o.reverse() }
-        });
-        let rows: Vec<TableRow> = order
-            .iter()
-            .map(|&i| {
-                let h = &v[i];
-                TableRow {
-                    cells: vec![
-                        h.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                        human_date(h.modified),
-                        if h.dir { "--".into() } else { human_size(h.size) },
-                        kind_name(h).to_string(),
-                    ],
-                    icon: Some(icon_for(&h.path)),
-                    ..TableRow::default()
-                }
-            })
-            .collect();
+        // Up to 5000 results were sorted (with two lowercase copies per comparison) and
+        // their rows made (dates and sizes written out) at every frame, even for a move of
+        // the mouse: now when the results or the order change.
+        let key = self.table.sort.unwrap_or((0, true));
+        let (order, rows) = match self.shown.take() {
+            Some((k, order, rows)) if k == key => (order, rows),
+            _ => {
+                let order = sorted(&self.view, key);
+                let v = &self.view;
+                let rows: Vec<TableRow> = order
+                    .iter()
+                    .map(|&i| {
+                        let h = &v[i];
+                        TableRow {
+                            cells: vec![
+                                h.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                                human_date(h.modified),
+                                if h.dir { "--".into() } else { human_size(h.size) },
+                                kind_name(h).to_string(),
+                            ],
+                            icon: Some(icon_for(&h.path)),
+                            ..TableRow::default()
+                        }
+                    })
+                    .collect();
+                (order, rows)
+            }
+        };
         let sel_row = self.selected.and_then(|s| order.iter().position(|&i| i == s));
         let has_sel = self.selected.is_some();
         let path_h = if has_sel { PATH_H } else { 0.0 };
@@ -357,6 +386,7 @@ impl App for Find {
             self.selected = Some(order[r]);
             acts.push("open".into());
         }
+        self.shown = Some((key, order, rows));
         if self.view.is_empty() {
             let msg = if self.searching { tr!("Buscando…") } else { tr!("Digite parte do nome e pressione Enter.") };
             let tw = ui.text_width(msg, 13.0, false);
@@ -458,5 +488,40 @@ pub fn main() {
     let opts = WindowOptions { title: tr!("Busca").into(), app_id: "glove.Find".into(), size: (680, 480), fixed: false, min_size: None };
     if let Err(e) = run(opts, Find::from_args()) {
         eprintln!("glove-find: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ordem_da_tabela_e_a_de_antes_sem_minusculas_a_cada_comparacao() {
+        let t = |s: u64| Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(s));
+        let hit = |p: &str, size: u64, m| Hit { path: PathBuf::from(p), dir: false, size, modified: t(m) };
+        let view = vec![hit("/a/beta.txt", 30, 3), hit("/b/Alfa.png", 10, 1), hit("/c/ALFA.png", 10, 2), hit("/d/gama", 20, 2)];
+        // The way it was done at every frame (a stable sort with the comparison reversed).
+        let before = |(col, asc): (usize, bool)| {
+            let mut order: Vec<usize> = (0..view.len()).collect();
+            order.sort_by(|&a, &b| {
+                let (x, y) = (&view[a], &view[b]);
+                let o = match col {
+                    1 => x.modified.cmp(&y.modified),
+                    2 => x.size.cmp(&y.size),
+                    3 => kind_name(x).cmp(kind_name(y)),
+                    _ => x.path.file_name().map(|n| n.to_string_lossy().to_lowercase()).cmp(&y.path.file_name().map(|n| n.to_string_lossy().to_lowercase())),
+                };
+                if asc { o } else { o.reverse() }
+            });
+            order
+        };
+        for col in 0..4 {
+            for asc in [true, false] {
+                assert_eq!(sorted(&view, (col, asc)), before((col, asc)), "coluna {col}, crescente {asc}");
+            }
+        }
+        // Equal names (Alfa, ALFA) keep the order they were found in, either way.
+        assert_eq!(sorted(&view, (0, true)), [1, 2, 0, 3]);
+        assert_eq!(sorted(&view, (0, false)), [3, 0, 1, 2]);
     }
 }
