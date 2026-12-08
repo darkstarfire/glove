@@ -523,7 +523,7 @@ impl Video {
             "reveal" => {
                 if let Some(dir) = self.local_file().and_then(|f| f.parent().map(Path::to_path_buf)) {
                     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-files"))).filter(|p| p.exists()).unwrap_or_else(|| "glove-files".into());
-                    let _ = Command::new(exe).arg(dir).spawn();
+                    spawn_reaped(Command::new(exe).arg(dir));
                 }
             }
             "close" => ui.close = true,
@@ -983,6 +983,14 @@ impl App for Video {
         self.settings.save();
         self.player = None;
         true
+    }
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 
