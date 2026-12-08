@@ -554,7 +554,7 @@ impl Fotos {
             Some("viewer") => {
                 if let Some(p) = path {
                     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("glove-view"))).filter(|e| e.exists()).unwrap_or_else(|| "glove-view".into());
-                    let _ = std::process::Command::new(exe).arg(p).spawn();
+                    spawn_reaped(std::process::Command::new(exe).arg(p));
                 }
             }
             _ => {}
@@ -617,7 +617,7 @@ impl App for Fotos {
                 "files" => {
                     let target = self.album.as_ref().map(|a| self.root.join(a)).unwrap_or_else(|| self.root.clone());
                     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("glove-files"))).filter(|e| e.exists()).unwrap_or_else(|| "glove-files".into());
-                    let _ = std::process::Command::new(exe).arg(target).spawn();
+                    spawn_reaped(std::process::Command::new(exe).arg(target));
                 }
                 _ => {}
             }
@@ -633,6 +633,14 @@ impl App for Fotos {
 
     fn menus(&self) -> Vec<Menu> {
         vec![Menu::new(tr!("Fotos"), vec![MenuItem::new("rescan", tr!("Procurar Fotos Novas"), "Ctrl+R"), MenuItem::new("files", tr!("Mostrar no Arquivos"), "")])]
+    }
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 
