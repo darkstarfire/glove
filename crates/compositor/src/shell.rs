@@ -1759,6 +1759,9 @@ impl Glove {
             item(&logout, MenuAction::LogOut),
         ];
         self.show_menu(BarTarget::Logo, nodes);
+        // The documents shown came from the last reading; a new one starts in a thread,
+        // for the next time the menu opens.
+        self.recent.refresh_documents(true);
     }
 
     /// Atalho configurado para uma ação (texto vazio se não houver).
