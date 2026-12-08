@@ -36,6 +36,15 @@ const EXTS: [&str; 7] = ["mp3", "flac", "ogg", "oga", "wav", "m4a", "aac"];
 const MAX_RECENT: usize = 50;
 const PREFS_WIN: u32 = 1;
 
+/// Starts a helper (the notice of the song, the Files) and waits for it in a thread: a
+/// helper nobody waits for stays as a zombie process until the Music closes, one for each
+/// song that starts with the notices on.
+fn spawn_reaped(cmd: &mut Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
 /// Pasta Música (XDG), ou a pedida na linha de comando.
 fn music_dir() -> PathBuf {
     if let Some(a) = std::env::args_os().nth(1) {
@@ -507,7 +516,7 @@ impl Musica {
         if self.settings.notify && !active {
             let i = self.info_of(p);
             let body = [i.artist.as_str(), i.album.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" — ");
-            let _ = Command::new("notify-send").args(["-a", &tr!("Música"), "-i", "audio-x-generic", &i.title, &body]).spawn();
+            spawn_reaped(Command::new("notify-send").args(["-a", &tr!("Música"), "-i", "audio-x-generic", &i.title, &body]));
         }
     }
 
@@ -623,7 +632,7 @@ impl Musica {
             "reveal" => {
                 if let Some(dir) = self.selected.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)) {
                     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-files"))).filter(|p| p.exists()).unwrap_or_else(|| "glove-files".into());
-                    let _ = Command::new(exe).arg(dir).spawn();
+                    spawn_reaped(Command::new(exe).arg(dir));
                 }
             }
             "prefs" => ui.open_window(PREFS_WIN, WindowOptions { title: tr!("Preferências da Música").into(), app_id: "glove.Music".into(), size: (480, 430), fixed: false, min_size: Some((420, 380)) }),

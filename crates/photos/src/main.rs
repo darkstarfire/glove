@@ -203,6 +203,74 @@ fn draw_fit(ui: &mut Ui, img: &Pixmap, r: Rect, shadow: bool) {
     }
 }
 
+/// A foto aberta (reduzida a 2560 px de lado).
+fn open_photo(p: &Path) -> Option<Pixmap> {
+    glove_ui::image::decode(p).ok().map(|i| shrink(i, 2560))
+}
+
+/// Os pedidos (número, foto) para a thread e as respostas (número, foto aberta).
+type Jobs = (Sender<(u64, PathBuf)>, Receiver<(u64, Option<Pixmap>)>);
+
+/// A thread que abre a foto grande: uma de cada vez, e só a pedida por último. Andando
+/// pelas fotos com as setas (ou na apresentação), cada passo abria a foto numa thread
+/// nova, e muitas fotos grandes abriam juntas para serem jogadas fora.
+struct Opener {
+    asked: u64,
+    jobs: Option<Jobs>,
+    decode: fn(&Path) -> Option<Pixmap>,
+}
+
+impl Default for Opener {
+    fn default() -> Self {
+        Opener { asked: 0, jobs: None, decode: open_photo }
+    }
+}
+
+impl Opener {
+    /// Pede a foto `p`; devolve o número do pedido.
+    fn ask(&mut self, p: PathBuf) -> u64 {
+        self.asked += 1;
+        let decode = self.decode;
+        let (tx, _) = self.jobs.get_or_insert_with(|| {
+            let (tx, rx) = channel::<(u64, PathBuf)>();
+            let (done_tx, done_rx) = channel();
+            std::thread::spawn(move || {
+                // Termina com a janela (o Sender cai).
+                while let Ok(mut job) = rx.recv() {
+                    while let Ok(newer) = rx.try_recv() {
+                        job = newer;
+                    }
+                    if done_tx.send((job.0, decode(&job.1))).is_err() {
+                        break;
+                    }
+                }
+            });
+            (tx, done_rx)
+        });
+        if tx.send((self.asked, p)).is_err() {
+            self.jobs = None;
+        }
+        self.asked
+    }
+
+    /// O pedido `n` terminou? `Some` com a foto (ou `None`, se não abriu); `None` enquanto
+    /// abre. Respostas de pedidos anteriores são jogadas fora.
+    fn poll(&mut self, n: u64) -> Option<Option<Pixmap>> {
+        let Some((_, rx)) = &self.jobs else { return Some(None) };
+        loop {
+            match rx.try_recv() {
+                Ok((m, img)) if m == n => return Some(img),
+                Ok(_) => {}
+                Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+                Err(_) => {
+                    self.jobs = None;
+                    return Some(None);
+                }
+            }
+        }
+    }
+}
+
 struct Fotos {
     root: PathBuf,
     all: Vec<Foto>,
@@ -212,14 +280,16 @@ struct Fotos {
     size: f32,
     scroll: f32,
     thumbs: Thumbs,
-    /// Foto aberta grande: índice (na lista filtrada), a imagem e o pedido.
-    big: Option<(usize, Option<Pixmap>, Option<Receiver<Option<Pixmap>>>)>,
+    /// Foto aberta grande: índice (na lista filtrada), a imagem e o número do pedido ainda
+    /// abrindo.
+    big: Option<(usize, Option<Pixmap>, Option<u64>)>,
+    opener: Opener,
     slideshow: Option<Instant>,
 }
 
 impl Fotos {
     fn new() -> Self {
-        let mut f = Self { root: pictures(), all: Vec::new(), scanning: None, album: None, sel: None, size: 120.0, scroll: 0.0, thumbs: Thumbs::new(), big: None, slideshow: None };
+        let mut f = Self { root: pictures(), all: Vec::new(), scanning: None, album: None, sel: None, size: 120.0, scroll: 0.0, thumbs: Thumbs::new(), big: None, opener: Opener::default(), slideshow: None };
         f.rescan();
         f
     }
@@ -239,11 +309,8 @@ impl Fotos {
 
     fn open_big(&mut self, i: usize) {
         let Some(p) = self.shown().get(i).map(|f| f.path.clone()) else { return };
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(glove_ui::image::decode(&p).ok().map(|i| shrink(i, 2560)));
-        });
-        self.big = Some((i, None, Some(rx)));
+        let n = self.opener.ask(p);
+        self.big = Some((i, None, Some(n)));
         self.sel = Some(i);
     }
 
@@ -428,27 +495,31 @@ impl Fotos {
     fn big_view(&mut self, ui: &mut Ui) {
         let (w, h) = (ui.c.w, ui.c.h);
         ui.c.fill_rect(0.0, 0.0, w, h, &solid(rgba(24, 24, 26, 255)));
-        let Some((i, img, rx)) = &mut self.big else { return };
-        if let Some(r) = rx {
-            match r.try_recv() {
-                Ok(v) => {
+        let Some((i, img, pending)) = &mut self.big else { return };
+        if let Some(n) = *pending {
+            match self.opener.poll(n) {
+                Some(v) => {
                     *img = v;
-                    *rx = None;
+                    *pending = None;
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => ui.wake_after(Duration::from_millis(40)),
-                Err(_) => *rx = None,
+                None => ui.wake_after(Duration::from_millis(40)),
             }
         }
         let i = *i;
         let bar = 40.0;
-        if let Some(p) = img.clone() {
-            draw_fit(ui, &p, Rect::new(20.0, 20.0, w - 40.0, h - 40.0 - bar), false);
+        // Drawn from where it is: no copy of the photo (up to 2560 px a side) nor of the
+        // whole library at every frame.
+        if let Some(p) = img.as_ref() {
+            draw_fit(ui, p, Rect::new(20.0, 20.0, w - 40.0, h - 40.0 - bar), false);
         } else {
             ui.spinner(24.0);
         }
-        let shown: Vec<Foto> = self.shown().into_iter().cloned().collect();
-        let name = shown.get(i).map(|f| f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).unwrap_or_default();
-        let info = format!("{name}  —  {} / {}", i + 1, shown.len());
+        let (path, count) = {
+            let shown = self.shown();
+            (shown.get(i).map(|f| f.path.clone()), shown.len())
+        };
+        let name = path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let info = format!("{name}  —  {} / {count}", i + 1);
         let tw = ui.text_width(&info, 11.5, false);
         ui.fonts.draw(ui.c, &info, (w - tw) / 2.0, h - bar + 4.0, 11.5, false, rgba(200, 200, 206, 255));
         let mut act = None;
@@ -472,7 +543,6 @@ impl Fotos {
                 }
             });
         });
-        let path = shown.get(i).map(|f| f.path.clone());
         match act {
             Some("back") => {
                 self.big = None;
@@ -575,6 +645,37 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static OPENED: AtomicUsize = AtomicUsize::new(0);
+
+    /// Uma "foto" que demora a abrir, com o nome na largura (7.jpg tem 7 pixels).
+    fn slow(p: &Path) -> Option<Pixmap> {
+        OPENED.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(40));
+        Pixmap::new(p.file_stem()?.to_str()?.parse().ok()?, 1)
+    }
+
+    #[test]
+    fn as_setas_rapidas_abrem_so_a_ultima_foto() {
+        let mut o = Opener { decode: slow, ..Default::default() };
+        let mut last = 0;
+        for i in 1..=10 {
+            last = o.ask(PathBuf::from(format!("{i}.jpg")));
+        }
+        let t0 = Instant::now();
+        let got = loop {
+            if let Some(img) = o.poll(last) {
+                break img;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(got.map(|p| p.width()), Some(10));
+        assert!(OPENED.load(Ordering::SeqCst) <= 3, "abertas: {}", OPENED.load(Ordering::SeqCst));
+    }
+
     #[test]
     fn mes() {
         assert!(!super::month_title(2026, 11).is_empty());

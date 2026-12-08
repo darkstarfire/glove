@@ -529,6 +529,11 @@ impl Glove {
             };
             p.key = key;
         }
+        // Sliding or opening: the next frame comes at the screen's vblank (the timer only
+        // backs it up), so the motion follows the monitor's refresh.
+        if p.animating() {
+            self.dirty = true;
+        }
         self.pilha = Some(p);
     }
 

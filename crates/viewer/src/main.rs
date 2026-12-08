@@ -282,11 +282,29 @@ fn render_pdf_page(pdf: &Path, n: usize, dpi: u32, tag: &str) -> Result<Pixmap, 
     pm
 }
 
+/// A page drawn by a thread goes in only if it is still the one asked for last. A slower
+/// page asked before (going through the pages fast) arriving after it used to take its
+/// place, and the page asked for never showed (the spinner turned for ever).
+fn deliver(jobs: &Arc<Mutex<Jobs>>, page: usize, dpi: u32, r: Result<Pixmap, String>) {
+    let mut j = jobs.lock().unwrap();
+    if j.want == Some((page, dpi)) {
+        j.page = Some((page, dpi, r));
+    }
+}
+
+/// Another document was opened (or the window closed): only the threads still hold these
+/// results, and nobody will show them.
+fn orphaned(jobs: &Arc<Mutex<Jobs>>) -> bool {
+    Arc::strong_count(jobs) == 1
+}
+
 /// Resultados das threads: páginas desenhadas e miniaturas.
 #[derive(Default)]
 struct Jobs {
     /// (página, dpi) → imagem.
     page: Option<(usize, u32, Result<Pixmap, String>)>,
+    /// The page (and dpi) asked for last: only its drawing is delivered.
+    want: Option<(usize, u32)>,
     thumbs: HashMap<usize, Pixmap>,
     thumbs_done: bool,
 }
@@ -405,7 +423,10 @@ impl Viewer {
         self.shown_dpi = 0;
         self.thumbs_started = false;
         self.side_scroll = 0.0;
-        *self.jobs.lock().unwrap() = Jobs::default();
+        // New results of their own: the threads of the document before (thumbnails, a page
+        // being drawn) keep the old ones, so nothing of it lands in this one (same page
+        // number or thumbnail index), and its thumbnails stop (`orphaned`).
+        self.jobs = Arc::default();
         if is_pdf(&p) {
             let info = std::process::Command::new("pdfinfo").arg(&p).output();
             match info {
@@ -550,9 +571,10 @@ impl Viewer {
         }
         self.pending = Some((self.index, dpi));
         let (path, page, jobs) = (path.clone(), self.index, self.jobs.clone());
+        jobs.lock().unwrap().want = Some((page, dpi));
         std::thread::spawn(move || {
             let r = render_pdf_page(&path, page + 1, dpi, "pagina");
-            jobs.lock().unwrap().page = Some((page, dpi, r));
+            deliver(&jobs, page, dpi, r);
         });
     }
 
@@ -569,6 +591,9 @@ impl Viewer {
                 let list = list.clone();
                 std::thread::spawn(move || {
                     for (i, p) in list.iter().enumerate() {
+                        if orphaned(&jobs) {
+                            return;
+                        }
                         if let Ok(img) = decode(p) {
                             let k = THUMB as f32 / img.width().max(img.height()) as f32;
                             let t = scaled(&img, k.min(1.0));
@@ -582,6 +607,9 @@ impl Viewer {
                 let (path, pages) = (path.clone(), *pages);
                 std::thread::spawn(move || {
                     for i in 0..pages.min(500) {
+                        if orphaned(&jobs) {
+                            return;
+                        }
                         if let Ok(t) = render_pdf_page(&path, i + 1, 14, "mini") {
                             jobs.lock().unwrap().thumbs.insert(i, t);
                         }
@@ -1455,6 +1483,36 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    /// Opening another document: the thread of the one before writes only into its own
+    /// results (never in the new ones) and knows it can stop.
+    #[test]
+    fn outro_documento_nao_recebe_as_miniaturas_do_anterior() {
+        use super::*;
+        let mut jobs: Arc<Mutex<Jobs>> = Arc::default();
+        let old = jobs.clone();
+        assert!(!orphaned(&old));
+        jobs = Arc::default();
+        // A thumbnail of the old folder arriving late.
+        old.lock().unwrap().thumbs.insert(0, Pixmap::new(1, 1).unwrap());
+        assert!(orphaned(&old));
+        assert!(jobs.lock().unwrap().thumbs.is_empty());
+        assert!(!orphaned(&jobs.clone()));
+    }
+
+    /// Going through the pages fast: page 2 (asked last) is drawn first, and page 1 arrives
+    /// after it; page 2 stays.
+    #[test]
+    fn a_pagina_atrasada_nao_toma_o_lugar_da_pedida() {
+        use super::*;
+        let jobs: Arc<Mutex<Jobs>> = Arc::default();
+        jobs.lock().unwrap().want = Some((0, 96));
+        jobs.lock().unwrap().want = Some((1, 96));
+        deliver(&jobs, 1, 96, Ok(Pixmap::new(2, 1).unwrap()));
+        deliver(&jobs, 0, 96, Ok(Pixmap::new(1, 1).unwrap()));
+        let got = jobs.lock().unwrap().page.take();
+        assert!(matches!(got, Some((1, 96, Ok(ref p))) if p.width() == 2));
+    }
+
     #[test]
     fn le_o_pdfinfo() {
         let (n, s) = super::parse_pdfinfo("Title: x\nPages:          12\nPage size:      595.276 x 841.89 pts (A4)\n");
