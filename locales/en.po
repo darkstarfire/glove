@@ -6876,3 +6876,18 @@ msgstr "How to set up an account and create an app password"
 
 msgid "Ajuda"
 msgstr "Help"
+
+msgid "(sem assunto)"
+msgstr "(no subject)"
+
+msgid "Mensagem Embaixo da Lista"
+msgstr "Message Below the List"
+
+msgid "Mensagem ao Lado da Lista"
+msgstr "Message Beside the List"
+
+msgid "Mensagem numa Janela Separada"
+msgstr "Message in a Separate Window"
+
+msgid "Abrir numa Janela Separada"
+msgstr "Open in a Separate Window"
