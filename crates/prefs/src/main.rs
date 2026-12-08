@@ -905,7 +905,7 @@ impl Prefs {
             // desliga), no tema escolhido para ela.
             if ui.button(tr!("Ver a Tela de Login…")) {
                 let tema = self.config.screen_theme(Screen::Login);
-                let _ = std::process::Command::new("glove-login").args(["--fake", "--theme", &tema]).spawn();
+                spawn_reaped(std::process::Command::new("glove-login").args(["--fake", "--theme", &tema]));
             }
             ui.small(tr!("Numa janela, sem entrar nem desligar."));
         });
@@ -3098,6 +3098,14 @@ fn wrap2(ui: &Ui, t: &str, max: f32) -> Vec<String> {
         return vec![words[0].to_string(), words[1..].join(" ")];
     }
     vec![t.to_string()]
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
+    }
 }
 
 pub fn main() {
