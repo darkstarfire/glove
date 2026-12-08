@@ -234,7 +234,7 @@ impl App for About {
         let bw = (ui.text_width(label, 13.0, false) + 32.0).ceil();
         ui.area(Rect::new(((w - bw) / 2.0).round(), (y + 8.0).round(), bw, 24.0), |ui| {
             if ui.button(label) {
-                let _ = std::process::Command::new(sibling("glove-monitor")).spawn();
+                spawn_reaped(&mut std::process::Command::new(sibling("glove-monitor")));
             }
         });
         center(ui, tr!("Software livre · GPL-3.0 ou posterior"), H - 14.0, 10.0, false, dim);
@@ -348,6 +348,14 @@ impl App for AppAbout {
         if ui.keys().iter().any(|k| matches!(k.key, Key::Escape | Key::Enter)) {
             ui.close = true;
         }
+    }
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 
