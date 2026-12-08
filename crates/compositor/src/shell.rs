@@ -711,6 +711,18 @@ pub fn dock_size_step(now: f32, anim: Option<(f32, f32, std::time::Instant)>, ta
     }
 }
 
+/// The size (in pixels) a Dock icon of `need` pixels is drawn at while it changes size
+/// (magnification, a new size): rounded up to a band, so a few drawings serve every frame,
+/// and the GPU makes it a little smaller. The band grows with the icon (a sixth of it, from
+/// 1 to 16 pixels): reduced by at most about a seventh. With bands of 16 pixels at any size
+/// a small icon (17 px drawn from 32) was cut almost in half, and without mipmaps (OpenGL 2.1
+/// / GLES2) its thin lines broke up.
+pub fn dock_icon_band(need: f32) -> u32 {
+    let need = need.max(1.0);
+    let step = (need / 6.0).floor().clamp(1.0, 16.0);
+    ((need / step).ceil() * step) as u32
+}
+
 /// Whether the windows in zoom follow a new useful area now. Not while the Dock is
 /// changing size or a button is held (a slider of the Preferences being dragged: a window
 /// in zoom moved at each step, and the slider ran from under the mouse): the area stays
@@ -2588,7 +2600,7 @@ impl Glove {
         for &(i, x, y, s) in &scene.icons {
             let it = &items[i];
             let need = s * sc;
-            let px = if zooming { ((need / 16.0).ceil() * 16.0) as u32 } else { need.round().max(1.0) as u32 };
+            let px = if zooming { dock_icon_band(need) } else { need.round().max(1.0) as u32 };
             let name = format!("{:?}{:?}", it.icon, it.letter);
             let copy = seen.iter().filter(|k| k.0 == name && k.1 == px).count() as u32;
             seen.push((name.clone(), px));
@@ -2868,6 +2880,24 @@ mod centered_tests {
         assert_eq!(dock_size_step(66.0, None, 66.0, ms(400), false), (66.0, None));
         // Reducing effects: at once.
         assert_eq!(dock_size_step(48.0, None, 60.0, t0, true), (60.0, None));
+    }
+
+    #[test]
+    fn icones_pequenos_do_dock_nao_encolhem_demais_na_gpu() {
+        for n in 1..=300 {
+            let need = n as f32 / 2.0;
+            let px = dock_icon_band(need);
+            assert!(px as f32 >= need, "{need}: {px}");
+            // Never more than about a seventh smaller (at 8 px or more).
+            if need >= 8.0 {
+                assert!(need / px as f32 >= 0.85, "{need} desenhado em {px}");
+            }
+        }
+        // Big icons keep the bands of 16 (as many drawings in the magnification as before).
+        assert_eq!(dock_icon_band(100.0), 112);
+        assert_eq!(dock_icon_band(120.0), 128);
+        // Small: small bands (17 px from 18, no longer from 32).
+        assert_eq!(dock_icon_band(17.0), 18);
     }
 
     #[test]
