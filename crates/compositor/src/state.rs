@@ -30,6 +30,10 @@ use glove_config::Config;
 
 use crate::{input::Binding, shell::Chrome, CalloopData};
 
+/// A badge in the corner of a minimized window: the window, where it goes, its size now
+/// (logical) and the picture.
+pub type BadgePlace = (Window, (i32, i32), f32, std::rc::Rc<crate::shell::Tex>);
+
 pub struct Glove {
     pub start_time: std::time::Instant,
     pub socket_name: OsString,
@@ -215,7 +219,7 @@ pub struct Glove {
     pub restore_slots: Vec<(Window, smithay::utils::Rectangle<f64, Logical>)>,
     /// Ícones de app já desenhados para o canto das miniaturas.
     pub badges: Vec<((String, i32, u32, u64), std::rc::Rc<crate::shell::Tex>)>,
-    pub badge_places: Vec<(Window, (i32, i32), std::rc::Rc<crate::shell::Tex>)>,
+    pub badge_places: Vec<BadgePlace>,
     /// Último quadro entregue às minimizadas e se há um agendado.
     pub min_frame_last: std::time::Instant,
     pub min_frame_timer: bool,
