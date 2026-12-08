@@ -222,6 +222,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             TimeoutAction::ToDuration(Duration::from_secs(3600))
         }).ok();
     }
+    // A grade de apps: os apps instalados lidos numa thread, para a primeira abertura.
+    state.grade_preload();
     // Mesa: confere a cada segundo os discos montados (lê /proc/mounts) e se a
     // pasta Mesa mudou (só a data dela; a pasta só é relida quando muda).
     state.refresh_desk_items();

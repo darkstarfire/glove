@@ -74,6 +74,43 @@ struct Registros {
     scroll: f32,
     /// Acompanha o fim (como o "rolar até o fim" automático).
     follow: bool,
+    /// The reading of the beat under way (in a thread), with the source it reads.
+    reading: Option<(usize, std::sync::mpsc::Receiver<Vec<String>>)>,
+    /// The lines changed at the last beat (the window is redrawn only then).
+    changed: bool,
+}
+
+/// Reads a source in a thread (`read`: the `journalctl` or the log file, up to 3000 lines).
+fn read_in_thread(source: usize, read: impl FnOnce(usize) -> Vec<String> + Send + 'static) -> (usize, std::sync::mpsc::Receiver<Vec<String>>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read(source));
+    });
+    (source, rx)
+}
+
+impl Registros {
+    /// The beat: takes the reading that arrived (if it is still of the source shown and
+    /// brought something new) and, following the end, starts the next one.
+    fn beat(&mut self, read: impl FnOnce(usize) -> Vec<String> + Send + 'static) {
+        let source = self.source.unwrap_or(0);
+        if let Some((from, rx)) = &self.reading {
+            match rx.try_recv() {
+                Ok(lines) => {
+                    if *from == source && lines != self.lines {
+                        self.lines = lines;
+                        self.changed = true;
+                    }
+                    self.reading = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.reading = None,
+            }
+        }
+        if self.follow {
+            self.reading = Some(read_in_thread(source, read));
+        }
+    }
 }
 
 impl App for Registros {
@@ -151,10 +188,15 @@ impl App for Registros {
         Some(Duration::from_secs(3))
     }
 
+    /// The `journalctl` ran here every 3 s (up to 3000 lines, read and cleaned) and the
+    /// window was redrawn each time, even with nothing new: now it runs in a thread and the
+    /// window is redrawn when the lines change.
     fn on_tick(&mut self) {
-        if self.follow {
-            self.lines = load(self.source.unwrap_or(0));
-        }
+        self.beat(load);
+    }
+
+    fn tick_redraw(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
     }
 
     fn menus(&self) -> Vec<Menu> {
@@ -167,7 +209,7 @@ impl App for Registros {
 
 pub fn main() {
     move_old_logs(&state_dir());
-    let app = Registros { source: Some(2), lines: load(2), filter: String::new(), scroll: f32::MAX, follow: true };
+    let app = Registros { source: Some(2), lines: load(2), filter: String::new(), scroll: f32::MAX, follow: true, reading: None, changed: false };
     let opts = WindowOptions { title: tr!("Registros").into(), app_id: "glove.Console".into(), size: (820, 500), fixed: false, min_size: None };
     if let Err(e) = run(opts, app) {
         eprintln!("glove-console: {e}");
@@ -176,6 +218,43 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// Waits for the reading under way to finish (it is kept, arrived, for the next beat).
+    fn arrived(app: &mut Registros) {
+        let (src, rx) = app.reading.take().expect("uma leitura em andamento");
+        let lines = rx.recv_timeout(Duration::from_secs(5)).expect("a leitura chega");
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(lines).unwrap();
+        app.reading = Some((src, rx));
+    }
+
+    #[test]
+    fn a_batida_le_numa_thread_e_so_redesenha_com_linhas_novas() {
+        let mut app = Registros { source: Some(2), lines: vec!["a".into()], filter: String::new(), scroll: 0.0, follow: true, reading: None, changed: false };
+        // First beat: starts the reading; nothing to draw yet.
+        app.beat(|_| vec!["a".into()]);
+        assert!(!app.tick_redraw());
+        // The same lines arrived: no redraw (and the next reading starts).
+        arrived(&mut app);
+        app.beat(|_| vec!["a".into(), "b".into()]);
+        assert!(!app.tick_redraw());
+        assert_eq!(app.lines, ["a"]);
+        // New lines arrived: redrawn once; without following the end, no new reading.
+        arrived(&mut app);
+        app.follow = false;
+        app.beat(|_| unreachable!("sem acompanhar o fim, não lê"));
+        assert_eq!(app.lines, ["a", "b"]);
+        assert!(app.tick_redraw() && !app.tick_redraw());
+        assert!(app.reading.is_none());
+        // A reading of another source (changed meanwhile) is dropped.
+        app.reading = Some(read_in_thread(3, |_| vec!["kernel".into()]));
+        arrived(&mut app);
+        app.beat(|_| unreachable!());
+        assert_eq!(app.lines, ["a", "b"]);
+        assert!(!app.tick_redraw());
+    }
+
     #[test]
     fn sem_cores() {
         assert_eq!(super::strip_ansi("\u{1b}[2m2026\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m ok"), "2026  INFO ok");

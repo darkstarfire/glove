@@ -99,15 +99,18 @@ fn run_counting(mut cmd: Command, shared: &Arc<Mutex<Progress>>, counts: impl Fn
         s
     });
     // A leitura não para sozinha se o usuário pedir; outra thread mata o processo.
+    // Ela termina antes de o processo ser recolhido (`wait`): depois disso o número dele
+    // pode ser de outro processo, que um Parar tardio mataria.
     let pid = child.id();
+    let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let watcher = {
-        let shared = shared.clone();
+        let (shared, ended) = (shared.clone(), ended.clone());
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(100));
-            let p = shared.lock().unwrap();
-            if p.result.is_some() {
+            if ended.load(std::sync::atomic::Ordering::SeqCst) {
                 return;
             }
+            let p = shared.lock().unwrap();
             if p.stop {
                 let _ = Command::new("kill").arg(pid.to_string()).status();
                 return;
@@ -120,10 +123,11 @@ fn run_counting(mut cmd: Command, shared: &Arc<Mutex<Progress>>, counts: impl Fn
             p.done = (p.done + 1).min(p.total.max(1));
         }
     }
+    ended.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _ = watcher.join();
     let status = child.wait().map_err(|e| e.to_string())?;
     let stopped = shared.lock().unwrap().stop;
     if stopped {
-        drop(watcher);
         return Ok(false);
     }
     if !status.success() {
@@ -312,6 +316,18 @@ pub fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quem_atende_o_parar_termina_com_o_processo() {
+        let shared = Arc::new(Mutex::new(Progress::default()));
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c").arg("echo a; echo b");
+        assert_eq!(run_counting(cmd, &shared, |_| true), Ok(true));
+        assert_eq!(shared.lock().unwrap().done, 1, "contado até o total (1, sem total)");
+        // Nothing else holds the progress: the thread that kills on Stop is gone (before,
+        // it went on until the result of the whole operation).
+        assert_eq!(Arc::strong_count(&shared), 1);
+    }
 
     #[test]
     fn formatos() {

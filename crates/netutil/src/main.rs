@@ -302,16 +302,19 @@ impl Util {
     fn output(&mut self, ui: &mut Ui, r: Rect) {
         ui.c.fill_rect(r.x, r.y, r.w, r.h, &solid(Color::WHITE));
         ui.c.stroke(rrect(r.x - 0.5, r.y - 0.5, r.w + 1.0, r.h + 1.0, 0.0), &solid(rgba(130, 130, 136, 255)), 1.0);
-        let text = self.job.as_ref().map(|j| j.out.lock().unwrap().clone()).unwrap_or_default();
+        // Read where it is kept (up to 200 KB): a copy of all of it, and a list of its lines,
+        // at each frame of a command that runs went for nothing (only the lines in view are
+        // drawn). The thread that adds lines waits for the frame.
+        let out = self.job.as_ref().map(|j| j.out.lock().unwrap());
+        let text = out.as_deref().map_or("", String::as_str);
         // Linha nova (de uma thread, sem evento): o quadro inteiro, não só o cursor que pisca.
         if text.len() != self.last_len {
             self.last_len = text.len();
             ui.redraw = true;
         }
-        let lines: Vec<&str> = text.lines().collect();
         let px = 11.5;
         let lh = px + 4.0;
-        let content = lines.len() as f32 * lh + 12.0;
+        let content = text.lines().count() as f32 * lh + 12.0;
         if self.follow {
             self.scroll = (content - r.h).max(0.0);
         }
@@ -325,7 +328,7 @@ impl Util {
             c.clear(Color::WHITE);
             let f = mono.unwrap_or(fonts);
             let first = (off / lh) as usize;
-            for (i, l) in lines.iter().enumerate().skip(first).take((inner.h / lh) as usize + 2) {
+            for (i, l) in text.lines().enumerate().skip(first).take((inner.h / lh) as usize + 2) {
                 f.draw(c, l, 8.0, 6.0 + px + i as f32 * lh - off, px, false, rgba(20, 20, 20, 255));
             }
         });
