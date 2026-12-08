@@ -20,7 +20,7 @@ use glove_ui::{
     paint::{draw::*, icons, icons::Icon, Color},
     run, AlertKind, App, Choice, Column, FileBrowser, Menu, MenuItem, Rect, TableRow, TableState, TableStyle, TextBuffer, Ui, WindowOptions, SEARCH_H,
 };
-use glove_ui::ui::Key;
+use glove_ui::ui::{Cursor, Key};
 use net::Security;
 use store::{Account, Row};
 use worker::{Cmd, Shared};
@@ -29,6 +29,15 @@ const TOOL_H: f32 = 58.0;
 const SIDE_W: f32 = 180.0;
 const FOOT_H: f32 = 22.0;
 const ACCOUNTS_WIN: u32 = 1000;
+/// The windows that show one message each start here.
+const READER_WIN: u32 = 2000;
+
+/// A message being read: how far down it is and its lines for the width.
+#[derive(Default)]
+struct ReadState {
+    scroll: f32,
+    cache: Option<(u32, i32, Vec<String>)>,
+}
 /// Busca automática de mensagens novas.
 const AUTO_CHECK: Duration = Duration::from_secs(300);
 
@@ -189,8 +198,17 @@ struct Correio {
     form: Option<AccountForm>,
     /// Janela de contas aberta.
     accounts_open: bool,
-    preview_scroll: f32,
-    preview_cache: Option<(u32, i32, Vec<String>)>,
+    /// The message under (or beside) the list.
+    main_read: ReadState,
+    /// Where the message shows and the share of the list.
+    view: store::View,
+    /// Messages open in windows of their own: the window, the message and its scroll.
+    readers: HashMap<u32, (Row, ReadState)>,
+    /// What those windows show (kept: the worker holds only the last one opened).
+    opened: HashMap<u32, mime::Parsed>,
+    next_reader: u32,
+    /// The divider is being dragged (saved when it is let go).
+    split_moved: bool,
     last_check: Instant,
     message: Option<String>,
     message_at: Instant,
@@ -204,6 +222,32 @@ impl Correio {
         let title = if c.subject.is_empty() { tr!("Nova Mensagem").to_string() } else { c.subject.clone() };
         self.composes.insert(id, c);
         ui.open_window(id, WindowOptions { title, app_id: "glove.Mail".into(), size: (620, 480), fixed: false, min_size: None });
+    }
+
+    /// Opens `row` in a window of its own (only once: an open one stays as it is).
+    fn open_reader(&mut self, ui: &mut Ui, row: Row) {
+        if self.readers.values().any(|(r, _)| r.uid == row.uid) {
+            return;
+        }
+        if self.with_message(row.uid, |_| ()).is_none() {
+            let _ = self.tx.send(Cmd::Read(row.uid));
+        }
+        let id = self.next_reader;
+        self.next_reader += 1;
+        let title = if row.subject.trim().is_empty() { tr!("(sem assunto)").to_string() } else { row.subject.clone() };
+        self.readers.insert(id, (row, ReadState::default()));
+        ui.open_window(id, WindowOptions { title, app_id: "glove.Mail".into(), size: (680, 560), fixed: false, min_size: Some((360, 240)) });
+    }
+
+    /// A window with one message.
+    fn reader_window(&mut self, ui: &mut Ui, id: u32) {
+        if ui.keys().iter().any(|k| k.combo == "Ctrl+W") || ui.menu_actions().iter().any(|a| a == "close") {
+            ui.close = true;
+        }
+        let Some((row, mut st)) = self.readers.remove(&id) else { return };
+        let (w, h) = (ui.c.w, ui.c.h);
+        self.preview(ui, Rect::new(0.0, 0.0, w, h), Some(row.clone()), &mut st);
+        self.readers.insert(id, (row, st));
     }
 
     fn open_accounts(&mut self, ui: &mut Ui) {
@@ -329,20 +373,27 @@ impl Correio {
         }
     }
 
-    fn preview(&mut self, ui: &mut Ui, r: Rect) {
+    /// The parts of a message that is open: in the worker (the last one read) or kept for
+    /// a window.
+    fn with_message<T>(&self, uid: u32, f: impl FnOnce(&mime::Parsed) -> T) -> Option<T> {
+        let s = self.shared.lock().unwrap();
+        match &s.open {
+            Some(m) if m.uid == uid => Some(f(&m.parsed)),
+            _ => self.opened.get(&uid).map(f),
+        }
+    }
+
+    fn preview(&mut self, ui: &mut Ui, r: Rect, row: Option<Row>, st: &mut ReadState) {
         ui.c.fill_rect(r.x, r.y, r.w, r.h, &solid(Color::WHITE));
-        let Some(row) = self.selected_row() else {
+        let Some(row) = row else {
             let t = tr!("Nenhuma mensagem selecionada");
             let tw = ui.text_width(t, 12.0, false);
             ui.fonts.draw(ui.c, t, r.x + (r.w - tw) / 2.0, r.y + r.h / 2.0, 12.0, false, rgba(150, 150, 156, 255));
             return;
         };
-        let (open_ok, attachments) = {
-            let s = self.shared.lock().unwrap();
-            match &s.open {
-                Some(m) if m.uid == row.uid => (true, m.parsed.attachments.iter().map(|a| (a.name.clone(), a.data.len())).collect::<Vec<_>>()),
-                _ => (false, Vec::new()),
-            }
+        let (open_ok, attachments) = match self.with_message(row.uid, |p| p.attachments.iter().map(|a| (a.name.clone(), a.data.len())).collect::<Vec<_>>()) {
+            Some(a) => (true, a),
+            None => (false, Vec::new()),
         };
         // Cabeçalho da mensagem.
         let grey = rgba(110, 110, 116, 255);
@@ -369,7 +420,7 @@ impl Correio {
             let mut save = false;
             ui.area(Rect::new(r.x + r.w - 90.0, y - 12.0, 80.0, 20.0), |ui| save = ui.small_button(tr!("Salvar")));
             if save {
-                let att = self.shared.lock().unwrap().open.as_ref().and_then(|m| m.parsed.attachments.get(i).map(|a| (a.name.clone(), a.data.clone())));
+                let att = self.with_message(row.uid, |p| p.attachments.get(i).map(|a| (a.name.clone(), a.data.clone()))).flatten();
                 if let Some((name, data)) = att {
                     let dir = downloads();
                     let _ = std::fs::create_dir_all(&dir);
@@ -397,18 +448,21 @@ impl Correio {
         }
         let max = body.w - 36.0;
         let key = (row.uid, max as i32);
-        if self.preview_cache.as_ref().map(|c| (c.0, c.1)) != Some(key) {
-            let text = self.shared.lock().unwrap().open.as_ref().map(|m| m.parsed.text.clone()).unwrap_or_default();
-            self.preview_cache = Some((key.0, key.1, wrap(ui, &text, 12.0, max)));
-            self.preview_scroll = 0.0;
+        if st.cache.as_ref().map(|c| (c.0, c.1)) != Some(key) {
+            let text = self.with_message(row.uid, |p| p.text.clone()).unwrap_or_default();
+            // A new message starts at the top; the same one, rewrapped, keeps its place.
+            if st.cache.as_ref().map(|c| c.0) != Some(row.uid) {
+                st.scroll = 0.0;
+            }
+            st.cache = Some((key.0, key.1, wrap(ui, &text, 12.0, max)));
         }
-        let lines = &self.preview_cache.as_ref().unwrap().2;
+        let lines = &st.cache.as_ref().unwrap().2;
         let lh = 17.0;
         let total = lines.len() as f32 * lh + 30.0;
-        self.preview_scroll = (self.preview_scroll - ui.scroll_in(body)).clamp(0.0, (total - body.h).max(0.0));
-        let first = (self.preview_scroll / lh) as usize;
+        st.scroll = (st.scroll - ui.scroll_in(body)).clamp(0.0, (total - body.h).max(0.0));
+        let first = (st.scroll / lh) as usize;
         let count = (body.h / lh) as usize + 2;
-        let off = self.preview_scroll;
+        let off = st.scroll;
         let lines: Vec<String> = lines.iter().skip(first).take(count).cloned().collect();
         ui.clipped(9, body, |c, fonts| {
             c.clear(Color::WHITE);
@@ -428,6 +482,7 @@ impl Correio {
         for k in ui.keys() {
             match k.combo.as_str() {
                 "Ctrl+N" => acts.push("new".into()),
+                "Ctrl+O" => acts.push("open-window".into()),
                 "Ctrl+R" => acts.push("reply".into()),
                 "Ctrl+Shift+R" => acts.push("reply-all".into()),
                 "Ctrl+Shift+F" => acts.push("forward".into()),
@@ -440,6 +495,7 @@ impl Correio {
                 _ if !typing && matches!(k.key, Key::Delete | Key::Backspace) => acts.push("delete".into()),
                 _ if !typing && k.key == Key::Up => acts.push("up".into()),
                 _ if !typing && k.key == Key::Down => acts.push("down".into()),
+                _ if !typing && k.key == Key::Enter => acts.push("open-window".into()),
                 _ => {}
             }
         }
@@ -456,7 +512,21 @@ impl Correio {
         };
         let lx = SIDE_W;
         let lw = w - lx;
-        let list_h = (body_h * 0.42).max(120.0);
+        // List and message: one over the other, side by side, or the list alone (the
+        // message in a window of its own). The divider between them moves.
+        const BAR: f32 = 7.0;
+        let below = self.view.reading == store::Reading::Below;
+        let (list_r, bar_r, read_r) = match self.view.reading {
+            store::Reading::Below => {
+                let lh = (body_h * self.view.split).round().clamp(80.0, (body_h - 80.0).max(80.0));
+                (Rect::new(lx, TOOL_H, lw, lh), Some(Rect::new(lx, TOOL_H + lh, lw, BAR)), Some(Rect::new(lx, TOOL_H + lh + BAR, lw, body_h - lh - BAR)))
+            }
+            store::Reading::Beside => {
+                let lwid = (lw * self.view.split).round().clamp(240.0, (lw - 260.0).max(240.0));
+                (Rect::new(lx, TOOL_H, lwid, body_h), Some(Rect::new(lx + lwid, TOOL_H, BAR, body_h)), Some(Rect::new(lx + lwid + BAR, TOOL_H, lw - lwid - BAR, body_h)))
+            }
+            store::Reading::Window => (Rect::new(lx, TOOL_H, lw, body_h), None, None),
+        };
         let cols = [Column::new("", 0.065), Column::new(tr!("De"), 0.27), Column::new(tr!("Assunto"), 0.465), Column::new(tr!("Data"), 0.2)];
         let t = now();
         let trows: Vec<TableRow> = rows
@@ -467,13 +537,16 @@ impl Correio {
             })
             .collect();
         let sel = self.selected.and_then(|u| rows.iter().position(|r| r.uid == u));
-        let resp = ui.table(Rect::new(lx, TOOL_H, lw, list_h), &cols, &trows, sel, &mut self.table, &TableStyle::default());
+        let resp = ui.table(list_r, &cols, &trows, sel, &mut self.table, &TableStyle::default());
         let mut pick = resp.pressed.or(resp.double);
+        // A double click (or Enter) opens the message in a window of its own.
+        let mut open_window = resp.double.is_some();
         for a in &acts {
             let cur = sel.unwrap_or(0);
             match a.as_str() {
                 "up" if !rows.is_empty() => pick = Some(cur.saturating_sub(1)),
                 "down" if !rows.is_empty() => pick = Some(if sel.is_none() { 0 } else { (cur + 1).min(rows.len() - 1) }),
+                "open-window" if sel.is_some() => open_window = true,
                 _ => {}
             }
         }
@@ -481,16 +554,53 @@ impl Correio {
             if let Some(r) = rows.get(i) {
                 if self.selected != Some(r.uid) {
                     self.selected = Some(r.uid);
-                    self.preview_cache = None;
                     let _ = self.tx.send(Cmd::Read(r.uid));
                 }
             }
         }
-        // Divisória e a mensagem.
-        let py = TOOL_H + list_h;
-        ui.c.fill_rect(lx, py, lw, 6.0, &vgrad(py, py + 6.0, &[(0.0, rgba(236, 236, 238, 255)), (1.0, rgba(200, 200, 204, 255))]));
-        ui.c.hline(lx, py + 6.0, lw, rgba(150, 150, 156, 255));
-        self.preview(ui, Rect::new(lx, py + 7.0, lw, body_h - list_h - 7.0));
+        if open_window {
+            if let Some(row) = self.selected_row() {
+                self.open_reader(ui, row);
+            }
+        }
+        // The divider: dragged, it gives more room to the list or to the message.
+        if let Some(b) = bar_r {
+            let grab = if below { Rect::new(b.x, b.y - 2.0, b.w, b.h + 4.0) } else { Rect::new(b.x - 2.0, b.y, b.w + 4.0, b.h) };
+            let resp = ui.hit(grab);
+            if resp.hover || resp.down {
+                ui.set_cursor(if below { Cursor::RowResize } else { Cursor::ColResize });
+            }
+            if resp.down {
+                let (px, py) = ui.pointer();
+                let f = if below { (py - TOOL_H - BAR / 2.0) / body_h } else { (px - lx - BAR / 2.0) / lw };
+                let f = f.clamp(0.15, 0.85);
+                if (f - self.view.split).abs() > 0.0005 {
+                    self.view.split = f;
+                    self.split_moved = true;
+                    ui.redraw = true;
+                }
+            } else if std::mem::take(&mut self.split_moved) {
+                store::save_view(&self.view);
+            }
+            let (hi, lo, edge) = (rgba(236, 236, 238, 255), rgba(200, 200, 204, 255), rgba(150, 150, 156, 255));
+            if below {
+                ui.c.fill_rect(b.x, b.y, b.w, BAR - 1.0, &vgrad(b.y, b.y + BAR - 1.0, &[(0.0, hi), (1.0, lo)]));
+                ui.c.hline(b.x, b.y + BAR - 1.0, b.w, edge);
+            } else {
+                ui.c.fill_rect(b.x, b.y, BAR, b.h, &solid(rgba(222, 222, 226, 255)));
+                ui.c.fill_rect(b.x, b.y, 1.0, b.h, &solid(edge));
+                ui.c.fill_rect(b.x + BAR - 1.0, b.y, 1.0, b.h, &solid(edge));
+            }
+            // The grip in the middle of the divider.
+            let (cx, cy) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
+            ui.c.fill(circle(cx, cy, 2.0), &solid(rgba(120, 120, 126, 255)));
+        }
+        if let Some(rr) = read_r {
+            let mut st = std::mem::take(&mut self.main_read);
+            let row = self.selected_row();
+            self.preview(ui, rr, row, &mut st);
+            self.main_read = st;
+        }
         // Rodapé: contagem ou o que está acontecendo.
         let fy = h - FOOT_H;
         ui.c.fill_rect(0.0, fy, w, FOOT_H, &vgrad(fy, h, &[(0.0, rgba(236, 236, 238, 255)), (1.0, rgba(214, 214, 218, 255))]));
@@ -567,6 +677,17 @@ impl Correio {
                     }
                 }
                 "accounts" => self.open_accounts(ui),
+                "reading-below" | "reading-beside" | "reading-window" => {
+                    self.view.reading = match a.as_str() {
+                        "reading-below" => store::Reading::Below,
+                        "reading-beside" => store::Reading::Beside,
+                        _ => store::Reading::Window,
+                    };
+                    // Each layout has its own good share for the list.
+                    self.view.split = if self.view.reading == store::Reading::Beside { 0.4 } else { 0.42 };
+                    store::save_view(&self.view);
+                    self.main_read = ReadState::default();
+                }
                 "help" => open_help("correio"),
                 "help-accounts" => open_help("senha de app"),
                 "print" => {
@@ -1053,6 +1174,15 @@ impl App for Correio {
         if self.shared.lock().unwrap().busy.is_some() {
             ui.wake_after(Duration::from_millis(250));
         }
+        // The message the worker just opened, kept for the windows that show it.
+        {
+            let s = self.shared.lock().unwrap();
+            if let Some(m) = &s.open {
+                if !self.opened.contains_key(&m.uid) && self.readers.values().any(|(r, _)| r.uid == m.uid) {
+                    self.opened.insert(m.uid, m.parsed.clone());
+                }
+            }
+        }
         match id {
             0 => {
                 self.main_window(ui);
@@ -1065,6 +1195,7 @@ impl App for Correio {
                 }
             }
             ACCOUNTS_WIN => self.accounts_window(ui),
+            id if id >= READER_WIN => self.reader_window(ui, id),
             _ => self.compose_window(ui, id),
         }
     }
@@ -1096,6 +1227,10 @@ impl App for Correio {
             self.accounts_open = false;
         }
         self.composes.remove(&id);
+        if self.readers.remove(&id).is_some() {
+            let keep: Vec<u32> = self.readers.values().map(|(r, _)| r.uid).collect();
+            self.opened.retain(|u, _| keep.contains(u));
+        }
     }
 
     fn menus(&self) -> Vec<Menu> {
@@ -1114,6 +1249,16 @@ impl App for Correio {
                     MenuItem::new("print", tr!("Imprimir…"), "Ctrl+P"),
                     MenuItem::Separator,
                     MenuItem::new("close", tr!("Fechar Janela"), "Ctrl+W"),
+                ],
+            ),
+            Menu::new(
+                tr!("Visualizar"),
+                vec![
+                    MenuItem::new("reading-below", tr!("Mensagem Embaixo da Lista"), "").checked(self.view.reading == store::Reading::Below),
+                    MenuItem::new("reading-beside", tr!("Mensagem ao Lado da Lista"), "").checked(self.view.reading == store::Reading::Beside),
+                    MenuItem::new("reading-window", tr!("Mensagem numa Janela Separada"), "").checked(self.view.reading == store::Reading::Window),
+                    MenuItem::Separator,
+                    MenuItem::new("open-window", tr!("Abrir numa Janela Separada"), "Ctrl+O").enabled(has),
                 ],
             ),
             Menu::new(
@@ -1169,8 +1314,12 @@ pub fn main() {
         next_win: 1,
         form: None,
         accounts_open: false,
-        preview_scroll: 0.0,
-        preview_cache: None,
+        main_read: ReadState::default(),
+        view: store::load_view(),
+        readers: HashMap::new(),
+        opened: HashMap::new(),
+        next_reader: READER_WIN,
+        split_moved: false,
         last_check: Instant::now(),
         message: None,
         message_at: Instant::now(),

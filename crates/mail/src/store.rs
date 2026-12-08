@@ -92,6 +92,48 @@ pub fn save_accounts(v: &[Account]) -> std::io::Result<()> {
     std::fs::rename(&tmp, &p)
 }
 
+/// Where the open message shows: under the list, beside it, or in a window of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Reading {
+    #[default]
+    Below,
+    Beside,
+    Window,
+}
+
+/// How the main window is laid out (mail-view.toml, next to the accounts).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct View {
+    #[serde(default)]
+    pub reading: Reading,
+    /// The share of the list (height under, width beside), 0.15 to 0.85.
+    #[serde(default = "half")]
+    pub split: f32,
+}
+
+fn half() -> f32 {
+    0.42
+}
+
+impl Default for View {
+    fn default() -> Self {
+        View { reading: Reading::Below, split: half() }
+    }
+}
+
+pub fn load_view() -> View {
+    std::fs::read_to_string(config_dir().join("mail-view.toml")).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+}
+
+pub fn save_view(v: &View) {
+    let p = config_dir().join("mail-view.toml");
+    let _ = std::fs::create_dir_all(config_dir());
+    if let Ok(t) = toml::to_string(v) {
+        let _ = std::fs::write(p, t);
+    }
+}
+
 /// Servidores prováveis pelo domínio do endereço.
 pub fn guess(email: &str) -> Account {
     let domain = email.rsplit('@').next().unwrap_or("").to_lowercase();

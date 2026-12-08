@@ -212,6 +212,7 @@ fn percent_decode(s: &str) -> Vec<u8> {
     out
 }
 
+#[derive(Clone)]
 #[allow(dead_code)]
 pub struct Attachment {
     pub name: String,
@@ -219,7 +220,7 @@ pub struct Attachment {
     pub data: Vec<u8>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 #[allow(dead_code)]
 pub struct Parsed {
     pub from: String,
