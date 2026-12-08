@@ -110,15 +110,16 @@ fn sibling(name: &str) -> PathBuf {
 fn open(p: &Path) {
     let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
     let text = ["txt", "md", "rs", "toml", "json", "c", "h", "py", "sh", "log", "conf", "ini", "csv", "xml", "html", "css", "js", "yaml", "yml"];
-    let _ = if p.is_dir() {
-        std::process::Command::new(sibling("glove-files")).arg(p).spawn()
+    let mut cmd = if p.is_dir() {
+        std::process::Command::new(sibling("glove-files"))
     } else if text.contains(&ext.as_str()) {
-        std::process::Command::new(sibling("glove-edit")).arg(p).spawn()
+        std::process::Command::new(sibling("glove-edit"))
     } else if ["png", "jpg", "jpeg"].contains(&ext.as_str()) {
-        std::process::Command::new(sibling("glove-view")).arg(p).spawn()
+        std::process::Command::new(sibling("glove-view"))
     } else {
-        std::process::Command::new("xdg-open").arg(p).spawn()
+        std::process::Command::new("xdg-open")
     };
+    spawn_reaped(cmd.arg(p));
 }
 
 fn icon_for(p: &Path) -> Icon {
@@ -382,7 +383,7 @@ impl App for Find {
                 let tw = ui.text_width(&name, 11.0, is_item);
                 if ui.hit(Rect::new(x, y, tw + 20.0, 15.0)).double {
                     if c.is_dir() {
-                        let _ = std::process::Command::new(sibling("glove-files")).arg(c).spawn();
+                        spawn_reaped(std::process::Command::new(sibling("glove-files")).arg(c));
                     } else {
                         open(c);
                     }
@@ -421,7 +422,7 @@ impl App for Find {
                 }
                 "reveal" => {
                     if let Some(p) = self.selected.and_then(|i| self.view.get(i)).and_then(|h| h.path.parent()) {
-                        let _ = std::process::Command::new(sibling("glove-files")).arg(p).spawn();
+                        spawn_reaped(std::process::Command::new(sibling("glove-files")).arg(p));
                     }
                 }
                 "close" => ui.close = true,
@@ -442,6 +443,14 @@ impl App for Find {
                 MenuItem::new("close", tr!("Fechar"), "Ctrl+W"),
             ],
         )]
+    }
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 
