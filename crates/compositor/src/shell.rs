@@ -259,6 +259,14 @@ pub fn trash_count() -> u8 {
     base.and_then(|b| std::fs::read_dir(b.join("Trash/files")).ok()).map_or(0, |d| d.take(full).count() as u8)
 }
 
+/// The hash of a wallpaper style, for the keys that redraw it (no copy of the text).
+pub fn wallpaper_style_key(style: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut k = std::collections::hash_map::DefaultHasher::new();
+    style.hash(&mut k);
+    k.finish()
+}
+
 /// Apps com janela "unificada" (título em metal emendado na barra de ferramentas).
 pub const UNIFIED_APPS: [&str; 1] = ["glove.Files"];
 
@@ -600,7 +608,8 @@ impl DockGpu {
 #[derive(Default)]
 pub struct Chrome {
     pub out_size: (i32, i32),
-    wallpaper_key: Option<(i32, i32, u64)>,
+    /// The size, the scale, the theme's colors and the style (hashed) of `wallpaper`.
+    wallpaper_key: Option<(i32, i32, u32, &'static str, u64)>,
     /// A área útil do último quadro: mudou (o Dock mudou de tamanho, de lado, ou a
     /// ocultação automática foi ligada ou desligada), as janelas em zoom acompanham.
     pub last_work_area: Option<Rectangle<i32, Logical>>,
@@ -2153,8 +2162,11 @@ impl Glove {
             return;
         }
 
-        // Papel de parede
-        let key = (w, h, tgen);
+        // Papel de parede. Redrawn only when what it shows changes (size, scale, the theme's
+        // colors, the style): `theme_gen` also goes up with the icons, the look of the
+        // screens or CPU drawing, and choosing a wallpaper saves the settings several times;
+        // each of those redrew the whole screen on the CPU (up to ~116 ms in one frame).
+        let key = (w, h, sc.to_bits(), self.theme.variant.id(), wallpaper_style_key(&self.config.wallpaper));
         if self.chrome.wallpaper_key != Some(key) {
             self.chrome.wallpaper = wallpaper::render_style(&self.theme, &self.config.wallpaper, w as f32, h as f32, sc).map(to_tex);
             self.chrome.wallpaper_key = Some(key);
