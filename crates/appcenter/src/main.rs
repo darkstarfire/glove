@@ -157,7 +157,7 @@ impl Central {
     fn abrir(p: &Pacote) {
         match p.origem {
             Origem::Flatpak => {
-                let _ = std::process::Command::new("flatpak").args(["run", &p.id]).spawn();
+                spawn_reaped(std::process::Command::new("flatpak").args(["run", &p.id]));
             }
             Origem::Apt => {
                 // O primeiro .desktop do pacote, pelo Exec dele.
@@ -165,7 +165,7 @@ impl Central {
                 let exec = files.lines().filter(|l| l.starts_with("/usr/share/applications/") && l.ends_with(".desktop")).find_map(|f| std::fs::read_to_string(f).ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("Exec=").map(String::from))));
                 if let Some(e) = exec {
                     let clean: String = e.split_whitespace().filter(|w| !w.starts_with('%')).collect::<Vec<_>>().join(" ");
-                    let _ = std::process::Command::new("sh").arg("-c").arg(clean).spawn();
+                    spawn_reaped(std::process::Command::new("sh").arg("-c").arg(clean));
                 }
             }
         }
@@ -412,6 +412,14 @@ impl App for Central {
 
     fn menus(&self) -> Vec<Menu> {
         vec![Menu::new(tr!("Loja"), vec![MenuItem::new("refresh", tr!("Procurar Atualizações"), "Ctrl+R")])]
+    }
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 
