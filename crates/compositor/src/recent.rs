@@ -2,6 +2,8 @@
 //! documentos (lidos do `recently-used.xbel`, o mesmo arquivo dos apps GTK).
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::SystemTime;
 
 /// The file with the recent apps, in the state folder of Glove.
 const FILE: &str = "recent-apps";
@@ -12,12 +14,22 @@ const OLD_FILE: &str = "recentes";
 /// Quantos guardar; o menu mostra quantos as Preferências pedirem (até isso).
 pub const MAX: usize = 50;
 
+/// A reading of the recent documents: the date of the `xbel` read and the documents that
+/// exist, the most recent first.
+type Docs = (Option<SystemTime>, Vec<(String, PathBuf)>);
+
 #[derive(Default)]
 pub struct Recent {
     /// app_id, do mais recente para o mais antigo.
     pub apps: Vec<String>,
     /// Momento do último "Limpar Menu" (ISO 8601, UTC): documentos mais antigos somem.
     cleared: String,
+    /// The recent documents read last (in a thread: `refresh_documents`), the most recent
+    /// first, with the date of the `xbel` they came from.
+    docs: Vec<(String, PathBuf)>,
+    docs_stamp: Option<SystemTime>,
+    /// The reading under way.
+    docs_reading: Option<Receiver<Docs>>,
 }
 
 fn state_dir() -> Option<PathBuf> {
@@ -134,16 +146,61 @@ impl Recent {
         self.save();
     }
 
-    /// Documentos recentes que ainda existem, do mais recente para o mais antigo.
+    /// Documentos recentes que ainda existem, do mais recente para o mais antigo. From
+    /// the last reading, without touching any file: the menu of the glove opens at once.
+    /// (It read the `xbel` and asked about every document in it, on the compositor's
+    /// thread; one on a network drive, as Google Drive through rclone, or on a disk that
+    /// was asleep held everything, the mouse too, for seconds.)
     pub fn documents(&self) -> Vec<PathBuf> {
-        let text = xbel_file().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-        let mut docs: Vec<(String, PathBuf)> = parse_xbel(&text)
-            .into_iter()
-            .filter(|(t, p)| *t > self.cleared && p.is_file())
-            .collect();
-        docs.sort_by(|a, b| b.0.cmp(&a.0));
-        docs.into_iter().map(|(_, p)| p).take(MAX).collect()
+        self.docs.iter().filter(|(t, _)| *t > self.cleared).map(|(_, p)| p.clone()).take(MAX).collect()
     }
+
+    /// Takes the reading of the documents that arrived and, if the `xbel` changed (or
+    /// `again`: the menu of the glove just opened, and a document may have been deleted
+    /// since), starts another in a thread. One at a time: a slow drive holds only that
+    /// thread. Called at the 1 s beat; here only a stat of the `xbel`, in the home folder.
+    pub fn refresh_documents(&mut self, again: bool) {
+        let Some(xbel) = xbel_file() else { return };
+        let stamp = std::fs::metadata(&xbel).and_then(|m| m.modified()).ok();
+        self.refresh_documents_with(stamp, again, move || read_documents(&xbel));
+    }
+
+    fn refresh_documents_with(&mut self, stamp: Option<SystemTime>, again: bool, read: impl FnOnce() -> Docs + Send + 'static) {
+        if let Some(rx) = &self.docs_reading {
+            match rx.try_recv() {
+                Ok((s, docs)) => {
+                    self.docs = docs;
+                    self.docs_stamp = s;
+                    self.docs_reading = None;
+                }
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => self.docs_reading = None,
+            }
+        }
+        if stamp == self.docs_stamp && !again {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(read());
+        });
+        self.docs_reading = Some(rx);
+    }
+}
+
+/// Reads the `xbel` and keeps the documents that still exist (a stat of each: done in a
+/// thread, it may wait for a network drive or a disk waking up).
+fn read_documents(xbel: &Path) -> Docs {
+    let stamp = std::fs::metadata(xbel).and_then(|m| m.modified()).ok();
+    let text = std::fs::read_to_string(xbel).unwrap_or_default();
+    (stamp, existing(parse_xbel(&text), |p| p.is_file()))
+}
+
+/// The documents that exist, the most recent first.
+fn existing(docs: Vec<(String, PathBuf)>, exists: impl Fn(&Path) -> bool) -> Vec<(String, PathBuf)> {
+    let mut docs: Vec<(String, PathBuf)> = docs.into_iter().filter(|(_, p)| exists(p)).collect();
+    docs.sort_by(|a, b| b.0.cmp(&a.0));
+    docs
 }
 
 /// Valor de um atributo dentro de uma tag (`name="valor"`).
@@ -218,6 +275,51 @@ mod tests {
         assert_eq!(v.len(), 2);
         assert_eq!(v[0], ("2026-01-03T10:00:00.5Z".to_string(), PathBuf::from("/home/a/Meu texto.txt")));
         assert_eq!(v[1].1, PathBuf::from("/tmp/a&b.png"));
+    }
+
+    use std::time::{Duration, Instant};
+
+    /// Waits for the reading under way and takes it (as the 1 s beat does).
+    fn arrived(r: &mut Recent, stamp: Option<SystemTime>) {
+        let t = Instant::now();
+        while r.docs_reading.is_some() && t.elapsed() < Duration::from_secs(5) {
+            r.refresh_documents_with(stamp, false, || unreachable!("uma leitura de cada vez"));
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn os_documentos_recentes_sao_lidos_numa_thread_e_o_menu_nao_toca_em_arquivo() {
+        let doc = |t: &str, p: &str| (t.to_string(), PathBuf::from(p));
+        let (s1, s2) = (Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1)), Some(SystemTime::UNIX_EPOCH + Duration::from_secs(2)));
+        let mut r = Recent::default();
+        // Before any reading, the menu has no documents (and does not wait for one).
+        r.refresh_documents_with(s1, false, move || (s1, vec![doc("2026-01-02", "/b"), doc("2026-01-03", "/c")]));
+        assert!(r.documents().is_empty());
+        arrived(&mut r, s1);
+        assert_eq!(r.documents(), [PathBuf::from("/b"), PathBuf::from("/c")]);
+        // The xbel did not change: nothing is read, beat after beat.
+        r.refresh_documents_with(s1, false, || unreachable!("nada mudou"));
+        assert!(r.docs_reading.is_none());
+        // "Limpar Menu" hides them at once, with no reading.
+        r.cleared = "2026-01-02z".into();
+        assert_eq!(r.documents(), [PathBuf::from("/c")]);
+        // The xbel changed: read again.
+        r.refresh_documents_with(s2, false, move || (s2, vec![doc("2026-01-04", "/d")]));
+        arrived(&mut r, s2);
+        assert_eq!(r.documents(), [PathBuf::from("/d")]);
+        // The menu opened (a file may have been deleted): read again, for the next time.
+        r.refresh_documents_with(s2, true, move || (s2, vec![]));
+        assert!(r.docs_reading.is_some());
+        arrived(&mut r, s2);
+        assert!(r.documents().is_empty());
+    }
+
+    #[test]
+    fn ficam_os_que_existem_do_mais_recente_para_o_mais_antigo() {
+        let docs = vec![("2026-01-01".to_string(), PathBuf::from("/a")), ("2026-01-03".to_string(), PathBuf::from("/media/gdrive/x")), ("2026-01-02".to_string(), PathBuf::from("/b"))];
+        let v = existing(docs, |p| p != Path::new("/media/gdrive/x"));
+        assert_eq!(v, [("2026-01-02".to_string(), PathBuf::from("/b")), ("2026-01-01".to_string(), PathBuf::from("/a"))]);
     }
 
     #[test]
