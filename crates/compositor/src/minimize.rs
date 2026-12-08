@@ -217,13 +217,19 @@ impl Glove {
     pub fn prepare_minimized(&mut self) {
         let wins: Vec<Window> = self.minimized.iter().map(|(w, _)| w.clone()).collect();
         let mut out = Vec::new();
+        // While the Dock magnifies, the size changes at every frame: one picture at the
+        // largest size, that the GPU reduces (each size in between was drawn again on the
+        // CPU, up to ~51 ms in one frame). Still, the exact size, sharp.
+        let zooming = self.chrome.dock_zoom > 0.0 || self.chrome.dock_zoom_anim.is_some();
+        let largest = self.config.dock.max_size.clamp(24, 256) as f32 * 0.42;
         for w in wins {
             let Some(slot) = self.dock_slot(&w) else { continue };
             let size = (slot.size.w * 0.42) as f32;
-            if let Some(t) = self.badge_tex(&w, size) {
+            let drawn = if zooming { largest.max(size).ceil() } else { size };
+            if let Some(t) = self.badge_tex(&w, drawn) {
                 let x = slot.loc.x + slot.size.w - size as f64;
                 let y = slot.loc.y + slot.size.h - size as f64;
-                out.push((w, (x.round() as i32, y.round() as i32), t));
+                out.push((w, (x.round() as i32, y.round() as i32), size, t));
             }
         }
         self.badge_places = out;

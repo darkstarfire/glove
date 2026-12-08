@@ -344,7 +344,9 @@ impl Glove {
         let (bw, bh) = ((bb.2 - bb.0).max(1), (bb.3 - bb.1).max(1));
         let ffmpeg = *FFMPEG.get_or_init(wallpaper::has_ffmpeg);
         let anim_cfg = self.config.wallpaper_anim.clone();
-        let tgen = self.theme_gen;
+        // The theme's colors (not `theme_gen`, which also goes up with things that do not
+        // change a wallpaper: see the static one in `prepare_chrome`).
+        let look = self.theme.variant.id();
 
         // O que cada tela quer.
         let mut wants: Vec<(Screen, Want)> = Vec::new();
@@ -427,7 +429,7 @@ impl Glove {
         // Texturas.
         let mut changed_primary = false;
         for (s, w) in &wants {
-            let key = hash_of(&(&w.style, w.fit.id(), w.span.map(|p| (p.total_w as i32, p.total_h as i32, p.x as i32, p.y as i32)), s.rect.2, s.rect.3, (s.scale * 100.0) as i32, tgen, w.anim.is_some()));
+            let key = hash_of(&(&w.style, w.fit.id(), w.span.map(|p| (p.total_w as i32, p.total_h as i32, p.x as i32, p.y as i32)), s.rect.2, s.rect.3, (s.scale * 100.0) as i32, look, w.anim.is_some()));
             if let Some(akey) = &w.anim {
                 // Animado: um quadro novo vira textura (o pedaço desta tela, no panorama).
                 let Some(a) = self.papel.anims.get_mut(akey) else { continue };
@@ -498,7 +500,7 @@ impl Glove {
                 for (s, w) in &wants {
                     (&s.name, &w.style, w.fit.id(), w.span.map(|p| (p.total_w as i32, p.total_h as i32, p.x as i32, p.y as i32)), s.rect.2.max(1), s.rect.3.max(1)).hash(&mut h);
                 }
-                (wants.len(), tgen).hash(&mut h);
+                (wants.len(), look).hash(&mut h);
                 h.finish()
             };
             if self.papel.stored != Some(key) {
