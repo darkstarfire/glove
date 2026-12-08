@@ -224,7 +224,7 @@ impl Livro {
         match write_disabled(&self.disabled) {
             Ok(()) => {
                 self.message = Some(if off { tr!("“{}” desativada. Os apps abertos a deixam de usar quando forem reabertos.", name) } else { format!("“{name}” ativada de novo.") });
-                let _ = Command::new("fc-cache").spawn();
+                spawn_reaped(&mut Command::new("fc-cache"));
             }
             Err(e) => self.message = Some(tr!("Não deu para salvar: {}", e)),
         }
@@ -496,6 +496,14 @@ impl App for Livro {
             Menu::new(tr!("Arquivo"), vec![MenuItem::new("add", tr!("Adicionar Fontes…"), "Ctrl+O"), MenuItem::new("reload", tr!("Recarregar"), ""), MenuItem::Separator, MenuItem::new("close", tr!("Fechar"), "Ctrl+W")]),
             Menu::new(tr!("Editar"), vec![MenuItem::new("toggle", tr!("Desativar/Ativar Família"), "Ctrl+Shift+D")]),
         ]
+    }
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 
