@@ -48,6 +48,10 @@ const FIELD_H: f32 = 26.0;
 const DOTS_H: f32 = 34.0;
 /// Quantos ícones pequenos aparecem no quadro de uma pasta.
 const FOLDER_PEEK: usize = 9;
+/// Closed, the grid keeps its pictures (the tiles, the blurred background) this long:
+/// opening it again soon does not draw everything again on the CPU (up to ~165 ms in one
+/// frame). After it, the memory is let go.
+const KEEP_CLOSED: Duration = Duration::from_secs(60);
 /// Segurar o ícone este tempo: modo de edição.
 const HOLD: Duration = Duration::from_millis(500);
 /// Andar isto (pontos) com o botão apertado: começa a arrastar.
@@ -197,6 +201,8 @@ pub struct Grade {
     /// Renomeando a pasta aberta: o texto e se o próximo caractere troca tudo.
     rename: Option<(String, bool)>,
     opened: Option<Instant>,
+    /// When it finished closing (its pictures go after `KEEP_CLOSED`).
+    closed_at: Option<Instant>,
     timer_gen: u64,
     ticking: bool,
     /// Rolagem acumulada e quando chegou a última; quando virou a página.
@@ -558,7 +564,14 @@ impl Glove {
         g.drag = None;
         g.rename = None;
         g.pos.clear();
-        g.apps = sorted_apps(crate::search::installed_apps(&self.config.dock_apps));
+        // The tiles kept from the last time go with the apps they were drawn for (a tile is
+        // known by the app's place in the list): another list, drawn again.
+        let apps = sorted_apps(crate::search::installed_apps(&self.config.dock_apps));
+        if apps != g.apps {
+            g.tiles.clear();
+            g.tile_gpu.clear();
+        }
+        g.apps = apps;
         g.top = arrange(&g.apps, saved.as_ref(), &mut g.next_id);
         g.ver += 1;
         g.opened = Some(Instant::now());
@@ -588,6 +601,12 @@ impl Glove {
         self.grade.open = false;
         self.grade.anim = Some((self.grade.alpha, 0.0, Instant::now()));
         self.dirty = true;
+        // A frame after the time the pictures are kept, to let them go even with nothing
+        // else on the screen changing (the check is in `prepare_grade`).
+        let _ = self.loop_handle.insert_source(Timer::from_duration(KEEP_CLOSED + Duration::from_secs(1)), |_, _, data| {
+            data.state.dirty = true;
+            TimeoutAction::Drop
+        });
     }
 
     /// A grade cobre a tela (para o mouse e o teclado).
@@ -1325,8 +1344,12 @@ impl Glove {
             }
         }
         if self.grade.alpha <= 0.0 {
-            // Fechada: solta a memória das texturas e das listas.
-            if !self.grade.open && self.grade.grid_tex.is_some() {
+            // Fechada: guarda as texturas e as listas por `KEEP_CLOSED`, depois solta a memória.
+            if self.grade.open {
+                return;
+            }
+            let closed = *self.grade.closed_at.get_or_insert_with(Instant::now);
+            if closed.elapsed() >= KEEP_CLOSED && self.grade.grid_tex.is_some() {
                 let g = &mut self.grade;
                 g.grid_tex = None;
                 g.field_tex = None;
@@ -1339,9 +1362,11 @@ impl Glove {
                 g.top = Vec::new();
                 g.folder = None;
                 g.fold = 0.0;
+                g.closed_at = None;
             }
             return;
         }
+        self.grade.closed_at = None;
         // Parado com o arrastado: o tempo conta (abrir espaço, formar pasta, virar página).
         if let Some((x, y)) = self.grade.drag.as_ref().map(|d| d.pos) {
             self.grade_drag_to(x, y);
