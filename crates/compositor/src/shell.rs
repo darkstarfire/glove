@@ -723,6 +723,15 @@ pub fn dock_icon_band(need: f32) -> u32 {
     ((need / step).ceil() * step) as u32
 }
 
+/// The title bar of a window is drawn `top` pixels above it: where the window goes so the
+/// title stays below the top of the useful area (`None`: it already is).
+pub fn room_for_title(y: i32, area_top: i32, top: i32) -> Option<i32> {
+    (y < area_top + top).then_some(area_top + top)
+}
+
+/// The height of the title bar a window had when last seen (`follow_title_bar`).
+struct TitleTop(std::cell::Cell<i32>);
+
 /// Whether the windows in zoom follow a new useful area now. Not while the Dock is
 /// changing size or a button is held (a slider of the Preferences being dragged: a window
 /// in zoom moved at each step, and the slider ran from under the mouse): the area stays
@@ -1440,6 +1449,37 @@ impl Glove {
                 self.space.map_element(w.clone(), (loc.x, ny), false);
                 self.dirty = true;
             }
+        }
+    }
+
+    /// The height of the window's title bar (the Glove's or none) changed after it was
+    /// placed: the KDE apps (Konsole, Kate) agree on the borders with the Glove after
+    /// asking to open maximized, and the window, placed with no room for a title, had its
+    /// title behind the menu bar. In zoom it fills the useful area again, with room for the
+    /// title; otherwise it moves down what is needed.
+    pub fn follow_title_bar(&mut self, w: &Window) {
+        if w.user_data().get::<Placed>().is_none() {
+            return;
+        }
+        let top = deco_top(w);
+        w.user_data().insert_if_missing(|| TitleTop(std::cell::Cell::new(top)));
+        let Some(seen) = w.user_data().get::<TitleTop>() else { return };
+        if seen.0.replace(top) == top {
+            return;
+        }
+        if zoom_restore(w).is_some() {
+            self.refit_zoomed();
+            return;
+        }
+        if is_fullscreen(w) || self.seat.get_pointer().is_some_and(|p| p.is_grabbed()) {
+            return;
+        }
+        let Some(loc) = self.space.element_location(w) else { return };
+        let size = w.geometry().size;
+        let Some(monitor) = self.output_rect_at(((loc.x + size.w / 2) as f64, (loc.y + size.h / 2) as f64).into()) else { return };
+        if let Some(y) = room_for_title(loc.y, self.work_area_of(monitor).loc.y, top) {
+            self.space.map_element(w.clone(), (loc.x, y), false);
+            self.dirty = true;
         }
     }
 
@@ -2898,6 +2938,17 @@ mod centered_tests {
         assert_eq!(dock_icon_band(120.0), 128);
         // Small: small bands (17 px from 18, no longer from 32).
         assert_eq!(dock_icon_band(17.0), 18);
+    }
+
+    #[test]
+    fn o_titulo_nao_fica_atras_da_barra_de_menu() {
+        // Under the menu bar (24) the useful area starts; the Glove's title is 28 tall.
+        assert_eq!(room_for_title(24, 24, 28), Some(52));
+        assert_eq!(room_for_title(40, 24, 28), Some(52));
+        assert_eq!(room_for_title(52, 24, 28), None);
+        assert_eq!(room_for_title(300, 24, 28), None);
+        // The app draws its own title (no bar from the Glove): stays where it is.
+        assert_eq!(room_for_title(24, 24, 0), None);
     }
 
     #[test]
