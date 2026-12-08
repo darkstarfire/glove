@@ -564,7 +564,7 @@ impl Session {
         if ui.menu_actions().iter().any(|a| a == "prefs") {
             // Preferências do Terminal: o painel Terminal das Preferências do Glove.
             let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-prefs"))).filter(|p| p.is_file());
-            let _ = std::process::Command::new(exe.unwrap_or_else(|| "glove-prefs".into())).arg("terminal").spawn();
+            spawn_reaped(std::process::Command::new(exe.unwrap_or_else(|| "glove-prefs".into())).arg("terminal"));
         }
         let keys: Vec<_> = ui.keys().to_vec();
         for k in &keys {
@@ -586,7 +586,7 @@ impl Session {
                 "Ctrl+Shift+N" => {
                     // By the name of the link: the running program is glove-apps, one binary for every app.
                     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-term"))).filter(|p| p.is_file()).unwrap_or_else(|| "glove-term".into());
-                    let _ = std::process::Command::new(exe).spawn();
+                    spawn_reaped(&mut std::process::Command::new(exe));
                     continue;
                 }
                 "Ctrl+Shift+equal" | "Ctrl+Shift+plus" | "Ctrl+equal" => {
@@ -844,6 +844,14 @@ impl App for Terminal {
             ),
             Menu::new(tr!("Fonte"), vec![MenuItem::new("bigger", tr!("Aumentar"), "Ctrl+equal"), MenuItem::new("smaller", tr!("Diminuir"), "Ctrl+minus")]),
         ]
+    }
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 
