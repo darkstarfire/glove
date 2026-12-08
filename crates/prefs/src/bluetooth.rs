@@ -3,6 +3,7 @@
 
 use glove_config::tr;
 use std::process::Command;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -105,16 +106,59 @@ pub struct Bluetooth {
     /// Sem resposta: só pergunta de novo depois disto (cada tentativa segura o painel
     /// pelo tempo do limite, e o painel se atualiza a cada 2 s).
     retry_at: Option<Instant>,
+    /// The reading under way (`ler`, in a thread): its generation and where it arrives.
+    lendo: Option<(u64, Receiver<(u64, FotoBt)>)>,
+    /// The generation of the last reading asked for: one that arrives from before is dropped.
+    geracao: u64,
 }
 
 impl Bluetooth {
-    pub fn refresh(&mut self) {
-        self.loaded = true;
-        if self.retry_at.is_some_and(|t| Instant::now() < t) {
+    /// Asks for a reading in a thread (the `bluetoothctl` of the pane do not hold the
+    /// window). Without an answer before, only after the wait (`retry_at`). `nova`: one
+    /// made from now on is needed (the pane opened, a job ended): the one under way is
+    /// dropped. Otherwise (the beat), only if none is under way.
+    pub fn pedir(&mut self, nova: bool) {
+        self.pedir_com(nova, ler);
+    }
+
+    /// `pedir`, with the reading given (`ler`; in the tests, a made-up one).
+    fn pedir_com(&mut self, nova: bool, read: impl FnOnce() -> FotoBt + Send + 'static) {
+        if self.retry_at.is_some_and(|t| Instant::now() < t) || (self.lendo.is_some() && !nova) {
             return;
         }
-        let f = ler();
+        self.geracao += 1;
+        let g = self.geracao;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send((g, read()));
+        });
+        self.lendo = Some((g, rx));
+    }
+
+    /// A reading is under way.
+    pub fn lendo(&self) -> bool {
+        self.lendo.is_some()
+    }
+
+    /// Takes the reading that arrived, if it is the last one asked for. Returns whether it
+    /// brought something different from the one before (the window is redrawn only then).
+    pub fn receber(&mut self) -> bool {
+        let Some((_, rx)) = &self.lendo else { return false };
+        let (g, f) = match rx.try_recv() {
+            Ok(r) => r,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {
+                self.lendo = None;
+                return false;
+            }
+        };
+        self.lendo = None;
+        if g != self.geracao {
+            return false;
+        }
+        let before = (self.powered, self.name.clone(), self.devices.clone(), self.silent, self.loaded);
         self.aplicar(f);
+        (self.powered, self.name.clone(), self.devices.clone(), self.silent, self.loaded) != before
     }
 
     /// Puts a reading in the pane, keeping the device chosen (found again by its MAC).
@@ -151,9 +195,6 @@ impl Bluetooth {
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
-        if !self.loaded {
-            self.refresh();
-        }
         let finished = self.done.lock().unwrap().take();
         if let Some(r) = finished {
             self.busy = None;
@@ -161,10 +202,19 @@ impl Bluetooth {
                 Ok(m) => (true, m),
                 Err(e) => (false, e),
             });
-            self.refresh();
+            // The job changed the Bluetooth: read again (and drop a reading from before).
+            self.pedir(true);
         }
         if self.busy.is_some() {
             ui.wake_after(Duration::from_millis(250));
+        }
+        if !self.loaded {
+            // The first reading has not arrived yet.
+            if self.lendo.is_none() {
+                self.pedir(false);
+            }
+            ui.spinner(14.0);
+            return;
         }
         let Some(powered) = self.powered else {
             ui.small(if self.silent {
@@ -302,15 +352,39 @@ mod tests {
         b.aplicar(FotoBt::Mudo);
         assert!(b.silent && b.powered.is_none());
         assert!(b.retry_at.is_some_and(|t| t > Instant::now() + Duration::from_secs(25)));
-        // While it waits, a refresh asks nothing (and keeps the wait).
-        let wait = b.retry_at;
-        b.refresh();
-        assert_eq!(b.retry_at, wait);
+        // While it waits, nothing is asked (not even when the pane opens again).
+        b.pedir(true);
+        assert!(!b.lendo());
         // An answer clears the wait.
         b.aplicar(FotoBt::Pronto { powered: true, name: "pc".into(), devices: vec![] });
         assert!(!b.silent && b.retry_at.is_none());
         b.aplicar(FotoBt::SemAdaptador);
         assert!(!b.silent && b.powered.is_none() && b.retry_at.is_none());
+    }
+
+    #[test]
+    fn a_leitura_vem_da_thread_e_so_muda_o_painel_quando_e_outra() {
+        let mut b = Bluetooth::default();
+        let wait = |b: &mut Bluetooth| {
+            let t = Instant::now();
+            let mut changed = false;
+            while b.lendo() && t.elapsed() < Duration::from_secs(5) {
+                changed |= b.receber();
+                std::thread::yield_now();
+            }
+            changed
+        };
+        let foto = || FotoBt::Pronto { powered: true, name: "pc".into(), devices: vec![dev("AA", "Fone")] };
+        b.pedir_com(false, foto);
+        assert!(wait(&mut b) && b.loaded);
+        // The same again: nothing to redraw.
+        b.pedir_com(false, foto);
+        assert!(!wait(&mut b));
+        // A newer one asked for while one is under way: the one under way is dropped.
+        b.pedir_com(false, || FotoBt::Pronto { powered: false, name: "velho".into(), devices: vec![] });
+        b.pedir_com(true, || FotoBt::Pronto { powered: true, name: "novo".into(), devices: vec![] });
+        assert!(wait(&mut b));
+        assert_eq!(b.name, "novo");
     }
 
     #[test]

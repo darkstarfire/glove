@@ -2,6 +2,7 @@
 //! TCP/IP (DHCP ou manual), tudo pelo NetworkManager.
 
 use glove_config::tr;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -38,6 +39,12 @@ pub struct Rede {
     busy: Option<String>,
     done: Arc<Mutex<Option<Result<String, String>>>>,
     message: Option<(bool, String)>,
+    /// The reading under way (`ler`, in a thread): its generation and where it arrives.
+    lendo: Option<(u64, Receiver<(u64, FotoRede)>)>,
+    /// The generation of the last reading asked for: one that arrives from before is dropped.
+    geracao: u64,
+    /// A reading was already put in the pane (before it, the pane waits).
+    lido: bool,
 }
 
 /// What one reading of the NetworkManager brings (all of the `nmcli` of the pane, done
@@ -51,6 +58,10 @@ pub struct FotoRede {
     /// The addresses of the connected interfaces and of the one shown: (device, info).
     pub infos: Vec<(String, IpInfo)>,
 }
+
+/// What the pane shows from the readings: interfaces, Wi-Fi on, networks, addresses, the
+/// interface being configured, its form, and whether anything was read.
+type Mostrado = (Option<Vec<Iface>>, Option<bool>, Vec<Wifi>, Vec<(String, String)>, Option<(String, IpInfo)>, [String; 4], bool);
 
 /// Reads the interfaces, the Wi-Fi and the addresses (`show`: the interface shown, as
 /// in `Rede::show`). Only reads: `Rede::aplicar` puts it in the pane.
@@ -113,14 +124,63 @@ fn lock_glyph(ui: &mut Ui, x: f32, y: f32, ink: Color) {
 }
 
 impl Rede {
-    pub fn refresh(&mut self) {
-        let f = ler(self.show);
+    /// Asks for a reading in a thread (the `nmcli` of the pane do not hold the window).
+    /// `nova`: one made from now on is needed (the pane opened, a job ended): the one under
+    /// way, from before, is dropped. Otherwise (the beat), only if none is under way.
+    pub fn pedir(&mut self, nova: bool) {
+        let show = self.show;
+        self.pedir_com(nova, move || ler(show));
+    }
+
+    /// `pedir`, with the reading given (`ler`; in the tests, a made-up one).
+    fn pedir_com(&mut self, nova: bool, read: impl FnOnce() -> FotoRede + Send + 'static) {
+        if self.lendo.is_some() && !nova {
+            return;
+        }
+        self.geracao += 1;
+        let g = self.geracao;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send((g, read()));
+        });
+        self.lendo = Some((g, rx));
+    }
+
+    /// A reading is under way.
+    pub fn lendo(&self) -> bool {
+        self.lendo.is_some()
+    }
+
+    /// Takes the reading that arrived, if it is the last one asked for. Returns whether it
+    /// brought something different from the one before (the window is redrawn only then).
+    pub fn receber(&mut self) -> bool {
+        let Some((_, rx)) = &self.lendo else { return false };
+        let (g, f) = match rx.try_recv() {
+            Ok(r) => r,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {
+                self.lendo = None;
+                return false;
+            }
+        };
+        self.lendo = None;
+        if g != self.geracao {
+            return false;
+        }
+        let before = self.foto();
         self.aplicar(f);
+        self.foto() != before
+    }
+
+    /// What the pane shows from the readings (to know whether a reading changed it).
+    fn foto(&self) -> Mostrado {
+        (self.ifaces.clone(), self.wifi_on, self.nets.clone(), self.addrs.clone(), self.ip.clone(), self.form.clone(), self.lido)
     }
 
     /// Puts a reading in the pane, keeping what the user is doing: the network chosen
     /// (found again by its name) and the address form being edited (`form_dirty`).
     pub fn aplicar(&mut self, f: FotoRede) {
+        self.lido = true;
         self.ifaces = f.ifaces;
         if let Some((on, nets)) = f.wifi {
             self.wifi_on = on;
@@ -203,10 +263,16 @@ impl Rede {
                 Err(e) => (false, e),
             });
             self.form_dirty = false;
-            self.refresh();
+            // The job changed the network: read again (and drop a reading from before).
+            self.pedir(true);
         }
         if self.busy.is_some() {
             ui.wake_after(Duration::from_millis(200));
+        }
+        if !self.lido {
+            // The first reading has not arrived yet.
+            ui.spinner(14.0);
+            return false;
         }
         let Some(ifaces) = self.ifaces.clone() else {
             ui.small(tr!("O NetworkManager não respondeu (o comando nmcli não está disponível)."));
@@ -575,6 +641,52 @@ mod tests {
         r.form_dirty = false;
         r.aplicar(foto("10.0.0.4/24"));
         assert_eq!(r.form[0], "10.0.0.4");
+    }
+
+    /// Waits for the reading under way to arrive and takes it.
+    fn chegou(r: &mut Rede) -> bool {
+        let t = std::time::Instant::now();
+        while r.lendo() && t.elapsed() < Duration::from_secs(5) {
+            if r.receber() {
+                return true;
+            }
+            std::thread::yield_now();
+        }
+        false
+    }
+
+    #[test]
+    fn a_leitura_vem_da_thread_e_a_antiga_e_descartada() {
+        let eth0 = iface("eth0", "connected");
+        let foto = move |a: &str| FotoRede { ifaces: Some(vec![eth0.clone()]), wifi: None, infos: vec![("eth0".into(), info(a))] };
+        let mut r = Rede::default();
+        assert!(!r.lido);
+        let (a, b) = (foto("10.0.0.1/24"), foto("10.0.0.2/24"));
+        // A slow reading, and then a newer one asked for (a job ended): only the newer counts.
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        r.pedir_com(true, move || {
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+            a
+        });
+        let old = r.lendo.take().unwrap();
+        r.pedir_com(true, move || b);
+        let g = r.geracao;
+        assert!(chegou(&mut r), "a leitura nova muda o painel");
+        assert_eq!(r.addrs, [("eth0".to_string(), "10.0.0.2/24".to_string())]);
+        // The old one arrives late: dropped (its generation is not the last one).
+        go.send(()).unwrap();
+        r.lendo = Some(old);
+        let t = std::time::Instant::now();
+        while r.lendo() && t.elapsed() < Duration::from_secs(5) {
+            assert!(!r.receber());
+        }
+        assert_eq!(r.addrs, [("eth0".to_string(), "10.0.0.2/24".to_string())]);
+        assert_eq!(r.geracao, g);
+        // The beat does not ask while one is under way; the same reading again changes nothing.
+        let same = foto("10.0.0.2/24");
+        r.pedir_com(false, move || same);
+        r.pedir_com(false, || unreachable!("uma leitura de cada vez"));
+        assert!(!chegou(&mut r), "nada mudou: sem redesenho");
     }
 
     #[test]
