@@ -203,6 +203,10 @@ pub struct Grade {
     opened: Option<Instant>,
     /// When it finished closing (its pictures go after `KEEP_CLOSED`).
     closed_at: Option<Instant>,
+    /// The installed apps read last (in a thread: see `grade_preload`), for the next opening.
+    apps_ready: Option<Vec<App>>,
+    /// A reading of the apps under way.
+    apps_loading: Option<std::sync::mpsc::Receiver<Vec<App>>>,
     timer_gen: u64,
     ticking: bool,
     /// Rolagem acumulada e quando chegou a última; quando virou a página.
@@ -526,6 +530,16 @@ fn sorted_apps(mut apps: Vec<App>) -> Vec<App> {
     apps
 }
 
+/// Reads the apps in a thread (`read`: every `.desktop` of the system, read and parsed);
+/// the list comes sorted, as the grid shows it.
+fn read_apps_in_thread(read: impl FnOnce() -> Vec<App> + Send + 'static) -> std::sync::mpsc::Receiver<Vec<App>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(sorted_apps(read()));
+    });
+    rx
+}
+
 impl Glove {
     pub fn toggle_grade(&mut self) {
         if self.grade.open {
@@ -550,6 +564,16 @@ impl Glove {
             self.chrome.animate_dock_zoom(0.0);
         }
         let saved = load_saved(&glove_config::dir());
+        // The apps read in a thread (at login or at the last opening): reading every
+        // `.desktop` here held the compositor in the first opening. Only when none is ready
+        // (opened right after login) it waits for the reading under way, or reads here.
+        self.grade_take_loaded();
+        let apps = match (self.grade.apps_ready.clone(), self.grade.apps_loading.take()) {
+            (Some(a), _) => a,
+            (None, Some(rx)) => rx.recv().unwrap_or_else(|_| sorted_apps(crate::search::installed_apps(&self.config.dock_apps))),
+            (None, None) => sorted_apps(crate::search::installed_apps(&self.config.dock_apps)),
+        };
+        self.grade.apps_ready = Some(apps.clone());
         let g = &mut self.grade;
         g.open = true;
         g.query.clear();
@@ -566,7 +590,6 @@ impl Glove {
         g.pos.clear();
         // The tiles kept from the last time go with the apps they were drawn for (a tile is
         // known by the app's place in the list): another list, drawn again.
-        let apps = sorted_apps(crate::search::installed_apps(&self.config.dock_apps));
         if apps != g.apps {
             g.tiles.clear();
             g.tile_gpu.clear();
@@ -576,6 +599,9 @@ impl Glove {
         g.ver += 1;
         g.opened = Some(Instant::now());
         g.anim = Some((g.alpha, 1.0, Instant::now()));
+        // Read again (an app installed or removed since): shown when it arrives.
+        self.grade_preload();
+        let g = &mut self.grade;
         // Pisca o cursor do campo enquanto aberta.
         g.timer_gen += 1;
         let generation = g.timer_gen;
@@ -588,6 +614,47 @@ impl Glove {
             TimeoutAction::ToDuration(Duration::from_millis(530))
         });
         self.dirty = true;
+    }
+
+    /// Starts reading the installed apps in a thread, if no reading is under way (at login,
+    /// so the first opening finds them ready, and at each opening).
+    pub fn grade_preload(&mut self) {
+        if self.greeter || self.grade.apps_loading.is_some() {
+            return;
+        }
+        let dock = self.config.dock_apps.clone();
+        self.grade.apps_loading = Some(read_apps_in_thread(move || crate::search::installed_apps(&dock)));
+    }
+
+    /// A reading of the apps finished: kept for the next opening. With the grid open and
+    /// still (nothing being dragged, edited or renamed, no folder open) and the list
+    /// changed, shown now.
+    fn grade_take_loaded(&mut self) {
+        let Some(rx) = &self.grade.apps_loading else { return };
+        let apps = match rx.try_recv() {
+            Ok(a) => a,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.grade.apps_loading = None;
+                return;
+            }
+        };
+        self.grade.apps_loading = None;
+        let g = &self.grade;
+        let still = g.drag.is_none() && g.press.is_none() && g.rename.is_none() && !g.edit && g.folder.is_none();
+        if g.open && still && apps != g.apps {
+            let saved = load_saved(&glove_config::dir());
+            let g = &mut self.grade;
+            g.tiles.clear();
+            g.tile_gpu.clear();
+            g.apps = apps.clone();
+            g.top = arrange(&g.apps, saved.as_ref(), &mut g.next_id);
+            g.selected = None;
+            g.page = 0;
+            g.ver += 1;
+            self.dirty = true;
+        }
+        self.grade.apps_ready = Some(apps);
     }
 
     pub fn close_grade(&mut self) {
@@ -1321,6 +1388,7 @@ impl Glove {
     // -------------------------------------------------------------------
 
     pub fn prepare_grade(&mut self) {
+        self.grade_take_loaded();
         if let Some((from, to, start)) = self.grade.anim {
             let t = (start.elapsed().as_secs_f32() / FADE).min(1.0);
             self.grade.alpha = from + (to - from) * smooth(t);
@@ -2094,6 +2162,19 @@ mod tests {
 
     fn app(name: &str, utility: bool) -> App {
         App { name: name.into(), keywords: String::new(), exec: name.to_lowercase(), icon: Icon::Window, glove_id: None, utility }
+    }
+
+    #[test]
+    fn os_apps_lidos_numa_thread_chegam_como_a_grade_mostra() {
+        let mut all = app("Todos os Apps", false);
+        all.glove_id = Some(glove_config::ALL_APPS_ID.into());
+        let rx = read_apps_in_thread(move || vec![app("Zebra", false), all, app("Ábaco", false), app("caderno", true)]);
+        let apps = rx.recv_timeout(Duration::from_secs(5)).expect("a leitura chega");
+        // Sorted as the grid shows them (no accents, no case), without the "all apps" item.
+        let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Ábaco", "caderno", "Zebra"]);
+        // One reading, one list: the thread ends and the channel closes.
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_err());
     }
 
     #[test]
