@@ -1597,7 +1597,7 @@ fn plain_doc(text: &str) -> Doc {
 /// Abre outra janela com um documento novo no modelo ABNT.
 fn spawn_abnt() {
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-edit"))).unwrap_or_else(|| "glove-edit".into());
-    let _ = std::process::Command::new(exe).arg("--abnt").spawn();
+    spawn_reaped(std::process::Command::new(exe).arg("--abnt"));
 }
 
 fn spawn_self(path: Option<&Path>) {
@@ -1606,7 +1606,7 @@ fn spawn_self(path: Option<&Path>) {
     if let Some(p) = path {
         cmd.arg(p);
     }
-    let _ = cmd.spawn();
+    spawn_reaped(&mut cmd);
 }
 
 impl Editor {
@@ -2309,6 +2309,14 @@ impl Tabs {
             self.cur = self.docs.len() - 1;
             ui.redraw = true;
         }
+    }
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 

@@ -565,7 +565,7 @@ pub struct StillDock {
 
 #[derive(Default)]
 pub struct DockGpu {
-    /// Tema e escala das peças guardadas (mudou → refaz tudo).
+    /// Tema, ícones, desenho e escala das peças guardadas (mudou → refaz tudo).
     stamp: u64,
     shelf: Option<((u32, u32, u8), Tex)>,
     seps: Vec<((u32, u8), Tex)>,
@@ -2477,7 +2477,16 @@ impl Glove {
     /// Garante as texturas das peças do Dock e calcula onde vai cada uma.
     fn fill_dock_gpu(&self, g: &mut DockGpu, items: &[DockItem], layout: &DockLayout, hover: Option<usize>, zooming: bool) {
         let sc = self.scale() as f32;
-        let stamp = self.theme_gen ^ ((sc.to_bits() as u64) << 32);
+        // What the pieces show: the theme's colors, the icon theme, the drawing path and the
+        // scale. Not `theme_gen`: it also goes up when only the wallpaper changes, and each
+        // time every icon of the Dock was drawn again on the CPU (7–10 ms in one frame).
+        let stamp = {
+            use std::hash::{Hash, Hasher};
+            let mut k = std::collections::hash_map::DefaultHasher::new();
+            let a = &self.config.appearance;
+            (self.theme.variant.id(), &a.icon_theme, a.cpu_drawing, sc.to_bits()).hash(&mut k);
+            k.finish()
+        };
         if g.stamp != stamp {
             *g = DockGpu { stamp, ..DockGpu::default() };
         }

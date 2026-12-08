@@ -293,7 +293,7 @@ fn avisar(titulo: String, texto: String) {
         let escolha = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
         if escolha == "ver" || escolha == "default" {
             let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-prefs"))).filter(|p| p.exists()).unwrap_or_else(|| "glove-prefs".into());
-            let _ = Command::new(exe).arg("software-update").spawn();
+            crate::spawn_reaped(Command::new(exe).arg("software-update"));
         }
     });
 }

@@ -572,7 +572,7 @@ impl App for Monitor {
                     // As Preferências mostram o que abre sozinho e quanto gasta.
                     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-prefs"))).filter(|p| p.is_file());
                     let arg = if a == "startup" { "login-items" } else { "services" };
-                    let _ = std::process::Command::new(exe.unwrap_or_else(|| "glove-prefs".into())).arg(arg).spawn();
+                    spawn_reaped(std::process::Command::new(exe.unwrap_or_else(|| "glove-prefs".into())).arg(arg));
                 }
                 _ => {}
             }
@@ -657,6 +657,14 @@ impl App for Monitor {
                 ],
             ),
         ]
+    }
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 
