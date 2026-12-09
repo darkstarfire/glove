@@ -473,8 +473,56 @@ impl ActiveRecording {
         // Um arquivo vazio não serve a ninguém: isso também é um erro a mostrar.
         let vazio = fs::metadata(&caminho).map(|m| m.len() == 0).unwrap_or(true);
         let erro = erro.or_else(|| vazio.then(|| tr!("O arquivo da gravação ficou vazio.").to_string()));
+        if erro.is_none() && caminho.extension().is_some_and(|e| e == "mp4") {
+            sem_fragmentos(&caminho);
+        }
         Encerramento { caminho, erro }
     }
+}
+
+/// The finished recording as a plain MP4, with the index at the start (`+faststart`):
+/// it is written fragmented, so that what was recorded survives a crash, but WhatsApp and
+/// other apps refuse fragmented MP4s. A copy of the streams (no new encoding, seconds even
+/// for long recordings); if it fails, the fragmented file stays as it is.
+fn sem_fragmentos(caminho: &Path) {
+    let tmp = caminho.with_extension("tmp.mp4");
+    let mut child = match Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(caminho)
+        .args(["-map", "0", "-c", "copy", "-movflags", "+faststart"])
+        .arg(&tmp)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("[recorder] sem o ffmpeg para tirar os fragmentos: {e}");
+            return;
+        }
+    };
+    // The compositor reaps its children itself (`waitpid(-1)`): the status may come from
+    // its record, as with the recording's ffmpeg.
+    // Reaped but not yet in the record (an error from `try_wait`): a little more time.
+    let mut sem_status = 0;
+    let ok = loop {
+        match status_de(&mut child) {
+            Ok(Some(st)) => break st.success(),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(_) if sem_status < 40 => {
+                sem_status += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(_) => break false,
+        }
+    };
+    let cheio = fs::metadata(&tmp).is_ok_and(|m| m.len() > 0);
+    if ok && cheio && fs::rename(&tmp, caminho).is_ok() {
+        return;
+    }
+    eprintln!("[recorder] não deu para tirar os fragmentos de {}; fica como foi gravado", caminho.display());
+    let _ = fs::remove_file(&tmp);
 }
 
 impl Drop for ActiveRecording {
@@ -673,6 +721,14 @@ mod testes {
         }
         let t = Instant::now();
         let enc = rec.parar();
+        // The finished MP4 is a plain one (WhatsApp refuses fragmented ones): no `moof`
+        // box, and the index (`moov`) before the data (`mdat`).
+        if enc.erro.is_none() && enc.caminho.extension().is_some_and(|e| e == "mp4") {
+            let dados = fs::read(&enc.caminho).unwrap();
+            let achar = |c: &[u8]| dados.windows(4).position(|w| w == c);
+            assert!(achar(b"moof").is_none(), "a gravação ficou fragmentada");
+            assert!(achar(b"moov").unwrap() < achar(b"mdat").unwrap(), "o índice não está no começo");
+        }
         (enc, t.elapsed())
     }
 

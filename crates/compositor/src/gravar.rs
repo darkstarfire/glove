@@ -38,7 +38,11 @@ type Recorte = (usize, usize, usize, usize);
 
 /// Resultado de subir o ffmpeg: a gravação, o recorte, a área lógica e se é uma
 /// retomada (depois de queda do hardware).
-type Pronta = Result<(ActiveRecording, Recorte, Rectangle<i32, Logical>, bool), String>;
+type Pronta = Result<(ActiveRecording, Recorte, Rectangle<i32, Logical>, bool, Fonte), String>;
+
+/// The screen recorded: None = the main one; Some((area, scale)) = another monitor (its
+/// logical area and scale).
+pub(crate) type Fonte = Option<(Rectangle<i32, Logical>, f64)>;
 
 /// Gravação em andamento.
 pub struct Gravacao {
@@ -51,13 +55,38 @@ pub struct Gravacao {
     /// A textura em que cada quadro é desenhado, a mesma enquanto o tamanho da tela não
     /// muda (sai junto com a gravação).
     tela: Option<GlesTexture>,
+    /// The screen recorded (the main one, or the monitor where the area was chosen).
+    fonte: Fonte,
 }
 
 impl Glove {
     /// ⇧⌘3: grava a tela inteira.
+    /// The whole screen the mouse is on (an external monitor too).
     pub fn gravar_tela(&mut self) {
-        let (lw, lh) = self.output_size();
-        self.iniciar_gravacao(Rectangle::from_size((lw, lh).into()));
+        let (area, _, _) = self.tela_da_gravacao(self.pointer_pos);
+        self.iniciar_gravacao(area);
+    }
+
+    /// The screen with the point `p` (logical): its area, scale and whether it is the main
+    /// one (the one `build_elements` draws). On none of them, the main one.
+    fn tela_da_gravacao(&self, p: smithay::utils::Point<f64, Logical>) -> (Rectangle<i32, Logical>, f64, bool) {
+        let principal = self.primary().cloned();
+        let main_area = principal.as_ref().and_then(|o| self.space.output_geometry(o));
+        let main = || {
+            let (lw, lh) = self.output_size();
+            (main_area.unwrap_or_else(|| Rectangle::from_size((lw, lh).into())), self.scale(), true)
+        };
+        for o in self.space.outputs() {
+            let Some(g) = self.space.output_geometry(o) else { continue };
+            if g.to_f64().contains(p) {
+                // A mirror shows the main screen: it is recorded as the main one.
+                if Some(o) == principal.as_ref() || Some(g.loc) == main_area.map(|a| a.loc) {
+                    return main();
+                }
+                return (g, o.current_scale().fractional_scale(), false);
+            }
+        }
+        main()
     }
 
     /// Escolhe uma área (ou uma janela, com `janela`) na tela e grava.
@@ -111,15 +140,19 @@ impl Glove {
         if self.locked() || self.gravacao.is_some() || self.gravacao_iniciando {
             return;
         }
-        let sc = self.scale();
-        let (lw, lh) = self.output_size();
-        let (pw, ph) = ((lw as f64 * sc).round() as usize, (lh as f64 * sc).round() as usize);
-        // Coordenadas lógicas da área → pixels físicos, dentro da tela.
+        // The screen with the middle of the area (an external monitor too): before, only
+        // the main one, and an area on another monitor fell outside it and nothing began.
+        let meio = (alvo.loc.x as f64 + alvo.size.w as f64 / 2.0, alvo.loc.y as f64 + alvo.size.h as f64 / 2.0);
+        let (tela, sc, principal) = self.tela_da_gravacao(meio.into());
+        let fonte: Fonte = (!principal).then_some((tela, sc));
+        let (pw, ph) = ((tela.size.w as f64 * sc).round() as usize, (tela.size.h as f64 * sc).round() as usize);
+        // Coordenadas lógicas da área (relativas a essa tela) → pixels físicos, dentro dela.
         let fisico = |v: f64, max: usize| (v.round().max(0.0) as usize).min(max);
-        let x0 = fisico(alvo.loc.x as f64 * sc, pw);
-        let y0 = fisico(alvo.loc.y as f64 * sc, ph);
-        let x1 = fisico((alvo.loc.x + alvo.size.w) as f64 * sc, pw);
-        let y1 = fisico((alvo.loc.y + alvo.size.h) as f64 * sc, ph);
+        let (ax, ay) = (alvo.loc.x - tela.loc.x, alvo.loc.y - tela.loc.y);
+        let x0 = fisico(ax as f64 * sc, pw);
+        let y0 = fisico(ay as f64 * sc, ph);
+        let x1 = fisico((ax + alvo.size.w) as f64 * sc, pw);
+        let y1 = fisico((ay + alvo.size.h) as f64 * sc, ph);
         let (w, h) = (x1.saturating_sub(x0) & !1, y1.saturating_sub(y0) & !1);
         if w < 2 || h < 2 {
             tracing::warn!("gravação: área pequena demais");
@@ -146,7 +179,7 @@ impl Glove {
         });
         std::thread::spawn(move || {
             let subiu = if software { glove_recorder::iniciar_software(&pedido) } else { glove_recorder::iniciar(&pedido) };
-            let resultado = subiu.map(|rec| (rec, (x0, y0, w, h), alvo, retomada));
+            let resultado = subiu.map(|rec| (rec, (x0, y0, w, h), alvo, retomada, fonte));
             let _ = tx.send(resultado);
         });
     }
@@ -154,13 +187,13 @@ impl Glove {
     fn gravacao_chegou(&mut self, r: Pronta) {
         self.gravacao_iniciando = false;
         match r {
-            Ok((rec, recorte, alvo, retomada)) => {
+            Ok((rec, recorte, alvo, retomada, fonte)) => {
                 tracing::info!("gravação em {}", rec.caminho.display());
                 if retomada {
                     notificar_gravacao(rec.caminho.clone(), &tr!("A gravação continua por software em um novo arquivo"), "");
                 }
                 let agora = Instant::now();
-                self.gravacao = Some(Gravacao { rec, recorte, alvo, ultimo: agora, inicio: agora, tela: None });
+                self.gravacao = Some(Gravacao { rec, recorte, alvo, ultimo: agora, inicio: agora, tela: None, fonte });
                 self.dirty = true;
                 self.agendar_tique();
             }
@@ -241,10 +274,10 @@ pub fn quadro(state: &mut Glove, renderer: &mut GlesRenderer) {
         return;
     }
     g.ultimo = Instant::now();
-    let recorte = g.recorte;
+    let (recorte, fonte) = (g.recorte, g.fonte);
     let mut tela = g.tela.take();
     // Com o mouse, como no Mac.
-    let quadro = grab_area(state, renderer, &mut tela, recorte);
+    let quadro = grab_area(state, renderer, &mut tela, recorte, fonte);
     if let Some(g) = state.gravacao.as_mut() {
         g.tela = tela;
         if let Ok(Some(quadro)) = quadro {
