@@ -372,8 +372,9 @@ impl Atualizacao {
             ui.set_active(true);
         }
         ui.space(8.0);
-        // One button: Search, and once there is something, Apply.
-        let aplicar = !rows.is_empty() && !self.atualizado;
+        // One button: Search, and once there is something, Apply (also after an update
+        // that changed the Glove: the lists are read again and may bring more).
+        let aplicar = !rows.is_empty();
         ui.set_active(!busy && !(searching && rows.is_empty()));
         let label = if aplicar { tr!("Aplicar Atualizações") } else { tr!("Buscar Atualizações") };
         if ui.default_button(label) {
