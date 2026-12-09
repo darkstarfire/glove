@@ -363,7 +363,7 @@ impl App for Gravador {
                 let target = self.sel.and_then(|i| self.list.get(i)).map(|x| x.0.parent().map(Path::to_path_buf).unwrap_or_default()).unwrap_or_else(folder);
                 let _ = std::fs::create_dir_all(&target);
                 let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-files"))).filter(|p| p.exists()).unwrap_or_else(|| "glove-files".into());
-                let _ = Command::new(exe).arg(&target).spawn();
+                spawn_reaped(Command::new(exe).arg(&target));
             }
             _ => {}
         }
@@ -393,6 +393,14 @@ impl App for Gravador {
         self.stop();
         self.stop_play();
         true
+    }
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 

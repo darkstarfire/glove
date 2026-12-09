@@ -2,6 +2,7 @@
 //! TCP/IP (DHCP ou manual), tudo pelo NetworkManager.
 
 use glove_config::tr;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,6 +24,9 @@ pub struct Rede {
     tab: usize,
     /// Endereços da interface mostrada e o formulário (endereço, máscara, roteador, DNS).
     ip: Option<(String, IpInfo)>,
+    /// The address of each connected interface (device, address), read with them: the
+    /// Network Status view shows them (it ran `nmcli` for each one at every frame).
+    addrs: Vec<(String, String)>,
     form: [String; 4],
     manual: bool,
     form_dirty: bool,
@@ -35,6 +39,39 @@ pub struct Rede {
     busy: Option<String>,
     done: Arc<Mutex<Option<Result<String, String>>>>,
     message: Option<(bool, String)>,
+    /// The reading under way (`ler`, in a thread): its generation and where it arrives.
+    lendo: Option<(u64, Receiver<(u64, FotoRede)>)>,
+    /// The generation of the last reading asked for: one that arrives from before is dropped.
+    geracao: u64,
+    /// A reading was already put in the pane (before it, the pane waits).
+    lido: bool,
+}
+
+/// What one reading of the NetworkManager brings (all of the `nmcli` of the pane, done
+/// apart from the window: `ler`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FotoRede {
+    /// None = sem NetworkManager.
+    pub ifaces: Option<Vec<Iface>>,
+    /// With a Wi-Fi interface: whether the Wi-Fi is on, and the networks in range.
+    pub wifi: Option<(Option<bool>, Vec<Wifi>)>,
+    /// The addresses of the connected interfaces and of the one shown: (device, info).
+    pub infos: Vec<(String, IpInfo)>,
+}
+
+/// What the pane shows from the readings: interfaces, Wi-Fi on, networks, addresses, the
+/// interface being configured, its form, and whether anything was read.
+type Mostrado = (Option<Vec<Iface>>, Option<bool>, Vec<Wifi>, Vec<(String, String)>, Option<(String, IpInfo)>, [String; 4], bool);
+
+/// Reads the interfaces, the Wi-Fi and the addresses (`show`: the interface shown, as
+/// in `Rede::show`). Only reads: `Rede::aplicar` puts it in the pane.
+pub fn ler(show: usize) -> FotoRede {
+    let ifaces = rede::devices();
+    let list = ifaces.as_deref().unwrap_or(&[]);
+    let wifi = list.iter().any(|i| i.kind == "wifi").then(|| (rede::wifi_enabled(), rede::wifi_list(false)));
+    let shown = show.checked_sub(1).and_then(|k| list.get(k)).map(|i| i.device.clone());
+    let infos = list.iter().filter(|i| i.connected() || shown.as_ref() == Some(&i.device)).map(|i| (i.device.clone(), rede::ip_info(i))).collect();
+    FotoRede { ifaces, wifi, infos }
 }
 
 /// Linha de status (como no 10.4): (cor da luz, título, frase).
@@ -87,16 +124,84 @@ fn lock_glyph(ui: &mut Ui, x: f32, y: f32, ink: Color) {
 }
 
 impl Rede {
-    pub fn refresh(&mut self) {
-        self.ifaces = rede::devices();
-        let has_wifi = self.ifaces.as_ref().is_some_and(|l| l.iter().any(|i| i.kind == "wifi"));
-        if has_wifi {
-            self.wifi_on = rede::wifi_enabled();
+    /// Asks for a reading in a thread (the `nmcli` of the pane do not hold the window).
+    /// `nova`: one made from now on is needed (the pane opened, a job ended): the one under
+    /// way, from before, is dropped. Otherwise (the beat), only if none is under way.
+    pub fn pedir(&mut self, nova: bool) {
+        let show = self.show;
+        self.pedir_com(nova, move || ler(show));
+    }
+
+    /// `pedir`, with the reading given (`ler`; in the tests, a made-up one).
+    fn pedir_com(&mut self, nova: bool, read: impl FnOnce() -> FotoRede + Send + 'static) {
+        if self.lendo.is_some() && !nova {
+            return;
+        }
+        self.geracao += 1;
+        let g = self.geracao;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send((g, read()));
+        });
+        self.lendo = Some((g, rx));
+    }
+
+    /// A reading is under way.
+    pub fn lendo(&self) -> bool {
+        self.lendo.is_some()
+    }
+
+    /// Takes the reading that arrived, if it is the last one asked for. Returns whether it
+    /// brought something different from the one before (the window is redrawn only then).
+    pub fn receber(&mut self) -> bool {
+        let Some((_, rx)) = &self.lendo else { return false };
+        let (g, f) = match rx.try_recv() {
+            Ok(r) => r,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {
+                self.lendo = None;
+                return false;
+            }
+        };
+        self.lendo = None;
+        if g != self.geracao {
+            return false;
+        }
+        let before = self.foto();
+        self.aplicar(f);
+        self.foto() != before
+    }
+
+    /// What the pane shows from the readings (to know whether a reading changed it).
+    fn foto(&self) -> Mostrado {
+        (self.ifaces.clone(), self.wifi_on, self.nets.clone(), self.addrs.clone(), self.ip.clone(), self.form.clone(), self.lido)
+    }
+
+    /// Puts a reading in the pane, keeping what the user is doing: the network chosen
+    /// (found again by its name) and the address form being edited (`form_dirty`).
+    pub fn aplicar(&mut self, f: FotoRede) {
+        self.lido = true;
+        self.ifaces = f.ifaces;
+        if let Some((on, nets)) = f.wifi {
+            self.wifi_on = on;
             let sel = self.sel_net.and_then(|i| self.nets.get(i)).map(|w| w.ssid.clone());
-            self.nets = rede::wifi_list(false);
+            self.nets = nets;
             self.sel_net = sel.and_then(|s| self.nets.iter().position(|w| w.ssid == s));
         }
-        self.load_ip(false);
+        let connected: Vec<&str> = self.ifaces.iter().flatten().filter(|i| i.connected()).map(|i| i.device.as_str()).collect();
+        let addrs = f.infos.iter().filter(|(d, _)| connected.contains(&d.as_str())).map(|(d, info)| (d.clone(), info.address.clone())).collect();
+        self.addrs = addrs;
+        let shown = self.shown_iface().and_then(|i| f.infos.into_iter().find(|(d, _)| *d == i.device).map(|(_, info)| (i, info)));
+        if let Some((i, info)) = shown {
+            self.put_ip(&i, info, false);
+        }
+    }
+
+    /// The address shown for `i`: the one read for the interface being configured, or the
+    /// one read with the interfaces (only the connected ones have one).
+    fn address_of(&self, i: &Iface) -> String {
+        let read = || if i.connected() { self.addrs.iter().find(|(d, _)| *d == i.device).map(|(_, a)| a.clone()) } else { None };
+        self.ip.as_ref().filter(|(d, _)| *d == i.device).map(|(_, info)| info.address.clone()).or_else(read).unwrap_or_default()
     }
 
     fn shown_iface(&self) -> Option<Iface> {
@@ -107,6 +212,11 @@ impl Rede {
     fn load_ip(&mut self, force: bool) {
         let Some(i) = self.shown_iface() else { return };
         let info = rede::ip_info(&i);
+        self.put_ip(&i, info, force);
+    }
+
+    /// The addresses read for `i`; the form is made again only if it is not being edited.
+    fn put_ip(&mut self, i: &Iface, info: IpInfo, force: bool) {
         let changed_iface = self.ip.as_ref().map(|(d, _)| d != &i.device).unwrap_or(true);
         if force || changed_iface || !self.form_dirty {
             let (addr, pre) = info.address.split_once('/').map(|(a, p)| (a.to_string(), p.parse().unwrap_or(24))).unwrap_or_default();
@@ -153,10 +263,16 @@ impl Rede {
                 Err(e) => (false, e),
             });
             self.form_dirty = false;
-            self.refresh();
+            // The job changed the network: read again (and drop a reading from before).
+            self.pedir(true);
         }
         if self.busy.is_some() {
             ui.wake_after(Duration::from_millis(200));
+        }
+        if !self.lido {
+            // The first reading has not arrived yet.
+            ui.spinner(14.0);
+            return false;
         }
         let Some(ifaces) = self.ifaces.clone() else {
             ui.small(tr!("O NetworkManager não respondeu (o comando nmcli não está disponível)."));
@@ -209,7 +325,7 @@ impl Rede {
         let mut open = None;
         for (k, i) in ifaces.iter().enumerate() {
             let y = r.y + 4.0 + k as f32 * row_h;
-            let ip = self.ip.as_ref().filter(|(d, _)| *d == i.device).map(|(_, info)| info.address.clone()).unwrap_or_else(|| if i.connected() { rede::ip_info(i).address } else { String::new() });
+            let ip = self.address_of(i);
             let (c, title, text) = status_line(i, &ip);
             light(ui, r.x + 18.0, y + 16.0, c);
             ui.fonts.draw(ui.c, &title, r.x + 34.0, y + 20.0, 13.0, true, rgba(20, 20, 20, 255));
@@ -458,6 +574,121 @@ impl Rede {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn iface(device: &str, state: &str) -> Iface {
+        Iface { device: device.into(), kind: "ethernet".into(), state: state.into(), connection: String::new() }
+    }
+
+    #[test]
+    fn o_status_usa_os_enderecos_lidos_sem_perguntar_no_desenho() {
+        let mut r = Rede { addrs: vec![("eth0".into(), "10.0.0.2/24".into()), ("eth1".into(), "10.0.1.2/24".into())], ..Default::default() };
+        let (eth0, eth1, eth2) = (iface("eth0", "connected"), iface("eth1", "connected"), iface("eth2", "unavailable"));
+        assert_eq!(r.address_of(&eth0), "10.0.0.2/24");
+        // Not connected: no address, even with an old one read.
+        assert_eq!(r.address_of(&eth2), "");
+        // The interface being configured: its own reading comes first.
+        r.ip = Some(("eth1".into(), IpInfo { address: "192.168.0.9/24".into(), ..Default::default() }));
+        assert_eq!(r.address_of(&eth1), "192.168.0.9/24");
+        assert_eq!(r.address_of(&eth0), "10.0.0.2/24");
+    }
+
+    fn wifi(ssid: &str) -> Wifi {
+        Wifi { ssid: ssid.into(), signal: 50, secure: true, in_use: false }
+    }
+
+    fn info(address: &str) -> IpInfo {
+        IpInfo { address: address.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_leitura_mantem_a_rede_escolhida_pelo_nome() {
+        let wlan = Iface { device: "wlan0".into(), kind: "wifi".into(), state: "connected".into(), connection: "Casa".into() };
+        let mut r = Rede::default();
+        r.aplicar(FotoRede { ifaces: Some(vec![wlan.clone()]), wifi: Some((Some(true), vec![wifi("Casa"), wifi("Vizinho")])), infos: vec![] });
+        r.sel_net = Some(1);
+        // The networks come back in another order: the same one stays chosen.
+        r.aplicar(FotoRede { ifaces: Some(vec![wlan.clone()]), wifi: Some((Some(true), vec![wifi("Vizinho"), wifi("Café"), wifi("Casa")])), infos: vec![] });
+        assert_eq!(r.sel_net, Some(0));
+        assert_eq!(r.nets.len(), 3);
+        // It is gone: nothing chosen.
+        r.aplicar(FotoRede { ifaces: Some(vec![wlan.clone()]), wifi: Some((Some(true), vec![wifi("Café")])), infos: vec![] });
+        assert_eq!(r.sel_net, None);
+        // A reading without Wi-Fi (no Wi-Fi interface) keeps the last list.
+        r.aplicar(FotoRede { ifaces: Some(vec![]), wifi: None, infos: vec![] });
+        assert_eq!(r.nets, [wifi("Café")]);
+        assert_eq!(r.wifi_on, Some(true));
+    }
+
+    #[test]
+    fn a_leitura_nao_sobrescreve_o_formulario_sendo_editado() {
+        let eth0 = iface("eth0", "connected");
+        let foto = |a: &str| FotoRede { ifaces: Some(vec![eth0.clone()]), wifi: None, infos: vec![("eth0".into(), info(a))] };
+        let mut r = Rede { show: 1, ..Default::default() };
+        r.aplicar(foto("10.0.0.2/24"));
+        assert_eq!(r.form[0], "10.0.0.2");
+        assert_eq!(r.form[1], "255.255.255.0");
+        // The user types a new address: a reading does not undo it.
+        r.form[0] = "10.0.0.50".into();
+        r.form_dirty = true;
+        r.aplicar(foto("10.0.0.3/24"));
+        assert_eq!(r.form[0], "10.0.0.50");
+        assert!(r.form_dirty);
+        // But what is shown about the interface is the new reading.
+        assert_eq!(r.ip.as_ref().map(|(_, i)| i.address.as_str()), Some("10.0.0.3/24"));
+        assert_eq!(r.addrs, [("eth0".to_string(), "10.0.0.3/24".to_string())]);
+        // Not being edited: the form follows the reading.
+        r.form_dirty = false;
+        r.aplicar(foto("10.0.0.4/24"));
+        assert_eq!(r.form[0], "10.0.0.4");
+    }
+
+    /// Waits for the reading under way to arrive and takes it.
+    fn chegou(r: &mut Rede) -> bool {
+        let t = std::time::Instant::now();
+        while r.lendo() && t.elapsed() < Duration::from_secs(5) {
+            if r.receber() {
+                return true;
+            }
+            std::thread::yield_now();
+        }
+        false
+    }
+
+    #[test]
+    fn a_leitura_vem_da_thread_e_a_antiga_e_descartada() {
+        let eth0 = iface("eth0", "connected");
+        let foto = move |a: &str| FotoRede { ifaces: Some(vec![eth0.clone()]), wifi: None, infos: vec![("eth0".into(), info(a))] };
+        let mut r = Rede::default();
+        assert!(!r.lido);
+        let (a, b) = (foto("10.0.0.1/24"), foto("10.0.0.2/24"));
+        // A slow reading, and then a newer one asked for (a job ended): only the newer counts.
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        r.pedir_com(true, move || {
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+            a
+        });
+        let old = r.lendo.take().unwrap();
+        r.pedir_com(true, move || b);
+        let g = r.geracao;
+        assert!(chegou(&mut r), "a leitura nova muda o painel");
+        assert_eq!(r.addrs, [("eth0".to_string(), "10.0.0.2/24".to_string())]);
+        // The old one arrives late: dropped (its generation is not the last one).
+        go.send(()).unwrap();
+        r.lendo = Some(old);
+        let t = std::time::Instant::now();
+        while r.lendo() && t.elapsed() < Duration::from_secs(5) {
+            assert!(!r.receber());
+        }
+        assert_eq!(r.addrs, [("eth0".to_string(), "10.0.0.2/24".to_string())]);
+        assert_eq!(r.geracao, g);
+        // The beat does not ask while one is under way; the same reading again changes nothing.
+        let same = foto("10.0.0.2/24");
+        r.pedir_com(false, move || same);
+        r.pedir_com(false, || unreachable!("uma leitura de cada vez"));
+        assert!(!chegou(&mut r), "nada mudou: sem redesenho");
+    }
+
     #[test]
     fn frases_de_status() {
         let i = glove_config::rede::Iface { device: "wlp1s0".into(), kind: "wifi".into(), state: "connected".into(), connection: "Casa".into() };

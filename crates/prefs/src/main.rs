@@ -38,6 +38,11 @@ const JANELA_TECLADO: u32 = 1;
 const TOOLBAR_H: f32 = 78.0;
 /// Intervalo mínimo entre gravações da configuração enquanto se arrasta um slider.
 const SAVE_EVERY: Duration = Duration::from_millis(150);
+/// The beat of the panes that follow the system (monitors, sound, network, Bluetooth).
+const BATIDA: Duration = Duration::from_secs(2);
+/// With a reading of the Network or Bluetooth pane under way (in a thread), how soon the
+/// window looks whether it arrived.
+const LEITURA: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Pane {
@@ -332,6 +337,10 @@ struct Prefs {
     open_groups: [bool; 4],
     /// Aba do painel Som e os dispositivos (None = sem PipeWire).
     sound_tab: usize,
+    /// The last 2 s beat (the short beats between, of a reading under way, only take it).
+    beat: Option<Instant>,
+    /// A reading of the Network or Bluetooth pane changed it at this beat.
+    mudou: bool,
     /// Leitura dos dispositivos de som em andamento (numa thread).
     audio_rx: Option<std::sync::mpsc::Receiver<Option<som::Snapshot>>>,
     /// An output or input being switched (the profile of the card may change): the
@@ -414,7 +423,7 @@ impl Prefs {
             p.inicio.refresh();
         }
         if p.pane == Pane::Rede {
-            p.rede.refresh();
+            p.rede.pedir(true);
         }
         if p.pane == Pane::DataHora {
             p.datahora.refresh();
@@ -492,6 +501,8 @@ impl Prefs {
             started: Instant::now(),
             access_tab: 0,
             sound_tab: 0,
+            beat: None,
+            mudou: false,
             audio_rx: (pane == Pane::Som).then(som::status_async),
             save_pending: std::cell::Cell::new(false),
             last_save: std::cell::Cell::new(Instant::now() - Duration::from_secs(1)),
@@ -537,7 +548,7 @@ impl Prefs {
                 self.audio_rx = Some(som::status_async());
             }
             if p == Pane::Rede {
-                self.rede.refresh();
+                self.rede.pedir(true);
             }
             if p == Pane::DataHora {
                 self.datahora.refresh();
@@ -556,7 +567,7 @@ impl Prefs {
                 self.padrao.refresh();
             }
             if p == Pane::Bluetooth {
-                self.bluetooth.refresh();
+                self.bluetooth.pedir(true);
             }
         }
     }
@@ -905,7 +916,7 @@ impl Prefs {
             // desliga), no tema escolhido para ela.
             if ui.button(tr!("Ver a Tela de Login…")) {
                 let tema = self.config.screen_theme(Screen::Login);
-                let _ = std::process::Command::new("glove-login").args(["--fake", "--theme", &tema]).spawn();
+                spawn_reaped(std::process::Command::new("glove-login").args(["--fake", "--theme", &tema]));
             }
             ui.small(tr!("Numa janela, sem entrar nem desligar."));
         });
@@ -3023,27 +3034,49 @@ impl App for Prefs {
         // Contagem da confirmação de resolução; e os monitores conectados (cabo).
         if self.confirm.is_some() {
             Some(Duration::from_millis(500))
+        } else if (self.pane == Pane::Rede && self.rede.lendo()) || (self.pane == Pane::Bluetooth && self.bluetooth.lendo()) {
+            // A reading of the pane under way (in a thread): taken soon after it arrives.
+            Some(LEITURA)
         } else if matches!(self.pane, Pane::Monitor | Pane::Som | Pane::Rede | Pane::Bluetooth) {
-            Some(Duration::from_secs(2))
+            Some(BATIDA)
         } else {
             None
         }
     }
 
+    /// The Network and Bluetooth panes only take here the reading done in a thread (the
+    /// `nmcli` and `bluetoothctl` ran here, holding the window, every 2 s), and ask for the
+    /// next one at the 2 s beat. The short beats (a reading under way) only take it.
     fn on_tick(&mut self) {
         if self.confirm.as_ref().is_some_and(|c| Instant::now() >= c.2) {
             self.revert();
         }
+        if self.pane == Pane::Rede {
+            self.mudou |= self.rede.receber();
+        }
+        if self.pane == Pane::Bluetooth {
+            self.mudou |= self.bluetooth.receber();
+        }
+        let beat = self.confirm.is_some() || self.beat.is_none_or(|t| t.elapsed() >= BATIDA - LEITURA);
+        if !beat {
+            return;
+        }
+        self.beat = Some(Instant::now());
         self.outputs = OutputsInfo::load();
         if self.pane == Pane::Som && self.audio_rx.is_none() && self.audio_switch.is_none() {
             self.audio_rx = Some(som::status_async());
         }
         if self.pane == Pane::Rede {
-            self.rede.refresh();
+            self.rede.pedir(false);
         }
         if self.pane == Pane::Bluetooth {
-            self.bluetooth.refresh();
+            self.bluetooth.pedir(false);
         }
+    }
+
+    fn tick_redraw(&mut self) -> bool {
+        let mudou = std::mem::take(&mut self.mudou);
+        redesenhar_na_batida(self.pane, self.confirm.is_some(), mudou)
     }
 
     fn close_requested(&mut self) -> bool {
@@ -3076,6 +3109,17 @@ impl Prefs {
     }
 }
 
+/// Whether a beat redraws the window. The Network and Bluetooth panes only when a reading
+/// changed them (they were redrawn whole every 2 s, and now also take a reading in short
+/// beats); the others as before (the countdown of the confirmation, monitors, sound).
+fn redesenhar_na_batida(pane: Pane, confirm: bool, mudou: bool) -> bool {
+    if matches!(pane, Pane::Rede | Pane::Bluetooth) && !confirm {
+        mudou
+    } else {
+        true
+    }
+}
+
 /// Posição da interface Wi-Fi na lista do painel Rede (0 se não houver).
 fn rede_wifi_index() -> usize {
     glove_config::rede::devices().and_then(|l| l.iter().position(|i| i.kind == "wifi")).unwrap_or(0)
@@ -3098,6 +3142,14 @@ fn wrap2(ui: &Ui, t: &str, max: f32) -> Vec<String> {
         return vec![words[0].to_string(), words[1..].join(" ")];
     }
     vec![t.to_string()]
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
+    }
 }
 
 pub fn main() {
@@ -3132,6 +3184,18 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rede_e_bluetooth_so_redesenham_na_batida_quando_a_leitura_muda() {
+        use super::{redesenhar_na_batida as r, Pane};
+        for p in [Pane::Rede, Pane::Bluetooth] {
+            assert!(!r(p, false, false), "{p:?} sem nada novo");
+            assert!(r(p, false, true), "{p:?} com leitura nova");
+        }
+        // The others as before; and the confirmation countdown always.
+        assert!(r(Pane::Monitor, false, false) && r(Pane::Som, false, false));
+        assert!(r(Pane::Rede, true, false));
+    }
+
     /// Todo atalho do Glove aparece em algum grupo do painel Atalhos.
     #[test]
     fn minutos() {

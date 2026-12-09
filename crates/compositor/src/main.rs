@@ -222,11 +222,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             TimeoutAction::ToDuration(Duration::from_secs(3600))
         }).ok();
     }
+    // A grade de apps: os apps instalados lidos numa thread, para a primeira abertura.
+    state.grade_preload();
     // Mesa: confere a cada segundo os discos montados (lê /proc/mounts) e se a
     // pasta Mesa mudou (só a data dela; a pasta só é relida quando muda).
     state.refresh_desk_items();
+    // Os documentos recentes do menu da luva: lidos numa thread (o menu não espera por um
+    // disco de rede ou dormindo); a batida só confere se o xbel mudou.
+    state.recent.refresh_documents(false);
     event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, data| {
         data.state.refresh_desk_items();
+        data.state.recent.refresh_documents(false);
         TimeoutAction::ToDuration(Duration::from_secs(1))
     })?;
 

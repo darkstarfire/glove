@@ -286,7 +286,7 @@ impl Copias {
             Some("files") => {
                 if let Some(d) = &self.dir {
                     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-files"))).filter(|p| p.exists()).unwrap_or_else(|| "glove-files".into());
-                    let _ = std::process::Command::new(exe).arg(d).spawn();
+                    spawn_reaped(std::process::Command::new(exe).arg(d));
                 }
             }
             _ => {}
@@ -358,6 +358,14 @@ fn auto() {
     match r {
         Ok(_) => notify(tr!("Cópia de segurança feita"), &tr!("{} arquivos copiados ({}).", p.copied.load(Ordering::Relaxed), human_size(p.bytes.load(Ordering::Relaxed)))),
         Err(e) => notify(tr!("A cópia de segurança não foi feita"), &e),
+    }
+}
+
+/// Starts a helper (another app, a tool) and waits for it in a thread: a helper nobody
+/// waits for stays as a zombie process until this app closes.
+fn spawn_reaped(cmd: &mut std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 

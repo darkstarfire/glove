@@ -60,13 +60,27 @@ struct Chars {
     text: String,
     /// Tecla acesa (digitada no teclado de verdade) e até quando.
     lit: Option<(char, std::time::Instant)>,
+    /// The keyboard layout in use, with the date of the configuration it was read from.
+    layout: Option<(Option<std::time::SystemTime>, String)>,
+}
+
+/// The layout kept in `cache`, read again (`load`) only when the configuration's date
+/// (`stamp`) changed.
+fn cached_layout(cache: &mut Option<(Option<std::time::SystemTime>, String)>, stamp: Option<std::time::SystemTime>, load: impl FnOnce() -> String) -> &str {
+    if cache.as_ref().is_none_or(|(s, _)| *s != stamp) {
+        *cache = Some((stamp, load()));
+    }
+    cache.as_ref().map_or("", |(_, l)| l.as_str())
 }
 
 impl Chars {
     /// Teclado na tela (como o Visualizador de Teclado da era): o layout em uso,
     /// Shift, e cada clique vai para o texto embaixo.
     fn keyboard(&mut self, ui: &mut Ui, r: Rect) {
-        let layout = glove_config::Config::load().keyboard.layout;
+        // The whole configuration was read and parsed at every frame here (and the view
+        // redraws every 120 ms while a key is lit): now a stat, and a reading when it changes.
+        let stamp = std::fs::metadata(glove_config::path()).and_then(|m| m.modified()).ok();
+        let layout = cached_layout(&mut self.layout, stamp, || glove_config::Config::load().keyboard.layout);
         let rows = if layout == "br" { BR } else { US };
         // O que foi digitado de verdade acende a tecla.
         if let Some(ch) = ui.typed().chars().last() {
@@ -297,7 +311,26 @@ impl App for Chars {
 
 pub fn main() {
     let opts = WindowOptions { title: "Caracteres".into(), app_id: "glove.Chars".into(), size: (760, 470), fixed: false, min_size: Some((600, 380)) };
-    if let Err(e) = run(opts, Chars { block: Some(1), selected: None, scroll: 0.0, copied: None, mode: 0, font: fonte::FontView::default(), shift: false, text: String::new(), lit: None }) {
+    if let Err(e) = run(opts, Chars { block: Some(1), selected: None, scroll: 0.0, copied: None, mode: 0, font: fonte::FontView::default(), shift: false, text: String::new(), lit: None, layout: None }) {
         eprintln!("glove-chars: {e}");
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn o_layout_so_e_relido_quando_a_configuracao_muda() {
+        let (t1, t2) = (std::time::UNIX_EPOCH + std::time::Duration::from_secs(1), std::time::UNIX_EPOCH + std::time::Duration::from_secs(2));
+        let mut cache = None;
+        assert_eq!(cached_layout(&mut cache, Some(t1), || "br".into()), "br");
+        // Same date: kept, no reading.
+        assert_eq!(cached_layout(&mut cache, Some(t1), || unreachable!("lido de novo sem mudança")), "br");
+        // The configuration changed: read again.
+        assert_eq!(cached_layout(&mut cache, Some(t2), || "us".into()), "us");
+        // No configuration (removed): read again once, then kept.
+        assert_eq!(cached_layout(&mut cache, None, || "us".into()), "us");
+        assert_eq!(cached_layout(&mut cache, None, || unreachable!()), "us");
     }
 }

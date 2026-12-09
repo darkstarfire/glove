@@ -123,12 +123,14 @@ struct Mensagens {
     /// "+": entrar num canal ou conversar com alguém.
     nova: Option<String>,
     ativa: bool,
+    /// Something arrived from the server at the last beat (the window is redrawn only then).
+    chegou: bool,
 }
 
 impl Mensagens {
     fn new() -> Self {
         let conta: Option<Conta> = std::fs::read_to_string(conta_path()).ok().and_then(|t| toml::from_str(&t).ok());
-        let mut m = Self { conta: conta.clone().unwrap_or_default(), conv: vec![Conversa::new("")], atual: 0, texto: String::new(), link: None, apelido: String::new(), estado: tr!("Desconectado").into(), folha: None, nova: None, ativa: true };
+        let mut m = Self { conta: conta.clone().unwrap_or_default(), conv: vec![Conversa::new("")], atual: 0, texto: String::new(), link: None, apelido: String::new(), estado: tr!("Desconectado").into(), folha: None, nova: None, ativa: true, chegou: false };
         m.conv[0].nome = m.conta.server.clone();
         match conta {
             Some(_) => m.conectar(),
@@ -531,7 +533,15 @@ impl App for Mensagens {
         self.link.as_ref().map(|_| Duration::from_millis(300))
     }
 
-    fn on_tick(&mut self) {}
+    /// The beat only takes what arrived from the server: connected and with nothing new, the
+    /// whole window was drawn again every 300 ms.
+    fn on_tick(&mut self) {
+        self.chegou |= self.eventos();
+    }
+
+    fn tick_redraw(&mut self) -> bool {
+        std::mem::take(&mut self.chegou)
+    }
 
     fn ui(&mut self, ui: &mut Ui) {
         self.ativa = ui.window_active();
@@ -663,5 +673,22 @@ mod tests {
         assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&empty);
+    }
+
+    #[test]
+    fn a_batida_so_redesenha_quando_chega_algo() {
+        let (tx_out, _rx_out) = std::sync::mpsc::channel::<String>();
+        let (tx_in, rx_in) = std::sync::mpsc::channel::<Ev>();
+        let mut m = Mensagens { conta: Conta::default(), conv: vec![Conversa::new("")], atual: 0, texto: String::new(), link: Some((tx_out, rx_in)), apelido: String::new(), estado: String::new(), folha: None, nova: None, ativa: true, chegou: false };
+        // Connected, nothing new: the beat does not draw the window again.
+        m.on_tick();
+        assert!(!m.tick_redraw());
+        // A line from the server: drawn once, and it is in the conversation.
+        tx_in.send(Ev::Servidor("bem-vindo".into())).unwrap();
+        m.on_tick();
+        assert!(m.tick_redraw());
+        assert!(!m.tick_redraw());
+        assert_eq!(m.conv[0].linhas.len(), 1);
+        assert_eq!(m.conv[0].linhas[0].texto, "bem-vindo");
     }
 }

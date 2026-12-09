@@ -67,13 +67,76 @@ fn load(source: usize) -> Vec<String> {
     v
 }
 
+/// The lines of a source, each with its lowercase copy for the filter (made once, when
+/// the lines arrive: the filter lowercased up to 3000 lines at every frame).
+#[derive(Debug, Default)]
+struct Lines {
+    text: Vec<String>,
+    lower: Vec<String>,
+}
+
+impl Lines {
+    fn new(text: Vec<String>) -> Self {
+        let lower = text.iter().map(|l| l.to_lowercase()).collect();
+        Lines { text, lower }
+    }
+
+    /// The lines with `filter` (already in lowercase; empty: all of them).
+    fn matching<'a>(&'a self, filter: &'a str) -> impl Iterator<Item = &'a String> + 'a {
+        self.text.iter().zip(&self.lower).filter(move |(_, low)| filter.is_empty() || low.contains(filter)).map(|(l, _)| l)
+    }
+}
+
+impl PartialEq for Lines {
+    fn eq(&self, o: &Self) -> bool {
+        self.text == o.text
+    }
+}
+
 struct Registros {
     source: Option<usize>,
-    lines: Vec<String>,
+    lines: Lines,
     filter: String,
     scroll: f32,
     /// Acompanha o fim (como o "rolar até o fim" automático).
     follow: bool,
+    /// The reading of the beat under way (in a thread), with the source it reads.
+    reading: Option<(usize, std::sync::mpsc::Receiver<Lines>)>,
+    /// The lines changed at the last beat (the window is redrawn only then).
+    changed: bool,
+}
+
+/// Reads a source in a thread (`read`: the `journalctl` or the log file, up to 3000 lines).
+fn read_in_thread(source: usize, read: impl FnOnce(usize) -> Vec<String> + Send + 'static) -> (usize, std::sync::mpsc::Receiver<Lines>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(Lines::new(read(source)));
+    });
+    (source, rx)
+}
+
+impl Registros {
+    /// The beat: takes the reading that arrived (if it is still of the source shown and
+    /// brought something new) and, following the end, starts the next one.
+    fn beat(&mut self, read: impl FnOnce(usize) -> Vec<String> + Send + 'static) {
+        let source = self.source.unwrap_or(0);
+        if let Some((from, rx)) = &self.reading {
+            match rx.try_recv() {
+                Ok(lines) => {
+                    if *from == source && lines != self.lines {
+                        self.lines = lines;
+                        self.changed = true;
+                    }
+                    self.reading = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.reading = None,
+            }
+        }
+        if self.follow {
+            self.reading = Some(read_in_thread(source, read));
+        }
+    }
 }
 
 impl App for Registros {
@@ -91,7 +154,7 @@ impl App for Registros {
         for a in acts {
             match a.as_str() {
                 "close" => ui.close = true,
-                "reload" => self.lines = load(self.source.unwrap_or(0)),
+                "reload" => self.lines = Lines::new(load(self.source.unwrap_or(0))),
                 "clear-filter" => self.filter.clear(),
                 _ => {}
             }
@@ -113,12 +176,12 @@ impl App for Registros {
             ui.list(&mut self.source, &names, 190.0, h - bar - 16.0);
         });
         if self.source != before {
-            self.lines = load(self.source.unwrap_or(0));
+            self.lines = Lines::new(load(self.source.unwrap_or(0)));
             self.scroll = f32::MAX;
         }
         // Linhas (com o filtro), em fonte de largura fixa no papel branco.
         let f = self.filter.trim().to_lowercase();
-        let shown: Vec<&String> = self.lines.iter().filter(|l| f.is_empty() || l.to_lowercase().contains(&f)).collect();
+        let shown: Vec<&String> = self.lines.matching(&f).collect();
         let r = Rect::new(206.0, bar + 8.0, w - 214.0, h - bar - 16.0);
         let content = shown.len() as f32 * ROW + 8.0;
         if self.follow {
@@ -151,10 +214,15 @@ impl App for Registros {
         Some(Duration::from_secs(3))
     }
 
+    /// The `journalctl` ran here every 3 s (up to 3000 lines, read and cleaned) and the
+    /// window was redrawn each time, even with nothing new: now it runs in a thread and the
+    /// window is redrawn when the lines change.
     fn on_tick(&mut self) {
-        if self.follow {
-            self.lines = load(self.source.unwrap_or(0));
-        }
+        self.beat(load);
+    }
+
+    fn tick_redraw(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
     }
 
     fn menus(&self) -> Vec<Menu> {
@@ -167,7 +235,7 @@ impl App for Registros {
 
 pub fn main() {
     move_old_logs(&state_dir());
-    let app = Registros { source: Some(2), lines: load(2), filter: String::new(), scroll: f32::MAX, follow: true };
+    let app = Registros { source: Some(2), lines: Lines::new(load(2)), filter: String::new(), scroll: f32::MAX, follow: true, reading: None, changed: false };
     let opts = WindowOptions { title: tr!("Registros").into(), app_id: "glove.Console".into(), size: (820, 500), fixed: false, min_size: None };
     if let Err(e) = run(opts, app) {
         eprintln!("glove-console: {e}");
@@ -176,6 +244,55 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// Waits for the reading under way to finish (it is kept, arrived, for the next beat).
+    fn arrived(app: &mut Registros) {
+        let (src, rx) = app.reading.take().expect("uma leitura em andamento");
+        let lines = rx.recv_timeout(Duration::from_secs(5)).expect("a leitura chega");
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(lines).unwrap();
+        app.reading = Some((src, rx));
+    }
+
+    #[test]
+    fn a_batida_le_numa_thread_e_so_redesenha_com_linhas_novas() {
+        let mut app = Registros { source: Some(2), lines: Lines::new(vec!["a".into()]), filter: String::new(), scroll: 0.0, follow: true, reading: None, changed: false };
+        // First beat: starts the reading; nothing to draw yet.
+        app.beat(|_| vec!["a".into()]);
+        assert!(!app.tick_redraw());
+        // The same lines arrived: no redraw (and the next reading starts).
+        arrived(&mut app);
+        app.beat(|_| vec!["a".into(), "b".into()]);
+        assert!(!app.tick_redraw());
+        assert_eq!(app.lines.text, ["a"]);
+        // New lines arrived: redrawn once; without following the end, no new reading.
+        arrived(&mut app);
+        app.follow = false;
+        app.beat(|_| unreachable!("sem acompanhar o fim, não lê"));
+        assert_eq!(app.lines.text, ["a", "b"]);
+        assert!(app.tick_redraw() && !app.tick_redraw());
+        assert!(app.reading.is_none());
+        // A reading of another source (changed meanwhile) is dropped.
+        app.reading = Some(read_in_thread(3, |_| vec!["kernel".into()]));
+        arrived(&mut app);
+        app.beat(|_| unreachable!());
+        assert_eq!(app.lines.text, ["a", "b"]);
+        assert!(!app.tick_redraw());
+    }
+
+    #[test]
+    fn o_filtro_usa_as_minusculas_guardadas_com_as_linhas() {
+        let lines = Lines::new(vec!["Erro no DISCO".into(), "tudo certo".into(), "Ação ÚNICA".into()]);
+        assert_eq!(lines.lower, ["erro no disco", "tudo certo", "ação única"]);
+        assert_eq!(lines.matching("disco").collect::<Vec<_>>(), ["Erro no DISCO"]);
+        assert_eq!(lines.matching("única").collect::<Vec<_>>(), ["Ação ÚNICA"]);
+        assert_eq!(lines.matching("").count(), 3);
+        assert_eq!(lines.matching("nada").count(), 0);
+        // Equal lines: equal (the lowercase copy does not count).
+        assert_eq!(lines, Lines::new(vec!["Erro no DISCO".into(), "tudo certo".into(), "Ação ÚNICA".into()]));
+    }
+
     #[test]
     fn sem_cores() {
         assert_eq!(super::strip_ansi("\u{1b}[2m2026\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m ok"), "2026  INFO ok");

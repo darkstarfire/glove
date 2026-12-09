@@ -38,8 +38,58 @@ struct Job {
     rx: Receiver<Result<String, String>>,
 }
 
+/// Espaço usado de cada volume (caminho no udisks → usado, total).
+type Usage = Arc<std::sync::Mutex<std::collections::HashMap<String, (u64, u64)>>>;
+
+/// De quanto em quanto tempo os discos são lidos de novo (fora de um trabalho, que pede
+/// uma leitura logo que termina).
+const POLL: Duration = Duration::from_secs(2);
+
+/// A leitura dos discos numa thread: o udisks (uma chamada D-Bus que espera a resposta) e
+/// o `statvfs` de cada volume montado. Na thread da janela, um udisks ocupado (formatando)
+/// ou um volume de rede sem resposta prendiam a janela a cada 2 s.
+struct Poller {
+    rx: Receiver<Result<Model, String>>,
+    /// Pede uma leitura agora (um trabalho terminou).
+    wake: std::sync::mpsc::Sender<()>,
+}
+
+/// Lê os discos a cada `period` (ou quando pedido) e entrega o resultado pelo canal. A
+/// thread termina quando o `Poller` é largado (a janela fechou).
+fn spawn_poller(period: Duration, mut read: impl FnMut() -> Result<Model, String> + Send + 'static) -> Poller {
+    let (tx, rx) = channel();
+    let (wake, woken) = channel::<()>();
+    std::thread::spawn(move || {
+        while let Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) = woken.recv_timeout(period) {
+            if tx.send(read()).is_err() {
+                break;
+            }
+        }
+    });
+    Poller { rx, wake }
+}
+
+/// Uma leitura dos discos: o modelo do udisks e o uso dos volumes montados (os desmontados
+/// ficam com a última medida). A conexão fica guardada entre as leituras.
+fn read_disks(conn: &mut Option<zbus::blocking::Connection>, usage: &Usage) -> Result<Model, String> {
+    if conn.is_none() {
+        *conn = zbus::blocking::Connection::system().ok();
+    }
+    let Some(c) = conn.as_ref() else {
+        return Err(tr!("Não foi possível falar com o serviço de discos (udisks2).").into());
+    };
+    let m = Model::read(c).map_err(|e| tr!("O serviço de discos (udisks2) não respondeu: {}", e))?;
+    // Medido antes de pegar a trava: a janela a usa ao desenhar.
+    let used: Vec<(String, (u64, u64))> = m.blocks.iter().filter_map(|b| b.mounted().and_then(|at| statvfs(Path::new(at))).map(|(t, f)| (b.path.clone(), (t - f, t)))).collect();
+    if let Ok(mut u) = usage.lock() {
+        u.extend(used);
+    }
+    Ok(m)
+}
+
 struct Disks {
-    conn: Option<zbus::blocking::Connection>,
+    /// A leitura dos discos numa thread (sem ela, como no `--write`, não há leitura).
+    poll: Option<Poller>,
     model: Model,
     /// O disco escolhido (caminho do bloco inteiro).
     disk: Option<String>,
@@ -55,7 +105,7 @@ struct Disks {
     /// Apagar a partição: pedindo confirmação.
     delete_confirm: Option<String>,
     /// Espaço usado de cada volume (caminho no udisks → usado, total), medido montado.
-    usage: Arc<std::sync::Mutex<std::collections::HashMap<String, (u64, u64)>>>,
+    usage: Usage,
     /// Imagem do disco: onde salvar, qual restaurar e a confirmação.
     img_save_fb: Option<FileBrowser>,
     img_open_fb: Option<FileBrowser>,
@@ -107,26 +157,13 @@ fn statvfs(p: &Path) -> Option<(u64, u64)> {
 }
 
 impl Disks {
-    fn reload(&mut self) {
-        if self.conn.is_none() {
-            self.conn = zbus::blocking::Connection::system().ok();
-        }
-        let Some(conn) = &self.conn else {
-            self.message = Some(tr!("Não foi possível falar com o serviço de discos (udisks2).").into());
-            return;
-        };
-        match Model::read(conn) {
+    /// Uma leitura dos discos chegou (da thread, ou a primeira, antes da janela abrir).
+    fn apply(&mut self, read: Result<Model, String>) {
+        match read {
             Ok(m) => self.model = m,
-            Err(e) => self.message = Some(tr!("O serviço de discos (udisks2) não respondeu: {}", e)),
-        }
-        // O uso dos volumes montados (os desmontados ficam com a última medida).
-        if let Ok(mut u) = self.usage.lock() {
-            for b in &self.model.blocks {
-                if let Some(at) = b.mounted() {
-                    if let Some((t, f)) = statvfs(Path::new(at)) {
-                        u.insert(b.path.clone(), (t - f, t));
-                    }
-                }
+            Err(e) => {
+                self.message = Some(e);
+                return;
             }
         }
         // O disco escolhido sumiu (pendrive tirado): volta ao primeiro.
@@ -1102,8 +1139,15 @@ impl App for Disks {
                 Ok(m) => m,
                 Err(e) => tr!("{} Não deu certo: {}", what.trim_end_matches('…'), e),
             });
+            // O trabalho mudou os discos: lidos de novo já.
+            if let Some(p) = &self.poll {
+                let _ = p.wake.send(());
+            }
         }
-        self.reload();
+        // Só a leitura mais nova importa (a janela pode ter ficado sem batida).
+        if let Some(r) = self.poll.as_ref().and_then(|p| p.rx.try_iter().last()) {
+            self.apply(r);
+        }
     }
 
     fn menus(&self) -> Vec<Menu> {
@@ -1158,7 +1202,7 @@ fn write_cli(iso: &str, device: &str) -> i32 {
         eprintln!("glove-disks: {device} não é um disco inteiro");
         return 1;
     };
-    let mut app = Disks { conn: None, model, disk: None, pick: None, message: None, job: None, iso_fb: None, confirm: None, progress: None, dialog: None, delete_confirm: None, usage: Default::default(), img_save_fb: None, img_open_fb: None, restore_confirm: None };
+    let mut app = Disks { poll: None, model, disk: None, pick: None, message: None, job: None, iso_fb: None, confirm: None, progress: None, dialog: None, delete_confirm: None, usage: Default::default(), img_save_fb: None, img_open_fb: None, restore_confirm: None };
     app.disk = Some(app.model.blocks[di].path.clone());
     if !app.can_overwrite() {
         eprintln!("glove-disks: {device} é o disco do sistema (ou só de leitura): não será apagado");
@@ -1206,8 +1250,14 @@ pub fn main() {
     if let Ok(mut c) = std::process::Command::new(sibling("glove-auth")).spawn() {
         std::thread::spawn(move || c.wait());
     }
-    let mut app = Disks { conn: None, model: Model::default(), disk: None, pick: None, message: None, job: None, iso_fb: None, confirm: None, progress: None, dialog: None, delete_confirm: None, usage: Default::default(), img_save_fb: None, img_open_fb: None, restore_confirm: None };
-    app.reload();
+    let mut app = Disks { poll: None, model: Model::default(), disk: None, pick: None, message: None, job: None, iso_fb: None, confirm: None, progress: None, dialog: None, delete_confirm: None, usage: Default::default(), img_save_fb: None, img_open_fb: None, restore_confirm: None };
+    // A primeira leitura antes da janela (para começar no disco do sistema); as seguintes
+    // na thread.
+    let mut conn = None;
+    let first = read_disks(&mut conn, &app.usage);
+    app.apply(first);
+    let usage = app.usage.clone();
+    app.poll = Some(spawn_poller(POLL, move || read_disks(&mut conn, &usage)));
     // Começa no disco do sistema, com o volume do sistema escolhido.
     if let Some(sys) = app.model.blocks.iter().find(|b| b.mounted() == Some("/")).cloned() {
         if let Some(t) = sys.part.as_ref().map(|p| p.table.clone()) {
@@ -1218,5 +1268,42 @@ pub fn main() {
     let opts = WindowOptions { title: tr!("Discos").into(), app_id: "glove.Disks".into(), size: (760, 520), fixed: false, min_size: Some((620, 420)) };
     if let Err(e) = run(opts, app) {
         eprintln!("glove-disks: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_leitura_dos_discos_roda_na_thread_e_para_com_a_janela() {
+        let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (n, alive) = (reads.clone(), Arc::new(()));
+        let held = alive.clone();
+        // A long period: only the wake asks for a reading during the test.
+        let p = spawn_poller(Duration::from_secs(60), move || {
+            let _held = &held;
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(Model::default())
+        });
+        assert!(p.rx.recv_timeout(Duration::from_millis(100)).is_err(), "nada antes do período ou de um pedido");
+        p.wake.send(()).unwrap();
+        assert_eq!(p.rx.recv_timeout(Duration::from_secs(5)).unwrap(), Ok(Model::default()));
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // The window closes: the thread ends (and lets go of what the reading holds).
+        drop(p);
+        let t = std::time::Instant::now();
+        while Arc::strong_count(&alive) > 1 {
+            assert!(t.elapsed() < Duration::from_secs(5), "a thread não terminou");
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn um_erro_na_leitura_vira_aviso_e_mantem_os_discos() {
+        let mut app = Disks { poll: None, model: Model::default(), disk: None, pick: None, message: None, job: None, iso_fb: None, confirm: None, progress: None, dialog: None, delete_confirm: None, usage: Default::default(), img_save_fb: None, img_open_fb: None, restore_confirm: None };
+        app.apply(Err("sem udisks".into()));
+        assert_eq!(app.message.as_deref(), Some("sem udisks"));
+        assert_eq!(app.model, Model::default());
     }
 }

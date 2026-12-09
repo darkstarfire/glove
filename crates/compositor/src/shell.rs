@@ -565,7 +565,7 @@ pub struct StillDock {
 
 #[derive(Default)]
 pub struct DockGpu {
-    /// Tema e escala das peças guardadas (mudou → refaz tudo).
+    /// Tema, ícones, desenho e escala das peças guardadas (mudou → refaz tudo).
     stamp: u64,
     shelf: Option<((u32, u32, u8), Tex)>,
     seps: Vec<((u32, u8), Tex)>,
@@ -635,6 +635,10 @@ pub struct Chrome {
     /// Força da ampliação (0 a 1) e a animação em curso: (de, para, início).
     pub dock_zoom: f32,
     pub dock_zoom_anim: Option<(f32, f32, std::time::Instant)>,
+    /// The size of the Dock's icons as drawn (0 before the first frame): it follows the
+    /// setting with a short animation (`dock_size_step`), with the one under way.
+    pub dock_base: f32,
+    pub dock_base_anim: Option<(f32, f32, std::time::Instant)>,
     /// Borda em que o Dock fica.
     pub dock_side: chrome::DockSide,
     /// Ocultar automaticamente: 0 = à vista, 1 = escondido; e a animação (de, para, início).
@@ -679,6 +683,47 @@ pub struct Chrome {
 
 /// Duração da entrada e da saída da ampliação do Dock.
 pub const DOCK_ZOOM_SECS: f32 = 0.16;
+
+/// How long the Dock takes to reach a new size. The same interval the Preferences save
+/// at while a slider is dragged: step after step, it moves without stopping.
+pub const DOCK_SIZE_SECS: f32 = 0.15;
+
+/// The Dock's size going to `target` (the setting): the size to draw now and the
+/// animation still under way. The slider of the Preferences changes the setting in steps
+/// (one save every 150 ms); the Dock goes from where it is to each one in a straight line,
+/// so it grows and shrinks along with the slider. Before the first frame, or reducing
+/// effects, at once.
+pub fn dock_size_step(now: f32, anim: Option<(f32, f32, std::time::Instant)>, target: f32, at: std::time::Instant, reduce: bool) -> (f32, Option<(f32, f32, std::time::Instant)>) {
+    if now <= 0.0 || reduce {
+        return (target, None);
+    }
+    let anim = match anim {
+        Some(a) if a.1 == target => Some(a),
+        _ if now != target => Some((now, target, at)),
+        _ => None,
+    };
+    let Some((from, to, start)) = anim else { return (now, None) };
+    let t = (at.saturating_duration_since(start).as_secs_f32() / DOCK_SIZE_SECS).min(1.0);
+    if t >= 1.0 {
+        (to, None)
+    } else {
+        (from + (to - from) * t, Some((from, to, start)))
+    }
+}
+
+/// Whether the windows in zoom follow a new useful area now. Not while the Dock is
+/// changing size or a button is held (a slider of the Preferences being dragged: a window
+/// in zoom moved at each step, and the slider ran from under the mouse): the area stays
+/// noted as not followed yet, and they follow it once it settles. Returns (follow now,
+/// the area to note as followed).
+pub fn follow_work_area(last: Option<Rectangle<i32, Logical>>, area: Rectangle<i32, Logical>, waiting: bool) -> (bool, Option<Rectangle<i32, Logical>>) {
+    match last {
+        None => (false, Some(area)),
+        Some(a) if a == area => (false, last),
+        Some(_) if waiting => (false, last),
+        Some(_) => (true, Some(area)),
+    }
+}
 
 impl Chrome {
     /// Começa a animar a ampliação até `to` (1 ao entrar no Dock, 0 ao sair).
@@ -1714,6 +1759,9 @@ impl Glove {
             item(&logout, MenuAction::LogOut),
         ];
         self.show_menu(BarTarget::Logo, nodes);
+        // The documents shown came from the last reading; a new one starts in a thread,
+        // for the next time the menu opens.
+        self.recent.refresh_documents(true);
     }
 
     /// Atalho configurado para uma ação (texto vazio se não houver).
@@ -2367,8 +2415,18 @@ impl Glove {
         let live = self.live_dock_area();
         let (items, actions) = self.dock_model(live);
         let d = &self.config.dock;
-        let base = d.size.clamp(24, 128) as f32;
-        let max = if d.magnification && !glove_config::reduce_effects() { (d.max_size as f32).max(base) } else { base };
+        let reduce = glove_config::reduce_effects();
+        // The size follows the setting with a short animation (the slider of the
+        // Preferences moves it in steps): drawn by the GPU from the icons kept, as in the
+        // magnification, and sharp again at the end.
+        let (base, size_anim) = dock_size_step(self.chrome.dock_base, self.chrome.dock_base_anim, d.size.clamp(24, 128) as f32, std::time::Instant::now(), reduce);
+        let max = if d.magnification && !reduce { (d.max_size as f32).max(base) } else { base };
+        self.chrome.dock_base = base;
+        self.chrome.dock_base_anim = size_anim;
+        let resizing = size_anim.is_some();
+        if resizing {
+            self.dirty = true;
+        }
         // Animação da ampliação: avança pelo relógio e pede outro quadro até acabar.
         if let Some((from, to, start)) = self.chrome.dock_zoom_anim {
             let t = (start.elapsed().as_secs_f32() / DOCK_ZOOM_SECS).min(1.0);
@@ -2439,7 +2497,7 @@ impl Glove {
         let layout = chrome::dock_layout_on(&items, hover_x, zoom, base_l, max_l, side);
         // Com o menu de um ícone aberto, o nome sob o mouse some (o menu já diz qual é).
         let hover = if self.dock_menu_open() { None } else { self.chrome.dock_hover };
-        let zooming = zoom > 0.0 || self.chrome.dock_zoom_anim.is_some();
+        let zooming = zoom > 0.0 || self.chrome.dock_zoom_anim.is_some() || resizing;
         let mut g = std::mem::take(&mut self.chrome.dock_gpu);
         self.fill_dock_gpu(&mut g, &items, &layout, hover, zooming);
         self.chrome.dock_gpu = g;
@@ -2458,7 +2516,7 @@ impl Glove {
             let (b, m) = fit(&its, (area.size.w, area.size.h));
             let l = chrome::dock_layout_on(&its, None, 0.0, b, m, side);
             let mut gpu = old.iter().position(|s| s.area == area).map(|i| old.remove(i).gpu).unwrap_or_default();
-            self.fill_dock_gpu(&mut gpu, &its, &l, None, false);
+            self.fill_dock_gpu(&mut gpu, &its, &l, None, resizing);
             stills.push(StillDock { area, layout: l, gpu });
         }
         self.chrome.dock_stills = stills;
@@ -2468,16 +2526,27 @@ impl Glove {
         // Compara com a do quadro anterior (e não só com a de antes deste Dock): ligar a
         // ocultação automática muda a área sem mudar o desenho do Dock.
         let area = self.work_area();
-        if self.chrome.last_work_area.is_some_and(|a| a != area) {
+        let waiting = resizing || self.seat.get_pointer().is_some_and(|p| p.is_grabbed());
+        let (follow, noted) = follow_work_area(self.chrome.last_work_area, area, waiting);
+        if follow {
             self.refit_zoomed();
         }
-        self.chrome.last_work_area = Some(area);
+        self.chrome.last_work_area = noted;
     }
 
     /// Garante as texturas das peças do Dock e calcula onde vai cada uma.
     fn fill_dock_gpu(&self, g: &mut DockGpu, items: &[DockItem], layout: &DockLayout, hover: Option<usize>, zooming: bool) {
         let sc = self.scale() as f32;
-        let stamp = self.theme_gen ^ ((sc.to_bits() as u64) << 32);
+        // What the pieces show: the theme's colors, the icon theme, the drawing path and the
+        // scale. Not `theme_gen`: it also goes up when only the wallpaper changes, and each
+        // time every icon of the Dock was drawn again on the CPU (7–10 ms in one frame).
+        let stamp = {
+            use std::hash::{Hash, Hasher};
+            let mut k = std::collections::hash_map::DefaultHasher::new();
+            let a = &self.config.appearance;
+            (self.theme.variant.id(), &a.icon_theme, a.cpu_drawing, sc.to_bits()).hash(&mut k);
+            k.finish()
+        };
         if g.stamp != stamp {
             *g = DockGpu { stamp, ..DockGpu::default() };
         }
@@ -2775,6 +2844,44 @@ impl Glove {
 #[cfg(test)]
 mod centered_tests {
     use super::*;
+
+    #[test]
+    fn o_dock_acompanha_o_slider_sem_pular() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let ms = |n: u64| t0 + Duration::from_millis(n);
+        // First frame: at once.
+        assert_eq!(dock_size_step(0.0, None, 48.0, t0, false), (48.0, None));
+        // A step of the slider (48 → 60): in a straight line over 150 ms.
+        let (s, a) = dock_size_step(48.0, None, 60.0, t0, false);
+        assert_eq!(s, 48.0);
+        assert!(a.is_some());
+        let (s, a) = dock_size_step(s, a, 60.0, ms(75), false);
+        assert!((s - 54.0).abs() < 0.01, "metade do caminho: {s}");
+        // The next step arrives midway (60 → 66): it goes on from where it is, no jump back.
+        let (s, a) = dock_size_step(s, a, 66.0, ms(75), false);
+        assert!((s - 54.0).abs() < 0.01);
+        let (s, a) = dock_size_step(s, a, 66.0, ms(150), false);
+        assert!((s - 60.0).abs() < 0.01, "metade do novo caminho: {s}");
+        // It arrives, and stops (no more frames asked for).
+        assert_eq!(dock_size_step(s, a, 66.0, ms(300), false), (66.0, None));
+        assert_eq!(dock_size_step(66.0, None, 66.0, ms(400), false), (66.0, None));
+        // Reducing effects: at once.
+        assert_eq!(dock_size_step(48.0, None, 60.0, t0, true), (60.0, None));
+    }
+
+    #[test]
+    fn as_janelas_em_zoom_so_acompanham_a_area_quando_ela_assenta() {
+        let area = |h: i32| Rectangle::new((0, 24).into(), (1000, h).into());
+        // First frame: noted, nothing to follow.
+        assert_eq!(follow_work_area(None, area(700), false), (false, Some(area(700))));
+        // The Dock grows while the slider is dragged: they wait, the old area stays noted.
+        assert_eq!(follow_work_area(Some(area(700)), area(690), true), (false, Some(area(700))));
+        assert_eq!(follow_work_area(Some(area(700)), area(680), true), (false, Some(area(700))));
+        // Released: they follow the area once.
+        assert_eq!(follow_work_area(Some(area(700)), area(680), false), (true, Some(area(680))));
+        assert_eq!(follow_work_area(Some(area(680)), area(680), false), (false, Some(area(680))));
+    }
 
     #[test]
     fn cascata_do_mesmo_app() {

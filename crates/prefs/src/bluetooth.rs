@@ -3,6 +3,7 @@
 
 use glove_config::tr;
 use std::process::Command;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -53,6 +54,42 @@ fn run(args: &[&str]) -> Result<(), String> {
     Err(text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or(tr!("o Bluetooth recusou")).trim().to_string())
 }
 
+/// What one reading of the Bluetooth brings (the `bluetoothctl` of the pane, done apart
+/// from the window: `ler`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum FotoBt {
+    /// No Bluetooth adapter in the computer.
+    SemAdaptador,
+    /// There is an adapter, but the Bluetooth did not answer (the service is not running).
+    Mudo,
+    /// The Bluetooth answered without a controller.
+    SemControlador,
+    Pronto { powered: bool, name: String, devices: Vec<Device> },
+}
+
+/// Reads the adapter and the devices (sorted: paired first). Only reads:
+/// `Bluetooth::aplicar` puts it in the pane.
+pub fn ler() -> FotoBt {
+    if !has_adapter() {
+        return FotoBt::SemAdaptador;
+    }
+    let Some(show) = ctl(&["show"]) else { return FotoBt::Mudo };
+    if !show.contains("Controller") {
+        return FotoBt::SemControlador;
+    }
+    let get = |k: &str| show.lines().find_map(|l| l.trim().strip_prefix(&format!("{k}: "))).unwrap_or("").to_string();
+    let paired = parse_devices(&ctl(&["devices", "Paired"]).unwrap_or_default());
+    let all = parse_devices(&ctl(&["devices"]).unwrap_or_default());
+    let connected = parse_devices(&ctl(&["devices", "Connected"]).unwrap_or_default());
+    let mut devices: Vec<Device> = all
+        .iter()
+        .map(|(mac, name)| Device { mac: mac.clone(), name: if name.is_empty() || name.replace('-', ":") == *mac { tr!("Aparelho sem nome").into() } else { name.clone() }, paired: paired.iter().any(|p| p.0 == *mac), connected: connected.iter().any(|c| c.0 == *mac) })
+        .collect();
+    // Pareados primeiro; os encontrados na busca depois.
+    devices.sort_by_key(|d| (!d.paired, !d.connected, d.name.to_lowercase()));
+    FotoBt::Pronto { powered: get("Powered") == "yes", name: get("Alias"), devices }
+}
+
 #[derive(Default)]
 pub struct Bluetooth {
     /// None = sem adaptador (ou sem o bluetoothctl).
@@ -69,46 +106,82 @@ pub struct Bluetooth {
     /// Sem resposta: só pergunta de novo depois disto (cada tentativa segura o painel
     /// pelo tempo do limite, e o painel se atualiza a cada 2 s).
     retry_at: Option<Instant>,
+    /// The reading under way (`ler`, in a thread): its generation and where it arrives.
+    lendo: Option<(u64, Receiver<(u64, FotoBt)>)>,
+    /// The generation of the last reading asked for: one that arrives from before is dropped.
+    geracao: u64,
 }
 
 impl Bluetooth {
-    pub fn refresh(&mut self) {
-        self.loaded = true;
-        if self.retry_at.is_some_and(|t| Instant::now() < t) {
+    /// Asks for a reading in a thread (the `bluetoothctl` of the pane do not hold the
+    /// window). Without an answer before, only after the wait (`retry_at`). `nova`: one
+    /// made from now on is needed (the pane opened, a job ended): the one under way is
+    /// dropped. Otherwise (the beat), only if none is under way.
+    pub fn pedir(&mut self, nova: bool) {
+        self.pedir_com(nova, ler);
+    }
+
+    /// `pedir`, with the reading given (`ler`; in the tests, a made-up one).
+    fn pedir_com(&mut self, nova: bool, read: impl FnOnce() -> FotoBt + Send + 'static) {
+        if self.retry_at.is_some_and(|t| Instant::now() < t) || (self.lendo.is_some() && !nova) {
             return;
         }
+        self.geracao += 1;
+        let g = self.geracao;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send((g, read()));
+        });
+        self.lendo = Some((g, rx));
+    }
+
+    /// A reading is under way.
+    pub fn lendo(&self) -> bool {
+        self.lendo.is_some()
+    }
+
+    /// Takes the reading that arrived, if it is the last one asked for. Returns whether it
+    /// brought something different from the one before (the window is redrawn only then).
+    pub fn receber(&mut self) -> bool {
+        let Some((_, rx)) = &self.lendo else { return false };
+        let (g, f) = match rx.try_recv() {
+            Ok(r) => r,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {
+                self.lendo = None;
+                return false;
+            }
+        };
+        self.lendo = None;
+        if g != self.geracao {
+            return false;
+        }
+        let before = (self.powered, self.name.clone(), self.devices.clone(), self.silent, self.loaded);
+        self.aplicar(f);
+        (self.powered, self.name.clone(), self.devices.clone(), self.silent, self.loaded) != before
+    }
+
+    /// Puts a reading in the pane, keeping the device chosen (found again by its MAC).
+    /// Without an answer, it asks again only after 30 s (`retry_at`).
+    pub fn aplicar(&mut self, f: FotoBt) {
+        self.loaded = true;
         self.retry_at = None;
         self.silent = false;
-        // Sem adaptador não há o que perguntar.
-        if !has_adapter() {
-            self.powered = None;
-            return;
+        match f {
+            FotoBt::SemAdaptador | FotoBt::SemControlador => self.powered = None,
+            FotoBt::Mudo => {
+                self.powered = None;
+                self.silent = true;
+                self.retry_at = Some(Instant::now() + Duration::from_secs(30));
+            }
+            FotoBt::Pronto { powered, name, devices } => {
+                self.powered = Some(powered);
+                self.name = name;
+                let sel_mac = self.sel.and_then(|i| self.devices.get(i)).map(|d| d.mac.clone());
+                self.devices = devices;
+                self.sel = sel_mac.and_then(|m| self.devices.iter().position(|d| d.mac == m));
+            }
         }
-        let Some(show) = ctl(&["show"]) else {
-            self.powered = None;
-            self.silent = true;
-            self.retry_at = Some(Instant::now() + Duration::from_secs(30));
-            return;
-        };
-        if !show.contains("Controller") {
-            self.powered = None;
-            return;
-        }
-        let get = |k: &str| show.lines().find_map(|l| l.trim().strip_prefix(&format!("{k}: "))).unwrap_or("").to_string();
-        self.powered = Some(get("Powered") == "yes");
-        self.name = get("Alias");
-        let paired = parse_devices(&ctl(&["devices", "Paired"]).unwrap_or_default());
-        let all = parse_devices(&ctl(&["devices"]).unwrap_or_default());
-        let connected = parse_devices(&ctl(&["devices", "Connected"]).unwrap_or_default());
-        let sel_mac = self.sel.and_then(|i| self.devices.get(i)).map(|d| d.mac.clone());
-        let mut devs: Vec<Device> = all
-            .iter()
-            .map(|(mac, name)| Device { mac: mac.clone(), name: if name.is_empty() || name.replace('-', ":") == *mac { tr!("Aparelho sem nome").into() } else { name.clone() }, paired: paired.iter().any(|p| p.0 == *mac), connected: connected.iter().any(|c| c.0 == *mac) })
-            .collect();
-        // Pareados primeiro; os encontrados na busca depois.
-        devs.sort_by_key(|d| (!d.paired, !d.connected, d.name.to_lowercase()));
-        self.devices = devs;
-        self.sel = sel_mac.and_then(|m| self.devices.iter().position(|d| d.mac == m));
     }
 
     fn start(&mut self, what: String, ok: String, job: impl FnOnce() -> Result<(), String> + Send + 'static) {
@@ -122,9 +195,6 @@ impl Bluetooth {
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
-        if !self.loaded {
-            self.refresh();
-        }
         let finished = self.done.lock().unwrap().take();
         if let Some(r) = finished {
             self.busy = None;
@@ -132,10 +202,19 @@ impl Bluetooth {
                 Ok(m) => (true, m),
                 Err(e) => (false, e),
             });
-            self.refresh();
+            // The job changed the Bluetooth: read again (and drop a reading from before).
+            self.pedir(true);
         }
         if self.busy.is_some() {
             ui.wake_after(Duration::from_millis(250));
+        }
+        if !self.loaded {
+            // The first reading has not arrived yet.
+            if self.lendo.is_none() {
+                self.pedir(false);
+            }
+            ui.spinner(14.0);
+            return;
         }
         let Some(powered) = self.powered else {
             ui.small(if self.silent {
@@ -245,6 +324,69 @@ impl Bluetooth {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn dev(mac: &str, name: &str) -> Device {
+        Device { mac: mac.into(), name: name.into(), paired: true, connected: false }
+    }
+
+    #[test]
+    fn a_leitura_mantem_o_aparelho_escolhido_pelo_mac() {
+        let mut b = Bluetooth::default();
+        b.aplicar(FotoBt::Pronto { powered: true, name: "pc".into(), devices: vec![dev("AA", "Fone"), dev("BB", "Teclado")] });
+        b.sel = Some(1);
+        // Another order (one connected went up): the same device stays chosen.
+        b.aplicar(FotoBt::Pronto { powered: true, name: "pc".into(), devices: vec![dev("CC", "Mouse"), dev("BB", "Teclado"), dev("AA", "Fone")] });
+        assert_eq!(b.sel, Some(1));
+        b.aplicar(FotoBt::Pronto { powered: true, name: "pc".into(), devices: vec![dev("BB", "Teclado")] });
+        assert_eq!(b.sel, Some(0));
+        // It is gone (forgotten): nothing chosen.
+        b.aplicar(FotoBt::Pronto { powered: false, name: "pc".into(), devices: vec![dev("AA", "Fone")] });
+        assert_eq!(b.sel, None);
+        assert_eq!(b.powered, Some(false));
+    }
+
+    #[test]
+    fn sem_resposta_so_pergunta_de_novo_depois_de_30_s() {
+        let mut b = Bluetooth::default();
+        b.aplicar(FotoBt::Mudo);
+        assert!(b.silent && b.powered.is_none());
+        assert!(b.retry_at.is_some_and(|t| t > Instant::now() + Duration::from_secs(25)));
+        // While it waits, nothing is asked (not even when the pane opens again).
+        b.pedir(true);
+        assert!(!b.lendo());
+        // An answer clears the wait.
+        b.aplicar(FotoBt::Pronto { powered: true, name: "pc".into(), devices: vec![] });
+        assert!(!b.silent && b.retry_at.is_none());
+        b.aplicar(FotoBt::SemAdaptador);
+        assert!(!b.silent && b.powered.is_none() && b.retry_at.is_none());
+    }
+
+    #[test]
+    fn a_leitura_vem_da_thread_e_so_muda_o_painel_quando_e_outra() {
+        let mut b = Bluetooth::default();
+        let wait = |b: &mut Bluetooth| {
+            let t = Instant::now();
+            let mut changed = false;
+            while b.lendo() && t.elapsed() < Duration::from_secs(5) {
+                changed |= b.receber();
+                std::thread::yield_now();
+            }
+            changed
+        };
+        let foto = || FotoBt::Pronto { powered: true, name: "pc".into(), devices: vec![dev("AA", "Fone")] };
+        b.pedir_com(false, foto);
+        assert!(wait(&mut b) && b.loaded);
+        // The same again: nothing to redraw.
+        b.pedir_com(false, foto);
+        assert!(!wait(&mut b));
+        // A newer one asked for while one is under way: the one under way is dropped.
+        b.pedir_com(false, || FotoBt::Pronto { powered: false, name: "velho".into(), devices: vec![] });
+        b.pedir_com(true, || FotoBt::Pronto { powered: true, name: "novo".into(), devices: vec![] });
+        assert!(wait(&mut b));
+        assert_eq!(b.name, "novo");
+    }
+
     #[test]
     fn le_aparelhos() {
         let d = super::parse_devices("Device D4:17:61:7C:FE:8C POCO X7 Pro\nDevice F4:3D:26:FC:5D:B1 GD108BT5.0\nlixo\n");
