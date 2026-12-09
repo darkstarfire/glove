@@ -71,6 +71,8 @@ pub enum AudioMsg {
     Volume(Option<(f32, bool)>),
     /// The Wi-Fi read in another thread (`nmcli`, up to three times).
     Wifi(Option<(bool, Option<u8>)>),
+    /// Whether a network cable is connected (read with the Wi-Fi).
+    Wired(bool),
 }
 
 pub struct Osd {
@@ -99,6 +101,8 @@ pub struct Extras {
     undimmed: Option<u32>,
     /// Wi-Fi: (ligado, sinal da rede em uso). None = sem placa Wi-Fi ou sem NetworkManager.
     pub wifi: Option<(bool, Option<u8>)>,
+    /// A network cable connected (an Ethernet interface the NetworkManager has up).
+    pub wired: bool,
     /// The sound outputs from the last reading (the sound menu opens with these).
     pub outputs: Vec<Port>,
     outputs_reading: bool,
@@ -114,6 +118,12 @@ pub(crate) fn read_wifi() -> Option<(bool, Option<u8>)> {
     let on = glove_config::rede::wifi_enabled().unwrap_or(false);
     let signal = if on { glove_config::rede::wifi_list(false).into_iter().find(|w| w.in_use).map(|w| w.signal) } else { None };
     Some((on, signal))
+}
+
+/// A network cable connected? (an Ethernet interface up; the containers' virtual ones are
+/// not managed by the NetworkManager and do not count).
+pub(crate) fn read_wired() -> bool {
+    glove_config::rede::devices().is_some_and(|d| d.iter().any(|i| i.kind == "ethernet" && i.connected()))
 }
 
 /// O aviso fica 1,2 s e some em 0,3 s.
@@ -245,6 +255,7 @@ impl Glove {
             let _ = tx.send(AudioMsg::Volume(read_volume()));
             if !greeter {
                 let _ = tx.send(AudioMsg::Wifi(read_wifi()));
+                let _ = tx.send(AudioMsg::Wired(read_wired()));
             }
         });
         let bat = glove_power::read();
@@ -278,7 +289,7 @@ impl Glove {
         if self.config.monitor.menu_extra {
             v.push(ExtraKind::Display);
         }
-        if self.extras.wifi.is_some() && self.config.wifi_menu {
+        if (self.extras.wifi.is_some() || self.extras.wired) && self.config.wifi_menu {
             v.push(ExtraKind::Wifi);
         }
         if self.extras.volume.is_some() && self.config.sound.menu_extra {
@@ -322,6 +333,9 @@ impl Glove {
                     let (.., h, m, _) = crate::shell::local_now();
                     Extra::Clock { text: crate::shell::clock_text(c), analog: c.analog.then_some((h as u8, m as u8)) }
                 }
+                // On a cable, the network icon shows it (the connection the system prefers,
+                // even with the Wi-Fi also connected); the menu still has the Wi-Fi.
+                ExtraKind::Wifi if self.extras.wired => Extra::Wired,
                 ExtraKind::Wifi => {
                     let (on, signal) = self.extras.wifi.unwrap_or((false, None));
                     Extra::Wifi { on, bars: signal.map_or(0, |s| 1 + (s.min(99) / 34)) }
@@ -382,6 +396,7 @@ impl Glove {
                 let tx = self.audio_sender();
                 std::thread::spawn(move || {
                     let _ = tx.send(AudioMsg::Wifi(read_wifi()));
+                    let _ = tx.send(AudioMsg::Wired(read_wired()));
                 });
                 let nodes = self.wifi_menu();
                 self.show_menu(BarTarget::Extra(k), nodes);
@@ -558,7 +573,19 @@ impl Glove {
     fn wifi_menu(&self) -> Vec<MenuNode> {
         let info = |t: &str| MenuNode::new(MenuItem::item(t).disabled(), None);
         let on = self.extras.wifi.is_some_and(|w| w.0);
-        let mut v = vec![info(if on { tr!("Wi-Fi: Ligado") } else { tr!("Wi-Fi: Desligado") })];
+        let mut v = Vec::new();
+        if self.extras.wired {
+            v.push(info(tr!("Ethernet: Conectado")));
+            // A computer with a cable and no Wi-Fi card: nothing more than that and the
+            // preferences.
+            if self.extras.wifi.is_none() {
+                v.push(MenuNode::sep());
+                v.push(MenuNode::new(MenuItem::item(tr!("Abrir Preferências de Rede…")), Some(MenuAction::OpenPrefs("network".into()))));
+                return v;
+            }
+            v.push(MenuNode::sep());
+        }
+        v.push(info(if on { tr!("Wi-Fi: Ligado") } else { tr!("Wi-Fi: Desligado") }));
         v.push(MenuNode::new(MenuItem::item(if on { tr!("Desligar Wi-Fi") } else { tr!("Ligar Wi-Fi") }), Some(MenuAction::SetWifi(!on))));
         if on {
             v.push(MenuNode::sep());
@@ -791,6 +818,12 @@ impl Glove {
                     return;
                 }
                 self.extras.wifi = w;
+            }
+            AudioMsg::Wired(w) => {
+                if w == self.extras.wired {
+                    return;
+                }
+                self.extras.wired = w;
             }
         }
         self.dirty = true;

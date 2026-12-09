@@ -12,6 +12,9 @@ pub struct Image {
     pub size: (f32, f32),
     pub png1: Vec<u8>,
     pub png2: Vec<u8>,
+    /// The color in the middle of the image (RGBA, not premultiplied). GTK 3 does not paint
+    /// the middle of a border image: the theme fills it with this color.
+    pub center: [u8; 4],
 }
 
 /// The gray of the normal buttons (the same as the push buttons of the kit).
@@ -25,21 +28,28 @@ pub const BUTTON: (f32, f32) = (32.0, 24.0);
 pub const BUTTON_BODY: f32 = 22.0;
 pub const SCROLL: (f32, f32) = (15.0, 48.0);
 
-fn draw(size: (f32, f32), f: &dyn Fn(&mut Canvas)) -> Option<(Vec<u8>, Vec<u8>)> {
+fn draw(size: (f32, f32), f: &dyn Fn(&mut Canvas)) -> Option<(Vec<u8>, Vec<u8>, [u8; 4])> {
     let mut out = Vec::new();
+    let mut center = [0; 4];
     for scale in [1.0, 2.0] {
         let mut c = Canvas::new(size.0, size.1, scale)?;
         f(&mut c);
+        if scale == 1.0 {
+            if let Some(p) = c.pm.pixel((size.0 / 2.0) as u32, (BUTTON_BODY / 2.0).min(size.1 / 2.0) as u32) {
+                let p = p.demultiply();
+                center = [p.red(), p.green(), p.blue(), p.alpha()];
+            }
+        }
         out.push(c.pm.encode_png().ok()?);
     }
     let png2 = out.pop()?;
     let png1 = out.pop()?;
-    Some((png1, png2))
+    Some((png1, png2, center))
 }
 
 fn image(name: &'static str, size: (f32, f32), f: &dyn Fn(&mut Canvas)) -> Option<Image> {
-    let (png1, png2) = draw(size, f)?;
-    Some(Image { name, size, png1, png2 })
+    let (png1, png2, center) = draw(size, f)?;
+    Some(Image { name, size, png1, png2, center })
 }
 
 /// The radius of the round ends of a gel of height `h` (the modern style keeps 6).

@@ -335,7 +335,33 @@ impl Glove {
     }
 
     pub fn build_extra_elements(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>, sc: f64) -> Vec<GloveElement> {
+        // Changing the theme: the old picture of this screen over everything but the mouse.
+        if let Some(f) = self.theme_fade_element(renderer, area) {
+            let mut out = Vec::new();
+            if area.to_f64().contains(self.pointer_pos) {
+                self.cursor_elements_at(renderer, sc, area.loc, &mut out);
+            }
+            out.push(f);
+            out.extend(self.build_area_elements(renderer, area, sc, false));
+            return out;
+        }
         self.build_area_elements(renderer, area, sc, true)
+    }
+
+    /// The picture of `area` taken when the theme changed, with the transparency of now.
+    fn theme_fade_element(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>) -> Option<GloveElement> {
+        let f = self.theme_fade.as_ref()?;
+        let alpha = f.alpha();
+        let (_, tex) = f.snaps.iter().find(|(a, _)| *a == area)?;
+        // A new id each frame: the whole picture is redrawn with the new transparency.
+        let el = TextureRenderElement::from_static_texture(Id::new(), renderer.context_id(), (0.0, 0.0), tex.clone(), 1, Transform::Normal, Some(alpha), None, Some(area.size), None, Kind::Unspecified);
+        Some(GloveElement::Texture(el))
+    }
+
+    /// The main screen's area (where the menu bar and the Dock are).
+    fn primary_area(&self) -> Rectangle<i32, Logical> {
+        let (w, h) = self.output_size();
+        self.primary().and_then(|o| self.space.output_geometry(o)).map(|g| Rectangle::new(g.loc, (w, h).into())).unwrap_or_else(|| Rectangle::from_size((w, h).into()))
     }
 
     /// O que aparece na área (de um monitor extra): `cursor` = com o mouse e a película
@@ -505,6 +531,21 @@ impl Glove {
     /// Elementos do quadro, da frente para o fundo. `cursor`: desenhar o cursor
     /// (na sessão própria; dentro de outro desktop o cursor é o dele).
     pub fn build_elements(&self, renderer: &mut GlesRenderer, cursor: bool) -> Vec<GloveElement> {
+        // Changing the theme: the old picture over everything but the mouse.
+        if let Some(f) = self.theme_fade_element(renderer, self.primary_area()) {
+            let mut out = Vec::new();
+            if cursor {
+                self.cursor_elements(renderer, self.scale(), &mut out);
+            }
+            out.push(f);
+            out.extend(self.build_effects_scene(renderer, false));
+            return out;
+        }
+        self.build_effects_scene(renderer, cursor)
+    }
+
+    /// The frame's elements with the Universal Access effects (zoom, colors) applied.
+    fn build_effects_scene(&self, renderer: &mut GlesRenderer, cursor: bool) -> Vec<GloveElement> {
         let scene = self.build_scene(renderer, cursor);
         if !self.config.access.screen_effects() || self.greeter {
             return scene;
@@ -1607,4 +1648,87 @@ fn screenshot(state: &Glove, renderer: &mut GlesRenderer, path: &std::path::Path
     }
     pm.save_png(path)?;
     Ok(())
+}
+
+/// Changing the theme (`Glove::theme_fade`): a picture of each screen as it was, shown in
+/// front at full strength for a moment and then fading, while the bar, the Dock, the
+/// windows and the apps redraw in the new theme behind it.
+pub struct ThemeFade {
+    /// The picture of each screen (logical area) in real pixels.
+    snaps: Vec<(Rectangle<i32, Logical>, GlesTexture)>,
+    start: std::time::Instant,
+}
+
+impl ThemeFade {
+    /// Fully covering: the apps get the time to redraw before the fade starts.
+    const HOLD: Duration = Duration::from_millis(150);
+    const FADE: Duration = Duration::from_millis(450);
+
+    fn alpha(&self) -> f32 {
+        let t = self.start.elapsed().saturating_sub(Self::HOLD).as_secs_f32() / Self::FADE.as_secs_f32();
+        let t = t.clamp(0.0, 1.0);
+        // Ease in and out.
+        1.0 - t * t * (3.0 - 2.0 * t)
+    }
+
+    fn done(&self) -> bool {
+        self.start.elapsed() >= Self::HOLD + Self::FADE
+    }
+}
+
+/// The theme is about to change: pictures of every screen as they are now (the old theme),
+/// faded out over the next frames. Mirrored screens show the main one's picture.
+pub fn start_theme_fade(state: &mut Glove, renderer: &mut GlesRenderer) {
+    let mut snaps = Vec::new();
+    let primary = state.primary_area();
+    let mut areas = vec![(primary, state.scale())];
+    for o in state.space.outputs() {
+        if let Some(g) = state.space.output_geometry(o) {
+            if g.loc != primary.loc {
+                areas.push((g, o.current_scale().fractional_scale()));
+            }
+        }
+    }
+    for (i, (area, sc)) in areas.into_iter().enumerate() {
+        let (w, h) = ((area.size.w as f64 * sc).round() as i32, (area.size.h as f64 * sc).round() as i32);
+        let Ok(mut tex) = renderer.create_buffer(Fourcc::Abgr8888, (w, h).into()) else { continue };
+        let elements = if i == 0 { state.build_elements(renderer, false) } else { state.build_area_elements(renderer, area, sc, false) };
+        let ok = renderer.bind(&mut tex).ok().and_then(|mut fb| {
+            let mut dt = OutputDamageTracker::new((w, h), sc, Transform::Normal);
+            dt.render_output(renderer, &mut fb, 0, &elements, [0.0, 0.0, 0.0, 1.0]).is_ok().then_some(())
+        });
+        if ok.is_some() {
+            snaps.push((area, tex));
+        }
+    }
+    if snaps.is_empty() {
+        return;
+    }
+    let running = state.theme_fade.is_some();
+    state.theme_fade = Some(ThemeFade { snaps, start: std::time::Instant::now() });
+    state.dirty = true;
+    if running {
+        return;
+    }
+    // A frame every 16 ms until the old picture is gone.
+    state
+        .loop_handle
+        .insert_source(smithay::reexports::calloop::timer::Timer::from_duration(Duration::from_millis(16)), |_, _, data| {
+            let st = &mut data.state;
+            st.dirty = true;
+            if st.theme_fade.as_ref().is_none_or(|f| f.done()) {
+                st.theme_fade = None;
+                return smithay::reexports::calloop::timer::TimeoutAction::Drop;
+            }
+            smithay::reexports::calloop::timer::TimeoutAction::ToDuration(Duration::from_millis(16))
+        })
+        .ok();
+}
+
+/// The GPU renderer of the backend in use.
+pub fn backend_renderer(backend: &mut Backend) -> &mut GlesRenderer {
+    match backend {
+        Backend::Winit(w) => w.backend.renderer(),
+        Backend::Drm(d) => &mut d.renderer,
+    }
 }

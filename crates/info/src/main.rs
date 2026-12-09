@@ -108,12 +108,12 @@ pub fn section(i: usize) -> Vec<(String, String)> {
             let pretty = os.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).map(|v| v.trim_matches('"').to_string()).unwrap_or_default();
             let up = read("/proc/uptime").split_whitespace().next().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) as u64;
             vec![
-                kv(tr!("Sistema"), pretty),
+                kv(tr!("Sistema"), format!("Glove OS {}", env!("CARGO_PKG_VERSION"))),
+                kv(tr!("Sistema base"), pretty),
                 kv("Kernel", cmd("uname", &["-r"]).trim().to_string()),
                 kv(tr!("Nome do computador"), read("/proc/sys/kernel/hostname")),
                 kv("Usuário", std::env::var("USER").unwrap_or_default()),
                 kv("Ligado há", tr!("{} h {} min", up / 3600, up / 60 % 60)),
-                kv("Glove", env!("CARGO_PKG_VERSION").to_string()),
             ]
         }
     }

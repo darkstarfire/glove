@@ -66,6 +66,18 @@ pub struct CalloopData {
 }
 
 /// Onde o Glove desenha: numa janela dentro de outro desktop, ou direto na tela.
+/// The settings changed on disk: apply them. A new theme fades in over a picture of the
+/// screen in the old one (open apps redraw in the new theme behind it).
+fn reload_config(data: &mut CalloopData) {
+    if data.state.theme_will_change() {
+        let renderer = render::backend_renderer(&mut data.backend);
+        render::start_theme_fade(&mut data.state, renderer);
+    }
+    if data.state.reload_config() {
+        udev::config_changed(data);
+    }
+}
+
 pub enum Backend {
     Winit(WinitBackend),
     Drm(Box<udev::Drm>),
@@ -275,28 +287,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             smithay::reexports::calloop::generic::Generic::new(fd, smithay::reexports::calloop::Interest::READ, smithay::reexports::calloop::Mode::Level),
             |_, fd, data| {
                 if glove_config::drain_watch(fd) {
-                    if data.state.reload_config() {
-                        udev::config_changed(data);
-                    }
+                    reload_config(data);
                 }
                 Ok(smithay::reexports::calloop::PostAction::Continue)
             },
         )?;
     } else {
         // Sem o inotify (o limite de vigias do sistema cheio, por exemplo): confere a data
-        // do arquivo a cada 2 s. Sem isto, nada do que as Preferências mudam teria efeito.
-        tracing::warn!("configuração: sem o inotify; conferindo o arquivo a cada 2 s");
+        // do arquivo a cada 250 ms (os apps esperam a mudança ter 300 ms: a foto do
+        // tema antigo para o esmaecimento sai antes de eles trocarem).
+        tracing::warn!("configuração: sem o inotify; conferindo o arquivo a cada 250 ms");
         let mtime = || std::fs::metadata(glove_config::path()).and_then(|m| m.modified()).ok();
         let mut last = mtime();
-        event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(2)), move |_, _, data| {
+        event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(250)), move |_, _, data| {
             let now = mtime();
             if now != last {
                 last = now;
-                if data.state.reload_config() {
-                    udev::config_changed(data);
-                }
+                reload_config(data);
             }
-            TimeoutAction::ToDuration(Duration::from_secs(2))
+            TimeoutAction::ToDuration(Duration::from_millis(250))
         })?;
     }
     state.apply_keyboard();

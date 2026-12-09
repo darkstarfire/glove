@@ -6897,3 +6897,9 @@ msgstr "Images from outside are blocked, so the sender can’t tell you opened i
 
 msgid "Carregar Imagens"
 msgstr "Load Images"
+
+msgid "Sistema base"
+msgstr "Base system"
+
+msgid "Ethernet: Conectado"
+msgstr "Ethernet: Connected"

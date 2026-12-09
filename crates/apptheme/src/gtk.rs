@@ -25,16 +25,26 @@ fn scaled(name: &str) -> String {
 }
 
 /// A border image cut around the round ends of a gel of `size` points.
-fn gel_border(name: &str, size: (f32, f32), body: f32) -> String {
+/// GTK 3 draws only the edges of a border image, never its middle (not even with `fill`):
+/// the middle gets the color of the image there, painted inside the edges only, or the
+/// window showed through as a dark bar across every button (seen in the Eclipse).
+fn gel_border(name: &str, size: (f32, f32), body: f32, center: [u8; 4]) -> String {
     let side = ((size.0 - 8.0) / 2.0).floor();
     let top = (body / 2.0).floor();
     let bottom = (size.1 - top - 1.0).max(1.0);
-    format!("border-image: {} {top} {side} {bottom} {side} / {top}px {side}px {bottom}px {side}px stretch;", scaled(name))
+    let [r, g, b, a] = center;
+    format!(
+        "border-image: {} {top} {side} {bottom} {side} / {top}px {side}px {bottom}px {side}px stretch; background-color: rgba({r}, {g}, {b}, {:.3}); background-clip: padding-box;",
+        scaled(name),
+        a as f32 / 255.0
+    )
 }
 
 /// The gtk.css of theme `t` (made with the selection color `highlight`).
 pub fn gtk3_css(t: &Theme, highlight: &str) -> String {
-    let imgs: Vec<&str> = images(t).into_iter().map(|i| i.name).collect();
+    let all = images(t);
+    let imgs: Vec<&str> = all.iter().map(|i| i.name).collect();
+    let center = |name: &str| all.iter().find(|i| i.name == name).map_or([0, 0, 0, 0], |i| i.center);
     let bg = hex(t.body_a);
     let fg = hex(t.text);
     let base = hex(t.list_bg);
@@ -101,10 +111,10 @@ pub fn gtk3_css(t: &Theme, highlight: &str) -> String {
     s.push_str(&format!("menu menuitem:hover, .menu menuitem:hover, menubar > menuitem:hover, popover modelbutton:hover {{ background-color: {hot}; color: #ffffff; }}\n"));
     s.push_str(&format!("menu separator, popover separator, separator {{ background-color: {sep}; }}\n"));
     // Buttons: the gel of Glove (flat in the modern visuals), the default one in the accent.
-    let button = gel_border("button", BUTTON, BUTTON_BODY);
-    let pressed = gel_border("button-active", BUTTON, BUTTON_BODY);
-    let default = gel_border("button-default", BUTTON, BUTTON_BODY);
-    let default_pressed = gel_border("button-default-active", BUTTON, BUTTON_BODY);
+    let button = gel_border("button", BUTTON, BUTTON_BODY, center("button"));
+    let pressed = gel_border("button-active", BUTTON, BUTTON_BODY, center("button-active"));
+    let default = gel_border("button-default", BUTTON, BUTTON_BODY, center("button-default"));
+    let default_pressed = gel_border("button-default-active", BUTTON, BUTTON_BODY, center("button-default-active"));
     let reset = "background: none; background-image: none; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; border-style: solid; outline-color: transparent;";
     let plain = "button:not(.flat):not(.titlebutton), combobox button, notebook > header > tabs > tab";
     s.push_str(&format!("{plain} {{ {reset} {button} color: {button_fg}; min-height: 16px; padding: 2px 12px 4px 12px; }}\n"));

@@ -163,18 +163,10 @@ fn gpu_name(ids: &str, vendor: &str, device: &str) -> String {
     }
 }
 
-/// O sistema: "Glove OS 0.15.15" (ou o nome da distro e o Glove, em outra distro).
+/// The system: "Glove OS 0.15.75". Installed on a distribution, the Glove is the operating
+/// system the person sees; the distribution is the base under it (Mais Informações shows it).
 fn system_name() -> String {
-    let version = env!("CARGO_PKG_VERSION");
-    if glove_os() {
-        return format!("Glove OS {version}");
-    }
-    let text = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
-    let pretty = text.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).map(|v| v.trim_matches('"').to_string());
-    match pretty {
-        Some(p) => format!("{p} · Glove {version}"),
-        None => format!("Glove {version}"),
-    }
+    format!("Glove OS {}", env!("CARGO_PKG_VERSION"))
 }
 
 struct About {
@@ -183,12 +175,6 @@ struct About {
     title: String,
     subtitle: String,
     rows: Vec<(&'static str, String)>,
-}
-
-/// O sistema é o Glove OS (`NAME="Glove OS"` no os-release)?
-fn glove_os() -> bool {
-    let text = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
-    text.lines().any(|l| l.trim() == "NAME=\"Glove OS\"" || l.trim() == "NAME=Glove OS")
 }
 
 impl App for About {

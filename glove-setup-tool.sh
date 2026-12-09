@@ -202,6 +202,11 @@ stage() {
         printf '# Glove screen unlock\nauth     include  system-auth\naccount  include  system-auth\n' > "$dest/etc/pam.d/glove"
     fi
     chmod 644 "$dest/etc/pam.d/glove"
+    # More inotify instances: the default 128 per user runs out with an editor and a few
+    # apps open, and then Glove apps stop seeing configuration changes (the theme).
+    mkdir -p "$dest$prefix/lib/sysctl.d"
+    printf '# Glove: every app watches its configuration with inotify\nfs.inotify.max_user_instances = 1024\n' > "$dest$prefix/lib/sysctl.d/60-glove-inotify.conf"
+    chmod 644 "$dest$prefix/lib/sysctl.d/60-glove-inotify.conf"
     # Icon theme (drawn by code, the same as the glove-icons repository).
     target/release/glove-art icons "$dest$prefix/share/icons/Glove" >/dev/null
     # Wallpapers (the Glove OS one is the default).
@@ -225,6 +230,9 @@ post_install_sh='command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload
 # The wallpaper of each user for the login screen (each session keeps its copy here; the
 # sticky bit lets each one replace only their own file, as in /tmp).
 mkdir -p /var/lib/glove/wallpapers && chmod 1777 /var/lib/glove/wallpapers
+# The inotify limit of sysctl.d/60-glove-inotify.conf, right now (not only after a reboot).
+cur=$(cat /proc/sys/fs/inotify/max_user_instances 2>/dev/null || echo 0)
+[ "$cur" -ge 1024 ] 2>/dev/null || { echo 1024 > /proc/sys/fs/inotify/max_user_instances; } 2>/dev/null || true
 # Chromebook battery (the service skips itself on other computers). Up to 0.14 the service
 # was called glove-bateria: what an older install left enabled goes away.
 if command -v systemctl >/dev/null 2>&1; then

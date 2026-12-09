@@ -145,6 +145,8 @@ pub struct Glove {
     pub screenshot_crop: Option<smithay::utils::Rectangle<i32, smithay::utils::Logical>>,
     /// Textura e programa dos efeitos do Acesso Universal.
     pub effects: std::cell::RefCell<crate::render::EffectCache>,
+    /// Changing the theme: a picture of the screen as it was, fading out over the new one.
+    pub theme_fade: Option<crate::render::ThemeFade>,
     /// Ctrl+Alt+F1…F12 na sessão própria: trocar para esse console.
     pub vt_request: Option<i32>,
     /// Fim de sessão em andamento.
@@ -346,6 +348,7 @@ impl Glove {
             resize_hover: None,
             resize_active: None,
             effects: Default::default(),
+            theme_fade: None,
             saver: None,
             region: None,
             region_pending: None,
@@ -508,6 +511,16 @@ impl Glove {
                 Err(e) => tracing::warn!("aparência dos apps GTK e Qt: {e}"),
             }
         });
+    }
+
+    /// The settings on disk have another theme (or highlight color) than the one shown;
+    /// not on the login or lock screen, nor with the screen off.
+    pub fn theme_will_change(&self) -> bool {
+        if self.greeter || self.lock.is_some() || self.saver.is_some() || self.idle.screen_off {
+            return false;
+        }
+        let new = Config::load();
+        (&new.theme, &new.appearance.highlight) != (&self.config.theme, &self.config.appearance.highlight)
     }
 
     pub fn reload_config(&mut self) -> bool {

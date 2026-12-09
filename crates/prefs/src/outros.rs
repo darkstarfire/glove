@@ -68,15 +68,6 @@ pub fn parse_updates(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn os_name() -> String {
-    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAME.get_or_init(read_os_name).clone()
-}
-
-fn read_os_name() -> String {
-    std::fs::read_to_string("/etc/os-release").ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).map(|v| v.trim_matches('"').to_string())).unwrap_or_else(|| "Linux".into())
-}
-
 /// O que o painel está fazendo como administrador.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Op {
@@ -157,6 +148,8 @@ pub struct Atualizacao {
     inst: Option<(String, bool)>,
     /// The row chosen in the list (the Glove row shows what is new in it).
     sel: Option<usize>,
+    /// When the installed version was last asked.
+    inst_lido: Option<std::time::Instant>,
 }
 
 impl Atualizacao {
@@ -317,9 +310,14 @@ impl Atualizacao {
             ui.wake_after(Duration::from_millis(300));
         }
         self.acompanhar(ui);
+        // Asked again now and then: the Glove may have been updated with the pane open (from
+        // the Terminal, say), and the old number made the installed version look new.
+        if self.job.is_none() && self.inst_lido.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
+            self.inst = None;
+            self.inst_lido = Some(std::time::Instant::now());
+        }
         let (inst, configurado) = self.inst.get_or_insert_with(|| (a::instalada(), a::configurado())).clone();
         ui.label_ex(&format!("Glove OS {inst}"), 13.0, true, glove_ui::paint::draw::rgba(20, 20, 24, 255));
-        ui.small(&os_name());
         if a::copia_local_sobrando() {
             ui.space(4.0);
             ui.paragraph(tr!("Atenção: há uma cópia antiga do Glove instalada pelo código em /usr/local, e a sessão a usa no lugar do pacote. Para removê-la, na pasta do código: ./glove-setup-tool.sh desinstalar (remove só a cópia de /usr/local) e reinicie o computador."));
