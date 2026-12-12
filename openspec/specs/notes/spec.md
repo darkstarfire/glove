@@ -63,6 +63,17 @@ O conteúdo SHALL ser gravado em RTF a cada mudança, sem perder texto se o comp
 - **WHEN** o usuário seleciona uma palavra e aperta Ctrl+B, Ctrl+I ou Ctrl+U
 - **THEN** a palavra fica em negrito, itálico ou sublinhada, e o mesmo atalho desfaz o estilo
 
+### Requirement: Links com cara de link
+Um endereço escrito no lembrete (`http://`, `https://`, `www.`, `mailto:`) e um texto com link SHALL aparecer em azul e sublinhado, o ponteiro SHALL virar a mão sobre ele, e um clique simples SHALL abrir o endereço no app padrão.
+
+#### Scenario: Endereço digitado
+- **WHEN** o usuário digita `www.exemplo.com.br` no meio de uma frase
+- **THEN** só o endereço fica azul e sublinhado, e clicar nele abre o navegador
+
+#### Scenario: Clique fora do link
+- **WHEN** o usuário clica no texto comum ou na área vazia abaixo do texto
+- **THEN** nada é aberto e o cursor de texto vai para o ponto clicado
+
 ### Requirement: Importar, exportar e notas antigas
 Importar SHALL aceitar `.rtf` e `.txt`, e exportar SHALL gerar `.rtf` ou `.txt`. Um lembrete antigo em texto simples SHALL ser convertido uma vez para RTF, mantendo o texto intacto.
 

@@ -40,6 +40,7 @@ impl NoteArea {
         view.margin_x = 10.0;
         view.margin_y = 8.0;
         view.bare_scroll = true;
+        view.live_links = true;
         Self { doc, view, fonts: FONTS.with(Rc::clone) }
     }
 

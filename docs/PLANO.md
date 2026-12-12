@@ -2313,3 +2313,5 @@ Antes de voltar ao Glove System: os defeitos e o desempenho. O primeiro é o app
   recolher mostrando a primeira linha; cabeçalho desenhado pela GPU (teste: 0 pixels na CPU).
 - Medido na sessão oculta, nos 4 temas: posição igual depois de reiniciar (0 px); preparo ao digitar
   0,16–0,21 ms.
+- [x] 31.6 Links com cara de link (0.15.105): endereço escrito ou texto com link em azul sublinhado, mão ao
+  passar o mouse, clique simples abre (no Glove Writer continua Ctrl+clique, com o visual do documento).

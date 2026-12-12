@@ -157,6 +157,10 @@ pub struct DocView {
     /// No scroll bar of the kit (a note: the text takes the whole width; the wheel and the
     /// caret scroll it, and a thin mark shows where it is when the text does not fit).
     pub bare_scroll: bool,
+    /// Links look like links and open with a plain click (a note): blue and underlined,
+    /// with the hand over them. Elsewhere they keep the look of the document and open
+    /// with Ctrl+click.
+    pub live_links: bool,
     /// Zoom que faz a folha caber na largura da janela.
     pub fit_width: bool,
     /// Topo de cada linha de cada parágrafo (pontos, no espaço do documento).
@@ -403,7 +407,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, paper: None, margin_x: MARGIN_X, margin_y: MARGIN_Y, bare_scroll: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, zoom_gesture: None, painted: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None, page_key: None, page_gen: 0 }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, paper: None, margin_x: MARGIN_X, margin_y: MARGIN_Y, bare_scroll: false, live_links: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, zoom_gesture: None, painted: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None, page_key: None, page_gen: 0 }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -1567,6 +1571,11 @@ impl DocView {
                     glove_ui::Cursor::ResizeNwse
                 } else if self.col_drag.is_some() || col_at(self, pt.0, pt.1).is_some() {
                     glove_ui::Cursor::ColResize
+                } else if self.live_links && {
+                    let (x, y) = to_doc(pt.0, pt.1, self.scroll);
+                    self.link_under(doc, fb, x, y).is_some()
+                } {
+                    glove_ui::Cursor::Hand
                 } else {
                     glove_ui::Cursor::Text
                 };
@@ -1636,7 +1645,14 @@ impl DocView {
                 let (x, y) = to_doc(pt.0, pt.1, self.scroll);
                 let pos = self.hit(doc, fb, x, y);
                 // Ctrl+click on a link (or on an address written out) opens it.
-                let opened = ui.mods().ctrl && link_at(doc, pos).map(|url| glove_ui::links::open_url(&url)).is_some();
+                let link = if ui.mods().ctrl {
+                    link_at(doc, pos)
+                } else if self.live_links && n == 1 && !ui.mods().shift {
+                    self.link_under(doc, fb, x, y)
+                } else {
+                    None
+                };
+                let opened = link.map(|url| glove_ui::links::open_url(&url)).is_some();
                 if opened {
                     self.last_click = None;
                 }
@@ -2071,6 +2087,23 @@ impl DocView {
         }
     }
 
+    /// The blue of a link over the paper of the view (lighter on a dark paper).
+    fn link_color(&self) -> glove_ui::paint::Color {
+        let dark = self.paper.is_some_and(|p| 0.299 * p.red() + 0.587 * p.green() + 0.114 * p.blue() < 0.45);
+        if dark { rgba(120, 180, 255, 255) } else { rgba(0, 84, 204, 255) }
+    }
+
+    /// The link under the point (document coordinates): the point has to be on the line
+    /// of the text, not under the last line nor past the end of the paragraph.
+    fn link_under(&self, doc: &Doc, fb: &FontBook, x: f32, y: f32) -> Option<String> {
+        let pos = self.hit(doc, fb, x, y);
+        let c = self.caret(doc, fb, pos);
+        if pos.o >= doc.paras[pos.p].text.len() || y < c.y || y > c.y + c.h {
+            return None;
+        }
+        link_at(doc, pos)
+    }
+
     /// Desenha uma linha (texto, marca-texto, sublinhado, tachado, marcas de nota).
     fn draw_line(&self, c: &mut Canvas, p: &Para, ln: &crate::layout::Line, offx: f32, ly: f32, fb: &FontBook) {
         let z = self.zoom;
@@ -2128,6 +2161,28 @@ impl DocView {
                 continue;
             }
             let _ = size;
+            // A note shows its links as links: each piece of the run in its own colour.
+            if self.live_links && label.is_none() {
+                let cuts = link_cuts(p, s.a, s.b);
+                if cuts.iter().any(|c| c.2) {
+                    let th = (st.size / 14.0 * z).max(1.0);
+                    let blue = self.link_color();
+                    for (a, b, link) in cuts {
+                        let px = x + fb.measure(st, &p.text[s.a..a]) * z;
+                        let piece = &p.text[a..b];
+                        let col = if link { blue } else { color };
+                        fb.draw_text(c, st, piece, px, base + shift, z, col);
+                        let w = fb.measure(st, piece.trim_end_matches(' ')) * z;
+                        if link || st.underline {
+                            c.fill_rect(px, base + shift + 1.5 * z, w, th, &solid(col));
+                        }
+                        if st.strike {
+                            c.fill_rect(px, base + shift - st.size * 0.3 * z, w, th, &solid(col));
+                        }
+                    }
+                    continue;
+                }
+            }
             if s.w > s.nat + 0.01 && text.contains(' ') {
                 // Justificado: cada palavra no seu lugar.
                 fb.draw_text(c, st, text.trim_end_matches(' '), x, base + shift, z, color);
@@ -2667,6 +2722,41 @@ fn partition(n: usize, pred: impl Fn(usize) -> bool) -> usize {
         }
     }
     lo
+}
+
+/// The pieces of the bytes `a..b` of a paragraph, each marked as link or not: the text
+/// with a link of the document, and the addresses written out.
+fn link_cuts(p: &Para, a: usize, b: usize) -> Vec<(usize, usize, bool)> {
+    let stop = |c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`' | '(' | ')' | '[' | ']' | '{' | '}' | '|');
+    if p.style_at(a).link.as_deref().is_some_and(|u| !u.starts_with('#')) {
+        return vec![(a, b, true)];
+    }
+    let mut out: Vec<(usize, usize, bool)> = Vec::new();
+    let push = |out: &mut Vec<(usize, usize, bool)>, x: usize, y: usize, link: bool| {
+        let (x, y) = (x.max(a), y.min(b));
+        if x >= y {
+            return;
+        }
+        match out.last_mut() {
+            Some(l) if l.2 == link && l.1 == x => l.1 = y,
+            _ => out.push((x, y, link)),
+        }
+    };
+    // Whole words, even when the run starts or ends inside one.
+    let mut i = p.text[..a].rfind(stop).map_or(0, |k| k + p.text[k..].chars().next().map_or(1, char::len_utf8));
+    while i < b {
+        let end = p.text[i..].find(stop).map_or(p.text.len(), |k| i + k);
+        if end > i {
+            let word = p.text[i..end].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+            let link = glove_ui::links::url_at(&p.text, i).is_some();
+            push(&mut out, i, i + word.len(), link);
+            push(&mut out, i + word.len(), end, false);
+        }
+        let next = end + p.text[end..].chars().next().map_or(1, char::len_utf8);
+        push(&mut out, end, next, false);
+        i = next;
+    }
+    out
 }
 
 /// The address of the link at `pos`: the link of the text there (a hyperlink of a Word or
@@ -3793,5 +3883,26 @@ mod pics_cache {
         assert!(!p.fit(&datas[0], 450, 450), "mesmo tamanho: nada a refazer");
         assert!(p.fit(&datas[0], 600, 600));
         assert!(p.failed, "maior que a metade: precisou abrir a original");
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+
+    #[test]
+    fn written_addresses_are_cut_out_of_the_run() {
+        let d = Doc::from_plain("veja https://glove.dev/a. e www.exemplo.com, fim", Default::default(), Default::default());
+        let p = &d.paras[0];
+        let cuts = link_cuts(p, 0, p.text.len());
+        let links: Vec<&str> = cuts.iter().filter(|c| c.2).map(|c| &p.text[c.0..c.1]).collect();
+        assert_eq!(links, ["https://glove.dev/a", "www.exemplo.com"]);
+        // The pieces cover the run, in order, with nothing twice.
+        assert_eq!(cuts.first().unwrap().0, 0);
+        assert_eq!(cuts.last().unwrap().1, p.text.len());
+        assert!(cuts.windows(2).all(|w| w[0].1 == w[1].0));
+        // A run that starts inside an address is still a link.
+        assert_eq!(link_cuts(p, 10, 20), [(10, 20, true)]);
+        assert!(link_cuts(p, 0, 4).iter().all(|c| !c.2));
     }
 }
