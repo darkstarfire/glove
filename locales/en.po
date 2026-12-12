@@ -6927,3 +6927,24 @@ msgstr "Make Icons Bigger"
 
 msgid "Diminuir Ícones"
 msgstr "Make Icons Smaller"
+
+msgid "Apagar este lembrete?"
+msgstr "Delete this note?"
+
+msgid "O texto dele será apagado e não poderá ser recuperado."
+msgstr "Its text will be deleted and cannot be recovered."
+
+msgid "Exportar…"
+msgstr "Export…"
+
+msgid "Tirar da mesa"
+msgstr "Take Off the Desktop"
+
+msgid "Apagar lembrete…"
+msgstr "Delete Note…"
+
+msgid "Cor do Texto…"
+msgstr "Text Color…"
+
+msgid "Lista com Marcadores"
+msgstr "Bulleted List"

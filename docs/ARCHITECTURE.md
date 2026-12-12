@@ -129,6 +129,7 @@ Legenda: **G** = componente Glove; **L** = componente Linux reutilizado; **G→L
 | Telas | `$XDG_RUNTIME_DIR/glove-outputs` | compositor → Preferências | `ui/crates/config/src/lib.rs` |
 | Login | `/etc/glove/login/config.toml`, `/etc/glove/greetd.toml`, `/etc/glove/autologin`, `/run/glove/greetd.toml` | pacote/Preferências → `glove-login-greetd` | `data/glove-login-greetd` |
 | Instância única | `glove-notes.sock`, `glove-ejected`, `glove-quiet` | apps | — |
+| Lembretes na mesa | `app_id` `glove.Notes.<n>` (uma janela por nota) e `~/.local/share/glove/notes/places` (`<n>` TAB monitor TAB x TAB y); o app guarda `<n>.rtf`, `<n>.color`, `<n>.meta` | Lembretes ↔ compositor | `crates/compositor/src/stickies.rs`, `crates/notes/src/main.rs` |
 | Depuração | `glove-ctl` (só com `GLOVE_DEBUG_CTL`), `GLOVE_PROF`, `GLOVE_BACKEND` etc. | testes → compositor | `crates/compositor/src/main.rs` |
 | Novidades | `novidades.json` no repositório | CI → Preferências | `ci/repositorios.sh`, `crates/prefs/src/atualizar.rs` |
 

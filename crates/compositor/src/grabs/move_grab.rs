@@ -117,6 +117,8 @@ impl PointerGrab<Glove> for MoveSurfaceGrab {
         if !handle.current_pressed().contains(&BTN_LEFT) {
             // No more buttons are pressed, release the grab.
             handle.unset_grab(self, data, event.serial, event.time, true);
+            // A note dropped on the desk: it stays there (its place is stored).
+            data.note_moved(&self.window);
         }
     }
 

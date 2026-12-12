@@ -92,7 +92,8 @@ impl Glove {
         let here: Vec<Window> = self.space.elements().cloned().collect();
         let mut out = Vec::new();
         for w in here {
-            if Some(&w) == carry.as_ref() || self.x11_overlays.contains(&w) {
+            // The notes lie on the desk: the same on every virtual desk.
+            if Some(&w) == carry.as_ref() || self.x11_overlays.contains(&w) || crate::shell::note_id(&w).is_some() {
                 continue;
             }
             if let Some(loc) = self.space.element_location(&w) {
@@ -123,7 +124,7 @@ impl Glove {
 
     /// Leva a janela para a mesa `j` sem sair desta (o Exposé usa).
     pub fn send_to_desk(&mut self, w: &Window, j: usize) {
-        if j >= self.desk_count() || j == self.mesas.cur {
+        if j >= self.desk_count() || j == self.mesas.cur || crate::shell::note_id(w).is_some() {
             return;
         }
         let Some(loc) = self.space.element_location(w) else { return };

@@ -2294,3 +2294,22 @@ da arquitetura em `docs/ARCHITECTURE.md`. Uma etapa por vez, só quando pedida.
 - [ ] 30.1 Consolidação antes do init (proposta na §11 do documento; não aprovada): privilégio por polkit,
   um caminho só de login, logs no journald, sessão como unidades de usuário do systemd.
 - [ ] 30.2–30.6 `glove-init`, `glove-boot`, `glove-device`, `glove-packages`, `glove-coreutils` — não iniciados.
+- Em espera (12/12/2026): os pacotes Glove e as fases seguintes ficam para depois de resolvidos os
+  problemas de desempenho e os defeitos que ainda existem.
+
+## Fase 31 — Lembretes na mesa (pedido de 12/12/2026; feito na 0.15.104)
+
+Antes de voltar ao Glove System: os defeitos e o desempenho. O primeiro é o app Lembretes
+(change `notes-on-desktop`, spec `notes`).
+
+- [x] 31.1 Camada da mesa: a nota fica sempre embaixo das janelas comuns, mesmo clicada (`sink_notes`,
+  conferido a cada quadro); fora do Exposé e das mesas virtuais.
+- [x] 31.2 Lugar: gravado ao soltar o arrasto (`notes/places`) e reaberto no mesmo ponto; no início da
+  sessão voltam só as notas que estavam na mesa (`glove-notes restore`).
+- [x] 31.3 Texto rico: cada nota é um `.rtf` (negrito, itálico, sublinhado, tachado, tamanho, cor, lista),
+  com o motor do Glove Writer; notas `.txt` antigas são convertidas; importar e exportar.
+- [x] 31.4 Cor do papel (seis cores e "outra cor") e cor do texto.
+- [x] 31.5 Visual novo: folha lisa de cantos arredondados com sombra, botões só com o mouse em cima,
+  recolher mostrando a primeira linha; cabeçalho desenhado pela GPU (teste: 0 pixels na CPU).
+- Medido na sessão oculta, nos 4 temas: posição igual depois de reiniciar (0 px); preparo ao digitar
+  0,16–0,21 ms.

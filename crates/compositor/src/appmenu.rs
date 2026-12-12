@@ -66,6 +66,10 @@ impl Glove {
         if w.toplevel().is_none() || crate::shell::is_ssd(w) || crate::shell::is_fullscreen(w) {
             return false;
         }
+        // A note of the Notes app: the sheet is the whole window (shadow and round corners).
+        if crate::shell::note_id(w).is_some() {
+            return true;
+        }
         // Who asked (their pids), not only how many: closing a Jangada and opening another
         // keeps the count, and the new window kept the answer of the old list (it got the
         // corners of a window with the Glove title bar: only the bottom ones rounded).

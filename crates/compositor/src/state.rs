@@ -257,6 +257,8 @@ pub struct Glove {
     /// The lid taken over from logind (a "block" lock on handle-lid-switch): Glove decides
     /// what closing it does. `None`: logind handles it.
     pub lid_hold: Option<zbus::zvariant::OwnedFd>,
+    /// Where each note of the Notes app was left (read from its file the first time it is needed).
+    pub note_places: Option<std::collections::HashMap<u32, crate::stickies::Place>>,
     /// Os monitores precisam ser reorganizados (a tampa abriu ou fechou).
     pub reconfigure_outputs: bool,
     /// Depuração: capturar a imagem que um monitor extra mostraria (arquivo, área, escala).
@@ -426,6 +428,7 @@ impl Glove {
             debug_output: None,
             lid_closed: false,
             lid_hold: None,
+            note_places: None,
             reconfigure_outputs: false,
             extra_shot: None,
         }

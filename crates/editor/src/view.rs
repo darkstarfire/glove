@@ -149,6 +149,14 @@ pub struct DocView {
     cache: HashMap<u64, ParaLayout>,
     /// Modo página (folhas com margens) ou ajustado à janela.
     pub page_mode: bool,
+    /// Fitted to the window: the colour behind the text (white when None; a note's paper)
+    /// and the margins around it (points).
+    pub paper: Option<glove_ui::paint::Color>,
+    pub margin_x: f32,
+    pub margin_y: f32,
+    /// No scroll bar of the kit (a note: the text takes the whole width; the wheel and the
+    /// caret scroll it, and a thin mark shows where it is when the text does not fit).
+    pub bare_scroll: bool,
     /// Zoom que faz a folha caber na largura da janela.
     pub fit_width: bool,
     /// Topo de cada linha de cada parágrafo (pontos, no espaço do documento).
@@ -395,7 +403,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, zoom_gesture: None, painted: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None, page_key: None, page_gen: 0 }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::new(), page_mode: false, paper: None, margin_x: MARGIN_X, margin_y: MARGIN_Y, bare_scroll: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, zoom_gesture: None, painted: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None, page_key: None, page_gen: 0 }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -482,15 +490,16 @@ impl DocView {
             }
         }
         let page_mode = self.page_mode;
+        let margin_x = self.margin_x;
         let col_w = |sec: &crate::rich::Section| {
             if !page_mode {
-                return (area_w - 2.0 * MARGIN_X).max(60.0);
+                return (area_w - 2.0 * margin_x).max(60.0);
             }
             let pg = &sec.page;
             let c = sec.columns.count.max(1) as f32;
             ((pg.width - pg.margin_left - pg.margin_right - (c - 1.0) * sec.columns.gap) / c).max(60.0)
         };
-        let text_w = |sec: &crate::rich::Section| if page_mode { (sec.page.width - sec.page.margin_left - sec.page.margin_right).max(60.0) } else { (area_w - 2.0 * MARGIN_X).max(60.0) };
+        let text_w = |sec: &crate::rich::Section| if page_mode { (sec.page.width - sec.page.margin_left - sec.page.margin_right).max(60.0) } else { (area_w - 2.0 * margin_x).max(60.0) };
         let widths: Vec<f32> = self.secs.iter().map(col_w).collect();
         let width = widths[0];
         self.width = width;
@@ -825,8 +834,8 @@ impl DocView {
         let paged = self.page_mode;
         // Folhas centralizadas; o texto corre de uma para a outra pelas linhas.
         let secs = std::mem::take(&mut self.secs);
-        self.col_x = if paged { ((area_w - secs[0].page.width) / 2.0).max(GAP) + secs[0].page.margin_left } else { MARGIN_X };
-        let mut f = Flow::new(paged, &secs, area_w, self.col_x, caps);
+        self.col_x = if paged { ((area_w - secs[0].page.width) / 2.0).max(GAP) + secs[0].page.margin_left } else { self.margin_x };
+        let mut f = Flow::new(paged, &secs, area_w, self.col_x, caps, (self.margin_x, self.margin_y));
         let mut want = HashMap::new();
         let mut placed: Vec<u32> = Vec::new();
         let mut ti = 0usize;
@@ -1177,7 +1186,7 @@ impl DocView {
             self.pages = 1;
             self.page_notes.clear();
             self.sheets.clear();
-            self.total = f.abs_y() + MARGIN_Y;
+            self.total = f.abs_y() + self.margin_y;
             self.doc_w = area_w;
         }
         self.bands = std::mem::take(&mut f.bands);
@@ -1459,7 +1468,7 @@ impl DocView {
 
     /// A área de edição em `r`. Devolve verdadeiro se o documento mudou.
     pub fn ui(&mut self, ui: &mut Ui, doc: &mut Doc, fb: &FontBook, r: Rect, enabled: bool) -> bool {
-        let sb_w = glove_ui::SCROLLBAR_W;
+        let sb_w = if self.bare_scroll { 0.0 } else { glove_ui::SCROLLBAR_W };
         // Ctrl + roda do mouse: zoom em volta do ponteiro (o ponto debaixo dele fica parado).
         let wheel0 = if enabled { ui.scroll_in(r) } else { 0.0 };
         let ctrl_zoom = wheel0 != 0.0 && ui.mods().ctrl;
@@ -1510,7 +1519,12 @@ impl DocView {
         // Shift + roda: para os lados.
         let wheel = ui.scroll_in(r);
         let sideways = wheel != 0.0 && ui.mods().shift;
-        let inner = ui.scroll_area(r, &mut scroll, self.content_h().max(r.h), 30.0);
+        let inner = if self.bare_scroll {
+            scroll = (scroll + wheel).clamp(0.0, (self.content_h() - r.h).max(0.0));
+            r
+        } else {
+            ui.scroll_area(r, &mut scroll, self.content_h().max(r.h), 30.0)
+        };
         if ctrl_zoom {
             // A roda já virou zoom: não rola.
         } else if sideways {
@@ -1709,7 +1723,7 @@ impl DocView {
                     let pt = self.page_top(k);
                     let mt = self.sheets.get(k).map_or(self.page.margin_top, |s| s.setup.margin_top);
                     if c.y - pt <= mt + 1.0 { (pt - GAP / 2.0) * z } else { top - 30.0 }
-                } else if c.y <= MARGIN_Y + 1.0 {
+                } else if c.y <= self.margin_y + 1.0 {
                     0.0
                 } else {
                     top - 30.0
@@ -1754,6 +1768,8 @@ impl DocView {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (z.to_bits(), hscroll.to_bits(), me.col_x.to_bits(), me.doc_w.to_bits(), inner.w.to_bits(), active, me.page_mode, me.pages, glove_ui::paint::theme::dark()).hash(&mut h);
+            me.paper.map(|p| { let c = p.to_color_u8(); [c.red(), c.green(), c.blue(), c.alpha()] }).hash(&mut h);
+            (me.margin_x.to_bits(), me.margin_y.to_bits()).hash(&mut h);
             // In page view, what goes on the pages (headers, notes, numbers) follows the
             // whole document.
             if me.page_mode {
@@ -1805,7 +1821,7 @@ impl DocView {
                 let k = z / z0;
                 let shift = (k * h0 + (me.col_x - col0) * z - hscroll, k * s0 - scroll);
                 let bg = if !me.page_mode {
-                    rgba(255, 255, 255, 255)
+                    me.paper.unwrap_or(rgba(255, 255, 255, 255))
                 } else if glove_ui::paint::theme::dark() {
                     rgba(24, 24, 26, 255)
                 } else {
@@ -2459,7 +2475,7 @@ impl DocView {
                 }
             }
         } else {
-            c.fill_rect(0.0, 0.0, view_w, view_h, &solid(rgba(255, 255, 255, 255)));
+            c.fill_rect(0.0, 0.0, view_w, view_h, &solid(self.paper.unwrap_or(rgba(255, 255, 255, 255))));
         }
         // Cell shading, under the text (also under the header rows drawn again).
         for t in &self.tables {
@@ -2670,6 +2686,9 @@ fn link_at(doc: &Doc, pos: Pos) -> Option<String> {
 /// column and the height in it, and the notes of the sheet.
 struct Flow<'a> {
     paged: bool,
+    /// Fitted to the window: the margins around the text.
+    margin_x: f32,
+    margin_y: f32,
     secs: &'a [crate::rich::Section],
     area_w: f32,
     /// Where `dx` counts from: the first column of the first sheet.
@@ -2692,8 +2711,8 @@ struct Flow<'a> {
 }
 
 impl<'a> Flow<'a> {
-    fn new(paged: bool, secs: &'a [crate::rich::Section], area_w: f32, col_x: f32, caps: &'a HashMap<u32, f32>) -> Self {
-        let mut f = Flow { paged, secs, area_w, col_x, caps, sheets: Vec::new(), bands: Vec::new(), sec: 0, col: 0, band_top: 0.0, y: 0.0, band_max: 0.0, col_used: Vec::new(), notes_h: 0.0, page_notes: Vec::new() };
+    fn new(paged: bool, secs: &'a [crate::rich::Section], area_w: f32, col_x: f32, caps: &'a HashMap<u32, f32>, (margin_x, margin_y): (f32, f32)) -> Self {
+        let mut f = Flow { paged, margin_x, margin_y, secs, area_w, col_x, caps, sheets: Vec::new(), bands: Vec::new(), sec: 0, col: 0, band_top: 0.0, y: 0.0, band_max: 0.0, col_used: Vec::new(), notes_h: 0.0, page_notes: Vec::new() };
         if paged {
             f.new_sheet(0, true);
         } else {
@@ -2753,7 +2772,7 @@ impl<'a> Flow<'a> {
     fn top(&self) -> f32 {
         match self.sheets.last() {
             Some(s) if self.paged => s.top + s.setup.margin_top,
-            _ => MARGIN_Y,
+            _ => self.margin_y,
         }
     }
 
@@ -2789,7 +2808,7 @@ impl<'a> Flow<'a> {
                 let xs = (0..n).map(|c| s.x + pg.margin_left + c as f32 * (w + sec.columns.gap)).collect();
                 (xs, w, sec.columns.separator && n > 1)
             }
-            _ => (vec![self.col_x], (self.area_w - 2.0 * MARGIN_X).max(60.0), false),
+            _ => (vec![self.col_x], (self.area_w - 2.0 * self.margin_x).max(60.0), false),
         };
         let y0 = self.top() + self.band_top;
         self.bands.push(Band { sheet: self.k(), y0, y1: y0, xs, w, sep });

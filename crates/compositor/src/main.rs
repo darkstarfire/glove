@@ -36,6 +36,7 @@ mod region;
 mod gravar;
 mod saver;
 mod startup;
+mod stickies;
 mod state;
 mod switcher;
 mod telas;

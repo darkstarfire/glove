@@ -140,6 +140,11 @@ impl Glove {
                 // O verificador de atualizações do Glove (avisa quando sai versão nova).
                 self.spawn("glove-prefs --check-updates");
             }
+            // The notes that were on the desk come back to their places (inside another
+            // desktop only in the test session, as the other session pieces do).
+            if !self.greeter && (!self.nested || std::env::var_os("GLOVE_DEBUG_CTL").is_some()) {
+                self.restore_notes();
+            }
             // Primeira vez: o assistente de boas-vindas.
             if !self.config.welcome_done {
                 self.spawn("glove-welcome");

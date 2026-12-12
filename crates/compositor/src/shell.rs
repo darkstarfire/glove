@@ -283,8 +283,28 @@ pub fn window_info(w: &Window) -> (String, String) {
 pub fn canonical_app_id(id: String) -> String {
     match id.to_ascii_lowercase().as_str() {
         "firefox" | "firefox-esr" | "firefox_firefox" | "org.mozilla.firefox" | "netsurf" | "netsurf-gtk" | "netsurf-gtk3" => "glove.Browser".into(),
+        // Each note of the Notes app has an app_id of its own (`glove.Notes.<n>`): one app.
+        _ if note_number(&id).is_some() => NOTES_APP.into(),
         _ => id,
     }
+}
+
+/// The app id of the Notes app (each of its notes is `glove.Notes.<n>`).
+pub const NOTES_APP: &str = "glove.Notes";
+
+/// The note's number in an app id `glove.Notes.<n>`.
+pub fn note_number(app_id: &str) -> Option<u32> {
+    app_id.strip_prefix(NOTES_APP)?.strip_prefix('.')?.parse().ok()
+}
+
+/// The note shown by `w` (a window of the Notes app on the desk's layer), if it is one.
+pub fn note_id(w: &Window) -> Option<u32> {
+    if w.x11_surface().is_some() {
+        return None;
+    }
+    let s = window_surface(w)?;
+    let id = with_states(s, |st| st.data_map.get::<XdgToplevelSurfaceData>().and_then(|d| d.lock().ok().and_then(|d| d.app_id.clone())))?;
+    note_number(&id)
 }
 
 /// A janela pediu (e recebeu) bordas desenhadas pelo Glove?
@@ -1117,6 +1137,8 @@ impl Glove {
                 // Renomeando na mesa e clicou numa janela: o nome novo vale.
                 self.desk_commit_rename();
                 self.space.raise_element(&w, true);
+                // A note stays on the desk's layer, under the other windows, even with the keyboard.
+                self.sink_notes();
                 self.note_app_used(&w);
                 let target = match w.x11_surface() {
                     Some(x) => {
@@ -1645,6 +1667,21 @@ impl Glove {
         }
         let size = w.geometry().size;
         if size.w <= 0 || size.h <= 0 {
+            return;
+        }
+        // A note of the Notes app: where it was left (a new one: in the cascade, and that
+        // becomes its place), on the desk's layer.
+        if let Some(n) = note_id(w) {
+            w.user_data().insert_if_missing(|| Placed(std::cell::Cell::new(None)));
+            self.stop_bounce(NOTES_APP);
+            let stored = self.note_stored_loc(n, size);
+            let loc = stored.unwrap_or_else(|| self.new_window_loc(w, size));
+            self.space.map_element(w.clone(), loc, false);
+            if stored.is_none() {
+                self.note_moved(w);
+            }
+            self.sink_notes();
+            self.dirty = true;
             return;
         }
         w.user_data().insert_if_missing(|| Placed(std::cell::Cell::new(None)));
@@ -2266,6 +2303,16 @@ impl Glove {
                 let Some(app) = self.config.dock_apps.get(i).cloned() else { return };
                 // Se já está aberto, traz para frente (ou mostra, se estava oculto); senão, abre.
                 let id = app.app_id.clone();
+                // Notes: its app brings every note kept back to the desk (the ones closed
+                // too), so it is always asked; a note already there takes the keyboard.
+                if id == NOTES_APP {
+                    self.spawn(&app.command);
+                    match self.windows_of_app(&id).pop() {
+                        Some(w) => self.focus_window(Some(w)),
+                        None => self.start_bounce(&id),
+                    }
+                    return;
+                }
                 let was_hidden = !id.is_empty() && self.hidden.iter().any(|(w, _)| window_info(w).1.eq_ignore_ascii_case(&id));
                 if was_hidden {
                     self.unhide_where(|w| window_info(w).1.eq_ignore_ascii_case(&id));
@@ -2309,6 +2356,8 @@ impl Glove {
     }
 
     pub fn prepare_chrome(&mut self) {
+        // The notes stay under the other windows, whatever raised one of them.
+        self.sink_notes();
         let t0 = std::time::Instant::now();
         self.greeter_follow();
         let scale = self.scale();

@@ -13,4 +13,6 @@ path = "src/main.rs"
 [dependencies]
 glove-config = { path = "../../ui/crates/config" }
 glove-ui = { path = "../../ui/crates/ui" }
+# The rich text of a note: the document, the editing view and the RTF of the Glove Writer.
+glove-edit = { path = "../editor" }
 libc = "0.2"

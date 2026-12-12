@@ -7,6 +7,7 @@ mod fontbook;
 mod layout;
 mod lists;
 mod md;
+pub mod note_area;
 mod notes;
 mod odt;
 mod office;

@@ -743,6 +743,9 @@ impl Glove {
         let cheia = crate::shell::is_fullscreen(w);
         if cheia {
             None
+        } else if bare && crate::shell::note_id(w).is_some() {
+            // A note: a sheet with its four corners round, in every theme.
+            Some((crate::cantos::Cantos::Todos, crate::stickies::NOTE_RADIUS))
         } else if self.theme.modern {
             Some((if bare { crate::cantos::Cantos::Todos } else { crate::cantos::Cantos::Baixo }, crate::cantos::RAIO))
         } else if bare && self.pede_moldura(w) {
@@ -1095,7 +1098,8 @@ impl Glove {
             (Some(s), Some(_)) => s.out.iter().rev().map(|(w, l)| (w, *l + Point::from((dx_out, 0)))).collect(),
             _ => Vec::new(),
         };
-        let incoming = self.space.elements().rev().filter_map(|w| self.space.element_location(w).map(|l| (w, l + Point::from((dx_in, 0)))));
+        // The notes lie on the desk: they stay put while the desks slide.
+        let incoming = self.space.elements().rev().filter_map(|w| self.space.element_location(w).map(|l| (w, if crate::shell::note_id(w).is_some() { l } else { l + Point::from((dx_in, 0)) })));
         for (w, loc) in incoming.collect::<Vec<_>>().into_iter().chain(outgoing) {
             // Voltando do Dock: desenhada pela animação, acima.
             if self.min_animating(w) {
@@ -1187,10 +1191,14 @@ impl Glove {
             self.push_scaled_window(renderer, &w, r, sc, out);
         }
         // Fundo escurecido (menos no modo mesa); no modo app, as outras janelas ficam embaixo dele.
-        if e.mode != crate::expose::ExposeMode::Desktop {
+        // The notes lie on the desk: in the desk mode they stay in view, where they are.
+        let desk_mode = e.mode == crate::expose::ExposeMode::Desktop;
+        if !desk_mode {
             out.push(GloveElement::Solid(SolidColorRenderElement::from_buffer(&e.dim, (0, 0), sc, 1.0, Kind::Unspecified)));
+        }
+        {
             for w in self.space.elements().rev() {
-                if e.item_of(w).is_some() {
+                if e.item_of(w).is_some() || (desk_mode && crate::shell::note_id(w).is_none()) {
                     continue;
                 }
                 let Some(loc) = self.space.element_location(w) else { continue };

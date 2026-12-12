@@ -172,6 +172,8 @@ Uma etapa só pode ser considerada concluída quando:
 
 A Fase 0 está feita: veja `docs/ARCHITECTURE.md`, a spec `openspec/specs/glove-system-architecture/spec.md` e a change arquivada `2026-12-12-01-define-glove-system-architecture`.
 
+**Em espera (decisão do mantenedor, 12/12/2026):** a migração e a implementação dos pacotes Glove, e as demais fases, só começam depois de resolvidos os problemas de desempenho e os defeitos que o Glove OS ainda tem.
+
 O inventário sugere ajustes na ordem padrão. São propostas, e o mantenedor decide antes de iniciar a próxima change (detalhes na §11 do documento):
 
 1. **Consolidação antes do init, sem trocar nenhum dono.** Inclui:
