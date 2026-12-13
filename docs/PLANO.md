@@ -2315,3 +2315,13 @@ Antes de voltar ao Glove System: os defeitos e o desempenho. O primeiro é o app
   0,16–0,21 ms.
 - [x] 31.6 Links com cara de link (0.15.105): endereço escrito ou texto com link em azul sublinhado, mão ao
   passar o mouse, clique simples abre (no Glove Writer continua Ctrl+clique, com o visual do documento).
+
+## Fase 32 — Defeitos críticos de tela
+
+- [x] 32.1 Monitor apagando e voltando (0.15.106, 13/12/2026). Causa medida na sessão com o defeito, lendo
+  o estado da placa: todo quadro parcial levava na lista de áreas alteradas (`FB_DAMAGE_CLIPS`) um
+  retângulo de altura zero — a barra de título da miniatura viva de uma janela minimizada no Dock,
+  encolhida a menos de 1 pixel (77×0) —, o kernel recusava o quadro (`EINVAL`) e, depois de 24 recusas, o
+  Glove religava a tela do zero a cada 5 s. Correção em duas camadas: peça sem largura ou sem altura não
+  entra no quadro (`drop_empty`), e depois de 2 recusas os quadros saem inteiros por 10 s
+  (`whole_frames`), sem religar a tela por causa de um quadro só mal descrito.

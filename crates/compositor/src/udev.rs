@@ -85,6 +85,32 @@ const REBUILD_AFTER: u32 = 24;
 /// Least time between two set-ups from scratch of the same screen.
 const REBUILD_GAP: Duration = Duration::from_secs(5);
 
+/// Whether the next frame of a screen goes out whole (every pixel counted as changed),
+/// after `refusals` refused frames, the last one `since_refusal` ago. The kernel refuses a
+/// frame whose list of changed areas has a rectangle it does not accept (an empty one, or
+/// one past the screen); a whole frame carries no such list, so it goes through, and the
+/// screen is not set up from scratch (which blanks it) for a frame that was only described
+/// wrong.
+fn whole_frames(refusals: u32, since_refusal: Option<Duration>) -> bool {
+    refusals >= 2 && since_refusal.is_some_and(|d| d < CALM)
+}
+
+/// Takes out the pieces that cover no pixel at `scale` (no width or no height): they show
+/// nothing, and the changed area they report is an empty rectangle, which makes the kernel
+/// refuse the whole frame (`EINVAL`). Returns the first one taken out, for the log.
+fn drop_empty<E: smithay::backend::renderer::element::Element>(elements: &mut Vec<E>, scale: f64) -> Option<smithay::utils::Rectangle<i32, smithay::utils::Physical>> {
+    let mut first = None;
+    elements.retain(|e| {
+        let g = e.geometry(smithay::utils::Scale::from(scale));
+        let empty = g.size.w <= 0 || g.size.h <= 0;
+        if empty && first.is_none() {
+            first = Some(g);
+        }
+        !empty
+    });
+    first
+}
+
 /// What to do about the `n`th frame the GPU refused in one trouble.
 #[derive(Debug, PartialEq, Eq)]
 enum Recovery {
@@ -924,12 +950,22 @@ pub fn render_drm(data: &mut CalloopData) {
         head.needs_frame = false;
         // O principal (e os espelhos) mostram a mesa inteira; os extras, a parte deles.
         let t1 = std::time::Instant::now();
-        let elements = if i == 0 || mirror {
+        let mut elements = if i == 0 || mirror {
             state.build_elements(renderer, true)
         } else {
             let geo = state.space.output_geometry(&head.output).unwrap_or_default();
             state.build_extra_elements(renderer, geo, head.output.current_scale().fractional_scale())
         };
+        if let Some(g) = drop_empty(&mut elements, head.output.current_scale().fractional_scale()) {
+            static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::warn!("{}: peça sem tamanho deixada fora do quadro ({},{} {}x{})", head.name, g.loc.x, g.loc.y, g.size.w, g.size.h);
+            }
+        }
+        // After refused frames, whole frames for a while (see `whole_frames`).
+        if whole_frames(head.refusals, head.last_refusal.map(|t| t.elapsed())) {
+            head.compositor.reset_buffers();
+        }
         let t2 = std::time::Instant::now();
         let rendered = head.compositor.render_frame(renderer, &elements, [0.0, 0.0, 0.0, 1.0], head.scanout);
         if crate::prof::on() {
@@ -1131,6 +1167,33 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn whole_frames_after_refusals() {
+        use super::{whole_frames, CALM};
+        use std::time::Duration;
+        // One refusal is retried as it is; from the second on, whole frames until calm.
+        assert!(!whole_frames(0, None));
+        assert!(!whole_frames(1, Some(Duration::ZERO)));
+        assert!(whole_frames(2, Some(Duration::from_millis(5))));
+        assert!(whole_frames(40, Some(CALM - Duration::from_millis(1))));
+        assert!(!whole_frames(40, Some(CALM)));
+    }
+
+    /// A piece with no height (or no width) does not go into the frame: the area it
+    /// reports as changed is an empty rectangle, and the kernel refuses the frame.
+    #[test]
+    fn pieces_without_size_stay_out() {
+        use smithay::backend::renderer::element::{solid::SolidColorRenderElement, Id, Kind};
+        use smithay::utils::{Physical, Rectangle};
+        let piece = |x, y, w, h| SolidColorRenderElement::new(Id::new(), Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into()), 0usize, [0.0, 0.0, 0.0, 1.0], Kind::Unspecified);
+        // The rectangle the screen kept refusing: 77 wide and no height.
+        let mut v = vec![piece(0, 0, 10, 10), piece(2755, 2074, 77, 0), piece(5, 5, 0, 9), piece(1, 1, 1, 1)];
+        let first = super::drop_empty(&mut v, 1.5);
+        assert_eq!(v.len(), 2);
+        assert_eq!(first.map(|g| (g.loc.x, g.loc.y, g.size.w, g.size.h)), Some((2755, 2074, 77, 0)));
+        assert!(super::drop_empty(&mut v, 1.5).is_none());
+    }
 
     #[test]
     fn recovery_steps() {
