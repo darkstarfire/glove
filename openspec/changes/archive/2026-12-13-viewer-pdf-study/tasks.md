@@ -54,7 +54,7 @@
 - [x] 7.1 Teste de 0 pixels na CPU nas peças novas; anotar a exceção dos ladrilhos na spec `gpu-drawing`
 - [x] 7.2 Traduções em `locales/en.po`; testes do glove-view, glove-dictionary e glove-i18n
 - [x] 7.3 Capturas nos 4 temas e bateria de desempenho anotada
-- [ ] 7.4 PLANO, publicar, acompanhar a CI e arquivar a change
+- [x] 7.4 PLANO, publicar, acompanhar a CI e arquivar a change
 
 ## Medições finais (13/12/2026, sessão oculta, PDF de 31 páginas, GPU por software)
 
