@@ -2361,3 +2361,11 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
   de rascunho na CPU) e desenhos livres pequenos (ícones, lupa, setas, sombras) pintados uma vez e
   guardados pela GPU (`Canvas::gpu_small`); teste `the_reader_is_drawn_by_the_gpu`: 0 pixels na CPU em 5
   aparências e 3 escalas. Vale para todos os apps que usam esses controles.
+- [x] 33.7 Marcação na hora (0.15.110, 13/12/2026; queixa do usuário: a primeira marca saía lenta e
+  pesada). Causa: a cor só aparecia depois de o motor gravar a anotação e redesenhar **todos** os ladrilhos
+  da página (dezenas numa tela 4K, numa linha de execução só). Agora a janela desenha a marca no mesmo
+  quadro (`FreshMark`) e só os ladrilhos tocados pela marca são refeitos (`changed_since`). Medido na
+  sessão oculta em escala 2, PDF de 620 páginas: anotação no motor 0,3–0,6 ms, página com a marca 29 ms
+  depois (antes 76–78 ms em escala 1 com a página inteira), gravação 28–30 ms fora do quadro.
+  Em aberto: o desenho dos ladrilhos usa uma linha de execução só; várias em paralelo deixariam o zoom
+  em 4K mais rápido.

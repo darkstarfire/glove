@@ -115,6 +115,17 @@ pub fn tiles_for(px_w: i32, px_h: i32, (x0, y0, x1, y1): (f32, f32, f32, f32), m
     out
 }
 
+/// Did any change after `epoch` touch the tile (`tx`, `ty`) drawn at `scale` pixels a point?
+/// A mark on one line leaves the other tiles of the page as they are.
+pub fn changed_since(list: &[(u32, Option<super::model::Box4>)], epoch: u32, scale: f32, tx: i32, ty: i32) -> bool {
+    let t = TILE as f32 / scale;
+    let (x0, y0) = (tx as f32 * t, ty as f32 * t);
+    list.iter().filter(|c| c.0 > epoch).any(|c| match &c.1 {
+        None => true,
+        Some(a) => a.x1 < x0 + t && a.x2 > x0 && a.y1 < y0 + t && a.y2 > y0,
+    })
+}
+
 /// The size at which a whole page fits one tile: what shows at once at any zoom, and the
 /// thumbnail.
 pub fn base_scale((w, h): (f32, f32)) -> f32 {
@@ -223,6 +234,15 @@ pub struct Reader {
     pub(super) search_serial: u64,
     /// Where the things in front of the pages were in the last frame.
     pub(super) popup_rects: Vec<Rect>,
+    /// Marks just made, drawn by the window itself until the page comes back with them.
+    pub(super) fresh_marks: Vec<super::marks::FreshMark>,
+    /// The pages on screen that still show a tile older than their marks.
+    pub(super) stale: HashSet<usize>,
+    /// Changes sent to the engine and not answered yet, in order: the page and where on it
+    /// (`None`: anywhere).
+    pub(super) changing: std::collections::VecDeque<(usize, Option<super::model::Box4>)>,
+    /// What changed on each page since its first tiles: the epoch the change made and where.
+    pub(super) changes: HashMap<usize, Vec<(u32, Option<super::model::Box4>)>>,
     /// What is remembered of this book outside the PDF, and the name of its file.
     pub(super) book: super::store::Book,
     pub(super) book_id: String,
@@ -287,6 +307,10 @@ impl Reader {
             search: None,
             search_serial: 0,
             popup_rects: Vec::new(),
+            fresh_marks: Vec::new(),
+            stale: HashSet::new(),
+            changing: Default::default(),
+            changes: HashMap::new(),
             book: Default::default(),
             book_id: String::new(),
             book_dirty: None,
@@ -345,9 +369,20 @@ impl Reader {
                 Reply::Changed(p) => {
                     if let Some(e) = self.epochs.get_mut(p) {
                         *e += 1;
+                        let area = self.changing.iter().position(|c| c.0 == p).and_then(|i| self.changing.remove(i)).and_then(|c| c.1);
+                        let list = self.changes.entry(p).or_default();
+                        list.push((*e, area));
+                        // A long list is cut: what is older than it counts as changed everywhere.
+                        if list.len() > 64 {
+                            list.remove(0);
+                            list[0].1 = None;
+                        }
                     }
+                    // The engine sends the marks of the page right after.
                     self.asked.insert((1, p));
-                    self.eng.push(Op::Annots(p));
+                    if let Some(m) = self.fresh_marks.iter_mut().find(|m| m.page == p && !m.applied) {
+                        m.applied = true;
+                    }
                 }
                 Reply::Text(p, t) => {
                     self.texts.insert(p, Rc::new(t));
@@ -379,7 +414,7 @@ impl Reader {
 
     /// The tile there, if it is of now (the annotations of the page did not change since).
     fn fresh(&self, k: &TileKey) -> bool {
-        self.tiles.get(&slot(k)).is_some_and(|t| t.epoch == k.epoch)
+        self.tiles.get(&slot(k)).is_some_and(|t| t.epoch == k.epoch || !self.changes.get(&(k.page as usize)).is_some_and(|list| changed_since(list, t.epoch, f32::from_bits(k.scale), k.tx, k.ty)))
     }
 
     /// Draws what there is of page `i` at tile size `scale`: the tiles that touch the view.
@@ -852,6 +887,7 @@ impl Reader {
         let mut sharp_missing = 0;
         let first = lay.page_at(self.scroll.1);
         let mut placed: Vec<Placed> = Vec::new();
+        self.stale.clear();
         for i in first..self.pages() {
             let (pw, ph) = sizes[i];
             // The corner of the page on a whole pixel: sharp tiles are copied 1:1.
@@ -878,6 +914,9 @@ impl Reader {
             let sharp = self.sharp;
             let visible = self.draw_level(ui, i, sharp, (x, y), view, 0, settled);
             sharp_missing += visible.len();
+            if !settled || !visible.is_empty() {
+                self.stale.insert(i);
+            }
             if settled {
                 // One row more above and below, after what is on screen.
                 let mut around = self.draw_level(ui, i, sharp, (x, y), view, 1, true);
@@ -893,6 +932,7 @@ impl Reader {
 
         // What is in front of the pages, then the pointer on them.
         self.ask_page_data(&placed);
+        self.settle_marks();
         self.overlays(ui, view, &placed);
         self.ribbons(ui, &placed);
         if !blocked {
@@ -1038,6 +1078,23 @@ mod tests {
         assert_eq!(tiles_for(600, 600, (-50.0, -50.0, 5000.0, 5000.0), 3), vec![(0, 0), (1, 0), (0, 1), (1, 1)]);
         // A page that ends exactly at a tile: no empty tile after it.
         assert_eq!(tiles_for(512, 512, (0.0, 0.0, 512.0, 512.0), 0), vec![(0, 0)]);
+    }
+
+    #[test]
+    fn a_mark_only_touches_its_tiles() {
+        use super::super::model::Box4;
+        // Tiles of 512 px at 2 px a point: 256 points each. A mark on the second row.
+        let list = vec![(1, Some(Box4::new(100.0, 300.0, 400.0, 320.0)))];
+        assert!(!changed_since(&list, 0, 2.0, 0, 0));
+        assert!(changed_since(&list, 0, 2.0, 0, 1));
+        assert!(changed_since(&list, 0, 2.0, 1, 1));
+        assert!(!changed_since(&list, 0, 2.0, 2, 1));
+        // A tile drawn after the change has it; the whole page small is always touched.
+        assert!(!changed_since(&list, 1, 2.0, 0, 1));
+        assert!(changed_since(&list, 0, 0.6, 0, 0));
+        // A change without a place touches everything.
+        assert!(changed_since(&[(2, None)], 1, 2.0, 5, 5));
+        assert!(!changed_since(&[], 0, 2.0, 0, 0));
     }
 
     #[test]

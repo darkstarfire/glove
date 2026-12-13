@@ -115,6 +115,23 @@ pub struct Link {
     pub target: Target,
 }
 
+impl Op {
+    fn name(&self) -> &'static str {
+        match self {
+            Op::Text(_) => "text",
+            Op::Annots(_) => "annots",
+            Op::Links(_) => "links",
+            Op::Outline => "outline",
+            Op::AddMarkup { .. } => "add-markup",
+            Op::AddNote { .. } => "add-note",
+            Op::Edit { .. } => "edit",
+            Op::Remove { .. } => "remove",
+            Op::Save(_) => "save",
+            Op::Search { .. } => "search",
+        }
+    }
+}
+
 pub enum Op {
     Text(usize),
     Annots(usize),
@@ -156,6 +173,8 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     cv: Condvar,
+    /// GLOVE_PROF: the time of each operation is told.
+    prof: bool,
 }
 
 pub struct Engine {
@@ -180,7 +199,7 @@ impl Engine {
     /// Opens the PDF in a thread of its own; waits only for the sizes of the pages.
     pub fn open(path: &Path) -> Result<Self, String> {
         let api = ffi::api().map_err(str::to_string)?;
-        let shared = Arc::new(Shared { state: Mutex::new(State::default()), cv: Condvar::new() });
+        let shared = Arc::new(Shared { state: Mutex::new(State::default()), cv: Condvar::new(), prof: std::env::var_os("GLOVE_PROF").is_some() });
         let (tx, rx) = std::sync::mpsc::channel();
         let (sh, p) = (shared.clone(), path.to_path_buf());
         let thread = std::thread::Builder::new()
@@ -262,7 +281,13 @@ fn run(mut doc: Doc, sh: &Shared) {
                     out.push(Reply::Tile(t));
                 }
             }
-            Job::Op(op) => doc.op(op, &mut out, sh),
+            Job::Op(op) => {
+                let (t0, name) = (std::time::Instant::now(), op.name());
+                doc.op(op, &mut out, sh);
+                if sh.prof {
+                    eprintln!("glove-view: engine {name} {:.1} ms", t0.elapsed().as_secs_f32() * 1000.0);
+                }
+            }
         }
         let mut st = sh.state.lock().unwrap();
         st.busy = None;

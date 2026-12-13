@@ -17,6 +17,18 @@ use std::time::{Duration, Instant};
 /// Marks are written this long after the last change.
 const SAVE_AFTER: Duration = Duration::from_millis(1200);
 
+/// A mark the user just made: the window draws it at once, and stops when the page comes
+/// back from the engine with the mark in it.
+pub(super) struct FreshMark {
+    pub page: usize,
+    pub kind: Kind,
+    pub color: [u8; 3],
+    pub quads: Vec<Box4>,
+    pub at: Instant,
+    /// The engine has put it in the document (its tiles are on the way).
+    pub applied: bool,
+}
+
 pub(super) struct Sel {
     pub page: usize,
     pub range: Range<usize>,
@@ -141,6 +153,19 @@ impl Reader {
                     for b in boxes {
                         let r = self.on_screen(pl, b);
                         c.fill_rect(r.x, r.y, r.w, r.h, &solid(col));
+                    }
+                }
+            }
+            // The marks just made, until the page comes back with them.
+            for m in &self.fresh_marks {
+                let Some(pl) = placed.iter().find(|pl| pl.page == m.page) else { continue };
+                let [cr, cg, cb] = m.color;
+                for q in &m.quads {
+                    let r = self.on_screen(pl, q);
+                    match m.kind {
+                        Kind::Underline => c.fill_rect(r.x, r.y + r.h - 1.5, r.w, 1.5, &solid(rgba(cr, cg, cb, 255))),
+                        Kind::StrikeOut => c.fill_rect(r.x, r.y + r.h / 2.0 - 0.75, r.w, 1.5, &solid(rgba(cr, cg, cb, 255))),
+                        _ => c.fill_rect(r.x, r.y, r.w, r.h, &solid(rgba(cr, cg, cb, 110))),
                     }
                 }
             }
@@ -302,6 +327,23 @@ impl Reader {
         self.eng.info.can_annotate
     }
 
+    /// Sends the engine something that changes how a page looks, noting where on the page:
+    /// only the tiles that touch that place are drawn again.
+    fn change(&mut self, op: Op) {
+        let of_mark = |r: &Reader, page: usize, index: usize| r.annot(page, index).map(|a| if a.kind == Kind::Note { a.area.grown(6.0) } else { a.quads.iter().fold(a.area, |u, q| u.union(q)).grown(4.0) });
+        let (page, area) = match &op {
+            Op::AddMarkup { page, quads, .. } => (*page, quads.first().map(|f| quads.iter().fold(*f, |u, q| u.union(q)).grown(4.0))),
+            Op::AddNote { page, at, .. } => (*page, Some(Box4::new(at.0 - 6.0, at.1 - 6.0, at.0 + 30.0, at.1 + 30.0))),
+            Op::Edit { page, index, .. } | Op::Remove { page, index } => (*page, of_mark(self, *page, *index)),
+            _ => {
+                self.eng.push(op);
+                return;
+            }
+        };
+        self.changing.push_back((page, area));
+        self.eng.push(op);
+    }
+
     fn touched(&mut self) {
         self.dirty_at = Some(Instant::now());
     }
@@ -318,8 +360,22 @@ impl Reader {
         if quads.is_empty() {
             return;
         }
-        self.eng.push(Op::AddMarkup { page: sel.page, kind, color: self.color, quads, text });
+        self.fresh_marks.push(FreshMark { page: sel.page, kind, color: self.color, quads: quads.clone(), at: Instant::now(), applied: false });
+        self.change(Op::AddMarkup { page: sel.page, kind, color: self.color, quads, text });
         self.touched();
+    }
+
+    /// A mark just made stops being drawn by the window when the page shows it itself.
+    pub(super) fn settle_marks(&mut self) {
+        let stale = &self.stale;
+        let prof = std::env::var_os("GLOVE_PROF").is_some();
+        self.fresh_marks.retain(|m| {
+            let done = (m.applied && !stale.contains(&m.page)) || m.at.elapsed() > Duration::from_secs(6);
+            if done && prof {
+                eprintln!("glove-view: mark in the page {:.0} ms after it was made (shown at once by the window)", m.at.elapsed().as_secs_f32() * 1000.0);
+            }
+            !done
+        });
     }
 
     fn open_comment(&mut self, target: CommentFor, page: usize, at: Box4, text: &str) {
@@ -346,7 +402,7 @@ impl Reader {
     }
 
     fn remove_mark(&mut self, page: usize, index: usize) {
-        self.eng.push(Op::Remove { page, index });
+        self.change(Op::Remove { page, index });
         // Until the engine tells what is left, nothing of the page can be clicked by number.
         self.annots.remove(&page);
         self.bar = None;
@@ -357,7 +413,7 @@ impl Reader {
         self.color = c;
         match self.bar {
             Some(Bar::Annot { page, index }) => {
-                self.eng.push(Op::Edit { page, index, color: Some(c), text: None });
+                self.change(Op::Edit { page, index, color: Some(c), text: None });
                 self.touched();
             }
             Some(Bar::Selection) => self.mark(Kind::Highlight, String::new()),
@@ -595,18 +651,19 @@ impl Reader {
                     let text = cm.buf.text().trim().to_string();
                     match cm.target {
                         CommentFor::Selection { page, quads } => {
-                            self.eng.push(Op::AddMarkup { page, kind: Kind::Highlight, color: self.color, quads, text });
+                            self.fresh_marks.push(FreshMark { page, kind: Kind::Highlight, color: self.color, quads: quads.clone(), at: Instant::now(), applied: false });
+                            self.change(Op::AddMarkup { page, kind: Kind::Highlight, color: self.color, quads, text });
                             self.sel = None;
                             self.touched();
                         }
                         CommentFor::Note { page, at } => {
                             if !text.is_empty() {
-                                self.eng.push(Op::AddNote { page, at, color: self.color, text });
+                                self.change(Op::AddNote { page, at, color: self.color, text });
                                 self.touched();
                             }
                         }
                         CommentFor::Existing { page, index } => {
-                            self.eng.push(Op::Edit { page, index, color: None, text: Some(text) });
+                            self.change(Op::Edit { page, index, color: None, text: Some(text) });
                             self.touched();
                         }
                     }
@@ -629,7 +686,7 @@ impl Reader {
                 // The marker takes the colour; a mark that was clicked takes it too.
                 self.color = [panel.rgb.0, panel.rgb.1, panel.rgb.2];
                 if let Some(Bar::Annot { page, index }) = self.bar {
-                    self.eng.push(Op::Edit { page, index, color: Some(self.color), text: None });
+                    self.change(Op::Edit { page, index, color: Some(self.color), text: None });
                     self.touched();
                 }
             }

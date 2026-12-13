@@ -153,3 +153,10 @@ O leitor SHALL cumprir estas metas, medidas como descrito no design:
 #### Scenario: Conferência das metas
 - **WHEN** a bateria de testes e as medições da sessão oculta rodam
 - **THEN** todas as metas acima são cumpridas e os números ficam anotados no `tasks.md`
+
+### Requirement: Marcação na hora
+Uma marcação feita pelo usuário SHALL aparecer no mesmo quadro do pedido, desenhada pela janela (pela GPU), sem esperar o motor do PDF. Quando o motor a põe no documento, SHALL ser redesenhados só os ladrilhos que a marcação toca — os outros ladrilhos da página ficam como estão —, e a janela deixa de desenhá-la quando a página já a mostra.
+
+#### Scenario: Marcar numa tela grande
+- **WHEN** o usuário marca uma linha numa página que ocupa dezenas de ladrilhos
+- **THEN** a cor aparece no mesmo quadro e só os ladrilhos daquela linha (e a miniatura) são desenhados de novo
