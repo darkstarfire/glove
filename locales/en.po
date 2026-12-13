@@ -7080,3 +7080,90 @@ msgstr "Orange"
 
 msgid "Roxo"
 msgstr "Purple"
+
+msgid "Branca"
+msgstr "White"
+
+msgid "Caderno de Anotações"
+msgstr "Notebook"
+
+msgid "Consultar no Dicionário"
+msgstr "Look Up in Dictionary"
+
+msgid "Cor da Página"
+msgstr "Page Color"
+
+msgid "Exportar as Anotações…"
+msgstr "Export Annotations…"
+
+msgid "Lendo as anotações…"
+msgstr "Reading the annotations…"
+
+msgid "Marcador de página"
+msgstr "Page bookmark"
+
+msgid "Marcadores de página"
+msgstr "Page bookmarks"
+
+msgid "Nada por aqui ainda."
+msgstr "Nothing here yet."
+
+msgid "Nenhum dicionário instalado. Instale dicionários no formato dictd ou StarDict — por exemplo os pacotes dict-freedict-eng-por e dict-freedict-por-eng — e eles aparecem aqui."
+msgstr "No dictionary installed. Install dictionaries in the dictd or StarDict format — for example the packages dict-freedict-eng-por and dict-freedict-por-eng — and they show up here."
+
+msgid "Noite"
+msgstr "Night"
+
+msgid "O serviço de tradução não devolveu uma tradução."
+msgstr "The translation service returned no translation."
+
+msgid "Ondulado"
+msgstr "Squiggly"
+
+msgid "Para traduzir, o trecho selecionado é enviado pela internet ao serviço MyMemory (mymemory.translated.net). Só o trecho vai; nada é enviado sem a sua permissão. Permitir a tradução?"
+msgstr "To translate, the selected text is sent over the internet to the MyMemory service (mymemory.translated.net). Only the text goes; nothing is sent without your permission. Allow translation?"
+
+msgid "Permitir"
+msgstr "Allow"
+
+msgid "Próximo Marcador"
+msgstr "Next Bookmark"
+
+msgid "Página {} de {} · {} % lido"
+msgstr "Page {} of {} · {} % read"
+
+msgid "Pôr um Marcador na Página"
+msgstr "Bookmark This Page"
+
+msgid "Sem resposta do serviço de tradução (a internet está ligada?)."
+msgstr "No answer from the translation service (is the internet on?)."
+
+msgid "Sépia"
+msgstr "Sepia"
+
+msgid "Tirar o Marcador da Página"
+msgstr "Remove Bookmark from Page"
+
+msgid "Traduzindo…"
+msgstr "Translating…"
+
+msgid "Traduzir"
+msgstr "Translate"
+
+msgid "Vocabulário"
+msgstr "Vocabulary"
+
+msgid "Wikipédia"
+msgstr "Wikipedia"
+
+msgid "anotações"
+msgstr "annotations"
+
+msgid "p. {}"
+msgstr "p. {}"
+
+msgid "“{}” não está nos dicionários instalados."
+msgstr "“{}” is not in the installed dictionaries."
+
+msgid "Dicionário"
+msgstr "Dictionary"

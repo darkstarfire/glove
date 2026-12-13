@@ -4,5 +4,8 @@
 pub mod engine;
 mod ffi;
 mod marks;
+pub mod lookup;
 pub mod model;
 pub mod reader;
+pub mod store;
+pub mod study;

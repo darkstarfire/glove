@@ -339,6 +339,8 @@ struct Viewer {
     reader: Option<pdf::reader::Reader>,
     /// Saving a copy of the PDF with its marks.
     copy_fb: Option<FileBrowser>,
+    /// Exporting the notebook of the PDF.
+    notes_fb: Option<FileBrowser>,
     /// Diálogo Abrir aberto.
     open_fb: Option<FileBrowser>,
     sidebar: bool,
@@ -404,6 +406,7 @@ impl Viewer {
             last_title: String::new(),
             reader: None,
             copy_fb: None,
+            notes_fb: None,
             open_fb: None,
             sidebar: false,
             turns: 0,
@@ -826,7 +829,7 @@ impl Viewer {
 
     /// The window of a PDF: the reader draws it; opening, printing and closing are here.
     fn reader_ui(&mut self, ui: &mut Ui) {
-        let blocked = self.open_fb.is_some() || self.print.is_some() || self.copy_fb.is_some();
+        let blocked = self.open_fb.is_some() || self.print.is_some() || self.copy_fb.is_some() || self.notes_fb.is_some();
         let Some(reader) = &mut self.reader else { return };
         let acts = reader.ui(ui, blocked);
         ui.set_edited(reader.unsaved());
@@ -853,8 +856,25 @@ impl Viewer {
                         self.copy_fb = Some(FileBrowser::save(p.parent().map(Path::to_path_buf), &format!("{} ({}).pdf", stem, tr!("cópia"))));
                     }
                 }
+                "export-notes" => {
+                    if let Some(p) = self.path.clone() {
+                        let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                        self.notes_fb = Some(FileBrowser::save(p.parent().map(Path::to_path_buf), &format!("{} — {}.md", stem, tr!("anotações"))));
+                    }
+                }
                 "close" => ui.close = true,
                 _ => {}
+            }
+        }
+        if let Some(fb) = &mut self.notes_fb {
+            if let Some(c) = ui.file_sheet(fb) {
+                self.notes_fb = None;
+                if let (Choice::Picked(p), Some(reader)) = (c, &mut self.reader) {
+                    if let Err(e) = reader.export_notes(&p) {
+                        self.error = Some(e);
+                    }
+                }
+                ui.redraw = true;
             }
         }
         if let Some(p) = &mut self.print {

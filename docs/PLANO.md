@@ -2347,5 +2347,17 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
   arquivo temporário + troca, com os bytes do original intactos; se o arquivo mudou por fora, vai para uma
   cópia ao lado; Salvar uma Cópia. Sessão oculta: marcar, comentar, nota, sublinhar e reabrir conferidos;
   preparo do quadro 0,36–0,60 ms com marcações e busca na tela; nítido 60 ms depois do zoom parar.
-- [ ] 33.4 Caderno de anotações, marcadores de página e voltar ao lugar.
-- [ ] 33.5 Dicionário, tradução (com concordância) e cor da página.
+- [x] 33.4 Caderno, marcadores e lugar (0.15.109, 13/12/2026): caderno na barra lateral com todas as
+  marcações, comentários e marcadores do livro (filtro por tipo e por cor, clique leva ao lugar),
+  exportado em Markdown ou texto; marcador de página (Ctrl+D) com a fita no canto; o livro reabre na
+  página, no ponto, no zoom e na cor em que parou; progresso na barra de baixo. Um arquivo por livro em
+  `~/.local/share/glove/viewer/books/`.
+- [x] 33.5 Consulta e cor da página (0.15.109): cartão ao lado da seleção com os dicionários instalados
+  (acha a palavra pela forma simples: "studies" → "study"), tradução pelo MyMemory só depois de o usuário
+  permitir (nada sai antes), Wikipédia no navegador; vocabulário do livro; página branca, sépia ou noite.
+  Dicionários inglês↔português na ISO e nas recomendações do pacote.
+- [x] 33.6 Janela inteira pela GPU (0.15.109): no kit, segmentos de controle como retângulos de cantos
+  arredondados (`rect_in_rrect`), campos e áreas de texto desenhados direto com recorte (sem superfície
+  de rascunho na CPU) e desenhos livres pequenos (ícones, lupa, setas, sombras) pintados uma vez e
+  guardados pela GPU (`Canvas::gpu_small`); teste `the_reader_is_drawn_by_the_gpu`: 0 pixels na CPU em 5
+  aparências e 3 escalas. Vale para todos os apps que usam esses controles.

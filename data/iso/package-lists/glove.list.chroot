@@ -80,6 +80,8 @@ mpv
 ffmpeg
 poppler-utils
 libpoppler-glib8t64
+dict-freedict-eng-por
+dict-freedict-por-eng
 xdg-utils
 # As pastas padrão de cada conta (Downloads, Imagens, Músicas…), no idioma do sistema
 xdg-user-dirs

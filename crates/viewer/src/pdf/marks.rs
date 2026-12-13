@@ -172,7 +172,7 @@ impl Reader {
     /// The pointer on the pages: selecting, clicking a link or a mark, the context menu.
     pub(super) fn pointer(&mut self, ui: &mut Ui, view: Rect, placed: &[Placed]) {
         let p = ui.pointer();
-        let free = view.contains(p) && !self.popup_rects.iter().any(|r| r.contains(p)) && self.comment.is_none();
+        let free = view.contains(p) && !self.popup_rects.iter().any(|r| r.contains(p)) && self.comment.is_none() && self.card.is_none();
         let resp = ui.hit(view);
         let here = self.page_point(placed, p);
 
@@ -284,7 +284,7 @@ impl Reader {
             let has_sel = self.sel.is_some();
             let can = self.eng.info.can_annotate;
             let on_mark = here.and_then(|(page, x, y)| self.annot_at(page, x, y).map(|i| (page, i)));
-            let mut items = vec![MenuItem::new("copy", tr!("Copiar"), "").enabled(has_sel), MenuItem::Separator, MenuItem::new("mark", tr!("Marcar"), "").enabled(has_sel && can), MenuItem::new("comment", tr!("Comentar…"), "").enabled(has_sel && can), MenuItem::new("note-here", tr!("Adicionar Nota Aqui…"), "").enabled(here.is_some() && can)];
+            let mut items = vec![MenuItem::new("copy", tr!("Copiar"), "").enabled(has_sel), MenuItem::Separator, MenuItem::new("mark", tr!("Marcar"), "").enabled(has_sel && can), MenuItem::new("comment", tr!("Comentar…"), "").enabled(has_sel && can), MenuItem::new("note-here", tr!("Adicionar Nota Aqui…"), "").enabled(here.is_some() && can), MenuItem::Separator, MenuItem::new("lookup", tr!("Consultar no Dicionário"), "").enabled(has_sel), MenuItem::new("translate", tr!("Traduzir"), "").enabled(has_sel)];
             if let Some((page, index)) = on_mark {
                 self.bar = Some(Bar::Annot { page, index });
                 items.push(MenuItem::Separator);
@@ -460,7 +460,7 @@ impl Reader {
         };
         if let (Some(bar), Some((first, last)), false) = (self.bar, anchor, blocked || self.comment.is_some()) {
             let actions: Vec<(&str, &str)> = match bar {
-                Bar::Selection => vec![("underline", tr!("Sublinhar")), ("strike", tr!("Riscar")), ("comment", tr!("Comentar")), ("copy", tr!("Copiar"))],
+                Bar::Selection => vec![("underline", tr!("Sublinhar")), ("strike", tr!("Riscar")), ("comment", tr!("Comentar")), ("copy", tr!("Copiar")), ("lookup", tr!("Consultar"))],
                 Bar::Annot { page, index } => {
                     let has = self.annot(page, index).is_some_and(|a| !a.text.is_empty());
                     vec![("mark-comment", if has { tr!("Editar Comentário") } else { tr!("Comentar") }), ("mark-remove", tr!("Apagar"))]
@@ -532,7 +532,10 @@ impl Reader {
             let _ = p;
             if let Some(a) = chosen {
                 let keep_sel = a == "copy";
-                self.act(&a, ui);
+                match a.as_str() {
+                    "lookup" => self.open_card(0),
+                    _ => self.act(&a, ui),
+                }
                 if keep_sel {
                     self.bar = None;
                 }
@@ -706,6 +709,7 @@ impl Reader {
             std::thread::sleep(Duration::from_millis(4));
             self.collect();
         }
+        self.write_book();
     }
 
     // ---- the search

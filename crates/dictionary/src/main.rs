@@ -3,7 +3,7 @@
 //! livres StarDict e DICT (dictd) instalados no sistema ou na pasta do Glove.
 
 use glove_config::tr;
-mod dict;
+pub mod dict;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

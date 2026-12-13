@@ -133,6 +133,7 @@ pub(super) enum Side {
     None,
     Thumbs,
     Outline,
+    Notes,
 }
 
 /// A page on the screen in this frame: its number and its top left corner.
@@ -222,6 +223,17 @@ pub struct Reader {
     pub(super) search_serial: u64,
     /// Where the things in front of the pages were in the last frame.
     pub(super) popup_rects: Vec<Rect>,
+    /// What is remembered of this book outside the PDF, and the name of its file.
+    pub(super) book: super::store::Book,
+    pub(super) book_id: String,
+    pub(super) book_dirty: Option<Instant>,
+    /// Where the reading stopped last time (applied once the zoom is known).
+    pub(super) restore_place: Option<(usize, f32)>,
+    pub(super) notes_kind: usize,
+    pub(super) notes_color: Option<[u8; 3]>,
+    pub(super) notes_scroll: f32,
+    pub(super) card: Option<super::study::Card>,
+    pub(super) dicts: Option<Vec<glove_dictionary::dict::Dict>>,
 }
 
 impl Reader {
@@ -232,7 +244,7 @@ impl Reader {
         }
         let n = eng.info.pages.len();
         eng.push(Op::Outline);
-        Ok(Self {
+        let mut r = Self {
             name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             path: path.to_path_buf(),
             zoom: Zoom::FitWidth,
@@ -275,8 +287,19 @@ impl Reader {
             search: None,
             search_serial: 0,
             popup_rects: Vec::new(),
+            book: Default::default(),
+            book_id: String::new(),
+            book_dirty: None,
+            restore_place: None,
+            notes_kind: 0,
+            notes_color: None,
+            notes_scroll: 0.0,
+            card: None,
+            dicts: None,
             eng,
-        })
+        };
+        r.restore_book();
+        Ok(r)
     }
 
     pub fn pages(&self) -> usize {
@@ -420,6 +443,7 @@ impl Reader {
                 vec![
                     MenuItem::new("open", tr!("Abrir…"), "Ctrl+O"),
                     MenuItem::new("save-copy", tr!("Salvar uma Cópia…"), "Ctrl+Shift+S"),
+                    MenuItem::new("export-notes", tr!("Exportar as Anotações…"), "Ctrl+Shift+E"),
                     MenuItem::new("reveal", tr!("Mostrar no Arquivos"), "Ctrl+Shift+R"),
                     MenuItem::Separator,
                     MenuItem::new("print", tr!("Imprimir…"), "Ctrl+P"),
@@ -431,6 +455,9 @@ impl Reader {
                 tr!("Editar"),
                 vec![
                     MenuItem::new("copy", tr!("Copiar"), "Ctrl+C").enabled(sel),
+                    MenuItem::Separator,
+                    MenuItem::new("lookup", tr!("Consultar no Dicionário"), "Ctrl+L").enabled(sel),
+                    MenuItem::new("translate", tr!("Traduzir"), "Ctrl+T").enabled(sel),
                     MenuItem::Separator,
                     MenuItem::new("find", tr!("Buscar…"), "Ctrl+F"),
                     MenuItem::new("find-next", tr!("Buscar Próximo"), "Ctrl+G").enabled(self.search.is_some()),
@@ -458,6 +485,16 @@ impl Reader {
                     MenuItem::new("sidebar", if side { tr!("Ocultar a Barra Lateral") } else { tr!("Mostrar a Barra Lateral") }, "Ctrl+Shift+M"),
                     MenuItem::new("thumbs", tr!("Miniaturas"), "").checked(self.side == Side::Thumbs),
                     MenuItem::new("outline", tr!("Sumário"), "").checked(self.side == Side::Outline).enabled(!self.outline.is_empty()),
+                    MenuItem::new("notes", tr!("Caderno de Anotações"), "").checked(self.side == Side::Notes),
+                    MenuItem::Separator,
+                    MenuItem::submenu(
+                        tr!("Cor da Página"),
+                        vec![
+                            MenuItem::new("tint-white", tr!("Branca"), "").checked(self.tint == Tint::White),
+                            MenuItem::new("tint-sepia", tr!("Sépia"), "").checked(self.tint == Tint::Sepia),
+                            MenuItem::new("tint-night", tr!("Noite"), "").checked(self.tint == Tint::Night),
+                        ],
+                    ),
                     MenuItem::Separator,
                     MenuItem::new("bigger", tr!("Ampliar"), "Ctrl+equal"),
                     MenuItem::new("smaller", tr!("Reduzir"), "Ctrl+minus"),
@@ -477,6 +514,9 @@ impl Reader {
                     MenuItem::new("last", tr!("Última"), "Ctrl+End"),
                     MenuItem::Separator,
                     MenuItem::new("goto", tr!("Ir para a Página…"), "Ctrl+Alt+G"),
+                    MenuItem::Separator,
+                    MenuItem::new("bookmark", if self.book.bookmarks.contains(&self.current_page()) { tr!("Tirar o Marcador da Página") } else { tr!("Pôr um Marcador na Página") }, "Ctrl+D"),
+                    MenuItem::new("next-bookmark", tr!("Próximo Marcador"), "Ctrl+Shift+D").enabled(!self.book.bookmarks.is_empty()),
                 ],
             ),
         ]
@@ -620,6 +660,7 @@ impl Reader {
             Side::None => 0.0,
             Side::Thumbs => SIDE_W,
             Side::Outline => SIDE_W + 80.0,
+            Side::Notes => SIDE_W + 112.0,
         };
         let sbw = glove_ui::SCROLLBAR_W;
         let area = Rect::new(side_w, TOOLBAR_H, w - side_w, h - TOOLBAR_H - STATUS_H);
@@ -651,11 +692,16 @@ impl Reader {
                     "Ctrl+Shift+C" => "comment",
                     "Ctrl+Shift+N" => "note",
                     "Ctrl+Shift+S" => "save-copy",
+                    "Ctrl+D" => "bookmark",
+                    "Ctrl+Shift+D" => "next-bookmark",
+                    "Ctrl+L" => "lookup",
+                    "Ctrl+T" => "translate",
+                    "Ctrl+Shift+E" => "export-notes",
                     "Ctrl+Right" => "next",
                     "Ctrl+Left" => "prev",
                     "Ctrl+Home" => "first",
                     "Ctrl+End" => "last",
-                    _ if ui.has_focus() || self.comment.is_some() => "",
+                    _ if ui.has_focus() || self.comment.is_some() || self.card.is_some() => "",
                     _ => match k.key {
                         Key::PageDown => "page-down",
                         Key::PageUp => "page-up",
@@ -690,6 +736,10 @@ impl Reader {
         if first_frame {
             self.z = fit(self.zoom, view, 0);
             self.sharp = self.z * s;
+            if let Some((page, y)) = self.restore_place.take() {
+                let lay = self.layout();
+                self.scroll.1 = lay.tops[page] + y * lay.z;
+            }
         }
         self.view = view;
         let cur = self.current_page();
@@ -699,7 +749,15 @@ impl Reader {
         for a in acts {
             let step = view.h - 40.0;
             match a.as_str() {
-                "open" | "print" | "close" | "reveal" | "save-copy" => outer.push(a),
+                "open" | "print" | "close" | "reveal" | "save-copy" | "export-notes" => outer.push(a),
+                "notes" => self.side = Side::Notes,
+                "bookmark" => self.toggle_bookmark(),
+                "next-bookmark" => self.next_bookmark(),
+                "lookup" => self.open_card(0),
+                "translate" => self.open_card(1),
+                "tint-white" => self.tint = Tint::White,
+                "tint-sepia" => self.tint = Tint::Sepia,
+                "tint-night" => self.tint = Tint::Night,
                 "sidebar" => self.side = if self.side == Side::None { Side::Thumbs } else { Side::None },
                 "thumbs" => self.side = Side::Thumbs,
                 "outline" => self.side = Side::Outline,
@@ -836,32 +894,40 @@ impl Reader {
         // What is in front of the pages, then the pointer on them.
         self.ask_page_data(&placed);
         self.overlays(ui, view, &placed);
+        self.ribbons(ui, &placed);
         if !blocked {
             self.pointer(ui, view, &placed);
         }
         if side_w > 0.0 {
             let mut r = Rect::new(0.0, TOOLBAR_H, side_w, h - TOOLBAR_H - STATUS_H);
-            if !self.outline.is_empty() {
-                // Thumbnails or the contents of the book.
-                ui.c.fill_rect(r.x, r.y, r.w, 30.0, &solid(rgba(222, 226, 232, 255)));
-                ui.c.vline(r.x + r.w - 0.5, r.y, 30.0, rgba(150, 150, 156, 255));
-                let sel = if self.side == Side::Outline { 1 } else { 0 };
-                let sr = Rect::new(r.x + (r.w - 2.0 * SEGMENT_W) / 2.0, r.y + 4.0, 2.0 * SEGMENT_W, SEGMENT_H);
-                match ui.segmented_in(sr, &[Glyph::ViewIcons, Glyph::ViewList], Some(sel), &[true, true]) {
-                    Some(0) => self.side = Side::Thumbs,
-                    Some(_) => self.side = Side::Outline,
-                    None => {}
-                }
-                r = Rect::new(r.x, r.y + 30.0, r.w, r.h - 30.0);
+            // Thumbnails, the contents of the book or the notebook.
+            ui.c.fill_rect(r.x, r.y, r.w, 30.0, &solid(rgba(222, 226, 232, 255)));
+            ui.c.vline(r.x + r.w - 0.5, r.y, 30.0, rgba(150, 150, 156, 255));
+            let sel = match self.side {
+                Side::Outline => 1,
+                Side::Notes => 2,
+                _ => 0,
+            };
+            let sr = Rect::new(r.x + (r.w - 3.0 * SEGMENT_W) / 2.0, r.y + 4.0, 3.0 * SEGMENT_W, SEGMENT_H);
+            match ui.segmented_in(sr, &[Glyph::ViewIcons, Glyph::ViewList, Glyph::Pencil], Some(sel), &[true, !self.outline.is_empty(), true]) {
+                Some(0) => self.side = Side::Thumbs,
+                Some(1) => self.side = Side::Outline,
+                Some(_) => self.side = Side::Notes,
+                None => {}
             }
-            if self.side == Side::Outline {
-                self.outline_panel(ui, r);
-            } else {
-                self.thumbs(ui, r, &mut wanted);
+            r = Rect::new(r.x, r.y + 30.0, r.w, r.h - 30.0);
+            match self.side {
+                Side::Outline => self.outline_panel(ui, r),
+                Side::Notes => self.notebook(ui, r),
+                _ => self.thumbs(ui, r, &mut wanted),
             }
         }
         self.popups(ui, view, &placed, blocked);
+        if !blocked {
+            self.card_ui(ui, view, &placed);
+        }
         self.autosave(ui);
+        self.remember(ui);
 
         // Everything sharp: the tiles of before the zoom can go, and the time is told.
         if settled && sharp_missing == 0 {
@@ -893,6 +959,9 @@ impl Reader {
             } else {
                 self.note = None;
             }
+        } else {
+            let t = tr!("Página {} de {} · {} % lido", self.current_page() + 1, self.pages(), self.progress());
+            ui.fonts.draw(ui.c, &t, 8.0, h - 4.0, 10.0, false, rgba(60, 60, 66, 255));
         }
         self.search_status(ui, w, h);
         let cur = self.current_page();

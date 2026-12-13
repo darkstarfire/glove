@@ -14,3 +14,4 @@ path = "src/main.rs"
 glove-config = { path = "../../ui/crates/config" }
 glove-ui = { path = "../../ui/crates/ui" }
 libloading = "0.8"
+glove-dictionary = { path = "../dictionary" }
