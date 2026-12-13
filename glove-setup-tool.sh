@@ -475,12 +475,12 @@ uninstall_glove() {
 # --- packages -----------------------------------------------------------------------
 
 # Packages Glove needs to run and the ones that improve it (per distribution).
-deps_deb="libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, fontconfig, fonts-dejavu-core, greetd"
+deps_deb="libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, fontconfig, fonts-dejavu-core, greetd, libpoppler-glib8t64 | libpoppler-glib8"
 rec_deb="xdg-user-dirs, polkitd, udisks2, wimtools, exfatprogs, ntfs-3g, xwayland, mpv, ffmpeg, poppler-utils, pipewire-bin, wireplumber, xdg-utils, desktop-file-utils, dbus-bin, libfuse2t64 | libfuse2, glove-mide-icons, jangada"
 deps_rpm="mesa-libEGL mesa-libGLES mesa-dri-drivers fontconfig dejavu-sans-fonts dejavu-sans-mono-fonts greetd"
-rec_rpm="xorg-x11-server-Xwayland mpv ffmpeg poppler-utils pipewire-utils wireplumber xdg-utils desktop-file-utils jangada"
+rec_rpm="xorg-x11-server-Xwayland mpv ffmpeg poppler-utils poppler-glib pipewire-utils wireplumber xdg-utils desktop-file-utils jangada"
 deps_arch="mesa libinput libxkbcommon seatd systemd-libs libdrm fontconfig ttf-dejavu greetd"
-opt_arch="xorg-xwayland:X11_apps mpv:Video ffmpeg:animated_wallpaper poppler:PDF_in_the_Viewer pipewire:sound wireplumber:volume xdg-utils:Open_With desktop-file-utils:Open_With jangada:the_browser"
+opt_arch="xorg-xwayland:X11_apps mpv:Video ffmpeg:animated_wallpaper poppler:PDF_in_the_Viewer poppler-glib:PDF_in_the_Viewer pipewire:sound wireplumber:volume xdg-utils:Open_With desktop-file-utils:Open_With jangada:the_browser"
 
 package_deb() {
     has dpkg-deb || die "$(t "falta o dpkg-deb (pacote dpkg)" "dpkg-deb is missing (dpkg package)")"

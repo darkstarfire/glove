@@ -2325,3 +2325,19 @@ Antes de voltar ao Glove System: os defeitos e o desempenho. O primeiro é o app
   Glove religava a tela do zero a cada 5 s. Correção em duas camadas: peça sem largura ou sem altura não
   entra no quadro (`drop_empty`), e depois de 2 recusas os quadros saem inteiros por 10 s
   (`whole_frames`), sem religar a tela por causa de um quadro só mal descrito.
+
+## Fase 33 — Visualizador: PDF para estudar (OpenSpec `viewer-pdf-study`)
+
+Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — marcar, comentar, consultar.
+
+- [x] 33.1 Motor e zoom (0.15.107, 13/12/2026). O PDF é desenhado pela biblioteca poppler-glib dentro do
+  app (carregada na hora; sem ela vale o caminho antigo do `pdftoppm`), numa linha de execução própria,
+  em ladrilhos de 512 px que a GPU guarda. Rolagem contínua de todas as páginas; o zoom estica na hora
+  o que já está na tela e redesenha nítido quando para (80 ms), com o ponto sob o ponteiro fixo, até
+  3200 %. Medido na sessão oculta (PDF de 31 páginas): nítido 23–58 ms depois de parar (antes: 331–2254 ms
+  por página e teto de 300 dpi); preparo do quadro 0,18–0,32 ms (pior 1,0 ms) rolando e dando zoom.
+  No kit, `draw_sprite` anotado pelo id (antes lia todos os pixels de cada ladrilho a cada quadro: 3–7 ms).
+- [ ] 33.2 Texto: selecionar, copiar, buscar, sumário e links.
+- [ ] 33.3 Marca-texto com cores, comentários e notas, gravados no próprio PDF.
+- [ ] 33.4 Caderno de anotações, marcadores de página e voltar ao lugar.
+- [ ] 33.5 Dicionário, tradução (com concordância) e cor da página.

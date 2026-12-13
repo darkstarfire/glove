@@ -6,6 +6,8 @@
 use glove_config::tr;
 use std::path::{Path, PathBuf};
 
+pub mod pdf;
+
 use glove_ui::{
     paint::{
         draw::*,
@@ -333,6 +335,8 @@ struct Viewer {
     pan: (f32, f32),
     drag_from: Option<(f32, f32)>,
     last_title: String,
+    /// A PDF open with the reading engine (the pages, the zoom and the rest are its own).
+    reader: Option<pdf::reader::Reader>,
     /// Diálogo Abrir aberto.
     open_fb: Option<FileBrowser>,
     sidebar: bool,
@@ -396,6 +400,7 @@ impl Viewer {
             pan: (0.0, 0.0),
             drag_from: None,
             last_title: String::new(),
+            reader: None,
             open_fb: None,
             sidebar: false,
             turns: 0,
@@ -436,7 +441,18 @@ impl Viewer {
         // being drawn) keep the old ones, so nothing of it lands in this one (same page
         // number or thumbnail index), and its thumbnails stop (`orphaned`).
         self.jobs = Arc::default();
+        self.reader = None;
         if is_pdf(&p) {
+            // The reading engine; without its library the pages come from pdftoppm as before.
+            match pdf::reader::Reader::open(&p) {
+                Ok(r) => {
+                    self.reader = Some(r);
+                    self.doc = None;
+                    self.path = Some(p);
+                    return;
+                }
+                Err(e) => eprintln!("glove-view: {e}"),
+            }
             let info = std::process::Command::new("pdfinfo").arg(&p).output();
             match info {
                 Ok(o) if o.status.success() => {
@@ -805,6 +821,46 @@ impl Viewer {
         }
     }
 
+    /// The window of a PDF: the reader draws it; opening, printing and closing are here.
+    fn reader_ui(&mut self, ui: &mut Ui) {
+        let blocked = self.open_fb.is_some() || self.print.is_some();
+        let Some(reader) = &mut self.reader else { return };
+        let acts = reader.ui(ui, blocked);
+        ui.set_edited(false);
+        for a in acts {
+            match a.as_str() {
+                "print" => {
+                    if let Some(p) = self.path.clone() {
+                        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        self.print = Some(glove_ui::print::PrintSheet::new(&name, glove_ui::print::PrintContent::Pdf(p)));
+                    }
+                }
+                "open" => {
+                    let dir = self.path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+                    self.open_fb = Some(FileBrowser::open(dir, &["png", "jpg", "jpeg", "webp", "pdf"]));
+                }
+                "reveal" => self.action("reveal", ui, Rect::new(0.0, 0.0, 1.0, 1.0)),
+                "close" => ui.close = true,
+                _ => {}
+            }
+        }
+        if let Some(p) = &mut self.print {
+            if ui.print_sheet(p) {
+                self.print = None;
+                ui.redraw = true;
+            }
+        }
+        if let Some(fb) = &mut self.open_fb {
+            if let Some(c) = ui.file_sheet(fb) {
+                self.open_fb = None;
+                if let Choice::Picked(p) = c {
+                    self.load(p);
+                }
+                ui.redraw = true;
+            }
+        }
+    }
+
     /// Barra de ferramentas em metal claro, com rótulos embaixo (como no Preview da era).
     fn toolbar(&mut self, ui: &mut Ui) -> Option<&'static str> {
         let w = ui.c.w;
@@ -1001,6 +1057,10 @@ impl Viewer {
 impl App for Viewer {
     fn ui(&mut self, ui: &mut Ui) {
         ui.set_document(self.path.as_deref());
+        if self.reader.is_some() {
+            self.reader_ui(ui);
+            return;
+        }
         let (w, h) = (ui.c.w, ui.c.h);
         let left = if self.sidebar && self.doc.is_some() { SIDEBAR_W } else { 0.0 };
         if !self.can_draw() {
@@ -1392,6 +1452,9 @@ impl App for Viewer {
     }
 
     fn menus(&self) -> Vec<Menu> {
+        if let Some(r) = &self.reader {
+            return r.menus();
+        }
         let has = self.image.is_some();
         let pdf = matches!(self.doc, Some(Doc::Pdf { .. }));
         vec![
@@ -1471,13 +1534,19 @@ pub fn main() {
     let mut viewer = Viewer::new(args.into_iter().next().map(PathBuf::from));
     viewer.draw = draw && viewer.can_draw();
     // Janela do tamanho da imagem (dentro de limites razoáveis); PDF em formato de página.
-    let (w, h) = match &viewer.doc {
-        Some(Doc::Pdf { size_pt, .. }) => (size_pt.0 * 1.2, size_pt.1 * 1.2),
+    let (w, h) = match (&viewer.reader, &viewer.doc) {
+        (Some(r), _) => (r.first_page_size().0 * 1.2, r.first_page_size().1 * 1.2),
+        (_, Some(Doc::Pdf { size_pt, .. })) => (size_pt.0 * 1.2, size_pt.1 * 1.2),
         _ => viewer.image.as_ref().map(|i| i.size()).unwrap_or((640.0, 480.0)),
     };
     // Cabe com a barra de menu, a de ferramentas e o Dock numa tela pequena.
     let k = (900.0 / w).min(520.0 / h).min(1.0);
-    let side = if viewer.sidebar { SIDEBAR_W as u32 } else { 0 };
+    let side = match &viewer.reader {
+        Some(r) if r.has_sidebar() => 148 + 16,
+        Some(_) => 16,
+        None if viewer.sidebar => SIDEBAR_W as u32,
+        None => 0,
+    };
     let bar = if viewer.draw { DRAW_H as u32 } else { 0 };
     // Largura mínima: cabem a barra de ferramentas e a faixa de desenho.
     let size = (((w * k) as u32 + 24 + side).max(if viewer.draw { 740 } else { 480 }), ((h * k) as u32 + 24 + 15 + TOOLBAR_H as u32 + bar).max(300));

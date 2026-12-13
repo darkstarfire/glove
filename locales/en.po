@@ -6948,3 +6948,21 @@ msgstr "Text Color…"
 
 msgid "Lista com Marcadores"
 msgstr "Bulleted List"
+
+msgid "Ajustar à Página"
+msgstr "Fit to Page"
+
+msgid "Este PDF não tem páginas."
+msgstr "This PDF has no pages."
+
+msgid "Ir para a Página…"
+msgstr "Go to Page…"
+
+msgid "Largura"
+msgstr "Width"
+
+msgid "Página"
+msgstr "Page"
+
+msgid "de {}"
+msgstr "of {}"

@@ -79,6 +79,7 @@ xwayland
 mpv
 ffmpeg
 poppler-utils
+libpoppler-glib8t64
 xdg-utils
 # As pastas padrão de cada conta (Downloads, Imagens, Músicas…), no idioma do sistema
 xdg-user-dirs
