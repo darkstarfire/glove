@@ -18,20 +18,20 @@
 
 ## 3. Texto (etapa publicável)
 
-- [ ] 3.1 Texto e caixas por página; linhas e palavras (`pdf/model.rs`)
-- [ ] 3.2 Seleção por arrasto, palavra e linha; copiar; realce pela GPU
-- [ ] 3.3 Busca no documento com achados marcados e próximo/anterior
-- [ ] 3.4 Sumário do PDF na barra lateral; links internos e externos
-- [ ] 3.5 Verificação: texto copiado e busca contra o `pdftotext`; publicar
+- [x] 3.1 Texto e caixas por página; linhas e palavras (`pdf/model.rs`)
+- [x] 3.2 Seleção por arrasto, palavra e linha; copiar; realce pela GPU
+- [x] 3.3 Busca no documento com achados marcados e próximo/anterior
+- [x] 3.4 Sumário do PDF na barra lateral; links internos e externos
+- [x] 3.5 Verificação: texto copiado e busca contra o `pdftotext`; publicar
 
 ## 4. Marcações, comentários e gravação (etapa publicável)
 
-- [ ] 4.1 Ler as anotações do PDF; modelo e conversão de coordenadas com teste
-- [ ] 4.2 Barra da seleção: seis cores, outra cor, sublinhar, riscar, comentar; última cor lembrada; modo marca-texto
-- [ ] 4.3 Clicar numa marcação: trocar cor, comentar, apagar
-- [ ] 4.4 Caixa de comentário; nota solta; ícone e texto ao passar o mouse
-- [ ] 4.5 Gravação automática por temporário + `rename`; arquivo mudado por fora; salvar uma cópia
-- [ ] 4.6 Verificação: criar, gravar, reabrir e conferir; bytes do original; `pdfinfo`/`pdftotext`; cor no pixel pelo `pdftoppm`; original intacto na falha; publicar
+- [x] 4.1 Ler as anotações do PDF; modelo e conversão de coordenadas com teste
+- [x] 4.2 Barra da seleção: seis cores, outra cor, sublinhar, riscar, comentar; última cor lembrada; modo marca-texto
+- [x] 4.3 Clicar numa marcação: trocar cor, comentar, apagar
+- [x] 4.4 Caixa de comentário; nota solta; ícone e texto ao passar o mouse
+- [x] 4.5 Gravação automática por temporário + `rename`; arquivo mudado por fora; salvar uma cópia
+- [x] 4.6 Verificação: criar, gravar, reabrir e conferir; bytes do original; `pdfinfo`/`pdftotext`; cor no pixel pelo `pdftoppm`; original intacto na falha; publicar
 
 ## 5. Caderno, marcadores e lugar (etapa publicável)
 

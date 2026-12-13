@@ -2337,7 +2337,15 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
   3200 %. Medido na sessão oculta (PDF de 31 páginas): nítido 23–58 ms depois de parar (antes: 331–2254 ms
   por página e teto de 300 dpi); preparo do quadro 0,18–0,32 ms (pior 1,0 ms) rolando e dando zoom.
   No kit, `draw_sprite` anotado pelo id (antes lia todos os pixels de cada ladrilho a cada quadro: 3–7 ms).
-- [ ] 33.2 Texto: selecionar, copiar, buscar, sumário e links.
-- [ ] 33.3 Marca-texto com cores, comentários e notas, gravados no próprio PDF.
+- [x] 33.2 Texto (0.15.108, 13/12/2026): selecionar arrastando (duplo clique = palavra, triplo = linha),
+  copiar, buscar no livro inteiro com os achados marcados (Enter/Ctrl+G próximo), sumário do PDF na barra
+  lateral, links internos e externos.
+- [x] 33.3 Marcações (0.15.108): barra na seleção com seis cores e outra cor, sublinhar, riscar, comentar e
+  copiar; modo marca-texto (Ctrl+M); clicar numa marcação troca a cor, edita o comentário ou apaga; nota
+  solta em qualquer ponto da página; balão nas marcações com comentário e o texto ao passar o mouse; tudo
+  gravado sozinho no próprio PDF (padrão PDF, abre em qualquer leitor) 1,2 s depois da mudança, por
+  arquivo temporário + troca, com os bytes do original intactos; se o arquivo mudou por fora, vai para uma
+  cópia ao lado; Salvar uma Cópia. Sessão oculta: marcar, comentar, nota, sublinhar e reabrir conferidos;
+  preparo do quadro 0,36–0,60 ms com marcações e busca na tela; nítido 60 ms depois do zoom parar.
 - [ ] 33.4 Caderno de anotações, marcadores de página e voltar ao lugar.
 - [ ] 33.5 Dicionário, tradução (com concordância) e cor da página.

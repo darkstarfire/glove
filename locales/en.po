@@ -6966,3 +6966,117 @@ msgstr "Page"
 
 msgid "de {}"
 msgstr "of {}"
+
+msgid "Adicionar Nota Aqui…"
+msgstr "Add Note Here…"
+
+msgid "Adicionar Nota…"
+msgstr "Add Note…"
+
+msgid "Anotar"
+msgstr "Annotate"
+
+msgid "Apagar a Marcação"
+msgstr "Delete Mark"
+
+msgid "Buscar Anterior"
+msgstr "Find Previous"
+
+msgid "Buscar Próximo"
+msgstr "Find Next"
+
+msgid "Buscar…"
+msgstr "Find…"
+
+msgid "Clique na página onde a nota deve ficar."
+msgstr "Click the page where the note should go."
+
+msgid "Comentar"
+msgstr "Comment"
+
+msgid "Comentar a Seleção…"
+msgstr "Comment on Selection…"
+
+msgid "Comentar…"
+msgstr "Comment…"
+
+msgid "Comentário — página {}"
+msgstr "Comment — page {}"
+
+msgid "Editar Comentário"
+msgstr "Edit Comment"
+
+msgid "Editar o Comentário…"
+msgstr "Edit Comment…"
+
+msgid "Este PDF não permite anotações."
+msgstr "This PDF does not allow annotations."
+
+msgid "Marcar"
+msgstr "Highlight"
+
+msgid "Marcar a Seleção"
+msgstr "Highlight Selection"
+
+msgid "Marcações"
+msgstr "Marks"
+
+msgid "Mostrar a Barra Lateral"
+msgstr "Show Sidebar"
+
+msgid "Nenhum resultado para “{}”"
+msgstr "No results for “{}”"
+
+msgid "Nota — página {}"
+msgstr "Note — page {}"
+
+msgid "Não foi possível gravar as marcações: {}"
+msgstr "The marks could not be saved: {}"
+
+msgid "O arquivo mudou por fora; as marcações vão para “{}”."
+msgstr "The file was changed elsewhere; the marks go to “{}”."
+
+msgid "Ocultar a Barra Lateral"
+msgstr "Hide Sidebar"
+
+msgid "Riscar"
+msgstr "Strike Out"
+
+msgid "Riscar a Seleção"
+msgstr "Strike Out Selection"
+
+msgid "Salvar uma Cópia…"
+msgstr "Save a Copy…"
+
+msgid "Sublinhar"
+msgstr "Underline"
+
+msgid "Sublinhar a Seleção"
+msgstr "Underline Selection"
+
+msgid "anotado"
+msgstr "annotated"
+
+msgid "cópia"
+msgstr "copy"
+
+msgid "{} de {} resultados"
+msgstr "{} of {} results"
+
+msgid "{} resultados"
+msgstr "{} results"
+
+msgid "Amarelo"
+msgstr "Yellow"
+
+msgid "Verde"
+msgstr "Green"
+
+msgid "Azul"
+msgstr "Blue"
+
+msgid "Laranja"
+msgstr "Orange"
+
+msgid "Roxo"
+msgstr "Purple"

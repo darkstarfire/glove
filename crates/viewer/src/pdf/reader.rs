@@ -2,14 +2,16 @@
 //! stretches the tiles there are at once, and the visible part is drawn sharp again when
 //! the zoom stops.
 
-use super::engine::{Engine, Op, Reply, Tile, TileKey, Tint, TILE};
+use super::engine::{Engine, Link, Op, OutlineItem, Reply, Tile, TileKey, Tint, TILE};
+use super::marks::{Bar, Comment, Search, Sel};
+use super::model::{Annot, PageText};
 use glove_config::tr;
 use glove_ui::{
     paint::{draw::*, tiny_skia::PixmapRef},
     ui::Key,
     Glyph, Menu, MenuItem, Rect, Ui, SEGMENT_H, SEGMENT_W,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -120,20 +122,29 @@ pub fn base_scale((w, h): (f32, f32)) -> f32 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Zoom {
+pub(super) enum Zoom {
     FitWidth,
     FitPage,
     Custom(f32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Side {
+pub(super) enum Side {
     None,
     Thumbs,
+    Outline,
+}
+
+/// A page on the screen in this frame: its number and its top left corner.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Placed {
+    pub page: usize,
+    pub x: f32,
+    pub y: f32,
 }
 
 /// A tile as the GPU keeps it.
-struct Kept {
+pub(super) struct Kept {
     id: u64,
     w: u32,
     h: u32,
@@ -150,34 +161,67 @@ fn slot(k: &TileKey) -> Slot {
 }
 
 pub struct Reader {
-    eng: Engine,
+    pub(super) eng: Engine,
     pub path: PathBuf,
-    name: String,
-    zoom: Zoom,
+    pub(super) name: String,
+    pub(super) zoom: Zoom,
     /// The zoom of the last frame (points of the screen per point of the page).
-    z: f32,
-    scroll: (f32, f32),
+    pub(super) z: f32,
+    pub(super) scroll: (f32, f32),
     /// Pixels per point of the tiles asked for now, and of the ones before the last zoom.
-    sharp: f32,
-    before: Option<f32>,
+    pub(super) sharp: f32,
+    pub(super) before: Option<f32>,
     /// When the zoom last changed (until it settles).
-    zoom_at: Option<Instant>,
+    pub(super) zoom_at: Option<Instant>,
     /// When the zoom settled, until every visible tile is sharp (for the measure).
-    settled_at: Option<Instant>,
-    tiles: HashMap<Slot, Kept>,
-    epochs: Vec<u32>,
-    tint: Tint,
-    frame: u64,
-    side: Side,
-    side_scroll: f32,
+    pub(super) settled_at: Option<Instant>,
+    pub(super) tiles: HashMap<Slot, Kept>,
+    pub(super) epochs: Vec<u32>,
+    pub(super) tint: Tint,
+    pub(super) frame: u64,
+    pub(super) side: Side,
+    pub(super) side_scroll: f32,
     /// Typing a page number in the toolbar.
-    page_edit: Option<String>,
-    last_title: String,
+    pub(super) page_edit: Option<String>,
+    pub(super) last_title: String,
     /// Draw times of the tiles since the last report.
-    tile_ms: Vec<f32>,
-    note: Option<(String, Instant)>,
+    pub(super) tile_ms: Vec<f32>,
+    pub(super) note: Option<(String, Instant)>,
     /// The view of the last frame (for actions that come before it is laid out).
-    view: Rect,
+    pub(super) view: Rect,
+    pub(super) texts: HashMap<usize, Rc<PageText>>,
+    pub(super) annots: HashMap<usize, Vec<Annot>>,
+    pub(super) links: HashMap<usize, Vec<Link>>,
+    /// What was asked of the engine and has not come (text, annotations, links of a page).
+    pub(super) asked: HashSet<(u8, usize)>,
+    pub(super) outline: Vec<OutlineItem>,
+    pub(super) outline_scroll: f32,
+    pub(super) sel: Option<Sel>,
+    /// A selection being dragged: the page, the character it started on and its grain
+    /// (1 characters, 2 words, 3 lines).
+    pub(super) selecting: Option<(usize, usize, u8)>,
+    /// Where the button went down on the pages (a click or the start of a drag).
+    pub(super) press: Option<(f32, f32)>,
+    pub(super) bar: Option<Bar>,
+    /// The colour of the next mark (the last one used).
+    pub(super) color: [u8; 3],
+    /// Marker in hand: what is selected is marked at once.
+    pub(super) marker: bool,
+    /// The next click on a page puts a note there.
+    pub(super) placing_note: bool,
+    pub(super) comment: Option<Comment>,
+    pub(super) colors: Option<glove_ui::ColorPanel>,
+    /// Where the context menu was asked (page, point).
+    pub(super) ctx_at: Option<(usize, f32, f32)>,
+    /// Marks changed and not written yet, since when.
+    pub(super) dirty_at: Option<Instant>,
+    pub(super) saving: bool,
+    /// The file as this window last read or wrote it.
+    pub(super) file_mtime: Option<std::time::SystemTime>,
+    pub(super) search: Option<Search>,
+    pub(super) search_serial: u64,
+    /// Where the things in front of the pages were in the last frame.
+    pub(super) popup_rects: Vec<Rect>,
 }
 
 impl Reader {
@@ -187,6 +231,7 @@ impl Reader {
             return Err(tr!("Este PDF não tem páginas.").into());
         }
         let n = eng.info.pages.len();
+        eng.push(Op::Outline);
         Ok(Self {
             name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             path: path.to_path_buf(),
@@ -208,6 +253,28 @@ impl Reader {
             tile_ms: Vec::new(),
             note: None,
             view: Rect::new(0.0, 0.0, 800.0, 600.0),
+            texts: HashMap::new(),
+            annots: HashMap::new(),
+            links: HashMap::new(),
+            asked: HashSet::new(),
+            outline: Vec::new(),
+            outline_scroll: 0.0,
+            sel: None,
+            selecting: None,
+            press: None,
+            bar: None,
+            color: super::model::MARKERS[0].1,
+            marker: false,
+            placing_note: false,
+            comment: None,
+            colors: None,
+            ctx_at: None,
+            dirty_at: None,
+            saving: false,
+            file_mtime: std::fs::metadata(path).and_then(|m| m.modified()).ok(),
+            search: None,
+            search_serial: 0,
+            popup_rects: Vec::new(),
             eng,
         })
     }
@@ -225,11 +292,11 @@ impl Reader {
         self.side != Side::None
     }
 
-    fn sizes(&self) -> &[(f32, f32)] {
+    pub(super) fn sizes(&self) -> &[(f32, f32)] {
         &self.eng.info.pages
     }
 
-    fn layout(&self) -> Layout {
+    pub(super) fn layout(&self) -> Layout {
         Layout::new(self.sizes(), self.z.max(MIN_ZOOM))
     }
 
@@ -238,7 +305,7 @@ impl Reader {
         self.layout().page_at(self.scroll.1 + self.view.h / 3.0)
     }
 
-    fn go_to(&mut self, page: usize, y_pt: f32) {
+    pub(super) fn go_to(&mut self, page: usize, y_pt: f32) {
         let lay = self.layout();
         let p = page.min(self.pages() - 1);
         self.scroll.1 = lay.tops[p] + y_pt * lay.z - if y_pt > 0.0 { GAP } else { GAP / 2.0 };
@@ -248,7 +315,7 @@ impl Reader {
         self.zoom = Zoom::Custom(z.clamp(MIN_ZOOM, MAX_ZOOM));
     }
 
-    fn collect(&mut self) {
+    pub(super) fn collect(&mut self) {
         for r in self.eng.drain() {
             match r {
                 Reply::Tile(t) => self.keep(t),
@@ -256,8 +323,23 @@ impl Reader {
                     if let Some(e) = self.epochs.get_mut(p) {
                         *e += 1;
                     }
+                    self.asked.insert((1, p));
+                    self.eng.push(Op::Annots(p));
                 }
-                _ => {}
+                Reply::Text(p, t) => {
+                    self.texts.insert(p, Rc::new(t));
+                }
+                Reply::Annots(p, a) => {
+                    self.asked.remove(&(1, p));
+                    self.annots.insert(p, a);
+                }
+                Reply::Links(p, l) => {
+                    self.links.insert(p, l);
+                }
+                Reply::Outline(o) => self.outline = o,
+                Reply::Saved(r) => self.saved(r),
+                Reply::Found { serial, page, hits } => self.found(serial, page, hits),
+                Reply::SearchDone { serial } => self.search_done(serial),
             }
         }
     }
@@ -327,11 +409,17 @@ impl Reader {
 
     pub fn menus(&self) -> Vec<Menu> {
         let side = self.side != Side::None;
+        let sel = self.sel.is_some();
+        let can = self.eng.info.can_annotate;
+        let mut colors: Vec<MenuItem> = super::model::MARKERS.iter().enumerate().map(|(i, (name, c))| MenuItem::new(&format!("color-{i}"), &glove_config::tr_dyn(name), "").swatch((c[0], c[1], c[2])).checked(self.color == *c)).collect();
+        colors.push(MenuItem::Separator);
+        colors.push(MenuItem::new("color-other", tr!("Outra Cor…"), ""));
         vec![
             Menu::new(
                 tr!("Arquivo"),
                 vec![
                     MenuItem::new("open", tr!("Abrir…"), "Ctrl+O"),
+                    MenuItem::new("save-copy", tr!("Salvar uma Cópia…"), "Ctrl+Shift+S"),
                     MenuItem::new("reveal", tr!("Mostrar no Arquivos"), "Ctrl+Shift+R"),
                     MenuItem::Separator,
                     MenuItem::new("print", tr!("Imprimir…"), "Ctrl+P"),
@@ -340,9 +428,36 @@ impl Reader {
                 ],
             ),
             Menu::new(
+                tr!("Editar"),
+                vec![
+                    MenuItem::new("copy", tr!("Copiar"), "Ctrl+C").enabled(sel),
+                    MenuItem::Separator,
+                    MenuItem::new("find", tr!("Buscar…"), "Ctrl+F"),
+                    MenuItem::new("find-next", tr!("Buscar Próximo"), "Ctrl+G").enabled(self.search.is_some()),
+                    MenuItem::new("find-prev", tr!("Buscar Anterior"), "Ctrl+Shift+G").enabled(self.search.is_some()),
+                ],
+            ),
+            Menu::new(
+                tr!("Marcações"),
+                vec![
+                    MenuItem::new("marker", tr!("Marca-texto"), "Ctrl+M").checked(self.marker).enabled(can),
+                    MenuItem::Separator,
+                    MenuItem::new("mark", tr!("Marcar a Seleção"), "Ctrl+H").enabled(sel && can),
+                    MenuItem::new("underline", tr!("Sublinhar a Seleção"), "Ctrl+U").enabled(sel && can),
+                    MenuItem::new("strike", tr!("Riscar a Seleção"), "Ctrl+Shift+X").enabled(sel && can),
+                    MenuItem::new("comment", tr!("Comentar a Seleção…"), "Ctrl+Shift+C").enabled(sel && can),
+                    MenuItem::Separator,
+                    MenuItem::new("note", tr!("Adicionar Nota…"), "Ctrl+Shift+N").enabled(can),
+                    MenuItem::Separator,
+                    MenuItem::submenu(tr!("Cor"), colors),
+                ],
+            ),
+            Menu::new(
                 tr!("Visualizar"),
                 vec![
-                    MenuItem::new("sidebar", if side { tr!("Ocultar Miniaturas") } else { tr!("Mostrar Miniaturas") }, "Ctrl+Shift+M"),
+                    MenuItem::new("sidebar", if side { tr!("Ocultar a Barra Lateral") } else { tr!("Mostrar a Barra Lateral") }, "Ctrl+Shift+M"),
+                    MenuItem::new("thumbs", tr!("Miniaturas"), "").checked(self.side == Side::Thumbs),
+                    MenuItem::new("outline", tr!("Sumário"), "").checked(self.side == Side::Outline).enabled(!self.outline.is_empty()),
                     MenuItem::Separator,
                     MenuItem::new("bigger", tr!("Ampliar"), "Ctrl+equal"),
                     MenuItem::new("smaller", tr!("Reduzir"), "Ctrl+minus"),
@@ -361,7 +476,7 @@ impl Reader {
                     MenuItem::new("first", tr!("Primeira"), "Ctrl+Home"),
                     MenuItem::new("last", tr!("Última"), "Ctrl+End"),
                     MenuItem::Separator,
-                    MenuItem::new("goto", tr!("Ir para a Página…"), "Ctrl+G"),
+                    MenuItem::new("goto", tr!("Ir para a Página…"), "Ctrl+Alt+G"),
                 ],
             ),
         ]
@@ -414,14 +529,29 @@ impl Reader {
         }
         label(ui, &format!("{:.0}%", self.z * 100.0), x + SEGMENT_W);
         x += 2.0 * SEGMENT_W + 24.0;
-        let fits = [tr!("Largura"), tr!("Página")];
-        let fw = ui.segmented_text_width(&fits);
-        match ui.segmented_text_in(Rect::new(x, y, fw, SEGMENT_H), &fits, &[true, true]) {
-            Some(0) => acts.push("fit-width".into()),
-            Some(_) => acts.push("fit-page".into()),
-            None => {}
+        // The marker (lit while in hand, with its colour) and the note.
+        let can = self.eng.info.can_annotate;
+        let mw = (ui.text_width(tr!("Marcar"), 12.0, false) + 34.0).round();
+        let mr = Rect::new(x, y, mw, SEGMENT_H);
+        if ui.key_button(mr, "", 12.0, self.marker) && can {
+            acts.push("marker".into());
         }
-        label(ui, tr!("Ajustar"), x + fw / 2.0);
+        let [cr, cg, cb] = self.color;
+        true_colors(ui.c, |c| c.fill(rrect(mr.x + 8.0, mr.y + 6.0, 10.0, SEGMENT_H - 12.0, 2.0), &solid(rgba(cr, cg, cb, 255))));
+        ui.fonts.draw(ui.c, tr!("Marcar"), mr.x + 24.0, mr.y + 16.0, 12.0, false, rgba(30, 30, 34, 255));
+        x += mw + 6.0;
+        let nw = (ui.text_width(tr!("Nota"), 12.0, false) + 20.0).round();
+        if ui.key_button(Rect::new(x, y, nw, SEGMENT_H), tr!("Nota"), 12.0, self.placing_note) && can {
+            acts.push("note".into());
+        }
+        label(ui, tr!("Anotar"), x - 3.0 - (mw - nw) / 2.0);
+        // The search, at the right.
+        let sw = 170.0f32.min(w - x - nw - 30.0);
+        if sw >= 90.0 {
+            let r = Rect::new(w - sw - 14.0, y + (SEGMENT_H - glove_ui::SEARCH_H) / 2.0, sw, glove_ui::SEARCH_H);
+            self.search_field(ui, r);
+            label(ui, tr!("Buscar"), r.x + r.w / 2.0);
+        }
     }
 
     fn thumbs(&mut self, ui: &mut Ui, r: Rect, wanted: &mut Vec<(TileKey, f32)>) {
@@ -486,7 +616,11 @@ impl Reader {
         self.collect();
         let (w, h) = (ui.c.w, ui.c.h);
         let s = ui.c.scale;
-        let side_w = if self.side != Side::None { SIDE_W } else { 0.0 };
+        let side_w = match self.side {
+            Side::None => 0.0,
+            Side::Thumbs => SIDE_W,
+            Side::Outline => SIDE_W + 80.0,
+        };
         let sbw = glove_ui::SCROLLBAR_W;
         let area = Rect::new(side_w, TOOLBAR_H, w - side_w, h - TOOLBAR_H - STATUS_H);
 
@@ -505,12 +639,23 @@ impl Reader {
                     "Ctrl+P" => "print",
                     "Ctrl+Shift+R" => "reveal",
                     "Ctrl+Shift+M" => "sidebar",
-                    "Ctrl+G" => "goto",
+                    "Ctrl+Alt+G" => "goto",
+                    "Ctrl+G" => "find-next",
+                    "Ctrl+Shift+G" => "find-prev",
+                    "Ctrl+F" => "find",
+                    "Ctrl+C" if !ui.has_focus() => "copy",
+                    "Ctrl+M" => "marker",
+                    "Ctrl+H" => "mark",
+                    "Ctrl+U" => "underline",
+                    "Ctrl+Shift+X" => "strike",
+                    "Ctrl+Shift+C" => "comment",
+                    "Ctrl+Shift+N" => "note",
+                    "Ctrl+Shift+S" => "save-copy",
                     "Ctrl+Right" => "next",
                     "Ctrl+Left" => "prev",
                     "Ctrl+Home" => "first",
                     "Ctrl+End" => "last",
-                    _ if self.page_edit.is_some() => "",
+                    _ if ui.has_focus() || self.comment.is_some() => "",
                     _ => match k.key {
                         Key::PageDown => "page-down",
                         Key::PageUp => "page-up",
@@ -520,6 +665,8 @@ impl Reader {
                         Key::Left => "prev",
                         Key::Home => "first",
                         Key::End => "last",
+                        Key::Escape => "escape",
+                        Key::Enter if self.search.is_some() => if ui.mods().shift { "find-prev" } else { "find-next" },
                         _ => "",
                     },
                 };
@@ -552,8 +699,10 @@ impl Reader {
         for a in acts {
             let step = view.h - 40.0;
             match a.as_str() {
-                "open" | "print" | "close" | "reveal" => outer.push(a),
+                "open" | "print" | "close" | "reveal" | "save-copy" => outer.push(a),
                 "sidebar" => self.side = if self.side == Side::None { Side::Thumbs } else { Side::None },
+                "thumbs" => self.side = Side::Thumbs,
+                "outline" => self.side = Side::Outline,
                 "bigger" => self.set_zoom(self.z * 1.25),
                 "smaller" => self.set_zoom(self.z / 1.25),
                 "actual" => self.set_zoom(1.0),
@@ -568,7 +717,7 @@ impl Reader {
                 "line-down" => self.scroll.1 += 40.0,
                 "line-up" => self.scroll.1 -= 40.0,
                 "goto" => self.page_edit = Some(String::new()),
-                _ => {}
+                other => self.act(other, ui),
             }
         }
         if let Some((px, steps)) = ui.take_ctrl_scroll_in(area) {
@@ -644,6 +793,7 @@ impl Reader {
         let mut wanted: Vec<(TileKey, f32)> = Vec::new();
         let mut sharp_missing = 0;
         let first = lay.page_at(self.scroll.1);
+        let mut placed: Vec<Placed> = Vec::new();
         for i in first..self.pages() {
             let (pw, ph) = sizes[i];
             // The corner of the page on a whole pixel: sharp tiles are copied 1:1.
@@ -652,6 +802,7 @@ impl Reader {
             if y > view.y + view.h {
                 break;
             }
+            placed.push(Placed { page: i, x, y });
             let (dw, dh) = (pw * lay.z, ph * lay.z);
             ui.c.fill_rect(x + 1.0, y + 2.0, dw, dh, &solid(rgba(0, 0, 0, 60)));
             let [pr, pg, pb] = self.tint.paper();
@@ -682,9 +833,35 @@ impl Reader {
         }
         ui.c.set_clip(old_clip);
 
-        if side_w > 0.0 {
-            self.thumbs(ui, Rect::new(0.0, TOOLBAR_H, side_w, h - TOOLBAR_H - STATUS_H), &mut wanted);
+        // What is in front of the pages, then the pointer on them.
+        self.ask_page_data(&placed);
+        self.overlays(ui, view, &placed);
+        if !blocked {
+            self.pointer(ui, view, &placed);
         }
+        if side_w > 0.0 {
+            let mut r = Rect::new(0.0, TOOLBAR_H, side_w, h - TOOLBAR_H - STATUS_H);
+            if !self.outline.is_empty() {
+                // Thumbnails or the contents of the book.
+                ui.c.fill_rect(r.x, r.y, r.w, 30.0, &solid(rgba(222, 226, 232, 255)));
+                ui.c.vline(r.x + r.w - 0.5, r.y, 30.0, rgba(150, 150, 156, 255));
+                let sel = if self.side == Side::Outline { 1 } else { 0 };
+                let sr = Rect::new(r.x + (r.w - 2.0 * SEGMENT_W) / 2.0, r.y + 4.0, 2.0 * SEGMENT_W, SEGMENT_H);
+                match ui.segmented_in(sr, &[Glyph::ViewIcons, Glyph::ViewList], Some(sel), &[true, true]) {
+                    Some(0) => self.side = Side::Thumbs,
+                    Some(_) => self.side = Side::Outline,
+                    None => {}
+                }
+                r = Rect::new(r.x, r.y + 30.0, r.w, r.h - 30.0);
+            }
+            if self.side == Side::Outline {
+                self.outline_panel(ui, r);
+            } else {
+                self.thumbs(ui, r, &mut wanted);
+            }
+        }
+        self.popups(ui, view, &placed, blocked);
+        self.autosave(ui);
 
         // Everything sharp: the tiles of before the zoom can go, and the time is told.
         if settled && sharp_missing == 0 {
@@ -710,13 +887,14 @@ impl Reader {
         ui.c.fill_rect(0.0, h - STATUS_H, w, STATUS_H, &solid(rgba(232, 232, 236, 255)));
         ui.c.hline(0.0, h - STATUS_H, w, rgba(150, 150, 156, 255));
         if let Some((t, at)) = &self.note {
-            if at.elapsed() < Duration::from_secs(3) {
+            if at.elapsed() < Duration::from_secs(7) {
                 ui.fonts.draw(ui.c, t, 8.0, h - 4.0, 10.0, false, rgba(60, 60, 66, 255));
                 ui.wake_after(Duration::from_millis(500));
             } else {
                 self.note = None;
             }
         }
+        self.search_status(ui, w, h);
         let cur = self.current_page();
         let title = tr!("{} (página {} de {})", self.name, cur + 1, self.pages());
         if title != self.last_title {
@@ -731,11 +909,6 @@ impl Reader {
         self.eng.pending()
     }
 
-    /// For the first stages: the engine takes the operations of the later ones.
-    #[allow(dead_code)]
-    fn push(&self, op: Op) {
-        self.eng.push(op);
-    }
 }
 
 #[cfg(test)]

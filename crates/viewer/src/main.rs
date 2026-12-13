@@ -337,6 +337,8 @@ struct Viewer {
     last_title: String,
     /// A PDF open with the reading engine (the pages, the zoom and the rest are its own).
     reader: Option<pdf::reader::Reader>,
+    /// Saving a copy of the PDF with its marks.
+    copy_fb: Option<FileBrowser>,
     /// Diálogo Abrir aberto.
     open_fb: Option<FileBrowser>,
     sidebar: bool,
@@ -401,6 +403,7 @@ impl Viewer {
             drag_from: None,
             last_title: String::new(),
             reader: None,
+            copy_fb: None,
             open_fb: None,
             sidebar: false,
             turns: 0,
@@ -823,10 +826,14 @@ impl Viewer {
 
     /// The window of a PDF: the reader draws it; opening, printing and closing are here.
     fn reader_ui(&mut self, ui: &mut Ui) {
-        let blocked = self.open_fb.is_some() || self.print.is_some();
+        let blocked = self.open_fb.is_some() || self.print.is_some() || self.copy_fb.is_some();
         let Some(reader) = &mut self.reader else { return };
         let acts = reader.ui(ui, blocked);
-        ui.set_edited(false);
+        ui.set_edited(reader.unsaved());
+        // The marks may have gone to a copy (the file changed outside).
+        if self.path.as_deref() != Some(reader.path.as_path()) {
+            self.path = Some(reader.path.clone());
+        }
         for a in acts {
             match a.as_str() {
                 "print" => {
@@ -840,6 +847,12 @@ impl Viewer {
                     self.open_fb = Some(FileBrowser::open(dir, &["png", "jpg", "jpeg", "webp", "pdf"]));
                 }
                 "reveal" => self.action("reveal", ui, Rect::new(0.0, 0.0, 1.0, 1.0)),
+                "save-copy" => {
+                    if let Some(p) = self.path.clone() {
+                        let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                        self.copy_fb = Some(FileBrowser::save(p.parent().map(Path::to_path_buf), &format!("{} ({}).pdf", stem, tr!("cópia"))));
+                    }
+                }
                 "close" => ui.close = true,
                 _ => {}
             }
@@ -855,6 +868,17 @@ impl Viewer {
                 self.open_fb = None;
                 if let Choice::Picked(p) = c {
                     self.load(p);
+                }
+                ui.redraw = true;
+            }
+        }
+        if let Some(fb) = &mut self.copy_fb {
+            if let Some(c) = ui.file_sheet(fb) {
+                self.copy_fb = None;
+                if let (Choice::Picked(p), Some(reader)) = (c, &mut self.reader) {
+                    if let Err(e) = reader.save_copy(&p) {
+                        self.error = Some(e);
+                    }
                 }
                 ui.redraw = true;
             }
@@ -1519,6 +1543,10 @@ impl App for Viewer {
             self.ask_close = true;
             return false;
         }
+        // The marks of a PDF are written before the window goes.
+        if let Some(r) = &mut self.reader {
+            r.finish();
+        }
         let _ = std::fs::remove_dir_all(cache_dir());
         true
     }
@@ -1540,7 +1568,8 @@ pub fn main() {
         _ => viewer.image.as_ref().map(|i| i.size()).unwrap_or((640.0, 480.0)),
     };
     // Cabe com a barra de menu, a de ferramentas e o Dock numa tela pequena.
-    let k = (900.0 / w).min(520.0 / h).min(1.0);
+    // A book gets a taller window (the compositor keeps it inside the screen).
+    let k = if viewer.reader.is_some() { (900.0 / w).min(680.0 / h).min(1.0) } else { (900.0 / w).min(520.0 / h).min(1.0) };
     let side = match &viewer.reader {
         Some(r) if r.has_sidebar() => 148 + 16,
         Some(_) => 16,
@@ -1549,7 +1578,7 @@ pub fn main() {
     };
     let bar = if viewer.draw { DRAW_H as u32 } else { 0 };
     // Largura mínima: cabem a barra de ferramentas e a faixa de desenho.
-    let size = (((w * k) as u32 + 24 + side).max(if viewer.draw { 740 } else { 480 }), ((h * k) as u32 + 24 + 15 + TOOLBAR_H as u32 + bar).max(300));
+    let size = (((w * k) as u32 + 24 + side).max(if viewer.draw { 740 } else if viewer.reader.is_some() { 800 } else { 480 }), ((h * k) as u32 + 24 + 15 + TOOLBAR_H as u32 + bar).max(300));
     let opts = WindowOptions { title: "Visualizador".into(), app_id: "glove.Viewer".into(), size, fixed: false, min_size: None };
     if let Err(e) = run(opts, viewer) {
         eprintln!("glove-view: {e}");

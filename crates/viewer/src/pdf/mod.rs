@@ -3,5 +3,6 @@
 
 pub mod engine;
 mod ffi;
+mod marks;
 pub mod model;
 pub mod reader;
