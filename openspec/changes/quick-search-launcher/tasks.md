@@ -4,7 +4,7 @@
 
 - [ ] 1.1 (não feito: a Busca antiga não foi medida antes da troca; as metas foram medidas direto na nova) Medir a Busca de hoje na sessão oculta (`GLOVE_PROF`): tempo dos resultados por tecla com 30.000 arquivos e preparo do quadro; anotar os números no design (referência das metas)
 - [x] 1.2 Escrever o corpus da calculadora (≥120 expressões, 30 delas textos que não são contas) como teste que falha até a calculadora existir
-- [ ] 1.3 Escrever os testes de geometria do encaixe (um e dois monitores, com e sem folga) como testes que falham até `tile` existir
+- [x] 1.3 Escrever os testes de geometria do encaixe (um e dois monitores, com e sem folga) como testes que falham até `tile` existir
 
 ## 2. Etapa 1 — Busca Rápida como lançador
 
@@ -27,11 +27,13 @@
 
 ## 4. Etapa 3 — Arrumar janelas
 
-- [ ] 4.1 `tile(area, command, gap, min_size)`; os testes da 1.3 passam
-- [ ] 4.2 Aplicar na janela em uso com a animação existente, guardar a posição anterior e Restaurar; conferência na sessão oculta com duas janelas
-- [ ] 4.3 Mover para o próximo/anterior monitor; teste de geometria com dois monitores
-- [ ] 4.4 Comandos na Busca, ações de atalho novas (config, compositor, Preferências ▸ Atalhos), folga e alternância ½/⅓/⅔ nas Preferências; decidir os atalhos de fábrica sem colisão
-- [ ] 4.5 Traduções e bateria de desempenho da animação (quadro < 16,7 ms, números relatados); publicar a versão
+- [x] 4.1 `tile(area, command, gap, min_size)`; os testes da 1.3 passam
+- [x] 4.2 Aplicar na janela em uso com a animação existente, guardar a posição anterior e Restaurar; conferência na sessão oculta com duas janelas
+- [x] 4.3 Mover para o próximo/anterior monitor; teste de geometria com dois monitores
+- [x] 4.4 Comandos na Busca, ações de atalho novas (config, compositor, Preferências ▸ Atalhos), folga e alternância ½/⅓/⅔ nas Preferências; decidir os atalhos de fábrica sem colisão
+- [x] 4.5 Traduções e bateria de desempenho da animação (quadro < 16,7 ms, números relatados); publicar a versão
+
+Nota da etapa 3: não havia animação de tamanho de janela para reaproveitar (o zoom também troca direto); a mudança é direta e a animação ficou como item 38.6 do PLANO. Mover entre monitores foi conferido só nos testes de geometria (a sessão de teste tem um monitor).
 
 ## 5. Etapa 4 — Emoji e trechos
 

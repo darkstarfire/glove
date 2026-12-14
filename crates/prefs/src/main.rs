@@ -334,7 +334,7 @@ struct Prefs {
     /// Prévia das telas do sistema: 0 bloqueio, 1 saída, 2 início.
     telas_previa: usize,
     /// Grupos abertos no painel Atalhos.
-    open_groups: [bool; 4],
+    open_groups: [bool; 6],
     /// Aba do painel Som e os dispositivos (None = sem PipeWire).
     sound_tab: usize,
     /// The last 2 s beat (the short beats between, of a reading under way, only take it).
@@ -407,8 +407,10 @@ struct Prefs {
 }
 
 /// Grupos de atalhos (como no painel de atalhos do 10.4).
-const SHORTCUT_GROUPS: [(&str, &[&str]); 4] = [
+const SHORTCUT_GROUPS: [(&str, &[&str]); 6] = [
     ("Janelas", &["close", "minimize", "zoom", "fullscreen", "cycle", "expose_all", "expose_app", "expose_desktop", "dashboard", "apps", "cycle_windows"]),
+    ("Arrumar janelas", &["tile_left_half", "tile_right_half", "tile_top_half", "tile_bottom_half", "tile_top_left", "tile_top_right", "tile_bottom_left", "tile_bottom_right", "tile_first_third", "tile_center_third", "tile_last_third", "tile_first_two_thirds", "tile_last_two_thirds"]),
+    ("Tamanho e monitor da janela", &["tile_maximize", "tile_almost_maximize", "tile_center", "tile_maximize_height", "tile_maximize_width", "tile_larger", "tile_smaller", "tile_next_display", "tile_prev_display", "tile_restore"]),
     ("Mesas virtuais", &["desk_prev", "desk_next", "desk_move_prev", "desk_move_next"]),
     ("Aplicativos", &["terminal", "preferences", "search", "hide", "hide_others"]),
     ("Sistema", &["screenshot", "screenshot_area", "clipboard_history", "paste_sequence", "record_screen", "record_area", "record_toggle", "force_quit", "lock", "input_next", "zoom_toggle", "zoom_in", "zoom_out", "invert_colors", "quit"]),
@@ -498,7 +500,7 @@ impl Prefs {
             layout_add: false,
             layout_busca: String::new(),
             telas_previa: 0,
-            open_groups: [true, false, false, false],
+            open_groups: [true, false, false, false, false, false],
             desk_source: 0,
             desk_scroll: 0.0,
             desk_scroll_source: 0,
@@ -2345,13 +2347,43 @@ impl Prefs {
         ui.space(4.0);
         let mut tab = self.busca_tab;
         let shown = tab;
-        ui.tab_box(&mut tab, &[tr!("Resultados"), tr!("Atalhos Web"), tr!("Comandos"), tr!("Área de Transferência")], 330.0 + grow(), |ui| match shown {
+        ui.tab_box(&mut tab, &[tr!("Resultados"), tr!("Atalhos Web"), tr!("Comandos"), tr!("Área de Transferência"), tr!("Janelas")], 330.0 + grow(), |ui| match shown {
             0 => self.busca_resultados(ui),
             1 => self.busca_entries(ui, 0),
             2 => self.busca_entries(ui, 1),
-            _ => self.busca_clipboard(ui),
+            3 => self.busca_clipboard(ui),
+            _ => self.busca_windows(ui),
         });
         self.busca_tab = tab;
+    }
+
+    /// Arranging windows: the room between them and what the half does when asked again.
+    fn busca_windows(&mut self, ui: &mut Ui) {
+        ui.paragraph(tr!("Os comandos de arrumar a janela em uso (Metade Esquerda, Primeiro Terço, Maximizar…) ficam na Busca Rápida; os atalhos, em Teclado ▸ Atalhos."));
+        ui.space(10.0);
+        let mut t = self.config.tiling.clone();
+        let mut changed = false;
+        let mut gap = t.gap.min(64) as f32;
+        ui.form_row(tr!("Folga entre as janelas"), 170.0, |ui| {
+            ui.horizontal(|ui| {
+                if ui.slider(&mut gap, 0.0, 64.0, 220.0) {
+                    // In steps of 2 points.
+                    let g = ((gap / 2.0).round() * 2.0) as u32;
+                    if g != t.gap {
+                        t.gap = g;
+                        changed = true;
+                    }
+                }
+                ui.spacing(8.0);
+                ui.label(&tr!("{} pt", t.gap));
+            });
+        });
+        ui.space(8.0);
+        changed |= ui.checkbox(&mut t.cycle, tr!("Repetir Metade Esquerda ou Direita alterna entre metade, um terço e dois terços"));
+        if changed {
+            self.config.tiling = t;
+            self.save();
+        }
     }
 
     /// Clipboard history: for how long it is kept and the apps whose copies stay out.

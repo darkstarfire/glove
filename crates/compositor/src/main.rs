@@ -17,6 +17,7 @@ mod bandeja;
 mod cantos;
 mod clipboard;
 mod clipstore;
+mod tile;
 mod gestos;
 mod dmabuf;
 mod grade;

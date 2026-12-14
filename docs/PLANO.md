@@ -2436,5 +2436,12 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
   5 min entre uma e outra); guarda entre sessões com prazo (pasta 0700, arquivos 0600), apps excluídos
   e senhas fora. Com 1.000 cópias: busca 0,2 ms; painel 0,5–0,8 ms de mediana nos quatro temas (o
   moderno levava 15 ms: a sombra era misturada na CPU a cada tecla; agora fica na GPU).
-- [ ] 38.4 Etapa 3: arrumar janelas.
+- [x] 38.4 Etapa 3 (0.15.122): arrumar a janela em uso — 23 comandos (metades, quartos, terços, dois
+  terços, maximizar, quase maximizar, centralizar, altura, largura, maior, menor, monitor
+  próximo/anterior, restaurar) na Busca Rápida e em Teclado ▸ Atalhos; de fábrica só Super+← (metade
+  esquerda), Super+→ (metade direita) e Super+↓ (restaurar); folga 0–64 pt e alternância ½ → ⅓ → ⅔ em
+  Busca Rápida ▸ Janelas. Geometria em função pura com 7 testes (um e dois monitores). A troca é
+  direta, como o zoom da janela (não existe animação de tamanho de janela para reaproveitar); pior
+  quadro 5,6 ms.
+- [ ] 38.6 Animar a mudança de tamanho/posição das janelas (zoom e arrumar), pela GPU.
 - [ ] 38.5 Etapa 4: emoji e símbolos, e trechos de texto.

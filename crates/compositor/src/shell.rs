@@ -332,6 +332,13 @@ pub fn zoom_restore(w: &Window) -> Option<Rectangle<i32, Logical>> {
     w.user_data().get::<RefCell<Restore>>().and_then(|r| r.borrow().0)
 }
 
+/// The window is no longer in zoom (it was arranged some other way).
+pub fn clear_zoom_restore(w: &Window) {
+    if let Some(r) = w.user_data().get::<RefCell<Restore>>() {
+        r.borrow_mut().0 = None;
+    }
+}
+
 /// Troca o tamanho "de antes" de uma janela em zoom.
 pub fn set_zoom_restore(w: &Window, rect: Rectangle<i32, Logical>) {
     if let Some(r) = w.user_data().get::<RefCell<Restore>>() {

@@ -813,9 +813,16 @@ impl Glove {
             if sp.system {
                 let mut sys: Vec<(u32, Sys)> = system::ALL.iter().map(|s| (score(&normalize(&s.name()), &q).max(score(s.keywords(), &q) / 2), *s)).filter(|(s, _)| *s > 0).collect();
                 sys.sort_by(|a, b| b.0.cmp(&a.0));
+                // The system actions and the commands that arrange the window, each under
+                // its name.
+                let (tiles, sys): (Vec<_>, Vec<_>) = sys.into_iter().partition(|(_, s)| matches!(s, Sys::Tile(_)));
                 for (_, s) in sys.into_iter().take(4) {
                     let t = Target::System(s);
                     rows.push((self.search_row(tr!("Sistema"), &t), t));
+                }
+                for (_, s) in tiles.into_iter().take(6) {
+                    let t = Target::System(s);
+                    rows.push((self.search_row(tr!("Janelas"), &t), t));
                 }
             }
             let mut prefs: Vec<(u32, &(&str, &'static str))> = PREFS.iter().filter(|_| sp.prefs).map(|p| (score(&normalize(&glove_config::tr_dyn(p.0)), &q), p)).filter(|(s, _)| *s > 0).collect();

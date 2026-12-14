@@ -7389,3 +7389,75 @@ msgstr "Clipboard"
 
 msgid "Colar em sequência"
 msgstr "Paste in sequence"
+
+msgid "Metade Esquerda"
+msgstr "Left Half"
+
+msgid "Metade Direita"
+msgstr "Right Half"
+
+msgid "Metade de Cima"
+msgstr "Top Half"
+
+msgid "Metade de Baixo"
+msgstr "Bottom Half"
+
+msgid "Quarto de Cima à Esquerda"
+msgstr "Top Left Quarter"
+
+msgid "Quarto de Cima à Direita"
+msgstr "Top Right Quarter"
+
+msgid "Quarto de Baixo à Esquerda"
+msgstr "Bottom Left Quarter"
+
+msgid "Quarto de Baixo à Direita"
+msgstr "Bottom Right Quarter"
+
+msgid "Primeiro Terço"
+msgstr "First Third"
+
+msgid "Terço Central"
+msgstr "Center Third"
+
+msgid "Último Terço"
+msgstr "Last Third"
+
+msgid "Primeiros Dois Terços"
+msgstr "First Two Thirds"
+
+msgid "Últimos Dois Terços"
+msgstr "Last Two Thirds"
+
+msgid "Maximizar"
+msgstr "Maximize"
+
+msgid "Quase Maximizar"
+msgstr "Almost Maximize"
+
+msgid "Maximizar Altura"
+msgstr "Maximize Height"
+
+msgid "Maximizar Largura"
+msgstr "Maximize Width"
+
+msgid "Mover para o Próximo Monitor"
+msgstr "Move to Next Display"
+
+msgid "Mover para o Monitor Anterior"
+msgstr "Move to Previous Display"
+
+msgid "Arrumar janelas"
+msgstr "Arrange windows"
+
+msgid "Tamanho e monitor da janela"
+msgstr "Size and display of the window"
+
+msgid "Os comandos de arrumar a janela em uso (Metade Esquerda, Primeiro Terço, Maximizar…) ficam na Busca Rápida; os atalhos, em Teclado ▸ Atalhos."
+msgstr "The commands that arrange the window in use (Left Half, First Third, Maximize…) are in Quick Search; the shortcuts, in Keyboard ▸ Shortcuts."
+
+msgid "Folga entre as janelas"
+msgstr "Gap between windows"
+
+msgid "Repetir Metade Esquerda ou Direita alterna entre metade, um terço e dois terços"
+msgstr "Repeating Left or Right Half cycles through half, one third and two thirds"

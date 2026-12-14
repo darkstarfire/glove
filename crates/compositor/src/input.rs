@@ -76,6 +76,8 @@ enum KeyAction {
     Search,
     SearchKey(crate::lock::LockKey),
     PasteSequence,
+    /// Arranging the window in use (halves, thirds, maximise…).
+    Tile(crate::tile::Tile),
     SearchMove(i32),
     SearchCmd(crate::search::SearchCmd),
     /// Tecla com a tela bloqueada.
@@ -128,6 +130,7 @@ impl KeyAction {
             "screenshot_area" => Self::ScreenshotArea,
             "clipboard_history" => Self::ClipboardHistory,
             "paste_sequence" => Self::PasteSequence,
+            id if id.starts_with("tile_") => Self::Tile(crate::tile::Tile::from_id(id)?),
             "record_screen" => Self::RecordScreen,
             "record_area" => Self::RecordArea,
             "record_toggle" => Self::RecordToggle,
@@ -925,6 +928,7 @@ impl Glove {
             Some(KeyAction::ScreenshotArea) => self.start_region_shot(false, false),
             Some(KeyAction::ClipboardHistory) => self.open_clipboard_search(),
             Some(KeyAction::PasteSequence) => self.clip_paste_next(),
+            Some(KeyAction::Tile(t)) => self.tile_window(t),
             Some(KeyAction::RecordScreen) => self.gravar_tela(),
             Some(KeyAction::RecordArea) => self.gravar_area(false),
             Some(KeyAction::RecordToggle) => self.gravar_alternar(),

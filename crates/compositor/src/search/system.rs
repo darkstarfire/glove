@@ -25,9 +25,11 @@ pub enum Sys {
     ShowDesktop,
     ToggleDark,
     HideOthers,
+    /// Arranging the window in use.
+    Tile(crate::tile::Tile),
 }
 
-pub const ALL: [Sys; 22] = [
+pub const ALL: [Sys; 45] = [
     Sys::Lock,
     Sys::Sleep,
     Sys::Restart,
@@ -50,12 +52,36 @@ pub const ALL: [Sys; 22] = [
     Sys::ShowDesktop,
     Sys::ToggleDark,
     Sys::HideOthers,
+    Sys::Tile(crate::tile::Tile::LeftHalf),
+    Sys::Tile(crate::tile::Tile::RightHalf),
+    Sys::Tile(crate::tile::Tile::TopHalf),
+    Sys::Tile(crate::tile::Tile::BottomHalf),
+    Sys::Tile(crate::tile::Tile::TopLeft),
+    Sys::Tile(crate::tile::Tile::TopRight),
+    Sys::Tile(crate::tile::Tile::BottomLeft),
+    Sys::Tile(crate::tile::Tile::BottomRight),
+    Sys::Tile(crate::tile::Tile::FirstThird),
+    Sys::Tile(crate::tile::Tile::CenterThird),
+    Sys::Tile(crate::tile::Tile::LastThird),
+    Sys::Tile(crate::tile::Tile::FirstTwoThirds),
+    Sys::Tile(crate::tile::Tile::LastTwoThirds),
+    Sys::Tile(crate::tile::Tile::Maximize),
+    Sys::Tile(crate::tile::Tile::AlmostMaximize),
+    Sys::Tile(crate::tile::Tile::Center),
+    Sys::Tile(crate::tile::Tile::MaximizeHeight),
+    Sys::Tile(crate::tile::Tile::MaximizeWidth),
+    Sys::Tile(crate::tile::Tile::Larger),
+    Sys::Tile(crate::tile::Tile::Smaller),
+    Sys::Tile(crate::tile::Tile::NextDisplay),
+    Sys::Tile(crate::tile::Tile::PrevDisplay),
+    Sys::Tile(crate::tile::Tile::Restore),
 ];
 
 impl Sys {
     /// The name kept in the preferences (favourites, nicknames).
     pub fn id(self) -> String {
         match self {
+            Sys::Tile(t) => t.id().into(),
             Sys::Lock => "lock".into(),
             Sys::Sleep => "sleep".into(),
             Sys::Restart => "restart".into(),
@@ -79,6 +105,7 @@ impl Sys {
 
     pub fn name(self) -> String {
         match self {
+            Sys::Tile(t) => t.name().into(),
             Sys::Lock => tr!("Bloquear a Tela").into(),
             Sys::Sleep => tr!("Dormir").into(),
             Sys::Restart => tr!("Reiniciar…").into(),
@@ -103,6 +130,7 @@ impl Sys {
     /// More words to find it by, in both languages, already normalized.
     pub fn keywords(self) -> &'static str {
         match self {
+            Sys::Tile(t) => t.keywords(),
             Sys::Lock => "lock screen travar senha",
             Sys::Sleep => "sleep suspender repouso",
             Sys::Restart => "restart reboot",
@@ -128,6 +156,7 @@ impl Sys {
             Sys::PlayPause | Sys::NextTrack | Sys::PrevTrack => Icon::Music,
             Sys::Saver | Sys::ShowDesktop => Icon::Display,
             Sys::Lock => Icon::Keychain,
+            Sys::Tile(_) => Icon::Window,
             _ => Icon::Settings,
         }
     }
@@ -199,6 +228,7 @@ impl Glove {
                     self.hide_others(pid);
                 }
             }
+            Sys::Tile(t) => self.tile_window(t),
             Sys::Restart | Sys::ShutDown | Sys::LogOut | Sys::EmptyTrash => {}
         }
     }
