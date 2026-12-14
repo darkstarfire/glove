@@ -19,11 +19,11 @@
 
 ## 3. Etapa 2 — Histórico da área de transferência
 
-- [ ] 3.1 Tela do histórico no painel com busca e filtro por tipo; teste do filtro e captura nos quatro temas
-- [ ] 3.2 Ações: colar, copiar, texto puro, fixar (Ctrl+1…0), apagar, apagar tudo; teste de que fixados sobrevivem
-- [ ] 3.3 Colar em sequência com atalho opcional; teste da ordem A, B, C
-- [ ] 3.4 Guarda entre sessões com prazo, apps excluídos, senhas fora, arquivo 0600; testes de prazo, de senha e do modo do arquivo
-- [ ] 3.5 Preferências, traduções e medições (1.000 itens < 8 ms por tecla, quadro < 2 ms); publicar a versão
+- [x] 3.1 Tela do histórico no painel com busca e filtro por tipo; teste do filtro e captura nos quatro temas
+- [x] 3.2 Ações: colar, copiar, texto puro, fixar (Ctrl+1…0), apagar, apagar tudo; teste de que fixados sobrevivem
+- [x] 3.3 Colar em sequência com atalho opcional; teste da ordem A, B, C
+- [x] 3.4 Guarda entre sessões com prazo, apps excluídos, senhas fora, arquivo 0600; testes de prazo, de senha e do modo do arquivo
+- [x] 3.5 Preferências, traduções e medições (1.000 itens < 8 ms por tecla, quadro < 2 ms); publicar a versão
 
 ## 4. Etapa 3 — Arrumar janelas
 

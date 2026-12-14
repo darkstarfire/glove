@@ -396,6 +396,8 @@ struct Prefs {
     /// Busca Rápida: pasta escolhida na lista da privacidade e a que vai entrar.
     busca_sel: Option<usize>,
     busca_nova: String,
+    clip_sel: Option<usize>,
+    clip_new: String,
     /// Quick Search pane: the tab, and for web shortcuts and commands the chosen row and
     /// the name and value being typed.
     busca_tab: usize,
@@ -409,7 +411,7 @@ const SHORTCUT_GROUPS: [(&str, &[&str]); 4] = [
     ("Janelas", &["close", "minimize", "zoom", "fullscreen", "cycle", "expose_all", "expose_app", "expose_desktop", "dashboard", "apps", "cycle_windows"]),
     ("Mesas virtuais", &["desk_prev", "desk_next", "desk_move_prev", "desk_move_next"]),
     ("Aplicativos", &["terminal", "preferences", "search", "hide", "hide_others"]),
-    ("Sistema", &["screenshot", "screenshot_area", "clipboard_history", "record_screen", "record_area", "record_toggle", "force_quit", "lock", "input_next", "zoom_toggle", "zoom_in", "zoom_out", "invert_colors", "quit"]),
+    ("Sistema", &["screenshot", "screenshot_area", "clipboard_history", "paste_sequence", "record_screen", "record_area", "record_toggle", "force_quit", "lock", "input_next", "zoom_toggle", "zoom_in", "zoom_out", "invert_colors", "quit"]),
 ];
 
 impl Prefs {
@@ -537,6 +539,8 @@ impl Prefs {
             search: String::new(),
             busca_sel: None,
             busca_nova: String::new(),
+            clip_sel: None,
+            clip_new: String::new(),
             busca_tab: 0,
             busca_entry: Default::default(),
             ctx: None,
@@ -2341,12 +2345,65 @@ impl Prefs {
         ui.space(4.0);
         let mut tab = self.busca_tab;
         let shown = tab;
-        ui.tab_box(&mut tab, &[tr!("Resultados"), tr!("Atalhos Web"), tr!("Comandos")], 330.0 + grow(), |ui| match shown {
+        ui.tab_box(&mut tab, &[tr!("Resultados"), tr!("Atalhos Web"), tr!("Comandos"), tr!("Área de Transferência")], 330.0 + grow(), |ui| match shown {
             0 => self.busca_resultados(ui),
             1 => self.busca_entries(ui, 0),
-            _ => self.busca_entries(ui, 1),
+            2 => self.busca_entries(ui, 1),
+            _ => self.busca_clipboard(ui),
         });
         self.busca_tab = tab;
+    }
+
+    /// Clipboard history: for how long it is kept and the apps whose copies stay out.
+    fn busca_clipboard(&mut self, ui: &mut Ui) {
+        let mut cp = self.config.clipboard.clone();
+        let mut changed = false;
+        let names = [tr!("Só nesta sessão"), tr!("1 dia"), tr!("1 semana"), tr!("1 mês"), tr!("3 meses"), tr!("Para sempre")].map(String::from);
+        let mut keep = glove_config::CLIPBOARD_KEEP.iter().position(|k| *k == cp.keep).unwrap_or(0);
+        ui.form_row(tr!("Guardar o histórico"), 150.0, |ui| {
+            if ui.popup(&mut keep, &names, 170.0) {
+                cp.keep = glove_config::CLIPBOARD_KEEP[keep].to_string();
+                changed = true;
+            }
+        });
+        ui.small_wrapped(tr!("Fora de “Só nesta sessão”, o que você copia fica guardado no disco, numa pasta que só você lê. Senhas copiadas de gerenciadores de senhas nunca entram no histórico."));
+        ui.space(12.0);
+        ui.label(tr!("Privacidade: o que for copiado nestes aplicativos não entra no histórico."));
+        ui.space(4.0);
+        let rows: Vec<String> = cp.excluded_apps.clone();
+        ui.indent(16.0, |ui| {
+            let lw = (ui.available_width() - 16.0).min(420.0 + (ui.available_width() - 588.0).max(0.0)).max(260.0);
+            ui.list(&mut self.clip_sel, &rows, lw, 90.0 + grow());
+            ui.space(6.0);
+            ui.horizontal(|ui| {
+                ui.text_field(&mut self.clip_new, 260.0);
+                ui.spacing(8.0);
+                if ui.button(tr!("Adicionar")) && !self.clip_new.trim().is_empty() {
+                    let t = self.clip_new.trim().to_lowercase();
+                    if !cp.excluded_apps.contains(&t) {
+                        cp.excluded_apps.push(t);
+                        changed = true;
+                    }
+                    self.clip_new.clear();
+                }
+                ui.spacing(8.0);
+                ui.set_enabled(self.clip_sel.is_some());
+                if ui.button(tr!("Remover")) {
+                    if let Some(i) = self.clip_sel.take() {
+                        if i < cp.excluded_apps.len() {
+                            cp.excluded_apps.remove(i);
+                            changed = true;
+                        }
+                    }
+                }
+                ui.set_enabled(true);
+            });
+            ui.small_wrapped(tr!("Escreva o nome do aplicativo, ou um pedaço dele (ex.: keepass), e clique em Adicionar."));
+        });
+        if changed {
+            self.config.clipboard = cp;
+            self.save();
+        }
     }
 
     /// Web shortcuts (0) and commands of the user (1): a name and what it opens or runs.

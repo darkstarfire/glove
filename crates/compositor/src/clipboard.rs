@@ -5,8 +5,11 @@
 //! over with what it kept, so pasting still works. Anything copied before can be copied
 //! again (the menu in the bar, or Super+Shift+V where one is typing, which also pastes).
 //!
-//! Nothing is written to disk. A copy that a password manager marks as secret
-//! (`x-kde-passwordManagerHint`) is kept only as the current one, out of the history.
+//! The history stays in memory unless the person chooses to keep it between sessions
+//! (Preferences ▸ Quick Search ▸ Clipboard): then each copy goes to a file only they can
+//! read (`clipstore`). A copy that a password manager marks as secret
+//! (`x-kde-passwordManagerHint`), or made in an app the person excluded, is kept only as
+//! the current one: out of the history and never on disk.
 
 use std::{
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
@@ -38,6 +41,16 @@ pub enum ClipOwner {
     X11,
 }
 
+/// What a copy is, for the filter of the history.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ClipKind {
+    Text,
+    Image,
+    Files,
+    Link,
+    Color,
+}
+
 pub struct ClipEntry {
     pub id: u64,
     /// The data in each type (text, picture, list of files…), as the app gave it.
@@ -46,6 +59,13 @@ pub struct ClipEntry {
     pub label: String,
     /// Marked as secret: not shown in the history.
     pub secret: bool,
+    /// Kept through "Delete All" and past the time limit; Ctrl+1…0 paste the first ten.
+    pub pinned: bool,
+    /// When it was copied (seconds since 1970).
+    pub at: u64,
+    pub kind: ClipKind,
+    /// The text to search in (lower case, no accents; the start of a long text).
+    pub norm: String,
 }
 
 #[derive(Default)]
@@ -67,6 +87,205 @@ pub struct Clipboard {
     /// The owner went away before the reading ended: take over when it ends.
     owner_gone: bool,
     gone_watch: bool,
+    /// The app in front when the copy was made (for the excluded apps).
+    copier: String,
+    /// Paste in sequence: the copies still to paste (oldest first), and the newest copy
+    /// that the last sequence covered.
+    seq: Vec<u64>,
+    seq_mark: u64,
+    /// The history kept on disk was already read in this session.
+    restored: bool,
+}
+
+/// What `Clipboard::add` and the others took out of the history (to take off the disk).
+pub type Gone = Vec<u64>;
+
+impl Clipboard {
+    /// The copy as the newest entry of the history (the same again: the older goes, and
+    /// its pin stays). `hidden`: kept only as the current one. Gives the id and the ids
+    /// of the entries that left.
+    pub fn add(&mut self, data: Vec<(String, Vec<u8>)>, now: u64, hidden: bool) -> (u64, Gone) {
+        let secret = hidden || data.iter().any(|(m, d)| m == SECRET_HINT && d.starts_with(b"secret"));
+        let label = label_of(&data);
+        let kind = kind_of(&data);
+        let norm = norm_of(&data, &label);
+        // The same again (the same text, or the same types and data): the older one goes.
+        let text = text_of(&data);
+        let mut gone = Vec::new();
+        let mut pinned = false;
+        self.history.retain(|e| {
+            // Compared without copying what each entry holds (there may be a thousand).
+            let theirs = TEXT_TYPES.iter().find_map(|t| e.data.iter().find(|(m, _)| m == t)).map(|(_, d)| String::from_utf8_lossy(d));
+            let same_text = text.is_some() && theirs.as_deref() == text.as_deref();
+            let same_all = e.data.len() == data.len() && e.data.iter().zip(&data).all(|(a, b)| a.0 == b.0 && *a.1 == b.1);
+            let keep = !(same_text || same_all) && !e.secret;
+            if !keep {
+                pinned |= e.pinned && !secret;
+                gone.push(e.id);
+            }
+            keep
+        });
+        self.next_id += 1;
+        let id = self.next_id;
+        let data: Vec<(String, Arc<Vec<u8>>)> = data.into_iter().map(|(m, d)| (m, Arc::new(d))).collect();
+        self.history.insert(0, ClipEntry { id, data, label, secret, pinned, at: now, kind, norm });
+        // Limits: the number of entries and the memory (the pinned ones always stay).
+        let (mut count, mut total) = (0usize, 0usize);
+        self.history.retain(|e| {
+            count += 1;
+            total += e.data.iter().map(|(_, d)| d.len()).sum::<usize>();
+            let keep = e.pinned || e.id == id || (count <= MAX_ENTRIES && total <= MAX_TOTAL);
+            if !keep {
+                gone.push(e.id);
+            }
+            keep
+        });
+        (id, gone)
+    }
+
+    /// Clears the history: the pinned entries stay, and what is the clipboard now stays
+    /// out of sight, so pasting still works.
+    pub fn clear(&mut self) -> Gone {
+        let cur = self.current;
+        let mut gone = Vec::new();
+        self.history.retain(|e| {
+            let keep = e.pinned || Some(e.id) == cur;
+            if !keep {
+                gone.push(e.id);
+            }
+            keep
+        });
+        for e in self.history.iter_mut().filter(|e| !e.pinned) {
+            e.secret = true;
+            gone.push(e.id);
+        }
+        self.seq.clear();
+        gone
+    }
+
+    /// Takes out what is older than `keep_secs` (the pinned entries and the clipboard of
+    /// now stay).
+    pub fn expire(&mut self, now: u64, keep_secs: u64) -> Gone {
+        let cur = self.current;
+        let mut gone = Vec::new();
+        self.history.retain(|e| {
+            let keep = e.pinned || Some(e.id) == cur || now.saturating_sub(e.at) <= keep_secs;
+            if !keep {
+                gone.push(e.id);
+            }
+            keep
+        });
+        gone
+    }
+
+    pub fn remove(&mut self, id: u64) {
+        self.history.retain(|e| e.id != id);
+        self.seq.retain(|s| *s != id);
+    }
+
+    /// Pins or lets go; true when the entry exists.
+    pub fn pin(&mut self, id: u64, on: bool) -> bool {
+        match self.history.iter_mut().find(|e| e.id == id && !e.secret) {
+            Some(e) => {
+                e.pinned = on;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// What the history shows: the pinned entries first, then the others, newest first;
+    /// only the ones with every word of `words` (already normalized) and of `kind`.
+    pub fn listed(&self, words: &[&str], kind: Option<ClipKind>) -> Vec<&ClipEntry> {
+        let fits = |e: &&ClipEntry| !e.secret && kind.is_none_or(|k| e.kind == k) && words.iter().all(|w| e.norm.contains(w));
+        self.history.iter().filter(|e| e.pinned).filter(fits).chain(self.history.iter().filter(|e| !e.pinned).filter(fits)).collect()
+    }
+
+    /// The pinned entry Ctrl+`n` pastes (1…9, then 0 for the tenth).
+    pub fn pinned_nth(&self, n: usize) -> Option<u64> {
+        self.history.iter().filter(|e| e.pinned && !e.secret).nth(n).map(|e| e.id)
+    }
+
+    /// Paste in sequence: the next copy to paste. The series is what was copied one after
+    /// the other (no more than `SERIES_GAP` between two copies) since the last copy pasted
+    /// this way, oldest first; None when there is nothing left.
+    pub fn sequence_next(&mut self) -> Option<u64> {
+        if self.seq.is_empty() {
+            let mut recent: Vec<(u64, u64)> = self.history.iter().filter(|e| !e.secret && e.id > self.seq_mark).map(|e| (e.id, e.at)).collect();
+            recent.sort_by(|a, b| b.0.cmp(&a.0));
+            // From the newest back, while the copies came close to each other: what was
+            // copied hours ago is not part of what one is carrying now.
+            let mut last = None;
+            for (id, at) in recent {
+                if last.is_some_and(|l: u64| l.saturating_sub(at) > SERIES_GAP) {
+                    break;
+                }
+                last = Some(at);
+                self.seq.insert(0, id);
+            }
+        }
+        if self.seq.is_empty() {
+            return None;
+        }
+        let id = self.seq.remove(0);
+        // A copy made in the middle of the series (after this one) comes in the next.
+        self.seq_mark = self.seq_mark.max(id);
+        Some(id)
+    }
+
+    /// Entries read from the disk at the start of the session (newest first); the copies
+    /// of earlier sessions are not a series to paste in sequence.
+    pub fn restore(&mut self, mut entries: Vec<ClipEntry>) {
+        entries.sort_by(|a, b| b.at.cmp(&a.at).then(b.id.cmp(&a.id)));
+        self.next_id = entries.iter().map(|e| e.id).max().unwrap_or(0).max(self.next_id);
+        self.seq_mark = self.next_id;
+        self.history = entries;
+    }
+}
+
+/// A stored entry back into the history (the label, the kind and the search text are
+/// worked out again).
+pub fn entry_from(id: u64, at: u64, pinned: bool, data: Vec<(String, Vec<u8>)>) -> ClipEntry {
+    let label = label_of(&data);
+    let (kind, norm) = (kind_of(&data), norm_of(&data, &label));
+    ClipEntry { id, data: data.into_iter().map(|(m, d)| (m, Arc::new(d))).collect(), label, secret: false, pinned, at, kind, norm }
+}
+
+/// What the copy is: files, a picture, or text (an address and a colour apart).
+fn kind_of(data: &[(String, Vec<u8>)]) -> ClipKind {
+    if data.iter().any(|(m, _)| m == "text/uri-list" || m == "x-special/gnome-copied-files") {
+        return ClipKind::Files;
+    }
+    match text_of(data) {
+        Some(t) => {
+            let t = t.trim();
+            let one_word = !t.is_empty() && !t.contains(char::is_whitespace);
+            if one_word && (t.starts_with("http://") || t.starts_with("https://")) {
+                ClipKind::Link
+            } else if is_color(t) {
+                ClipKind::Color
+            } else {
+                ClipKind::Text
+            }
+        }
+        None if data.iter().any(|(m, _)| m.starts_with("image/")) => ClipKind::Image,
+        None => ClipKind::Text,
+    }
+}
+
+/// "#1e90ff", "#fff", "rgb(30, 144, 255)", "hsl(210 100% 56%)".
+fn is_color(t: &str) -> bool {
+    let low = t.to_ascii_lowercase();
+    if let Some(hex) = low.strip_prefix('#') {
+        return matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    }
+    ["rgb(", "rgba(", "hsl(", "hsla(", "oklch("].iter().any(|p| low.starts_with(p)) && low.ends_with(')') && low.len() <= 48
+}
+
+/// The text the search looks in.
+fn norm_of(data: &[(String, Vec<u8>)], label: &str) -> String {
+    let text = text_of(data).map(|t| t.chars().take(SEARCH_CHARS).collect::<String>()).unwrap_or_default();
+    crate::search::normalize(&format!("{label} {text}"))
 }
 
 /// Wayland apps that went away (from `ClientData::disconnected`, outside the state).
@@ -78,7 +297,11 @@ pub struct ClipRead {
 }
 
 /// How many entries the history keeps, and how much in all.
-const MAX_ENTRIES: usize = 25;
+const MAX_ENTRIES: usize = 1000;
+/// How much of a text the search looks in.
+/// Paste in sequence: two copies further apart than this (seconds) are not one series.
+const SERIES_GAP: u64 = 300;
+const SEARCH_CHARS: usize = 4000;
 const MAX_TOTAL: usize = 128 << 20;
 /// The most read from one copy (each type, all types) and how long it may take.
 const MAX_TYPE: usize = 32 << 20;
@@ -151,9 +374,15 @@ fn read_all(pipes: Vec<(String, OwnedFd)>) -> Vec<(String, Vec<u8>)> {
     done
 }
 
+const TEXT_TYPES: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING", "TEXT"];
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 /// The text in the copy, if there is text.
 fn text_of(data: &[(String, Vec<u8>)]) -> Option<String> {
-    ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING", "TEXT"].iter().find_map(|t| data.iter().find(|(m, _)| m == t)).map(|(_, d)| String::from_utf8_lossy(d).into_owned())
+    TEXT_TYPES.iter().find_map(|t| data.iter().find(|(m, _)| m == t)).map(|(_, d)| String::from_utf8_lossy(d).into_owned())
 }
 
 /// What the menu shows for a copy: the start of the text, the size of a picture, the
@@ -243,6 +472,7 @@ impl Glove {
     /// read (after this call: the new selection is only set when the handler returns).
     pub fn clip_from_wayland(&mut self, mimes: Vec<String>) {
         self.clip_watch_gone();
+        self.clip.copier = self.focused_window().map(|w| crate::shell::window_info(&w).1).unwrap_or_default();
         self.clip.generation += 1;
         let generation = self.clip.generation;
         self.clip.owner_client = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| {
@@ -327,6 +557,7 @@ impl Glove {
     /// An X11 app copied: the Wayland apps can paste at once (Glove passes the requests
     /// on), and it is read to be kept.
     pub fn clip_from_x11(&mut self, mimes: Vec<String>) {
+        self.clip.copier = self.focused_window().map(|w| crate::shell::window_info(&w).1).unwrap_or_default();
         self.clip.generation += 1;
         let generation = self.clip.generation;
         self.clip.owner_client = None;
@@ -365,7 +596,8 @@ impl Glove {
         if r.generation != self.clip.generation || r.data.is_empty() {
             return;
         }
-        let id = self.clip_add(r.data);
+        let app = self.clip.copier.clone();
+        let id = self.clip_add(r.data, &app);
         self.clip.current = Some(id);
         self.clip.pending = Some(id);
         if std::mem::take(&mut self.clip.owner_gone) {
@@ -377,7 +609,7 @@ impl Glove {
     /// entry and makes it the clipboard.
     pub fn clip_keep(&mut self, data: Vec<(String, Vec<u8>)>) {
         let mimes: Vec<String> = data.iter().map(|(m, _)| m.clone()).collect();
-        let id = self.clip_add(data);
+        let id = self.clip_add(data, "");
         self.clip.generation += 1;
         self.clip.owner_client = None;
         self.clip.x11_owned = false;
@@ -385,29 +617,69 @@ impl Glove {
         self.clip_offer(id, mimes);
     }
 
-    /// The copy as the newest entry of the history (the same again: the older goes).
-    fn clip_add(&mut self, data: Vec<(String, Vec<u8>)>) -> u64 {
-        let secret = data.iter().any(|(m, d)| m == SECRET_HINT && d.starts_with(b"secret"));
-        let label = label_of(&data);
-        // The same again (the same text, or the same types and data): the older one goes.
-        let text = text_of(&data);
-        self.clip.history.retain(|e| {
-            let same_text = text.is_some() && text_of(&e.data.iter().map(|(m, d)| (m.clone(), d.to_vec())).collect::<Vec<_>>()) == text;
-            let same_all = e.data.len() == data.len() && e.data.iter().zip(&data).all(|(a, b)| a.0 == b.0 && *a.1 == b.1);
-            !(same_text || same_all) && !e.secret
-        });
-        self.clip.next_id += 1;
-        let id = self.clip.next_id;
-        let data: Vec<(String, Arc<Vec<u8>>)> = data.into_iter().map(|(m, d)| (m, Arc::new(d))).collect();
-        self.clip.history.insert(0, ClipEntry { id, data, label, secret });
-        // Limits: the number of entries and the memory.
-        self.clip.history.truncate(MAX_ENTRIES);
-        let mut total = 0usize;
-        self.clip.history.retain(|e| {
-            total += e.data.iter().map(|(_, d)| d.len()).sum::<usize>();
-            total <= MAX_TOTAL || e.id == id
-        });
+    /// The copy as the newest entry of the history, and on disk when the person keeps the
+    /// history between sessions. `app`: who copied (an excluded app's copy stays out).
+    fn clip_add(&mut self, data: Vec<(String, Vec<u8>)>, app: &str) -> u64 {
+        let hidden = self.config.clipboard.excludes(app);
+        let (id, gone) = self.clip.add(data, now_secs(), hidden);
+        self.clip_forget(&gone);
+        self.clip_store(id);
         id
+    }
+
+    /// Writes an entry to disk (in another thread), when the history is kept there and the
+    /// entry may be seen.
+    fn clip_store(&self, id: u64) {
+        if !self.config.clipboard.on_disk() {
+            return;
+        }
+        let Some(e) = self.clip.history.iter().find(|e| e.id == id && !e.secret) else { return };
+        let (at, pinned, data) = (e.at, e.pinned, e.data.clone());
+        std::thread::spawn(move || {
+            if let Err(err) = crate::clipstore::save(&crate::clipstore::dir(), id, at, pinned, &data) {
+                tracing::warn!("clipboard: entry {id} not kept on disk: {err}");
+            }
+        });
+    }
+
+    /// Takes entries off the disk.
+    fn clip_forget(&self, ids: &[u64]) {
+        if ids.is_empty() {
+            return;
+        }
+        let ids = ids.to_vec();
+        std::thread::spawn(move || {
+            let dir = crate::clipstore::dir();
+            for id in ids {
+                crate::clipstore::remove(&dir, id);
+            }
+        });
+    }
+
+    /// At the start of the session and when the preference changes: the history kept on
+    /// disk comes back (once), what is past its time goes, and a history that is no longer
+    /// kept on disk is erased from it.
+    pub fn clip_apply_prefs(&mut self) {
+        let prefs = self.config.clipboard.clone();
+        if !prefs.on_disk() {
+            self.clip.restored = false;
+            std::thread::spawn(|| crate::clipstore::remove_all(&crate::clipstore::dir()));
+            return;
+        }
+        if !std::mem::replace(&mut self.clip.restored, true) {
+            if self.clip.history.is_empty() {
+                self.clip.restore(crate::clipstore::load(&crate::clipstore::dir()));
+            } else {
+                // Turned on in the middle of a session: what is in memory goes to disk.
+                for id in self.clip.history.iter().filter(|e| !e.secret).map(|e| e.id).collect::<Vec<_>>() {
+                    self.clip_store(id);
+                }
+            }
+        }
+        if let Some(keep) = prefs.keep_secs() {
+            let gone = self.clip.expire(now_secs(), keep);
+            self.clip_forget(&gone);
+        }
     }
 
     fn clip_offer(&mut self, id: u64, mimes: Vec<String>) {
@@ -433,16 +705,73 @@ impl Glove {
     }
 
     pub fn clip_delete(&mut self, id: u64) {
-        self.clip.history.retain(|e| e.id != id);
+        self.clip.remove(id);
+        self.clip_forget(&[id]);
     }
 
-    /// Clears the history (what is the clipboard now stays, so pasting still works).
+    /// Clears the history (the pinned entries stay; what is the clipboard now stays out
+    /// of sight, so pasting still works).
     pub fn clip_clear(&mut self) {
-        let cur = self.clip.current;
-        self.clip.history.retain(|e| Some(e.id) == cur);
-        for e in &mut self.clip.history {
-            e.secret = true;
+        let gone = self.clip.clear();
+        self.clip_forget(&gone);
+    }
+
+    pub fn clip_pin(&mut self, id: u64, on: bool) {
+        if self.clip.pin(id, on) {
+            self.clip_store(id);
         }
+    }
+
+    /// Offers an entry as the clipboard where it is in the history, only in `mimes`.
+    fn clip_offer_as(&mut self, id: u64, mimes: Vec<String>) {
+        self.clip.generation += 1;
+        self.clip.owner_client = None;
+        self.clip.x11_owned = false;
+        self.clip.pending = None;
+        self.clip_offer(id, mimes);
+    }
+
+    /// Pastes after the panel or the menu closes and the window has the keyboard again.
+    fn clip_paste_soon(&mut self) {
+        let terminal = self.focused_window().map(|w| crate::shell::window_info(&w).1.to_lowercase()).is_some_and(|a| a.contains("term") || a.contains("konsole") || a.contains("kitty") || a.contains("alacritty") || a.contains("ptyxis"));
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        // With the keys of the shortcut still down (Super, Ctrl+1) the window would get
+        // another combination: the paste waits for them to go up, for a while.
+        let mut tries = 0;
+        let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(60)), move |_, _, data| {
+            let held = data.state.seat.get_keyboard().map(|k| k.modifier_state()).is_some_and(|m| m.ctrl || m.alt || m.shift || m.logo);
+            tries += 1;
+            if held && tries < 100 {
+                return TimeoutAction::ToDuration(Duration::from_millis(30));
+            }
+            data.state.inject_paste(terminal);
+            TimeoutAction::Drop
+        });
+    }
+
+    /// Pastes only the text of an entry (no style, no picture).
+    pub fn clip_paste_plain(&mut self, id: u64) {
+        let Some(e) = self.clip.history.iter().find(|e| e.id == id) else { return };
+        let mimes: Vec<String> = e.data.iter().map(|(m, _)| m.clone()).filter(|m| TEXT_TYPES.contains(&m.as_str())).collect();
+        if mimes.is_empty() {
+            return;
+        }
+        self.clip_offer_as(id, mimes);
+        self.clip_paste_soon();
+    }
+
+    /// Paste in sequence: each press pastes the next copy of the series, oldest first;
+    /// with nothing left, a notice says so.
+    pub fn clip_paste_next(&mut self) {
+        // A copy of the series deleted meanwhile is skipped.
+        while let Some(id) = self.clip.sequence_next() {
+            let Some(e) = self.clip.history.iter().find(|e| e.id == id) else { continue };
+            let mimes: Vec<String> = e.data.iter().map(|(m, _)| m.clone()).collect();
+            self.clip_offer_as(id, mimes);
+            self.clip_paste_soon();
+            return;
+        }
+        self.show_text_notice(tr!("Não há mais o que colar").to_string());
     }
 
     /// Writes the data of an entry in the type asked for (in another thread: a big
@@ -518,18 +847,110 @@ impl Glove {
     /// Ctrl+Shift+V).
     pub fn clip_paste(&mut self, id: u64) {
         self.clip_use(id);
-        let terminal = self.focused_window().map(|w| crate::shell::window_info(&w).1.to_lowercase()).is_some_and(|a| a.contains("term") || a.contains("konsole") || a.contains("kitty") || a.contains("alacritty") || a.contains("ptyxis"));
-        // After the menu closes and the window has the keyboard again.
-        let _ = self.loop_handle.insert_source(smithay::reexports::calloop::timer::Timer::from_duration(Duration::from_millis(60)), move |_, _, data| {
-            data.state.inject_paste(terminal);
-            smithay::reexports::calloop::timer::TimeoutAction::Drop
-        });
+        self.clip_paste_soon();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn text(s: &str) -> Vec<(String, Vec<u8>)> {
+        vec![("text/plain;charset=utf-8".to_string(), s.as_bytes().to_vec())]
+    }
+
+    #[test]
+    fn pinned_entries_outlive_delete_all_and_the_time_limit() {
+        let mut c = Clipboard::default();
+        let (a, _) = c.add(text("fatura de maio"), 100, false);
+        let (b, _) = c.add(text("outra coisa"), 200, false);
+        assert!(c.pin(a, true));
+        // Past the time limit: the pinned one stays, the other goes.
+        assert_eq!(c.expire(100_000, 3600), vec![b]);
+        assert_eq!(c.listed(&[], None).iter().map(|e| e.id).collect::<Vec<_>>(), [a]);
+        let (d, _) = c.add(text("mais uma"), 100_001, false);
+        c.current = Some(d);
+        let gone = c.clear();
+        assert!(gone.contains(&d) && !gone.contains(&a));
+        // Only the pinned one is listed; the clipboard of now still pastes, out of sight.
+        assert_eq!(c.listed(&[], None).iter().map(|e| e.id).collect::<Vec<_>>(), [a]);
+        assert!(c.history.iter().any(|e| e.id == d && e.secret));
+        // Copying the pinned text again keeps the pin.
+        let (again, gone) = c.add(text("fatura de maio"), 100_002, false);
+        assert!(gone.contains(&a));
+        assert_eq!(c.pinned_nth(0), Some(again));
+    }
+
+    #[test]
+    fn the_history_is_searched_and_filtered_by_kind() {
+        let mut c = Clipboard::default();
+        c.add(text("Fatura número 12"), 1, false);
+        c.add(text("https://exemplo.org/fatura"), 2, false);
+        c.add(text("#1e90ff"), 3, false);
+        c.add(vec![("text/uri-list".to_string(), b"file:///home/x/fatura.pdf\r\n".to_vec())], 4, false);
+        c.add(vec![("image/png".to_string(), vec![0u8; 30])], 5, false);
+        let labels = |v: Vec<&ClipEntry>| v.iter().map(|e| e.kind).collect::<Vec<_>>();
+        assert_eq!(labels(c.listed(&["fatura"], None)), [ClipKind::Files, ClipKind::Link, ClipKind::Text]);
+        assert_eq!(labels(c.listed(&["numero", "fatura"], None)), [ClipKind::Text]);
+        assert_eq!(labels(c.listed(&[], Some(ClipKind::Color))), [ClipKind::Color]);
+        assert_eq!(labels(c.listed(&[], Some(ClipKind::Image))), [ClipKind::Image]);
+        assert_eq!(c.listed(&["nada"], None).len(), 0);
+        assert!(is_color("rgb(30, 144, 255)") && is_color("#FFF") && !is_color("#12") && !is_color("rgb"));
+    }
+
+    #[test]
+    fn a_secret_or_an_excluded_copy_stays_out() {
+        let mut c = Clipboard::default();
+        let mut secret = text("s3nha");
+        secret.push((SECRET_HINT.to_string(), b"secret".to_vec()));
+        let (s, _) = c.add(secret, 1, false);
+        let (h, _) = c.add(text("de um app excluído"), 2, true);
+        assert!(c.listed(&[], None).is_empty());
+        assert!(!c.pin(s, true) && !c.pin(h, true));
+        // The next copy takes the hidden ones out for good.
+        c.add(text("normal"), 3, false);
+        assert_eq!(c.history.len(), 1);
+    }
+
+    #[test]
+    fn paste_in_sequence_goes_from_the_oldest_copy() {
+        let mut c = Clipboard::default();
+        c.add(text("antes"), 1, false);
+        // What was there when the session started is not part of a series.
+        let before = std::mem::take(&mut c.history);
+        c.restore(before);
+        let (a, _) = c.add(text("A"), 2, false);
+        let (b, _) = c.add(text("B"), 3, false);
+        let (d, _) = c.add(text("C"), 4, false);
+        assert_eq!([c.sequence_next(), c.sequence_next(), c.sequence_next()], [Some(a), Some(b), Some(d)]);
+        assert_eq!(c.sequence_next(), None);
+        // A new series: only what was copied after the last one.
+        let (e, _) = c.add(text("D"), 5, false);
+        assert_eq!([c.sequence_next(), c.sequence_next()], [Some(e), None]);
+        // A copy of long before is not carried along; one made in the middle of a series
+        // comes right after it.
+        c.add(text("de manhã"), 1000, false);
+        let (f, _) = c.add(text("F"), 9000, false);
+        let (g, _) = c.add(text("G"), 9010, false);
+        assert_eq!(c.sequence_next(), Some(f));
+        let (h, _) = c.add(text("H"), 9020, false);
+        assert_eq!([c.sequence_next(), c.sequence_next(), c.sequence_next()], [Some(g), Some(h), None]);
+    }
+
+    #[test]
+    fn a_thousand_entries_are_filtered_in_time() {
+        let mut c = Clipboard::default();
+        for i in 0..1000 {
+            c.add(text(&format!("texto copiado número {i} com algumas palavras a mais para ter tamanho de frase")), i, false);
+        }
+        assert_eq!(c.history.len(), 1000);
+        let t = Instant::now();
+        let found = c.listed(&["numero", "99"], None).len();
+        let took = t.elapsed();
+        // 99, 199 … 999 and 990 … 998.
+        assert_eq!(found, 19);
+        assert!(took < Duration::from_millis(8), "{took:?}");
+    }
 
     #[test]
     fn read_keeps_the_offered_order() {

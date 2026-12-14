@@ -75,6 +75,7 @@ enum KeyAction {
     /// Super+Espaço: abre ou fecha a Busca Rápida.
     Search,
     SearchKey(crate::lock::LockKey),
+    PasteSequence,
     SearchMove(i32),
     SearchCmd(crate::search::SearchCmd),
     /// Tecla com a tela bloqueada.
@@ -126,6 +127,7 @@ impl KeyAction {
             "screenshot" => Self::Screenshot,
             "screenshot_area" => Self::ScreenshotArea,
             "clipboard_history" => Self::ClipboardHistory,
+            "paste_sequence" => Self::PasteSequence,
             "record_screen" => Self::RecordScreen,
             "record_area" => Self::RecordArea,
             "record_toggle" => Self::RecordToggle,
@@ -765,6 +767,8 @@ impl Glove {
                     "k" => Some(SearchCmd::Actions),
                     "y" => Some(SearchCmd::QuickLook),
                     "p" => Some(SearchCmd::Filter),
+                    // Ctrl+1 … Ctrl+9 and Ctrl+0: the pinned copies of the clipboard history.
+                    d if st.search.on_clipboard() && d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => Some(SearchCmd::Pinned((d.as_bytes()[0] - b'0' + 9) as usize % 10)),
                     _ => None,
                 };
                 if let Some(k) = k {
@@ -777,6 +781,7 @@ impl Glove {
                 let k = match name.as_str() {
                     "up" => Some(KeyAction::SearchMove(-1)),
                     "down" => Some(KeyAction::SearchMove(1)),
+                    "tab" => Some(KeyAction::SearchCmd(crate::search::SearchCmd::Tab)),
                     "backspace" => Some(KeyAction::SearchKey(crate::lock::LockKey::Backspace)),
                     "return" | "kp_enter" => Some(KeyAction::SearchKey(crate::lock::LockKey::Enter)),
                     "escape" => Some(KeyAction::SearchKey(crate::lock::LockKey::Escape)),
@@ -918,7 +923,8 @@ impl Glove {
             Some(KeyAction::Preferences) => self.open_preferences(),
             Some(KeyAction::Screenshot) => self.request_screenshot(),
             Some(KeyAction::ScreenshotArea) => self.start_region_shot(false, false),
-            Some(KeyAction::ClipboardHistory) => self.show_clipboard_popup(),
+            Some(KeyAction::ClipboardHistory) => self.open_clipboard_search(),
+            Some(KeyAction::PasteSequence) => self.clip_paste_next(),
             Some(KeyAction::RecordScreen) => self.gravar_tela(),
             Some(KeyAction::RecordArea) => self.gravar_area(false),
             Some(KeyAction::RecordToggle) => self.gravar_alternar(),

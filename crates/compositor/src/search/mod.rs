@@ -42,6 +42,8 @@ const MAX_ROWS: usize = 18;
 /// "Search Files": how many of the latest changed with nothing typed, and how many found.
 const RECENT_FILES: usize = 20;
 const MAX_FILE_RESULTS: usize = 200;
+/// "Clipboard History": how many copies are listed.
+const MAX_CLIP_RESULTS: usize = 300;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct App {
@@ -76,6 +78,10 @@ pub enum Target {
     Command { name: String, line: String },
     /// The "Search Files" screen.
     Files,
+    /// The "Clipboard History" screen.
+    Clipboard,
+    /// A copy of the clipboard history (its id).
+    Clip(u64),
     /// A row of the list of actions of a result.
     Act(Act),
 }
@@ -92,6 +98,14 @@ pub enum Act {
     /// Add to (true) or remove from the favourites.
     Favorite(bool),
     Alias,
+    /// A copy of the history: paste it where one was typing, make it the clipboard, paste
+    /// only its text, pin it (true) or let it go, delete it, delete them all.
+    Paste,
+    CopyAgain,
+    PastePlain,
+    Pin(bool),
+    Delete,
+    DeleteAll,
 }
 
 /// The screens of the panel, one over the other; Esc goes back one.
@@ -99,6 +113,7 @@ pub enum Act {
 pub enum Screen {
     Root,
     Files,
+    Clipboard,
     /// The actions of a result.
     Actions(Target),
     /// Typing the nickname of a result (its id).
@@ -107,6 +122,21 @@ pub enum Screen {
 
 /// Kinds the "Search Files" screen filters by (Ctrl+P goes to the next): how many.
 const FILTERS: usize = 7;
+
+/// Kinds the "Clipboard History" screen filters by: how many, and each one.
+const CLIP_FILTERS: usize = 6;
+
+fn clip_filter(i: usize) -> (Option<crate::clipboard::ClipKind>, &'static str) {
+    use crate::clipboard::ClipKind as K;
+    match i {
+        1 => (Some(K::Text), tr!("Texto")),
+        2 => (Some(K::Image), tr!("Imagens")),
+        3 => (Some(K::Files), tr!("Arquivos")),
+        4 => (Some(K::Link), tr!("Links")),
+        5 => (Some(K::Color), tr!("Cores")),
+        _ => (None, tr!("Todos os Tipos")),
+    }
+}
 
 fn filter_name(i: usize) -> &'static str {
     match i {
@@ -447,18 +477,28 @@ pub fn target_id(t: &Target) -> Option<String> {
         Target::Link { name, .. } => format!("link:{name}"),
         Target::Command { name, .. } => format!("cmd:{name}"),
         Target::Files => "screen:files".into(),
-        Target::Calc(_) | Target::Act(_) => return None,
+        Target::Clipboard => "screen:clipboard".into(),
+        Target::Calc(_) | Target::Act(_) | Target::Clip(_) => return None,
     })
 }
 
-/// What can be done with a result, the main action first.
+/// What can be done with a result, the main action first. `favorite`: the result is a
+/// favourite (a copy of the clipboard: it is pinned).
 pub fn actions_of(t: &Target, favorite: bool) -> Vec<(Act, String)> {
     let fav = (Act::Favorite(!favorite), if favorite { tr!("Tirar dos Favoritos") } else { tr!("Pôr nos Favoritos") }.to_string());
     let alias = (Act::Alias, tr!("Definir Apelido…").to_string());
     let s = |t: &str| t.to_string();
     match t {
         Target::App(_) => vec![(Act::Open, s(tr!("Abrir"))), (Act::Reveal, s(tr!("Mostrar no Arquivos"))), fav, alias],
-        Target::Prefs(_) | Target::Files => vec![(Act::Open, s(tr!("Abrir"))), fav, alias],
+        Target::Prefs(_) | Target::Files | Target::Clipboard => vec![(Act::Open, s(tr!("Abrir"))), fav, alias],
+        Target::Clip(_) => vec![
+            (Act::Paste, s(tr!("Colar"))),
+            (Act::CopyAgain, s(tr!("Copiar"))),
+            (Act::PastePlain, s(tr!("Colar como Texto Puro"))),
+            (Act::Pin(!favorite), s(if favorite { tr!("Soltar") } else { tr!("Fixar") })),
+            (Act::Delete, s(tr!("Apagar"))),
+            (Act::DeleteAll, s(tr!("Apagar Tudo"))),
+        ],
         Target::Path(p) => {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             vec![
@@ -578,8 +618,61 @@ impl Glove {
         true
     }
 
+    /// Whether the result is a favourite (a copy of the clipboard: whether it is pinned).
     fn search_favorite(&self, t: &Target) -> bool {
+        if let Target::Clip(id) = t {
+            return self.clip.history.iter().any(|e| e.id == *id && e.pinned);
+        }
         target_id(t).is_some_and(|id| self.config.search.favorites.contains(&id))
+    }
+
+    /// The panel on the "Clipboard History" screen (Super+Shift+V).
+    pub fn open_clipboard_search(&mut self) {
+        if self.search.open && *self.search.screen() == Screen::Clipboard {
+            self.close_search();
+            return;
+        }
+        if !self.search.open {
+            self.open_search();
+        }
+        self.search_show(Screen::Clipboard);
+    }
+
+    /// A screen of the panel over the first one, whatever was showing.
+    fn search_show(&mut self, screen: Screen) {
+        self.search.stack.clear();
+        self.search.screen = None;
+        self.search.query.clear();
+        self.search.filter = 0;
+        self.search_push(screen);
+    }
+
+    /// "Clipboard History": the pinned copies first, then the others, newest first; with
+    /// every word typed, of the kind chosen.
+    fn search_clipboard(&mut self) -> Vec<(QsRow, Target)> {
+        use crate::clipboard::ClipKind as K;
+        let q = normalize(self.search.query.trim());
+        let words: Vec<&str> = q.split_whitespace().collect();
+        let mut pin = 0;
+        self.clip
+            .listed(&words, clip_filter(self.search.filter).0)
+            .into_iter()
+            .take(MAX_CLIP_RESULTS)
+            .map(|e| {
+                let icon = match e.kind {
+                    K::Image => Icon::Picture,
+                    K::Files => Icon::File,
+                    K::Link => Icon::Globe,
+                    K::Text | K::Color => Icon::Clip,
+                };
+                let detail = e.pinned.then(|| {
+                    pin += 1;
+                    // Ctrl+1 … Ctrl+0 paste the first ten.
+                    if pin <= 10 { tr!("Fixado · Ctrl+{}", pin % 10) } else { tr!("Fixado").to_string() }
+                });
+                (QsRow { section: None, icon, name: e.label.clone(), detail }, Target::Clip(e.id))
+            })
+            .collect()
     }
 
     /// The nickname of a result, if it has one.
@@ -599,6 +692,8 @@ impl Glove {
             Target::Link { name, url } => (Icon::Globe, name.clone(), Some(url.clone())),
             Target::Command { name, line } => (Icon::Terminal, name.clone(), Some(line.clone())),
             Target::Files => (Icon::Search, tr!("Buscar Arquivos").to_string(), None),
+            Target::Clipboard => (Icon::Clip, tr!("Histórico da Área de Transferência").to_string(), None),
+            Target::Clip(id) => (Icon::Clip, self.clip.history.iter().find(|e| e.id == *id).map(|e| e.label.clone()).unwrap_or_default(), None),
             Target::Act(_) => (Icon::Generic, String::new(), None),
         };
         let detail = self.search_alias(t).or(detail);
@@ -616,6 +711,7 @@ impl Glove {
             "link" => self.config.search.links.iter().find(|l| l.name == rest).map(|l| Target::Link { name: l.name.clone(), url: glove_config::fill_search_template(&l.value, "", glove_config::url_quote) }),
             "cmd" => self.config.search.commands.iter().find(|c| c.name == rest).map(|c| Target::Command { name: c.name.clone(), line: glove_config::fill_search_template(&c.value, "", glove_config::shell_quote) }),
             "screen" if rest == "files" => Some(Target::Files),
+            "screen" if rest == "clipboard" => Some(Target::Clipboard),
             _ => None,
         }
     }
@@ -626,6 +722,7 @@ impl Glove {
         let rows = match self.search.screen().clone() {
             Screen::Root => self.search_root(),
             Screen::Files => self.search_files(),
+            Screen::Clipboard => self.search_clipboard(),
             Screen::Actions(t) => {
                 let q = normalize(self.search.query.trim());
                 let fav = self.search_favorite(&t);
@@ -704,6 +801,10 @@ impl Glove {
                 if s > 0 {
                     commands.push((s, Target::Files));
                 }
+            }
+            let s = score(&normalize(tr!("Histórico da Área de Transferência")), &q).max(score("clipboard history copiar colar", &q) / 2);
+            if s > 0 {
+                commands.push((s, Target::Clipboard));
             }
             commands.sort_by(|a, b| b.0.cmp(&a.0));
             for (_, t) in commands.into_iter().take(4) {
@@ -831,9 +932,30 @@ impl Glove {
                 }
             }
             SearchCmd::Filter => {
-                if *self.search.screen() == Screen::Files {
-                    self.search.filter = (self.search.filter + 1) % FILTERS;
+                let kinds = match self.search.screen() {
+                    Screen::Files => FILTERS,
+                    Screen::Clipboard => CLIP_FILTERS,
+                    _ => 0,
+                };
+                if kinds > 0 {
+                    self.search.filter = (self.search.filter + 1) % kinds;
                     self.run_search();
+                }
+            }
+            // Tab: from the first screen to the clipboard history, and back.
+            SearchCmd::Tab => match self.search.screen() {
+                Screen::Root => self.search_show(Screen::Clipboard),
+                Screen::Clipboard => {
+                    self.search.query.clear();
+                    self.search_pop();
+                }
+                _ => {}
+            },
+            SearchCmd::Pinned(n) => {
+                if *self.search.screen() == Screen::Clipboard {
+                    if let Some(id) = self.clip.pinned_nth(n) {
+                        self.search_act(&Target::Clip(id), Act::Paste);
+                    }
                 }
             }
         }
@@ -869,15 +991,46 @@ impl Glove {
 
     /// Does `act` with the result.
     fn search_act(&mut self, target: &Target, act: Act) {
+        // The actions of a copy of the clipboard history.
+        if let Target::Clip(id) = *target {
+            match act {
+                Act::Paste | Act::Open => {
+                    self.close_search();
+                    self.clip_paste(id);
+                }
+                Act::CopyAgain => {
+                    self.close_search();
+                    self.clip_use(id);
+                }
+                Act::PastePlain => {
+                    self.close_search();
+                    self.clip_paste_plain(id);
+                }
+                // These leave the history open, as it became.
+                Act::Pin(_) | Act::Delete | Act::DeleteAll => {
+                    match act {
+                        Act::Pin(on) => self.clip_pin(id, on),
+                        Act::Delete => self.clip_delete(id),
+                        _ => self.clip_clear(),
+                    }
+                    let filter = self.search.filter;
+                    self.search_show(Screen::Clipboard);
+                    self.search.filter = filter;
+                    self.run_search();
+                }
+                _ => {}
+            }
+            return;
+        }
         match act {
             Act::Open => {
+                // Over the first screen, whatever list of actions it came from.
                 if *target == Target::Files {
-                    // Over the first screen, whatever list of actions it came from.
-                    self.search.stack.clear();
-                    self.search.screen = None;
-                    self.search.query.clear();
-                    self.search.filter = 0;
-                    self.search_push(Screen::Files);
+                    self.search_show(Screen::Files);
+                    return;
+                }
+                if *target == Target::Clipboard {
+                    self.search_show(Screen::Clipboard);
                     return;
                 }
                 self.close_search();
@@ -926,6 +1079,7 @@ impl Glove {
                     self.search.query = now;
                 }
             }
+            Act::Paste | Act::CopyAgain | Act::PastePlain | Act::Pin(_) | Act::Delete | Act::DeleteAll => {}
         }
     }
 
@@ -949,7 +1103,7 @@ impl Glove {
             }
             // A command of the user: run as the user, only because it was chosen here.
             Target::Command { line, .. } => self.spawn(&line),
-            Target::Calc(_) | Target::Files | Target::Act(_) => {}
+            Target::Calc(_) | Target::Files | Target::Clipboard | Target::Clip(_) | Target::Act(_) => {}
         }
     }
 
@@ -1029,15 +1183,17 @@ impl Glove {
                 out.push(k("↩", name));
             }
             // "Search Files" shows the kind in the strip; Ctrl+Enter is in the list of actions.
-            if let Some((_, name)) = acts.get(1).filter(|_| *s.screen() != Screen::Files) {
+            if let Some((_, name)) = acts.get(1).filter(|_| !matches!(s.screen(), Screen::Files | Screen::Clipboard)) {
                 out.push(k("Ctrl+↩", name));
             }
             if acts.len() > 2 {
                 out.push(k("Ctrl+K", tr!("Ações")));
             }
         }
-        if *s.screen() == Screen::Files {
-            out.push(k("Ctrl+P", filter_name(s.filter)));
+        match s.screen() {
+            Screen::Files => out.push(k("Ctrl+P", filter_name(s.filter))),
+            Screen::Clipboard => out.push(k("Ctrl+P", clip_filter(s.filter).1)),
+            _ => {}
         }
         out
     }
@@ -1050,7 +1206,8 @@ impl Glove {
         let footer = self.search_footer();
         let s = &mut self.search;
         let caret = s.opened.map(|t| (t.elapsed().as_millis() / 530) % 2 == 0).unwrap_or(true);
-        let screens = s.stack.len() * FILTERS + s.filter;
+        // The pins and the size of the history change the rows without changing their number.
+        let screens = s.stack.len() * FILTERS + s.filter + self.clip.history.iter().filter(|e| e.pinned).count() * 64 + self.clip.history.first().map_or(0, |e| e.id as usize) * 4096;
         let key = (s.query.clone(), s.selected, s.results.len(), s.first, caret, s.indexing, self.theme_gen, screens);
         if s.key.as_ref() != Some(&key) {
             let started = Instant::now();
@@ -1058,6 +1215,7 @@ impl Glove {
             let (title, empty) = match s.screen() {
                 Screen::Root => (tr!("Busca Rápida"), tr!("Nenhum resultado")),
                 Screen::Files => (tr!("Buscar Arquivos"), tr!("Nenhum arquivo")),
+                Screen::Clipboard => (tr!("Área de Transferência"), tr!("Nada copiado ainda")),
                 Screen::Actions(_) => (tr!("Ações"), tr!("Nenhuma ação")),
                 Screen::Alias(_) => (tr!("Apelido"), tr!("Escreva o apelido; vazio tira o apelido")),
             };
@@ -1085,8 +1243,19 @@ pub enum SearchCmd {
     Actions,
     /// Ctrl+Y: Quick Look of a file.
     QuickLook,
-    /// Ctrl+P: the next kind in "Search Files".
+    /// Ctrl+P: the next kind in "Search Files" and in "Clipboard History".
     Filter,
+    /// Tab: the clipboard history, and back.
+    Tab,
+    /// Ctrl+1 … Ctrl+0: paste a pinned copy (0 … 9).
+    Pinned(usize),
+}
+
+impl Search {
+    /// The clipboard history is the screen in use (Ctrl+digit pastes a pinned copy).
+    pub fn on_clipboard(&self) -> bool {
+        *self.screen() == Screen::Clipboard
+    }
 }
 
 #[cfg(test)]
@@ -1133,6 +1302,17 @@ mod tests {
         assert_eq!(target_id(&file).as_deref(), Some("path:/home/u/Documentos/nota.txt"));
         assert_eq!(target_id(&Target::System(Sys::Lock)).as_deref(), Some("sys:lock"));
         assert_eq!(target_id(&Target::Calc("1".into())), None);
+    }
+
+    #[test]
+    fn actions_of_a_copy_of_the_clipboard() {
+        let acts = actions_of(&Target::Clip(3), false);
+        assert_eq!((acts[0].0.clone(), acts[1].0.clone()), (Act::Paste, Act::CopyAgain));
+        assert!(acts.iter().any(|(a, _)| *a == Act::Pin(true)) && acts.iter().any(|(a, _)| *a == Act::PastePlain));
+        // A pinned copy offers to be let go.
+        assert!(actions_of(&Target::Clip(3), true).iter().any(|(a, _)| *a == Act::Pin(false)));
+        assert_eq!(target_id(&Target::Clip(3)), None);
+        assert_eq!(target_id(&Target::Clipboard).as_deref(), Some("screen:clipboard"));
     }
 
     #[test]

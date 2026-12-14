@@ -16,6 +16,7 @@ mod avisos;
 mod bandeja;
 mod cantos;
 mod clipboard;
+mod clipstore;
 mod gestos;
 mod dmabuf;
 mod grade;
@@ -315,6 +316,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
     }
     state.apply_keyboard();
+    // The clipboard history kept between sessions, for who chose that.
+    if !state.greeter {
+        state.clip_apply_prefs();
+    }
     // Num Lock as the person left it in Keyboard (off unless chosen).
     if state.config.keyboard.num_lock {
         state.set_num_lock(true);

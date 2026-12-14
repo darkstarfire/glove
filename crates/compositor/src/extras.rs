@@ -93,6 +93,8 @@ pub enum Notice {
     Lock(LockKey, bool),
     /// The keyboard layouts of the Input Menu (badge, name) and the one chosen.
     Layout(Vec<(String, String)>, usize),
+    /// A short sentence ("Nothing left to paste").
+    Text(String),
 }
 
 pub struct KeyOsd {
@@ -1049,8 +1051,14 @@ impl Glove {
     }
 
     /// Shows a notice in the middle of the screen: it comes in, stays a moment and goes.
+    /// A notice that answers a key the person pressed: shown whatever the preference of
+    /// the lock keys' notices.
+    pub fn show_text_notice(&mut self, text: String) {
+        self.show_notice(Notice::Text(text));
+    }
+
     fn show_notice(&mut self, what: Notice) {
-        if !self.config.keyboard.lock_notice || self.ending_screen_shown() {
+        if (!self.config.keyboard.lock_notice && !matches!(what, Notice::Text(_))) || self.ending_screen_shown() {
             return;
         }
         // Another key while one is showing: the new notice starts as clear as the old one was.
@@ -1115,6 +1123,11 @@ impl Glove {
                     let (w, h) = chrome::lock_osd_size(&self.fonts, *k, &word);
                     o.size = (w as i32, h as i32);
                     o.tex = chrome::lock_osd(&self.fonts, *k, &word, sc).map(to_tex);
+                }
+                Notice::Text(text) => {
+                    let (w, h) = chrome::text_osd_size(&self.fonts, text);
+                    o.size = (w as i32, h as i32);
+                    o.tex = chrome::text_osd(&self.fonts, text, sc).map(to_tex);
                 }
                 Notice::Layout(rows, at) => {
                     let (w, h) = chrome::layout_osd_size(&self.fonts, rows);

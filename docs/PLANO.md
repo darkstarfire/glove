@@ -2430,6 +2430,11 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
   resultados 3,6 ms de mediana (pior 5,6 ms); quadro do painel 0,40 ms de mediana.
 - [ ] 38.2 Pendência da etapa 1: a primeira pintura com ícones de apps instalados ainda leva 14–31 ms
   (carga do ícone no quadro); carregar fora do quadro.
-- [ ] 38.3 Etapa 2: histórico da área de transferência no painel.
+- [x] 38.3 Etapa 2 (0.15.121): histórico da área de transferência no painel (Shift+Super+V, ou Tab na
+  Busca) — busca por palavras, filtro por tipo (Ctrl+P), colar, copiar, colar como texto puro, fixar
+  (Ctrl+1…0), apagar e apagar tudo; colar em sequência (atalho opcional; série = cópias feitas com até
+  5 min entre uma e outra); guarda entre sessões com prazo (pasta 0700, arquivos 0600), apps excluídos
+  e senhas fora. Com 1.000 cópias: busca 0,2 ms; painel 0,5–0,8 ms de mediana nos quatro temas (o
+  moderno levava 15 ms: a sombra era misturada na CPU a cada tecla; agora fica na GPU).
 - [ ] 38.4 Etapa 3: arrumar janelas.
 - [ ] 38.5 Etapa 4: emoji e símbolos, e trechos de texto.

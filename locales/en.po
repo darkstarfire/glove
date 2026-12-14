@@ -7326,3 +7326,66 @@ msgstr "All Types"
 
 msgid "Volume em {}%"
 msgstr "Volume at {}%"
+
+msgid "1 dia"
+msgstr "1 day"
+
+msgid "1 mês"
+msgstr "1 month"
+
+msgid "1 semana"
+msgstr "1 week"
+
+msgid "3 meses"
+msgstr "3 months"
+
+msgid "Apagar Tudo"
+msgstr "Delete All"
+
+msgid "Colar como Texto Puro"
+msgstr "Paste as Plain Text"
+
+msgid "Escreva o nome do aplicativo, ou um pedaço dele (ex.: keepass), e clique em Adicionar."
+msgstr "Type the name of the application, or a piece of it (e.g. keepass), and click Add."
+
+msgid "Fixado"
+msgstr "Pinned"
+
+msgid "Fixado · Ctrl+{}"
+msgstr "Pinned · Ctrl+{}"
+
+msgid "Fixar"
+msgstr "Pin"
+
+msgid "Fora de “Só nesta sessão”, o que você copia fica guardado no disco, numa pasta que só você lê. Senhas copiadas de gerenciadores de senhas nunca entram no histórico."
+msgstr "Other than “This session only”, what you copy is kept on disk, in a folder only you can read. Passwords copied from password managers never enter the history."
+
+msgid "Guardar o histórico"
+msgstr "Keep the history"
+
+msgid "Histórico da Área de Transferência"
+msgstr "Clipboard History"
+
+msgid "Links"
+msgstr "Links"
+
+msgid "Não há mais o que colar"
+msgstr "Nothing left to paste"
+
+msgid "Para sempre"
+msgstr "Forever"
+
+msgid "Privacidade: o que for copiado nestes aplicativos não entra no histórico."
+msgstr "Privacy: what is copied in these applications stays out of the history."
+
+msgid "Soltar"
+msgstr "Unpin"
+
+msgid "Só nesta sessão"
+msgstr "This session only"
+
+msgid "Área de Transferência"
+msgstr "Clipboard"
+
+msgid "Colar em sequência"
+msgstr "Paste in sequence"

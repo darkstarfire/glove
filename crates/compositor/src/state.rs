@@ -539,6 +539,9 @@ impl Glove {
             return false;
         }
         let old = std::mem::replace(&mut self.config, new);
+        if old.clipboard != self.config.clipboard && !self.greeter {
+            self.clip_apply_prefs();
+        }
         if (&old.theme, &old.appearance.highlight, old.appearance.app_theming) != (&self.config.theme, &self.config.appearance.highlight, self.config.appearance.app_theming) && !self.greeter {
             self.apply_app_theme();
         }
