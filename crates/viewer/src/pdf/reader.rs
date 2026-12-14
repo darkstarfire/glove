@@ -227,6 +227,8 @@ pub struct Reader {
     pub(super) ctx_at: Option<(usize, f32, f32)>,
     /// Marks changed and not written yet, since when.
     pub(super) dirty_at: Option<Instant>,
+    /// Marks were written to the file in this window.
+    pub(super) wrote: bool,
     pub(super) saving: bool,
     /// The file as this window last read or wrote it.
     pub(super) file_mtime: Option<std::time::SystemTime>,
@@ -302,6 +304,7 @@ impl Reader {
             colors: None,
             ctx_at: None,
             dirty_at: None,
+            wrote: false,
             saving: false,
             file_mtime: std::fs::metadata(path).and_then(|m| m.modified()).ok(),
             search: None,
@@ -477,6 +480,7 @@ impl Reader {
                 tr!("Arquivo"),
                 vec![
                     MenuItem::new("open", tr!("Abrir…"), "Ctrl+O"),
+                    MenuItem::new("save", tr!("Salvar"), "Ctrl+S").enabled(self.unsaved()),
                     MenuItem::new("save-copy", tr!("Salvar uma Cópia…"), "Ctrl+Shift+S"),
                     MenuItem::new("export-notes", tr!("Exportar as Anotações…"), "Ctrl+Shift+E"),
                     MenuItem::new("reveal", tr!("Mostrar no Arquivos"), "Ctrl+Shift+R"),
@@ -726,6 +730,7 @@ impl Reader {
                     "Ctrl+Shift+X" => "strike",
                     "Ctrl+Shift+C" => "comment",
                     "Ctrl+Shift+N" => "note",
+                    "Ctrl+S" => "save",
                     "Ctrl+Shift+S" => "save-copy",
                     "Ctrl+D" => "bookmark",
                     "Ctrl+Shift+D" => "next-bookmark",
@@ -785,6 +790,7 @@ impl Reader {
             let step = view.h - 40.0;
             match a.as_str() {
                 "open" | "print" | "close" | "reveal" | "save-copy" | "export-notes" => outer.push(a),
+                "save" => self.save_now(),
                 "notes" => self.side = Side::Notes,
                 "bookmark" => self.toggle_bookmark(),
                 "next-bookmark" => self.next_bookmark(),
@@ -1000,7 +1006,13 @@ impl Reader {
                 self.note = None;
             }
         } else {
-            let t = tr!("Página {} de {} · {} % lido", self.current_page() + 1, self.pages(), self.progress());
+            let mut t = tr!("Página {} de {} · {} % lido", self.current_page() + 1, self.pages(), self.progress());
+            // The marks are written by themselves: the strip says so, or nobody would know.
+            if self.unsaved() {
+                t = format!("{t} · {}", tr!("salvando as marcações…"));
+            } else if self.wrote {
+                t = format!("{t} · {}", tr!("marcações salvas no arquivo"));
+            }
             ui.fonts.draw(ui.c, &t, 8.0, h - 4.0, 10.0, false, rgba(60, 60, 66, 255));
         }
         self.search_status(ui, w, h);

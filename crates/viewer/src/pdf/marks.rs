@@ -717,6 +717,13 @@ impl Reader {
         }
     }
 
+    /// Writes the marks now, without waiting for the pause (Ctrl+S).
+    pub(super) fn save_now(&mut self) {
+        if self.dirty_at.is_some() && !self.saving {
+            self.start_save();
+        }
+    }
+
     fn start_save(&mut self) {
         // Somebody else wrote the file since this window read it: the marks go to a copy
         // beside it, and nothing of theirs is lost.
@@ -736,6 +743,7 @@ impl Reader {
         self.saving = false;
         match r {
             Ok(()) => {
+                self.wrote = true;
                 self.file_mtime = mtime(&self.path);
                 // The document was read again: the marks are numbered anew.
                 self.annots.clear();

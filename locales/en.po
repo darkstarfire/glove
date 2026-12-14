@@ -7167,3 +7167,9 @@ msgstr "“{}” is not in the installed dictionaries."
 
 msgid "Dicionário"
 msgstr "Dictionary"
+
+msgid "marcações salvas no arquivo"
+msgstr "marks saved in the file"
+
+msgid "salvando as marcações…"
+msgstr "saving the marks…"

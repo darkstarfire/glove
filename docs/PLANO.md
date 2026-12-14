@@ -2369,3 +2369,7 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
   depois (antes 76–78 ms em escala 1 com a página inteira), gravação 28–30 ms fora do quadro.
   Em aberto: o desenho dos ladrilhos usa uma linha de execução só; várias em paralelo deixariam o zoom
   em 4K mais rápido.
+- [x] 33.8 Deixar claro que as marcações se salvam sozinhas (0.15.111, 13/12/2026; o usuário marcou,
+  fechou e estranhou não haver pergunta para salvar). A faixa de estado diz "salvando as marcações…" e
+  depois "marcações salvas no arquivo"; Arquivo ▸ Salvar (Ctrl+S) grava na hora. Conferido: marcar e
+  fechar em seguida deixa a marca no arquivo, com os bytes do original intactos.
