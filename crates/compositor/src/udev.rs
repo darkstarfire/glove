@@ -782,6 +782,20 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &Dis
             }
         }
         data.state.process_input_event(event);
+        // The lock keys changed: the lights of every keyboard follow.
+        if let Some(l) = data.state.extras.leds_pending.take() {
+            if let Backend::Drm(drm) = &mut data.backend {
+                let mut leds = libinput::Led::empty();
+                leds.set(libinput::Led::CAPSLOCK, l.caps.unwrap_or(false));
+                leds.set(libinput::Led::NUMLOCK, l.num.unwrap_or(false));
+                leds.set(libinput::Led::SCROLLLOCK, l.scroll.unwrap_or(false));
+                for d in &mut drm.devices {
+                    if d.has_capability(libinput::DeviceCapability::Keyboard) {
+                        d.led_update(leds);
+                    }
+                }
+            }
+        }
         // A tampa abriu ou fechou com monitor externo: reorganiza as telas.
         if std::mem::take(&mut data.state.reconfigure_outputs) {
             let dh = data.display_handle.clone();

@@ -7173,3 +7173,12 @@ msgstr "marks saved in the file"
 
 msgid "salvando as marcações…"
 msgstr "saving the marks…"
+
+msgid "LIGADO"
+msgstr "ON"
+
+msgid "DESLIGADO"
+msgstr "OFF"
+
+msgid "Avisar na tela ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock"
+msgstr "Show a notice on the screen when Caps Lock, Num Lock or Scroll Lock is switched"

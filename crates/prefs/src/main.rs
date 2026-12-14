@@ -1619,7 +1619,7 @@ impl Prefs {
         let height = match shown {
             1 => 120.0 + SHORTCUT_GROUPS.len() as f32 * 24.0 + open_rows as f32 * 30.0,
             2 => 410.0,
-            _ => 240.0,
+            _ => 272.0,
         };
         ui.tab_box(&mut tab, &[tr!("Teclado"), tr!("Atalhos de Teclado"), tr!("Menu de Entrada")], height + grow(), |ui| match shown {
             0 => {
@@ -1666,6 +1666,12 @@ impl Prefs {
                     }
                 });
                 ui.form_note(LW, tr!("Vale na hora para todos os apps."));
+                ui.space(8.0);
+                let mut notice = self.config.keyboard.lock_notice;
+                if ui.checkbox(&mut notice, tr!("Avisar na tela ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock")) {
+                    self.config.keyboard.lock_notice = notice;
+                    self.save();
+                }
                 ui.space(6.0);
                 ui.form_row("", LW, |ui| {
                     if ui.button(tr!("Adicionar Layout…")) {

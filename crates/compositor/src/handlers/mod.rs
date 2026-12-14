@@ -35,6 +35,10 @@ impl SeatHandler for Glove {
         &mut self.seat_state
     }
 
+    fn led_state_changed(&mut self, _seat: &Seat<Self>, led_state: smithay::input::keyboard::LedState) {
+        self.lock_keys_changed(led_state);
+    }
+
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: smithay::input::pointer::CursorImageStatus) {
         if std::env::var_os("GLOVE_DEBUG_CURSOR").is_some() {
             if let smithay::input::pointer::CursorImageStatus::Named(i) = &image {

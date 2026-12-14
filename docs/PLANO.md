@@ -2373,3 +2373,13 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
   fechou e estranhou não haver pergunta para salvar). A faixa de estado diz "salvando as marcações…" e
   depois "marcações salvas no arquivo"; Arquivo ▸ Salvar (Ctrl+S) grava na hora. Conferido: marcar e
   fechar em seguida deixa a marca no arquivo, com os bytes do original intactos.
+
+## Fase 34 — Aviso das teclas de trava (pedido de 14/12/2026; feito na 0.15.112)
+
+- [x] 34.1 Caps Lock, Num Lock e Scroll Lock avisam na tela ao ligar e desligar: vidro preto translúcido,
+  sinal e texto brancos, cantos de 10 px (o raio das janelas do visual moderno); entra em 160 ms, fica
+  1,4 s e sai em 320 ms, com a imagem pintada uma vez (0,1–0,4 ms) e a transparência feita pela GPU.
+  Vale na mesa, na tela bloqueada e na tela de login; fica abaixo do centro para não cobrir a senha.
+  Opção em Preferências ▸ Teclado (ligada de fábrica). O Scroll Lock é guardado pelo compositor (os
+  layouts não o alternam). As luzes dos teclados passam a seguir as teclas (`led_update`; antes ninguém
+  as acendia) — **sem conferência em hardware**: a sessão oculta não tem teclado de verdade.

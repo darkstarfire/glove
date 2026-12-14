@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use glove_paint::chrome::{self, Extra, OsdKind};
+use glove_paint::chrome::{self, Extra, LockKey, OsdKind};
 use glove_config::audio::{self, Direction, Port};
 use smithay::{
     reexports::calloop::{
@@ -86,8 +86,32 @@ pub struct Osd {
     pub alpha: f32,
 }
 
+/// The notice of a lock key switched (Caps Lock, Num Lock, Scroll Lock).
+pub struct KeyOsd {
+    key: LockKey,
+    on: bool,
+    shown: Instant,
+    /// How clear it was when it began (0 = from nothing).
+    from: f32,
+    /// Frames it was prepared for, and the last moment of one (measurements).
+    frames: u32,
+    last: Duration,
+    worst_gap: Duration,
+    painted: Option<(LockKey, bool, u64, u32)>,
+    pub tex: Option<Tex>,
+    pub size: (i32, i32),
+    pub alpha: f32,
+}
+
 #[derive(Default)]
 pub struct Extras {
+    pub key_osd: Option<KeyOsd>,
+    key_osd_timer: bool,
+    /// The lock keys as last seen (what changed is what the notice shows).
+    leds: smithay::input::keyboard::LedState,
+    scroll_lock: bool,
+    /// The lights to set on the keyboards (the backend with real keyboards takes it).
+    pub leds_pending: Option<smithay::input::keyboard::LedState>,
     /// (nível 0 a 1, sem som). None = sem PipeWire.
     pub volume: Option<(f32, bool)>,
     pub battery: Option<glove_power::Battery>,
@@ -129,6 +153,22 @@ pub(crate) fn read_wired() -> bool {
 /// O aviso fica 1,2 s e some em 0,3 s.
 const OSD_HOLD: Duration = Duration::from_millis(1200);
 const OSD_FADE: Duration = Duration::from_millis(300);
+const KEY_OSD_HOLD: Duration = Duration::from_millis(1400);
+const KEY_OSD_IN: Duration = Duration::from_millis(160);
+const KEY_OSD_OUT: Duration = Duration::from_millis(320);
+
+/// How clear the lock key notice is `t` after it began: it comes in, stays and goes out,
+/// each end eased.
+pub fn key_osd_alpha(t: Duration, from: f32) -> f32 {
+    let ease = |x: f32| x * x * (3.0 - 2.0 * x);
+    if t < KEY_OSD_IN {
+        from + (1.0 - from) * ease(t.as_secs_f32() / KEY_OSD_IN.as_secs_f32())
+    } else if t < KEY_OSD_HOLD {
+        1.0
+    } else {
+        1.0 - ease(((t - KEY_OSD_HOLD).as_secs_f32() / KEY_OSD_OUT.as_secs_f32()).clamp(0.0, 1.0))
+    }
+}
 /// 16 passos, como os quadradinhos do aviso.
 const STEP: f32 = 1.0 / 16.0;
 const SINK: &str = "@DEFAULT_AUDIO_SINK@";
@@ -940,6 +980,91 @@ impl Glove {
         }
     }
 
+    /// Scroll Lock pressed: it goes on or off, with its light and its notice.
+    pub fn scroll_lock_pressed(&mut self) {
+        self.extras.scroll_lock = !self.extras.scroll_lock;
+        self.lock_keys_changed(self.extras.leds);
+    }
+
+    /// The lock keys changed: the lights of the keyboards follow, and the screen says which
+    /// key went on or off (many keyboards have no light for them).
+    pub fn lock_keys_changed(&mut self, mut leds: smithay::input::keyboard::LedState) {
+        // Scroll Lock is kept here (the keyboard layouts do not switch it by themselves).
+        leds.scroll = Some(self.extras.scroll_lock);
+        let old = std::mem::replace(&mut self.extras.leds, leds);
+        self.extras.leds_pending = Some(leds);
+        let changed = [(LockKey::Caps, old.caps, leds.caps), (LockKey::Num, old.num, leds.num), (LockKey::Scroll, old.scroll, leds.scroll)];
+        let Some((key, on)) = changed.iter().find(|(_, a, b)| a.unwrap_or(false) != b.unwrap_or(false)).map(|(k, _, b)| (*k, b.unwrap_or(false))) else { return };
+        if !self.config.keyboard.lock_notice || self.ending_screen_shown() {
+            return;
+        }
+        // Another key while one is showing: the new notice starts as clear as the old one was.
+        let from = self.extras.key_osd.as_ref().map(|o| key_osd_alpha(o.shown.elapsed(), o.from)).unwrap_or(0.0);
+        self.extras.key_osd = Some(KeyOsd { key, on, shown: Instant::now(), from, frames: 0, last: Duration::ZERO, worst_gap: Duration::ZERO, painted: None, tex: None, size: (0, 0), alpha: from });
+        self.dirty = true;
+        if !self.extras.key_osd_timer {
+            self.extras.key_osd_timer = true;
+            self.loop_handle
+                .insert_source(Timer::from_duration(Duration::from_millis(8)), |_, _, data| {
+                    let st = &mut data.state;
+                    let Some(o) = &st.extras.key_osd else {
+                        st.extras.key_osd_timer = false;
+                        return TimeoutAction::Drop;
+                    };
+                    let t = o.shown.elapsed();
+                    st.dirty = true;
+                    if t >= KEY_OSD_HOLD + KEY_OSD_OUT {
+                        if std::env::var_os("GLOVE_PROF").is_some() {
+                            eprintln!("glove: lock key notice shown {} ms, {} frames, worst gap while moving {:.1} ms", t.as_millis(), o.frames, o.worst_gap.as_secs_f32() * 1000.0);
+                        }
+                        st.extras.key_osd = None;
+                        st.extras.key_osd_timer = false;
+                        TimeoutAction::Drop
+                    } else if t >= KEY_OSD_HOLD || t < KEY_OSD_IN {
+                        // Coming or going: one step a frame.
+                        TimeoutAction::ToDuration(Duration::from_millis(8))
+                    } else {
+                        // Still: nothing to draw until the fade begins.
+                        TimeoutAction::ToDuration(KEY_OSD_HOLD - t)
+                    }
+                })
+                .ok();
+        }
+    }
+
+    /// Where the lock key notice goes: the middle of the main screen, below the centre — the
+    /// password of the locked screen and the people of the login screen stay in sight.
+    pub fn key_osd_pos(&self) -> Option<Point<i32, Logical>> {
+        let o = self.extras.key_osd.as_ref()?;
+        let (w, h) = self.output_size();
+        Some(((w - o.size.0) / 2, h * 78 / 100 - o.size.1 / 2).into())
+    }
+
+    fn prepare_key_osd(&mut self, sc: f32, tgen: u64) {
+        let Some(o) = &mut self.extras.key_osd else { return };
+        let t = o.shown.elapsed();
+        let moving = t < KEY_OSD_IN || (t >= KEY_OSD_HOLD && o.last >= KEY_OSD_HOLD);
+        if moving && o.frames > 0 {
+            o.worst_gap = o.worst_gap.max(t.saturating_sub(o.last));
+        }
+        o.frames += 1;
+        o.last = t;
+        o.alpha = key_osd_alpha(t, o.from);
+        // Painted once; coming and going are the GPU's (the same picture, more or less clear).
+        let key = (o.key, o.on, tgen, (sc * 100.0) as u32);
+        if o.painted != Some(key) {
+            let word = if o.on { tr!("LIGADO") } else { tr!("DESLIGADO") };
+            let (w, h) = chrome::lock_osd_size(&self.fonts, o.key, &word);
+            o.size = (w as i32, h as i32);
+            let t0 = Instant::now();
+            o.tex = chrome::lock_osd(&self.fonts, o.key, &word, sc).map(to_tex);
+            if std::env::var_os("GLOVE_PROF").is_some() {
+                eprintln!("glove: lock key notice painted in {:.2} ms", t0.elapsed().as_secs_f32() * 1000.0);
+            }
+            o.painted = Some(key);
+        }
+    }
+
     /// Posição do aviso (canto de cima, em coordenadas lógicas).
     pub fn osd_pos(&self) -> Point<i32, Logical> {
         let (w, h) = self.output_size();
@@ -952,6 +1077,7 @@ impl Glove {
         self.prepare_control(sc_c, self.theme_gen);
         let sc = self.scale() as f32;
         let tgen = self.theme_gen;
+        self.prepare_key_osd(sc, tgen);
         if let Some(o) = &mut self.extras.osd {
             let t = o.shown.elapsed();
             let fading = t >= OSD_HOLD;
@@ -1073,5 +1199,32 @@ mod kbd_tests {
         // Poucos níveis (0 a 3): um por aperto.
         assert_eq!(super::kbd_light_next(1, 3, true), 2);
         assert_eq!(super::kbd_light_next(0, 3, false), 0);
+    }
+}
+
+#[cfg(test)]
+mod key_osd_tests {
+    use super::*;
+
+    #[test]
+    fn the_lock_key_notice_comes_and_goes_smoothly() {
+        let ms = Duration::from_millis;
+        assert_eq!(key_osd_alpha(ms(0), 0.0), 0.0);
+        let mid = key_osd_alpha(KEY_OSD_IN / 2, 0.0);
+        assert!(mid > 0.3 && mid < 0.7, "{mid}");
+        assert_eq!(key_osd_alpha(KEY_OSD_IN, 0.0), 1.0);
+        assert_eq!(key_osd_alpha(KEY_OSD_HOLD - ms(1), 0.0), 1.0);
+        let out = key_osd_alpha(KEY_OSD_HOLD + KEY_OSD_OUT / 2, 0.0);
+        assert!(out > 0.3 && out < 0.7, "{out}");
+        assert_eq!(key_osd_alpha(KEY_OSD_HOLD + KEY_OSD_OUT, 0.0), 0.0);
+        // A second key while the first shows never jumps back to nothing.
+        assert_eq!(key_osd_alpha(ms(0), 0.8), 0.8);
+        // No step of the way in or out is a jump.
+        let mut last = 0.0;
+        for i in 0..=(KEY_OSD_HOLD + KEY_OSD_OUT).as_millis() as u64 / 8 {
+            let a = key_osd_alpha(ms(i * 8), 0.0);
+            assert!((a - last).abs() < 0.12, "jump at {} ms: {last} -> {a}", i * 8);
+            last = a;
+        }
     }
 }

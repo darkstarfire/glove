@@ -618,6 +618,10 @@ impl Glove {
                 }
                 return FilterResult::Forward;
             }
+            // Scroll Lock: no keyboard layout switches it, so it is switched here.
+            if handle.modified_sym().raw() == 0xff14 {
+                st.scroll_lock_pressed();
+            }
             // Typing text (a letter, digit, space, Backspace, Enter; no Ctrl, Alt or Super)
             // hides the arrow until the mouse moves; shortcuts and arrows keep it.
             let sym = handle.modified_sym();
@@ -1732,6 +1736,12 @@ fn debug_keycode(k: &str) -> (u32, bool) {
     ];
     if k == "end" {
         return (107, false);
+    }
+    match k {
+        "capslock" => return (58, false),
+        "numlock" => return (69, false),
+        "scrolllock" => return (70, false),
+        _ => {}
     }
     if k == "print" {
         return (99, false);

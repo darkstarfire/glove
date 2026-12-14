@@ -798,8 +798,21 @@ impl Glove {
             return out;
         }
 
+        // A lock key switched: the notice over everything — the login screen and the locked
+        // screen too.
+        let key_osd = |renderer: &mut GlesRenderer, out: &mut Vec<GloveElement>| {
+            if let (Some(o), Some(p)) = (&self.extras.key_osd, self.key_osd_pos()) {
+                if let Some(t) = &o.tex {
+                    out.extend(mem_alpha(renderer, p, t, sc, Some(o.alpha)));
+                }
+            }
+        };
+        if !cursor {
+            key_osd(renderer, &mut out);
+        }
         if cursor {
             self.cursor_elements(renderer, sc, &mut out);
+            key_osd(renderer, &mut out);
             // The thumbnail of the last screenshot (in the corner, or under the mouse); not
             // in pictures of the screen.
             if let Some(area) = self.primary().and_then(|o| self.space.output_geometry(o)) {
