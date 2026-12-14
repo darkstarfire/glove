@@ -176,6 +176,12 @@ impl App for Welcome {
                 let mut cur = self.layout;
                 ui.area(Rect::new(60.0, 120.0, w - 120.0, 240.0), |ui| {
                     ui.radio_group(&mut cur, &names);
+                    ui.space(14.0);
+                    // The number pad ready from the start, for who wants it.
+                    let mut num = self.config.keyboard.num_lock;
+                    if ui.checkbox(&mut num, tr!("Ligar o Num Lock ao iniciar a sessão")) {
+                        self.config.keyboard.num_lock = num;
+                    }
                 });
                 self.layout = cur;
             }

@@ -315,6 +315,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
     }
     state.apply_keyboard();
+    // Num Lock as the person left it in Keyboard (off unless chosen).
+    if state.config.keyboard.num_lock {
+        state.set_num_lock(true);
+    }
 
     // Menus dos apps na barra global.
     if let Some(path) = menus::socket_path(&state.socket_name) {

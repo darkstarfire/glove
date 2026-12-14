@@ -556,6 +556,10 @@ impl Glove {
         }
         if old.keyboard != self.config.keyboard {
             self.apply_keyboard();
+            // The preference switched: it is seen at once, not only in the next session.
+            if old.keyboard.num_lock != self.config.keyboard.num_lock {
+                self.set_num_lock(self.config.keyboard.num_lock);
+            }
         }
         self.bindings = crate::input::parse_bindings(&self.config);
         if old.desktops != self.config.desktops {
@@ -759,10 +763,13 @@ impl Glove {
     pub fn apply_keyboard(&mut self) {
         let k = self.config.keyboard.clone();
         let keyboard = self.seat.get_keyboard().unwrap();
+        let num = keyboard.modifier_state().num_lock;
         let xkb = smithay::input::keyboard::XkbConfig { layout: &k.layout, variant: &k.variant, ..Default::default() };
         if let Err(e) = keyboard.set_xkb_config(self, xkb) {
             tracing::warn!("layout de teclado inválido ({}): {e:?}", k.layout);
         }
+        // A new layout starts with every lock off: Num Lock stays as it was.
+        self.set_num_lock(num);
         keyboard.change_repeat_info(k.repeat_rate as i32, k.repeat_delay as i32);
     }
 

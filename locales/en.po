@@ -7197,3 +7197,6 @@ msgstr "On the desktop, this notice is switched in Keyboard."
 
 msgid "Pronto: a tela de login foi atualizada."
 msgstr "Done: the login screen was updated."
+
+msgid "Ligar o Num Lock ao iniciar a sessão"
+msgstr "Turn Num Lock on when the session starts"

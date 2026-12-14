@@ -117,6 +117,8 @@ pub struct Extras {
     /// The lock keys as last seen (what changed is what the notice shows).
     leds: smithay::input::keyboard::LedState,
     scroll_lock: bool,
+    /// A lock key switched by the session itself (no notice for it).
+    quiet_leds: bool,
     /// The lights to set on the keyboards (the backend with real keyboards takes it).
     pub leds_pending: Option<smithay::input::keyboard::LedState>,
     /// (nível 0 a 1, sem som). None = sem PipeWire.
@@ -1003,7 +1005,27 @@ impl Glove {
         self.extras.leds_pending = Some(leds);
         let changed = [(LockKey::Caps, old.caps, leds.caps), (LockKey::Num, old.num, leds.num), (LockKey::Scroll, old.scroll, leds.scroll)];
         let Some((key, on)) = changed.iter().find(|(_, a, b)| a.unwrap_or(false) != b.unwrap_or(false)).map(|(k, _, b)| (*k, b.unwrap_or(false))) else { return };
-        self.show_notice(Notice::Lock(key, on));
+        if !self.extras.quiet_leds {
+            self.show_notice(Notice::Lock(key, on));
+        }
+    }
+
+    /// Puts Num Lock on or off, as its key would (the start of the session, the preference,
+    /// a new layout), without the notice.
+    pub fn set_num_lock(&mut self, on: bool) {
+        use smithay::backend::input::KeyState;
+        let keyboard = self.seat.get_keyboard().unwrap();
+        if keyboard.modifier_state().num_lock == on {
+            return;
+        }
+        self.extras.quiet_leds = true;
+        let t = self.start_time.elapsed().as_millis() as u32;
+        for state in [KeyState::Pressed, KeyState::Released] {
+            let serial = smithay::utils::SERIAL_COUNTER.next_serial();
+            // 69 = KEY_NUMLOCK (+8 for xkb).
+            keyboard.input::<(), _>(self, 77u32.into(), state, serial, t, |_, _, _| smithay::input::keyboard::FilterResult::Forward);
+        }
+        self.extras.quiet_leds = false;
     }
 
     /// The keyboard layout changed: the notice lists the layouts of the Input Menu with the

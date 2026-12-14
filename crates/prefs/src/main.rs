@@ -1628,7 +1628,7 @@ impl Prefs {
         let height = match shown {
             1 => 120.0 + SHORTCUT_GROUPS.len() as f32 * 24.0 + open_rows as f32 * 30.0,
             2 => 410.0,
-            _ => 272.0,
+            _ => 298.0,
         };
         ui.tab_box(&mut tab, &[tr!("Teclado"), tr!("Atalhos de Teclado"), tr!("Menu de Entrada")], height + grow(), |ui| match shown {
             0 => {
@@ -1676,6 +1676,12 @@ impl Prefs {
                 });
                 ui.form_note(LW, tr!("Vale na hora para todos os apps."));
                 ui.space(8.0);
+                let mut num = self.config.keyboard.num_lock;
+                if ui.checkbox(&mut num, tr!("Ligar o Num Lock ao iniciar a sessão")) {
+                    self.config.keyboard.num_lock = num;
+                    self.save();
+                }
+                ui.space(4.0);
                 let mut notice = self.config.keyboard.lock_notice;
                 if ui.checkbox(&mut notice, tr!("Avisar na tela ao trocar de layout e ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock")) {
                     self.config.keyboard.lock_notice = notice;

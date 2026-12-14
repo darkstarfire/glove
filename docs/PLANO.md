@@ -2390,3 +2390,7 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
 - [x] 34.3 A troca de layout do teclado avisa do mesmo jeito (0.15.114): a lista dos layouts do Menu de
   Entrada no mesmo vidro, com o escolhido aceso; vale para o atalho (Super+Alt+Espaço) e para o menu da
   barra; segue a mesma opção de Teclado. Pintura 0,1–0,3 ms, uma vez.
+- [x] 34.4 Num Lock ligado ao iniciar a sessão (0.15.115): opção em Preferências ▸ Teclado e no passo
+  Teclado da tela de boas-vindas (`keyboard.num_lock`, desligada de fábrica); marcar ou desmarcar vale na
+  hora; trocar de layout não desliga mais o Num Lock (o layout novo zerava as travas). Só a sessão: a
+  tela de login não segue essa opção.
