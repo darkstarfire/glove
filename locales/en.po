@@ -7461,3 +7461,69 @@ msgstr "Gap between windows"
 
 msgid "Repetir Metade Esquerda ou Direita alterna entre metade, um terço e dois terços"
 msgstr "Repeating Left or Right Half cycles through half, one third and two thirds"
+
+msgid "Emoji e Símbolos"
+msgstr "Emoji and Symbols"
+
+msgid "Buscar Trechos"
+msgstr "Search Snippets"
+
+msgid "Criar Trecho"
+msgstr "Create Snippet"
+
+msgid "com o texto copiado"
+msgstr "from the copied text"
+
+msgid "Colar com tom de pele {}"
+msgstr "Paste with {} skin tone"
+
+msgid "claro"
+msgstr "light"
+
+msgid "médio-claro"
+msgstr "medium-light"
+
+msgid "médio"
+msgstr "medium"
+
+msgid "médio-escuro"
+msgstr "medium-dark"
+
+msgid "escuro"
+msgstr "dark"
+
+msgid "Copie antes o texto do trecho"
+msgstr "Copy the text of the snippet first"
+
+msgid "Salvar Trecho"
+msgstr "Save Snippet"
+
+msgid "Nenhum emoji ou símbolo com esse nome"
+msgstr "No emoji or symbol with that name"
+
+msgid "Trechos"
+msgstr "Snippets"
+
+msgid "Nenhum trecho; crie em Preferências ▸ Busca Rápida ▸ Trechos"
+msgstr "No snippets; create one in Preferences ▸ Quick Search ▸ Snippets"
+
+msgid "Novo Trecho"
+msgstr "New Snippet"
+
+msgid "Escreva o nome do trecho; o texto é o que foi copiado"
+msgstr "Type the name of the snippet; its text is what was copied"
+
+msgid "Falta a fonte de emoji colorido: só os símbolos aparecem"
+msgstr "The colour emoji font is missing: only symbols are shown"
+
+msgid "Palavra-chave"
+msgstr "Keyword"
+
+msgid "Salvar"
+msgstr "Save"
+
+msgid "Novo"
+msgstr "New"
+
+msgid "No texto, {data}, {hora} e {area} viram a data, a hora e o que estiver copiado. Cole um trecho pela Busca Rápida: “Buscar Trechos”."
+msgstr "In the text, {data}, {hora} and {area} become the date, the time and what is copied. Paste a snippet from Quick Search: “Search Snippets”."

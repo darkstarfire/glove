@@ -4,6 +4,7 @@
 //! Enter abre o primeiro resultado.
 
 pub mod calc;
+pub mod emoji;
 pub mod system;
 
 pub use system::Sys;
@@ -15,7 +16,7 @@ use std::{
 };
 
 use glove_paint::{
-    chrome::{self, QsPanel, QsRow},
+    chrome::{self, QsCell, QsGrid, QsPanel, QsRow},
     icons::Icon,
 };
 use smithay::{
@@ -82,6 +83,14 @@ pub enum Target {
     Clipboard,
     /// A copy of the clipboard history (its id).
     Clip(u64),
+    /// The "Emoji and Symbols" screen, and one character of it.
+    Emoji,
+    Glyph(String),
+    /// The "Search Snippets" screen, one snippet (its place in the file) and the command
+    /// that makes one out of what the clipboard holds.
+    Snippets,
+    Snippet(usize),
+    NewSnippet,
     /// A row of the list of actions of a result.
     Act(Act),
 }
@@ -106,6 +115,8 @@ pub enum Act {
     Pin(bool),
     Delete,
     DeleteAll,
+    /// Paste an emoji in a skin tone (the emoji in that tone).
+    Tone(String),
 }
 
 /// The screens of the panel, one over the other; Esc goes back one.
@@ -114,6 +125,10 @@ pub enum Screen {
     Root,
     Files,
     Clipboard,
+    Emoji,
+    Snippets,
+    /// Asking for the name of a new snippet.
+    NewSnippet,
     /// The actions of a result.
     Actions(Target),
     /// Typing the nickname of a result (its id).
@@ -169,6 +184,12 @@ pub struct Search {
     stack: Vec<(Screen, String, Option<usize>)>,
     /// The kind chosen in "Search Files" (index of `FILTERS`).
     filter: usize,
+    /// "Emoji and Symbols": the font and the most used.
+    emoji: emoji::State,
+    /// The snippets, read when their screen opens.
+    snippets: Vec<glove_config::snippets::Snippet>,
+    /// "Create Snippet": the text the new one will hold.
+    new_snippet: String,
     /// First row shown (long lists roll with the selection).
     pub first: usize,
     /// The look to go back to from the dark one (Toggle Light and Dark).
@@ -190,9 +211,19 @@ impl Search {
         self.screen.as_ref().unwrap_or(&Screen::Root)
     }
 
+    /// The screen is a grid of cells (the emoji), not rows.
+    pub fn grid(&self) -> bool {
+        *self.screen() == Screen::Emoji
+    }
+
+    /// Rows (or cells of the grid) shown at once.
+    fn page(&self) -> usize {
+        if self.grid() { chrome::qs_grid_cols() * chrome::QS_GRID_ROWS } else { MAX_ROWS }
+    }
+
     /// Rows shown at once.
     fn shown(&self) -> std::ops::Range<usize> {
-        self.first.min(self.results.len())..(self.first + MAX_ROWS).min(self.results.len())
+        self.first.min(self.results.len())..(self.first + self.page()).min(self.results.len())
     }
 }
 
@@ -478,7 +509,10 @@ pub fn target_id(t: &Target) -> Option<String> {
         Target::Command { name, .. } => format!("cmd:{name}"),
         Target::Files => "screen:files".into(),
         Target::Clipboard => "screen:clipboard".into(),
-        Target::Calc(_) | Target::Act(_) | Target::Clip(_) => return None,
+        Target::Emoji => "screen:emoji".into(),
+        Target::Snippets => "screen:snippets".into(),
+        Target::NewSnippet => "screen:new-snippet".into(),
+        Target::Calc(_) | Target::Act(_) | Target::Clip(_) | Target::Glyph(_) | Target::Snippet(_) => return None,
     })
 }
 
@@ -490,7 +524,13 @@ pub fn actions_of(t: &Target, favorite: bool) -> Vec<(Act, String)> {
     let s = |t: &str| t.to_string();
     match t {
         Target::App(_) => vec![(Act::Open, s(tr!("Abrir"))), (Act::Reveal, s(tr!("Mostrar no Arquivos"))), fav, alias],
-        Target::Prefs(_) | Target::Files | Target::Clipboard => vec![(Act::Open, s(tr!("Abrir"))), fav, alias],
+        Target::Prefs(_) | Target::Files | Target::Clipboard | Target::Emoji | Target::Snippets | Target::NewSnippet => vec![(Act::Open, s(tr!("Abrir"))), fav, alias],
+        Target::Glyph(g) => {
+            let mut v = vec![(Act::Paste, s(tr!("Colar"))), (Act::CopyAgain, s(tr!("Copiar")))];
+            v.extend(emoji::tones_of(g).iter().zip(emoji::tone_names()).map(|(t, name)| (Act::Tone(t.to_string()), tr!("Colar com tom de pele {}", name))));
+            v
+        }
+        Target::Snippet(_) => vec![(Act::Paste, s(tr!("Colar"))), (Act::CopyAgain, s(tr!("Copiar"))), (Act::Delete, s(tr!("Apagar")))],
         Target::Clip(_) => vec![
             (Act::Paste, s(tr!("Colar"))),
             (Act::CopyAgain, s(tr!("Copiar"))),
@@ -541,6 +581,8 @@ impl Glove {
         self.close_volume_slider();
         self.close_control();
         self.close_grade();
+        // The emoji font is looked at now, in another thread, for its screen to open at once.
+        emoji::warm();
         self.search.open = true;
         // No monitor do mouse (pelo atalho ou pela lupa da barra dele).
         self.search.tela = Some(self.pointer_area());
@@ -628,14 +670,70 @@ impl Glove {
 
     /// The panel on the "Clipboard History" screen (Super+Shift+V).
     pub fn open_clipboard_search(&mut self) {
-        if self.search.open && *self.search.screen() == Screen::Clipboard {
+        self.open_search_on(Screen::Clipboard);
+    }
+
+    /// The panel on the "Emoji and Symbols" screen.
+    pub fn open_emoji_search(&mut self) {
+        self.open_search_on(Screen::Emoji);
+    }
+
+    /// The panel on the "Search Snippets" screen.
+    pub fn open_snippets_search(&mut self) {
+        self.open_search_on(Screen::Snippets);
+    }
+
+    /// The panel straight on a screen; the same shortcut again closes it.
+    fn open_search_on(&mut self, screen: Screen) {
+        if self.search.open && *self.search.screen() == screen {
             self.close_search();
             return;
         }
         if !self.search.open {
             self.open_search();
         }
-        self.search_show(Screen::Clipboard);
+        self.search_show(screen);
+    }
+
+    /// "Emoji and Symbols": what was typed in the names; with nothing typed, the most
+    /// used and then the whole table.
+    fn search_emoji(&mut self) -> Vec<(QsRow, Target)> {
+        let q = normalize(self.search.query.trim());
+        let words: Vec<&str> = q.split_whitespace().collect();
+        let most = 2 * chrome::qs_grid_cols();
+        self.search
+            .emoji
+            .list(&words, most)
+            .into_iter()
+            // The icon says how the cell is drawn: the colour picture or a glyph of text.
+            .map(|e| (QsRow { section: None, icon: if e.emoji { Icon::Picture } else { Icon::File }, name: e.text.to_string(), detail: Some(e.name().to_string()) }, Target::Glyph(e.text.to_string())))
+            .collect()
+    }
+
+    /// "Search Snippets": every word in the name, the keyword or the text.
+    fn search_snippets(&mut self) -> Vec<(QsRow, Target)> {
+        let q = normalize(self.search.query.trim());
+        let words: Vec<&str> = q.split_whitespace().collect();
+        self.search
+            .snippets
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| glove_config::snippets::matches(s, &words, normalize))
+            .map(|(i, s)| {
+                let text: String = s.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
+                let detail = if s.keyword.is_empty() { text } else { format!("{} · {}", s.keyword, text) };
+                (QsRow { section: None, icon: Icon::Clip, name: s.name.clone(), detail: Some(detail) }, Target::Snippet(i))
+            })
+            .collect()
+    }
+
+    /// Text made the clipboard and pasted where one was typing.
+    fn search_paste_text(&mut self, text: String, paste: bool) {
+        let bytes = text.into_bytes();
+        self.clip_keep(["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"].iter().map(|m| (m.to_string(), bytes.clone())).collect());
+        if paste {
+            self.clip_paste_now();
+        }
     }
 
     /// A screen of the panel over the first one, whatever was showing.
@@ -644,6 +742,9 @@ impl Glove {
         self.search.screen = None;
         self.search.query.clear();
         self.search.filter = 0;
+        if screen == Screen::Snippets {
+            self.search.snippets = glove_config::snippets::load();
+        }
         self.search_push(screen);
     }
 
@@ -693,6 +794,11 @@ impl Glove {
             Target::Command { name, line } => (Icon::Terminal, name.clone(), Some(line.clone())),
             Target::Files => (Icon::Search, tr!("Buscar Arquivos").to_string(), None),
             Target::Clipboard => (Icon::Clip, tr!("Histórico da Área de Transferência").to_string(), None),
+            Target::Emoji => (Icon::Generic, tr!("Emoji e Símbolos").to_string(), None),
+            Target::Snippets => (Icon::Clip, tr!("Buscar Trechos").to_string(), None),
+            Target::NewSnippet => (Icon::Clip, tr!("Criar Trecho").to_string(), Some(tr!("com o texto copiado").to_string())),
+            Target::Glyph(g) => (Icon::Generic, g.clone(), None),
+            Target::Snippet(i) => (Icon::Clip, self.search.snippets.get(*i).map(|s| s.name.clone()).unwrap_or_default(), None),
             Target::Clip(id) => (Icon::Clip, self.clip.history.iter().find(|e| e.id == *id).map(|e| e.label.clone()).unwrap_or_default(), None),
             Target::Act(_) => (Icon::Generic, String::new(), None),
         };
@@ -712,6 +818,9 @@ impl Glove {
             "cmd" => self.config.search.commands.iter().find(|c| c.name == rest).map(|c| Target::Command { name: c.name.clone(), line: glove_config::fill_search_template(&c.value, "", glove_config::shell_quote) }),
             "screen" if rest == "files" => Some(Target::Files),
             "screen" if rest == "clipboard" => Some(Target::Clipboard),
+            "screen" if rest == "emoji" => Some(Target::Emoji),
+            "screen" if rest == "snippets" => Some(Target::Snippets),
+            "screen" if rest == "new-snippet" => Some(Target::NewSnippet),
             _ => None,
         }
     }
@@ -723,6 +832,9 @@ impl Glove {
             Screen::Root => self.search_root(),
             Screen::Files => self.search_files(),
             Screen::Clipboard => self.search_clipboard(),
+            Screen::Emoji => self.search_emoji(),
+            Screen::Snippets => self.search_snippets(),
+            Screen::NewSnippet => Vec::new(),
             Screen::Actions(t) => {
                 let q = normalize(self.search.query.trim());
                 let fav = self.search_favorite(&t);
@@ -805,6 +917,16 @@ impl Glove {
             let s = score(&normalize(tr!("Histórico da Área de Transferência")), &q).max(score("clipboard history copiar colar", &q) / 2);
             if s > 0 {
                 commands.push((s, Target::Clipboard));
+            }
+            for (name, words, t) in [
+                (tr!("Emoji e Símbolos"), "emoji symbols simbolos caracteres smile", Target::Emoji),
+                (tr!("Buscar Trechos"), "snippets search trechos textos", Target::Snippets),
+                (tr!("Criar Trecho"), "snippet create new novo trecho", Target::NewSnippet),
+            ] {
+                let s = score(&normalize(name), &q).max(score(words, &q) / 2);
+                if s > 0 {
+                    commands.push((s, t));
+                }
             }
             commands.sort_by(|a, b| b.0.cmp(&a.0));
             for (_, t) in commands.into_iter().take(4) {
@@ -958,6 +1080,11 @@ impl Glove {
                 }
                 _ => {}
             },
+            SearchCmd::Side(by) => {
+                if self.search.grid() {
+                    self.search_step(by);
+                }
+            }
             SearchCmd::Pinned(n) => {
                 if *self.search.screen() == Screen::Clipboard {
                     if let Some(id) = self.clip.pinned_nth(n) {
@@ -979,6 +1106,19 @@ impl Glove {
             }
             let _ = self.config.save();
             self.close_search();
+            return;
+        }
+        if *self.search.screen() == Screen::NewSnippet {
+            let name = self.search.query.trim().to_string();
+            if !name.is_empty() {
+                let mut all = glove_config::snippets::load();
+                all.retain(|s| s.name != name);
+                all.push(glove_config::snippets::Snippet { name, keyword: String::new(), text: std::mem::take(&mut self.search.new_snippet) });
+                if let Err(e) = glove_config::snippets::save(&all) {
+                    tracing::warn!("snippets: not saved: {e}");
+                }
+                self.close_search();
+            }
             return;
         }
         let Some(i) = self.search.selected else { return };
@@ -1029,8 +1169,62 @@ impl Glove {
             }
             return;
         }
+        // A character of "Emoji and Symbols".
+        if let Target::Glyph(g) = target {
+            let (text, paste) = match act {
+                Act::Paste | Act::Open => (g.clone(), true),
+                Act::CopyAgain => (g.clone(), false),
+                Act::Tone(t) => (t, true),
+                _ => return,
+            };
+            self.search.emoji.count(&text);
+            self.close_search();
+            self.search_paste_text(text, paste);
+            return;
+        }
+        // A snippet: pasted or copied with its markers replaced, or deleted.
+        if let Target::Snippet(i) = *target {
+            let Some(snippet) = self.search.snippets.get(i).cloned() else { return };
+            match act {
+                Act::Paste | Act::Open | Act::CopyAgain => {
+                    let text = glove_config::snippets::expand_now(&snippet.text, &self.clip_current_text().unwrap_or_default());
+                    self.close_search();
+                    self.search_paste_text(text, act != Act::CopyAgain);
+                }
+                Act::Delete => {
+                    let mut all = glove_config::snippets::load();
+                    all.retain(|s| *s != snippet);
+                    let _ = glove_config::snippets::save(&all);
+                    self.search_show(Screen::Snippets);
+                }
+                _ => {}
+            }
+            return;
+        }
         match act {
             Act::Open => {
+                if *target == Target::Emoji {
+                    self.search_show(Screen::Emoji);
+                    return;
+                }
+                if *target == Target::Snippets {
+                    self.search_show(Screen::Snippets);
+                    return;
+                }
+                if *target == Target::NewSnippet {
+                    // The text is what the clipboard holds; the panel asks for the name.
+                    match self.clip_current_text().filter(|t| !t.trim().is_empty()) {
+                        Some(text) => {
+                            self.search_show(Screen::NewSnippet);
+                            self.search.new_snippet = text;
+                        }
+                        None => {
+                            self.close_search();
+                            self.show_text_notice(tr!("Copie antes o texto do trecho").to_string());
+                        }
+                    }
+                    return;
+                }
                 // Over the first screen, whatever list of actions it came from.
                 if *target == Target::Files {
                     self.search_show(Screen::Files);
@@ -1086,7 +1280,7 @@ impl Glove {
                     self.search.query = now;
                 }
             }
-            Act::Paste | Act::CopyAgain | Act::PastePlain | Act::Pin(_) | Act::Delete | Act::DeleteAll => {}
+            Act::Paste | Act::CopyAgain | Act::PastePlain | Act::Pin(_) | Act::Delete | Act::DeleteAll | Act::Tone(_) => {}
         }
     }
 
@@ -1110,7 +1304,7 @@ impl Glove {
             }
             // A command of the user: run as the user, only because it was chosen here.
             Target::Command { line, .. } => self.spawn(&line),
-            Target::Calc(_) | Target::Files | Target::Clipboard | Target::Clip(_) | Target::Act(_) => {}
+            Target::Calc(_) | Target::Files | Target::Clipboard | Target::Clip(_) | Target::Act(_) | Target::Emoji | Target::Glyph(_) | Target::Snippets | Target::Snippet(_) | Target::NewSnippet => {}
         }
     }
 
@@ -1119,8 +1313,21 @@ impl Glove {
         if n == 0 {
             return;
         }
+        // In the grid, up and down go a line of cells.
+        let dir = if self.search.grid() { dir * chrome::qs_grid_cols() as i32 } else { dir };
+        self.search_step(dir);
+    }
+
+    /// The selection `by` rows (or cells) further.
+    fn search_step(&mut self, by: i32) {
+        let n = self.search.results.len() as i32;
+        if n == 0 {
+            return;
+        }
         let cur = self.search.selected.map(|s| s as i32).unwrap_or(-1);
-        self.search.selected = Some((cur + dir).clamp(0, n - 1) as usize);
+        let to = cur + by;
+        // Past the last line of the grid: the last cell, not nowhere.
+        self.search.selected = Some(to.clamp(0, n - 1) as usize);
         self.search_keep_shown();
         self.dirty = true;
     }
@@ -1128,11 +1335,20 @@ impl Glove {
     /// Rolls a long list so the chosen row is among the ones shown.
     fn search_keep_shown(&mut self) {
         let s = &mut self.search;
+        let page = s.page();
         if let Some(i) = s.selected {
-            if i < s.first {
+            if s.grid() {
+                // The grid rolls by whole lines.
+                let cols = chrome::qs_grid_cols();
+                if i < s.first {
+                    s.first = i / cols * cols;
+                } else if i >= s.first + page {
+                    s.first = (i / cols + 1 - chrome::QS_GRID_ROWS) * cols;
+                }
+            } else if i < s.first {
                 s.first = i;
-            } else if i >= s.first + MAX_ROWS {
-                s.first = i + 1 - MAX_ROWS;
+            } else if i >= s.first + page {
+                s.first = i + 1 - page;
             }
         }
     }
@@ -1171,6 +1387,9 @@ impl Glove {
         if x < 0.0 || y < 0.0 || x >= self.search.size.0 as f32 || y >= self.search.size.1 as f32 {
             return None;
         }
+        if self.search.grid() {
+            return Some(chrome::quick_search_cell_at(self.search.shown().len(), x, y));
+        }
         Some(chrome::quick_search_row_at(self.search.shown().len(), y))
     }
 
@@ -1180,6 +1399,7 @@ impl Glove {
         let k = |keys: &str, what: &str| (keys.to_string(), what.to_string());
         match s.screen() {
             Screen::Alias(_) => return vec![k("↩", tr!("Salvar Apelido")), k("Esc", tr!("Voltar"))],
+            Screen::NewSnippet => return vec![k("↩", tr!("Salvar Trecho")), k("Esc", tr!("Voltar"))],
             Screen::Actions(_) => return vec![k("↩", tr!("Escolher")), k("Esc", tr!("Voltar"))],
             _ => {}
         }
@@ -1215,6 +1435,18 @@ impl Glove {
         let caret = s.opened.map(|t| (t.elapsed().as_millis() / 530) % 2 == 0).unwrap_or(true);
         // The pins and the size of the history change the rows without changing their number.
         let screens = s.stack.len() * FILTERS + s.filter + self.clip.history.iter().filter(|e| e.pinned).count() * 64 + self.clip.history.first().map_or(0, |e| e.id as usize) * 4096;
+        // Two screens with the same number of rows are not the same picture.
+        let kind = match s.screen() {
+            Screen::Root => 0,
+            Screen::Files => 1,
+            Screen::Clipboard => 2,
+            Screen::Emoji => 3,
+            Screen::Snippets => 4,
+            Screen::NewSnippet => 5,
+            Screen::Actions(_) => 6,
+            Screen::Alias(_) => 7,
+        };
+        let screens = screens * 8 + kind;
         let key = (s.query.clone(), s.selected, s.results.len(), s.first, caret, s.indexing, self.theme_gen, screens);
         if s.key.as_ref() != Some(&key) {
             let started = Instant::now();
@@ -1223,17 +1455,38 @@ impl Glove {
                 Screen::Root => (tr!("Busca Rápida"), tr!("Nenhum resultado")),
                 Screen::Files => (tr!("Buscar Arquivos"), tr!("Nenhum arquivo")),
                 Screen::Clipboard => (tr!("Área de Transferência"), tr!("Nada copiado ainda")),
+                Screen::Emoji => (tr!("Emoji e Símbolos"), tr!("Nenhum emoji ou símbolo com esse nome")),
+                Screen::Snippets => (tr!("Trechos"), tr!("Nenhum trecho; crie em Preferências ▸ Busca Rápida ▸ Trechos")),
+                Screen::NewSnippet => (tr!("Novo Trecho"), tr!("Escreva o nome do trecho; o texto é o que foi copiado")),
                 Screen::Actions(_) => (tr!("Ações"), tr!("Nenhuma ação")),
                 Screen::Alias(_) => (tr!("Apelido"), tr!("Escreva o apelido; vazio tira o apelido")),
             };
             // The first screen with nothing typed and no favourites is the bare field.
             let listed = !(matches!(s.screen(), Screen::Root) && s.query.is_empty() && rows.is_empty());
             let searching = s.indexing && (!s.query.is_empty() || *s.screen() == Screen::Files);
-            let h = chrome::quick_search_height(rows.len(), listed, !footer.is_empty());
+            // The grid of "Emoji and Symbols": the cells in sight and the name of the chosen one.
+            let cells: Vec<QsCell> = if s.grid() { rows.iter().map(|r| QsCell { text: r.name.clone(), emoji: r.icon == Icon::Picture }).collect() } else { Vec::new() };
+            let selected = s.selected.map(|i| i - s.first.min(i));
+            let mut caption = selected.and_then(|i| rows.get(i)).and_then(|r| r.detail.clone()).unwrap_or_default();
+            if s.grid() && !s.emoji.font {
+                caption = if caption.is_empty() { tr!("Falta a fonte de emoji colorido: só os símbolos aparecem").to_string() } else { format!("{caption} — {}", tr!("Falta a fonte de emoji colorido: só os símbolos aparecem")) };
+            }
+            let grid = s.grid().then(|| QsGrid { cells: &cells, selected, caption: &caption });
+            let h = match &grid {
+                Some(g) => chrome::quick_search_grid_height(g.cells.len(), !footer.is_empty()),
+                None => chrome::quick_search_height(rows.len(), listed, !footer.is_empty()),
+            };
             s.size = (chrome::qs_w() as i32, h.ceil() as i32);
-            let panel = QsPanel { query: &s.query, title, caret, rows: &rows, selected: s.selected.map(|i| i - s.first.min(i)), searching, listed, empty, footer: &footer };
+            let panel = QsPanel { query: &s.query, title, caret, rows: &rows, selected, searching, listed, empty, footer: &footer, grid };
+            // New emoji pictures take a few milliseconds of each painting, no more: the
+            // rest of a new page comes in the next ones.
+            glove_paint::emoji::start_budget(std::time::Duration::from_millis(3));
             s.tex = chrome::quick_search(&self.fonts, &self.theme, &panel, sc).map(to_tex);
-            s.key = Some(key);
+            let more = glove_paint::emoji::end_budget();
+            s.key = (!more).then_some(key);
+            if more {
+                self.dirty = true;
+            }
             if std::env::var_os("GLOVE_PROF").is_some() {
                 tracing::info!("search: panel prepared in {:.2} ms ({} rows)", started.elapsed().as_secs_f64() * 1000.0, rows.len());
             }
@@ -1256,6 +1509,8 @@ pub enum SearchCmd {
     Tab,
     /// Ctrl+1 … Ctrl+0: paste a pinned copy (0 … 9).
     Pinned(usize),
+    /// Left and right in the grid of "Emoji and Symbols".
+    Side(i32),
 }
 
 impl Search {

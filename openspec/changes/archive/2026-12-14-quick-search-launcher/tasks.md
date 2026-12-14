@@ -37,12 +37,12 @@ Nota da etapa 3: não havia animação de tamanho de janela para reaproveitar (o
 
 ## 5. Etapa 4 — Emoji e trechos
 
-- [ ] 5.1 Conferir (e, se faltar, implementar) glifos coloridos no glove-paint pela GPU; teste de pintura de um emoji
-- [ ] 5.2 Script em `tools/` que gera a tabela de emoji com nomes em português e inglês; teste de que "foguete" e "rocket" acham 🚀
-- [ ] 5.3 glove-ui: grade de células; tela "Emoji e Símbolos" com mais usados, tons de pele, colar e copiar; captura nos quatro temas
-- [ ] 5.4 Trechos: arquivo em `~/.config/glove/`, marcadores `{data}`, `{hora}`, `{area}` com testes, telas "Buscar Trechos" e "Criar Trecho", edição nas Preferências
-- [ ] 5.5 Traduções e medições (busca de emoji < 8 ms por tecla, quadro < 2 ms); publicar a versão
+- [x] 5.1 Conferir (e, se faltar, implementar) glifos coloridos no glove-paint pela GPU; teste de pintura de um emoji
+- [x] 5.2 Script em `tools/` que gera a tabela de emoji com nomes em português e inglês; teste de que "foguete" e "rocket" acham 🚀
+- [x] 5.3 glove-ui: grade de células; tela "Emoji e Símbolos" com mais usados, tons de pele, colar e copiar; captura nos quatro temas
+- [x] 5.4 Trechos: arquivo em `~/.config/glove/`, marcadores `{data}`, `{hora}`, `{area}` com testes, telas "Buscar Trechos" e "Criar Trecho", edição nas Preferências
+- [x] 5.5 Traduções e medições (busca de emoji < 8 ms por tecla, quadro < 2 ms); publicar a versão
 
 ## Workflow follow-up
 
-- Registrar cada etapa no `docs/PLANO.md` e arquivar a mudança depois da etapa 4.
+- [x] Registrar cada etapa no `docs/PLANO.md` e arquivar a mudança depois da etapa 4.

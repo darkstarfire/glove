@@ -397,6 +397,11 @@ struct Prefs {
     busca_sel: Option<usize>,
     busca_nova: String,
     clip_sel: Option<usize>,
+    snip_list: Option<Vec<glove_config::snippets::Snippet>>,
+    snip_sel: Option<usize>,
+    snip_name: String,
+    snip_keyword: String,
+    snip_text: glove_ui::TextBuffer,
     clip_new: String,
     /// Quick Search pane: the tab, and for web shortcuts and commands the chosen row and
     /// the name and value being typed.
@@ -413,7 +418,7 @@ const SHORTCUT_GROUPS: [(&str, &[&str]); 6] = [
     ("Tamanho e monitor da janela", &["tile_maximize", "tile_almost_maximize", "tile_center", "tile_maximize_height", "tile_maximize_width", "tile_larger", "tile_smaller", "tile_next_display", "tile_prev_display", "tile_restore"]),
     ("Mesas virtuais", &["desk_prev", "desk_next", "desk_move_prev", "desk_move_next"]),
     ("Aplicativos", &["terminal", "preferences", "search", "hide", "hide_others"]),
-    ("Sistema", &["screenshot", "screenshot_area", "clipboard_history", "paste_sequence", "record_screen", "record_area", "record_toggle", "force_quit", "lock", "input_next", "zoom_toggle", "zoom_in", "zoom_out", "invert_colors", "quit"]),
+    ("Sistema", &["screenshot", "screenshot_area", "clipboard_history", "paste_sequence", "emoji_picker", "snippets", "record_screen", "record_area", "record_toggle", "force_quit", "lock", "input_next", "zoom_toggle", "zoom_in", "zoom_out", "invert_colors", "quit"]),
 ];
 
 impl Prefs {
@@ -542,6 +547,11 @@ impl Prefs {
             busca_sel: None,
             busca_nova: String::new(),
             clip_sel: None,
+            snip_list: None,
+            snip_sel: None,
+            snip_name: String::new(),
+            snip_keyword: String::new(),
+            snip_text: glove_ui::TextBuffer::new(String::new()),
             clip_new: String::new(),
             busca_tab: 0,
             busca_entry: Default::default(),
@@ -2347,14 +2357,88 @@ impl Prefs {
         ui.space(4.0);
         let mut tab = self.busca_tab;
         let shown = tab;
-        ui.tab_box(&mut tab, &[tr!("Resultados"), tr!("Atalhos Web"), tr!("Comandos"), tr!("Área de Transferência"), tr!("Janelas")], 330.0 + grow(), |ui| match shown {
+        ui.tab_box(&mut tab, &[tr!("Resultados"), tr!("Atalhos Web"), tr!("Comandos"), tr!("Área de Transferência"), tr!("Janelas"), tr!("Trechos")], 330.0 + grow(), |ui| match shown {
             0 => self.busca_resultados(ui),
             1 => self.busca_entries(ui, 0),
             2 => self.busca_entries(ui, 1),
             3 => self.busca_clipboard(ui),
-            _ => self.busca_windows(ui),
+            4 => self.busca_windows(ui),
+            _ => self.busca_snippets(ui),
         });
         self.busca_tab = tab;
+    }
+
+    /// Text snippets: the list, and the name, keyword and text of the chosen (or new) one.
+    fn busca_snippets(&mut self, ui: &mut Ui) {
+        let list = self.snip_list.get_or_insert_with(glove_config::snippets::load).clone();
+        let rows: Vec<String> = list.iter().map(|s| if s.keyword.is_empty() { s.name.clone() } else { format!("{} — {}", s.name, s.keyword) }).collect();
+        let lw = ui.available_width();
+        let before = self.snip_sel;
+        ui.list(&mut self.snip_sel, &rows, lw, 84.0 + grow());
+        // Choosing one brings it to the fields, to be changed.
+        if self.snip_sel != before {
+            if let Some(sn) = self.snip_sel.and_then(|i| list.get(i)) {
+                self.snip_name = sn.name.clone();
+                self.snip_keyword = sn.keyword.clone();
+                self.snip_text = glove_ui::TextBuffer::new(sn.text.clone());
+            }
+        }
+        ui.space(6.0);
+        const LW: f32 = 96.0;
+        ui.form_row(tr!("Nome"), LW, |ui| {
+            ui.horizontal(|ui| {
+                ui.text_field(&mut self.snip_name, 170.0);
+                ui.spacing(12.0);
+                ui.label(tr!("Palavra-chave"));
+                ui.spacing(6.0);
+                ui.text_field(&mut self.snip_keyword, 110.0);
+            });
+        });
+        ui.form_row(tr!("Texto"), LW, |ui| {
+            let r = ui.alloc(lw - LW - 14.0, 84.0);
+            ui.text_area(&mut self.snip_text, r);
+        });
+        ui.space(2.0);
+        let mut changed = None;
+        ui.form_row("", LW, |ui| ui.horizontal(|ui| {
+            let name = self.snip_name.trim().to_string();
+            ui.set_enabled(!name.is_empty() && !self.snip_text.text().trim().is_empty());
+            if ui.button(tr!("Salvar")) {
+                let new = glove_config::snippets::Snippet { name: name.clone(), keyword: self.snip_keyword.trim().to_string(), text: self.snip_text.text().to_string() };
+                let mut all = list.clone();
+                // The chosen one is changed; the same name again replaces that one.
+                match self.snip_sel.filter(|i| *i < all.len()).or_else(|| all.iter().position(|s| s.name == name)) {
+                    Some(i) => all[i] = new,
+                    None => all.push(new),
+                }
+                changed = Some(all);
+            }
+            ui.spacing(8.0);
+            ui.set_enabled(true);
+            if ui.button(tr!("Novo")) {
+                self.snip_sel = None;
+                self.snip_name.clear();
+                self.snip_keyword.clear();
+                self.snip_text = glove_ui::TextBuffer::new(String::new());
+            }
+            ui.spacing(8.0);
+            ui.set_enabled(self.snip_sel.is_some());
+            if ui.button(tr!("Remover")) {
+                if let Some(i) = self.snip_sel.take().filter(|i| *i < list.len()) {
+                    let mut all = list.clone();
+                    all.remove(i);
+                    changed = Some(all);
+                }
+            }
+            ui.set_enabled(true);
+        }));
+        ui.small_wrapped(tr!("No texto, {data}, {hora} e {area} viram a data, a hora e o que estiver copiado. Cole um trecho pela Busca Rápida: “Buscar Trechos”."));
+        if let Some(all) = changed {
+            if let Err(e) = glove_config::snippets::save(&all) {
+                eprintln!("glove-prefs: snippets not saved: {e}");
+            }
+            self.snip_list = Some(all);
+        }
     }
 
     /// Arranging windows: the room between them and what the half does when asked again.

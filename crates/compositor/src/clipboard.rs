@@ -731,6 +731,18 @@ impl Glove {
         self.clip_offer(id, mimes);
     }
 
+    /// The text of what the clipboard holds now, if it is text.
+    pub fn clip_current_text(&self) -> Option<String> {
+        let e = self.clip.history.iter().find(|e| Some(e.id) == self.clip.current)?;
+        let d = TEXT_TYPES.iter().find_map(|t| e.data.iter().find(|(m, _)| m == t)).map(|(_, d)| d)?;
+        Some(String::from_utf8_lossy(d).into_owned())
+    }
+
+    /// Pastes what is the clipboard now where one was typing.
+    pub fn clip_paste_now(&mut self) {
+        self.clip_paste_soon();
+    }
+
     /// Pastes after the panel or the menu closes and the window has the keyboard again.
     fn clip_paste_soon(&mut self) {
         let terminal = self.focused_window().map(|w| crate::shell::window_info(&w).1.to_lowercase()).is_some_and(|a| a.contains("term") || a.contains("konsole") || a.contains("kitty") || a.contains("alacritty") || a.contains("ptyxis"));

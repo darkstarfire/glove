@@ -2444,4 +2444,13 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
   direta, como o zoom da janela (não existe animação de tamanho de janela para reaproveitar); pior
   quadro 5,6 ms.
 - [ ] 38.6 Animar a mudança de tamanho/posição das janelas (zoom e arrumar), pela GPU.
-- [ ] 38.5 Etapa 4: emoji e símbolos, e trechos de texto.
+- [x] 38.5 Etapa 4 (0.15.123): "Emoji e Símbolos" (Ctrl+Super+Espaço ou pela Busca) — grade com os
+  emoji coloridos da fonte do sistema (glove-paint passou a desenhar glifos coloridos, com bandeiras,
+  tons de pele e sequências como uma figura só), busca por nome em português e inglês (1.978
+  entradas, tabela gerada por `tools/emoji-table.py`), mais usados primeiro, tons de pele em Ctrl+K,
+  Enter cola e Ctrl+Enter copia; sem fonte de emoji, só os símbolos e um aviso. Trechos de texto em
+  `~/.config/glove/snippets.toml` com `{data}`, `{hora}` e `{area}`: "Buscar Trechos", "Criar Trecho"
+  (do texto copiado) e edição em Preferências ▸ Busca Rápida ▸ Trechos. Busca 0,4 ms de mediana;
+  painel 0,2 ms parado e 3,4 ms enquanto carrega figuras novas (limite de 3 ms por quadro), pior 10 ms.
+- [ ] 38.7 Emoji coloridos também no texto dos apps do Glove (hoje o emoji colado aparece como
+  quadrado no Glove Writer e nos campos do glove-ui; em apps GTK/Qt e no Firefox aparece certo).
