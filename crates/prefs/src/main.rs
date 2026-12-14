@@ -1677,7 +1677,7 @@ impl Prefs {
                 ui.form_note(LW, tr!("Vale na hora para todos os apps."));
                 ui.space(8.0);
                 let mut notice = self.config.keyboard.lock_notice;
-                if ui.checkbox(&mut notice, tr!("Avisar na tela ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock")) {
+                if ui.checkbox(&mut notice, tr!("Avisar na tela ao trocar de layout e ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock")) {
                     self.config.keyboard.lock_notice = notice;
                     self.save();
                 }

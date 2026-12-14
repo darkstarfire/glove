@@ -87,9 +87,16 @@ pub struct Osd {
 }
 
 /// The notice of a lock key switched (Caps Lock, Num Lock, Scroll Lock).
+/// What the notice in the middle of the screen says.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Notice {
+    Lock(LockKey, bool),
+    /// The keyboard layouts of the Input Menu (badge, name) and the one chosen.
+    Layout(Vec<(String, String)>, usize),
+}
+
 pub struct KeyOsd {
-    key: LockKey,
-    on: bool,
+    what: Notice,
     shown: Instant,
     /// How clear it was when it began (0 = from nothing).
     from: f32,
@@ -97,7 +104,7 @@ pub struct KeyOsd {
     frames: u32,
     last: Duration,
     worst_gap: Duration,
-    painted: Option<(LockKey, bool, u64, u32)>,
+    painted: Option<(u64, u32)>,
     pub tex: Option<Tex>,
     pub size: (i32, i32),
     pub alpha: f32,
@@ -589,6 +596,7 @@ impl Glove {
         self.config.keyboard.variant = variant.to_string();
         self.apply_keyboard();
         self.dirty = true;
+        self.layout_notice();
     }
 
     /// Menu do relógio: a data por extenso, digital/analógico e o painel.
@@ -995,12 +1003,37 @@ impl Glove {
         self.extras.leds_pending = Some(leds);
         let changed = [(LockKey::Caps, old.caps, leds.caps), (LockKey::Num, old.num, leds.num), (LockKey::Scroll, old.scroll, leds.scroll)];
         let Some((key, on)) = changed.iter().find(|(_, a, b)| a.unwrap_or(false) != b.unwrap_or(false)).map(|(k, _, b)| (*k, b.unwrap_or(false))) else { return };
+        self.show_notice(Notice::Lock(key, on));
+    }
+
+    /// The keyboard layout changed: the notice lists the layouts of the Input Menu with the
+    /// new one chosen (as the input source switcher does).
+    pub fn layout_notice(&mut self) {
+        let k = &self.config.keyboard;
+        let cur = glove_config::layout_id(&k.layout, &k.variant);
+        let mut ids = k.input_menu.clone();
+        if !ids.contains(&cur) {
+            ids = vec![cur.clone()];
+        }
+        let rows = ids
+            .iter()
+            .map(|id| {
+                let (l, v) = glove_config::split_layout(id);
+                (glove_config::layout_badge(l, v), glove_config::tr_dyn(&glove_config::nome_layout(id)))
+            })
+            .collect();
+        let at = ids.iter().position(|id| *id == cur).unwrap_or(0);
+        self.show_notice(Notice::Layout(rows, at));
+    }
+
+    /// Shows a notice in the middle of the screen: it comes in, stays a moment and goes.
+    fn show_notice(&mut self, what: Notice) {
         if !self.config.keyboard.lock_notice || self.ending_screen_shown() {
             return;
         }
         // Another key while one is showing: the new notice starts as clear as the old one was.
         let from = self.extras.key_osd.as_ref().map(|o| key_osd_alpha(o.shown.elapsed(), o.from)).unwrap_or(0.0);
-        self.extras.key_osd = Some(KeyOsd { key, on, shown: Instant::now(), from, frames: 0, last: Duration::ZERO, worst_gap: Duration::ZERO, painted: None, tex: None, size: (0, 0), alpha: from });
+        self.extras.key_osd = Some(KeyOsd { what, shown: Instant::now(), from, frames: 0, last: Duration::ZERO, worst_gap: Duration::ZERO, painted: None, tex: None, size: (0, 0), alpha: from });
         self.dirty = true;
         if !self.extras.key_osd_timer {
             self.extras.key_osd_timer = true;
@@ -1051,13 +1084,22 @@ impl Glove {
         o.last = t;
         o.alpha = key_osd_alpha(t, o.from);
         // Painted once; coming and going are the GPU's (the same picture, more or less clear).
-        let key = (o.key, o.on, tgen, (sc * 100.0) as u32);
+        let key = (tgen, (sc * 100.0) as u32);
         if o.painted != Some(key) {
-            let word = if o.on { tr!("LIGADO") } else { tr!("DESLIGADO") };
-            let (w, h) = chrome::lock_osd_size(&self.fonts, o.key, &word);
-            o.size = (w as i32, h as i32);
             let t0 = Instant::now();
-            o.tex = chrome::lock_osd(&self.fonts, o.key, &word, sc).map(to_tex);
+            match &o.what {
+                Notice::Lock(k, on) => {
+                    let word = if *on { tr!("LIGADO") } else { tr!("DESLIGADO") };
+                    let (w, h) = chrome::lock_osd_size(&self.fonts, *k, &word);
+                    o.size = (w as i32, h as i32);
+                    o.tex = chrome::lock_osd(&self.fonts, *k, &word, sc).map(to_tex);
+                }
+                Notice::Layout(rows, at) => {
+                    let (w, h) = chrome::layout_osd_size(&self.fonts, rows);
+                    o.size = (w as i32, h as i32);
+                    o.tex = chrome::layout_osd(&self.fonts, rows, *at, sc).map(to_tex);
+                }
+            }
             if std::env::var_os("GLOVE_PROF").is_some() {
                 eprintln!("glove: lock key notice painted in {:.2} ms", t0.elapsed().as_secs_f32() * 1000.0);
             }

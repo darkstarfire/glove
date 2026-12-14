@@ -7180,8 +7180,8 @@ msgstr "ON"
 msgid "DESLIGADO"
 msgstr "OFF"
 
-msgid "Avisar na tela ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock"
-msgstr "Show a notice on the screen when Caps Lock, Num Lock or Scroll Lock is switched"
+msgid "Avisar na tela ao trocar de layout e ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock"
+msgstr "Show a notice on the screen when the layout changes and when Caps Lock, Num Lock or Scroll Lock is switched"
 
 msgid "A tela de login só muda com uma conta de administrador."
 msgstr "The login screen only changes with an administrator account."

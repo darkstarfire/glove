@@ -2387,3 +2387,6 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
   gravada em `/etc/glove/login/config.toml` com a senha de administrador
   (`glove-prefs --login-lock-notice on|off`); o da mesa fica em Teclado, por usuário. Os dois vêm ligados.
   **Sem conferência**: a gravação com a senha (a sessão oculta nunca digita senha).
+- [x] 34.3 A troca de layout do teclado avisa do mesmo jeito (0.15.114): a lista dos layouts do Menu de
+  Entrada no mesmo vidro, com o escolhido aceso; vale para o atalho (Super+Alt+Espaço) e para o menu da
+  barra; segue a mesma opção de Teclado. Pintura 0,1–0,3 ms, uma vez.
