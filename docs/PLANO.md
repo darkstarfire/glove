@@ -2402,3 +2402,11 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
   itens na altura (a folga dos nomes em pé caiu de 230 para 64 pt). Etiqueta do nome branca com texto
   preto; preta com texto branco só no moderno escuro; azul sob o mouse. Preparo do quadro pelo caminho
   da GPU 0,10–0,14 ms nas escalas 1, 1,25 e 2 (`GLOVE_FAN_BENCH`).
+
+## Fase 36 — "Abrir com" respeita o app escolhido (defeito relatado em 14/12/2026; feito na 0.15.118)
+
+- [x] 36.1 O registro dos apps do Glove gravava `Exec="/usr/bin/glove-edit" %f`; o `xdg-mime` e o
+  `xdg-open` leem a primeira palavra com as aspas, acham que o app não está instalado e pulam a escolha
+  do usuário (caía no Zed, pelo `mimeinfo.cache`). O `Exec` sai sem aspas quando o caminho permite, e o
+  Arquivos (duplo clique e Obter Informações) lê o app padrão direto das listas (`default_app`), sem
+  perguntar ao `xdg-mime`; app desinstalado na lista não conta.

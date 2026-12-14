@@ -159,8 +159,8 @@ impl Info {
         let is_dir = path.is_dir();
         let mime = if is_dir { "inode/directory".to_string() } else { run("xdg-mime", &["query", "filetype", &path.to_string_lossy()]) };
         let apps = if is_dir { Vec::new() } else { apps_for(&mime) };
-        let def = run("xdg-mime", &["query", "default", &mime]);
-        let default_app = apps.iter().position(|(id, _)| *id == def).unwrap_or(0);
+        let def = glove_config::arquivos::default_app(&mime);
+        let default_app = apps.iter().position(|(id, _)| Some(id) == def.as_ref()).unwrap_or(0);
         let (size, size_rx) = if is_dir {
             let (tx, rx) = channel();
             let p = path.clone();

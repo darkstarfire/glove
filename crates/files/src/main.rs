@@ -590,13 +590,15 @@ fn open_file(e: &Entry) {
         let _ = launch(Command::new(sibling("glove-files")).arg("--appimage").arg(&e.path));
         return;
     }
-    // O app padrão do tipo deste arquivo (Obter Informações ▸ Abrir com ▸ Usar para todos).
+    // The default app of this file's type (Get Info ▸ Open With ▸ Use for all), read from
+    // the lists themselves: `xdg-mime query default` and `xdg-open` can pick another app.
     let mime = out(&["query", "filetype", &e.path.to_string_lossy()]);
-    let def = if mime.is_empty() { String::new() } else { out(&["query", "default", &mime]) };
+    let def = if mime.is_empty() { None } else { glove_config::arquivos::default_app(&mime) }.unwrap_or_default();
     let mut cmd = if let Some(bin) = def.strip_suffix(".desktop").filter(|b| b.starts_with("glove-")) {
         Command::new(sibling(bin))
     } else if !def.is_empty() {
-        Command::new("xdg-open")
+        let _ = launch(Command::new("sh").arg("-c").arg(glove_config::arquivos::open_with_command(&def, std::slice::from_ref(&e.path))));
+        return;
     } else {
         // Sem padrão: os apps do Glove para o que eles abrem.
         match e.kind {
