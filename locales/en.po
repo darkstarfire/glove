@@ -7182,3 +7182,18 @@ msgstr "OFF"
 
 msgid "Avisar na tela ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock"
 msgstr "Show a notice on the screen when Caps Lock, Num Lock or Scroll Lock is switched"
+
+msgid "A tela de login só muda com uma conta de administrador."
+msgstr "The login screen only changes with an administrator account."
+
+msgid "Avisar na tela de login ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock"
+msgstr "Show a notice on the login screen when Caps Lock, Num Lock or Scroll Lock is switched"
+
+msgid "Mudar o aviso das teclas de trava na tela de login."
+msgstr "Change the lock key notice of the login screen."
+
+msgid "Na mesa, esse aviso se liga e desliga em Teclado."
+msgstr "On the desktop, this notice is switched in Keyboard."
+
+msgid "Pronto: a tela de login foi atualizada."
+msgstr "Done: the login screen was updated."

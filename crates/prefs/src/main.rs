@@ -872,6 +872,15 @@ impl Prefs {
             None => tr!("Este computador não usa a tela de login do Glove.").to_string(),
         };
         ui.paragraph(&login);
+        // The lock key notice of the login screen (the desktop's is in Keyboard).
+        if let Some(now) = tema_sistema::login_lock_notice() {
+            let mut notice = now;
+            if ui.checkbox(&mut notice, tr!("Avisar na tela de login ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock")) && !self.tema_sistema.ocupado() {
+                self.tema_sistema.login_lock_notice(notice);
+            }
+            ui.small(tr!("Na mesa, esse aviso se liga e desliga em Teclado."));
+            ui.space(4.0);
+        }
         let abertura = if tema_sistema::plymouth_do_glove() {
             let a = tema_sistema::plymouth_atual();
             if a.starts_with("glove") { tr!("Abertura do sistema agora: {}.", a) } else { tr!("Abertura do sistema agora: {} (de outro sistema; escolher um tema aqui passa para o do Glove).", a) }
@@ -3184,6 +3193,13 @@ pub fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--install-language") {
         if let Err(e) = internacional::instalar_como_admin(args.get(i + 1).map(String::as_str).unwrap_or("")) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--login-lock-notice") {
+        if let Err(e) = tema_sistema::lock_notice_as_admin(args.get(i + 1).map(String::as_str) != Some("off")) {
             eprintln!("{e}");
             std::process::exit(1);
         }

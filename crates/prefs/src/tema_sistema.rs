@@ -98,6 +98,80 @@ pub fn trocar_icones(texto: &str, icones: &str) -> String {
     s
 }
 
+/// Sets `key = value` in `[section]` of a config.toml (the line, the section or both are
+/// added when missing). `value` is written as given (a TOML literal).
+pub fn set_in_section(text: &str, section: &str, key: &str, value: &str) -> String {
+    let line = format!("{key} = {value}");
+    let head = format!("[{section}]");
+    let is_key = |t: &str| t.strip_prefix(key).is_some_and(|r| r.trim_start().starts_with('='));
+    let mut out: Vec<String> = Vec::new();
+    let (mut inside, mut found, mut done) = (false, false, false);
+    for l in text.lines() {
+        let t = l.trim_start();
+        if t.starts_with('[') {
+            // Leaving the section without the line: it goes at its end.
+            if inside && !done {
+                while out.last().is_some_and(|x| x.trim().is_empty()) {
+                    out.pop();
+                }
+                out.push(line.clone());
+                out.push(String::new());
+                done = true;
+            }
+            inside = t.starts_with(&head);
+            found |= inside;
+        }
+        if inside && !done && is_key(t) {
+            out.push(line.clone());
+            done = true;
+        } else {
+            out.push(l.to_string());
+        }
+    }
+    if inside && !done {
+        out.push(line.clone());
+        done = true;
+    }
+    if !found && !done {
+        if out.last().is_some_and(|x| !x.trim().is_empty()) {
+            out.push(String::new());
+        }
+        out.push(head);
+        out.push(line);
+    }
+    let mut s = out.join("\n");
+    s.push('\n');
+    s
+}
+
+/// The lock key notice of a config.toml: on unless `[keyboard] lock_notice = false`.
+pub fn lock_notice_in(text: &str) -> bool {
+    let mut inside = false;
+    for l in text.lines() {
+        let t = l.trim();
+        if t.starts_with('[') {
+            inside = t.starts_with("[keyboard]");
+        } else if inside {
+            if let Some(v) = t.strip_prefix("lock_notice").and_then(|r| r.trim_start().strip_prefix('=')) {
+                return v.trim() != "false";
+            }
+        }
+    }
+    true
+}
+
+/// The lock key notice of the login screen as written now (None without Glove's login screen).
+pub fn login_lock_notice() -> Option<bool> {
+    std::fs::read_to_string(LOGIN).ok().map(|t| lock_notice_in(&t))
+}
+
+/// As administrator (`glove-prefs --login-lock-notice on|off`): the notice of Caps Lock,
+/// Num Lock and Scroll Lock on the login screen.
+pub fn lock_notice_as_admin(on: bool) -> Result<(), String> {
+    let t = std::fs::read_to_string(LOGIN).map_err(|e| format!("{LOGIN}: {e}"))?;
+    std::fs::write(LOGIN, set_in_section(&t, "keyboard", "lock_notice", if on { "true" } else { "false" })).map_err(|e| format!("{LOGIN}: {e}"))
+}
+
 /// Como administrador (`glove-prefs --system-theme LOGIN ABERTURA`): a tela de login e o
 /// Plymouth (os temas do Glove, se instalados).
 pub fn aplicar_como_admin(login: &str, abertura: &str) -> Result<(), String> {
@@ -174,6 +248,8 @@ pub struct TemaSistema {
     pub msg: Option<String>,
     /// O tema de login pedido (para conferir depois de gravar).
     esperado: Option<String>,
+    /// The lock key notice asked for the login screen (checked after it is written).
+    expected_notice: Option<bool>,
 }
 
 impl TemaSistema {
@@ -199,6 +275,24 @@ impl TemaSistema {
         }
     }
 
+    /// Switches the lock key notice of the login screen (asks for the password if needed).
+    pub fn login_lock_notice(&mut self, on: bool) {
+        self.msg = None;
+        let exe = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("glove-prefs")))
+            .filter(|p| p.exists())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "glove-prefs".into());
+        let args = vec![exe, "--login-lock-notice".into(), if on { "on" } else { "off" }.to_string()];
+        self.expected_notice = Some(on);
+        match crate::admin::sudo_state() {
+            crate::admin::Sudo::Free => self.job = Some(crate::admin::run(args, None)),
+            crate::admin::Sudo::No => self.msg = Some(tr!("A tela de login só muda com uma conta de administrador.").into()),
+            crate::admin::Sudo::Password => self.prompt = Some((args, crate::admin::Prompt::new(tr!("Mudar o aviso das teclas de trava na tela de login.").into()))),
+        }
+    }
+
     pub fn ocupado(&self) -> bool {
         self.job.is_some()
     }
@@ -219,6 +313,11 @@ impl TemaSistema {
         let Some(rx) = &self.job else { return };
         match rx.try_recv() {
             Ok(Ok(())) => {
+                if let Some(on) = self.expected_notice.take() {
+                    self.msg = Some(if login_lock_notice() == Some(on) { tr!("Pronto: a tela de login foi atualizada.").into() } else { tr!("Não deu certo: a tela de login não mudou.").into() });
+                    self.job = None;
+                    return;
+                }
                 // Confere de verdade (antes, um erro no caminho do comando passava como pronto).
                 let ok = self.esperado.take().is_none_or(|e| login_atual().as_deref() == Some(e.as_str()));
                 self.msg = Some(if ok {
@@ -229,6 +328,7 @@ impl TemaSistema {
                 self.job = None;
             }
             Ok(Err(e)) => {
+                self.expected_notice = None;
                 self.msg = Some(tr!("Não deu certo: {}", e));
                 self.job = None;
             }
@@ -241,6 +341,26 @@ impl TemaSistema {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lock_notice_of_the_login_screen() {
+        // On when nothing says otherwise.
+        assert!(lock_notice_in("theme = \"modern\"\n"));
+        assert!(lock_notice_in("[keyboard]\nlayout = \"br\"\n"));
+        // A new section, a new line in the section, and the line replaced.
+        let off = set_in_section("theme = \"modern\"\n", "keyboard", "lock_notice", "false");
+        assert_eq!(off, "theme = \"modern\"\n\n[keyboard]\nlock_notice = false\n");
+        assert!(!lock_notice_in(&off));
+        let t = "theme = \"x\"\n\n[keyboard]\nlayout = \"br\"\n\n[dock]\nsize = 1\n";
+        let off = set_in_section(t, "keyboard", "lock_notice", "false");
+        assert_eq!(off, "theme = \"x\"\n\n[keyboard]\nlayout = \"br\"\nlock_notice = false\n\n[dock]\nsize = 1\n");
+        assert!(!lock_notice_in(&off));
+        let on = set_in_section(&off, "keyboard", "lock_notice", "true");
+        assert_eq!(on, "theme = \"x\"\n\n[keyboard]\nlayout = \"br\"\nlock_notice = true\n\n[dock]\nsize = 1\n");
+        assert!(lock_notice_in(&on));
+        // Another section's key of the same name is not ours.
+        assert!(lock_notice_in("[other]\nlock_notice = false\n"));
+    }
 
     #[test]
     fn troca_o_tema_do_login() {

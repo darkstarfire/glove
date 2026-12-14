@@ -2383,3 +2383,7 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
   Opção em Preferências ▸ Teclado (ligada de fábrica). O Scroll Lock é guardado pelo compositor (os
   layouts não o alternam). As luzes dos teclados passam a seguir as teclas (`led_update`; antes ninguém
   as acendia) — **sem conferência em hardware**: a sessão oculta não tem teclado de verdade.
+- [x] 34.2 O aviso da tela de login tem a sua própria opção (0.15.113): Preferências ▸ Telas do Sistema,
+  gravada em `/etc/glove/login/config.toml` com a senha de administrador
+  (`glove-prefs --login-lock-notice on|off`); o da mesa fica em Teclado, por usuário. Os dois vêm ligados.
+  **Sem conferência**: a gravação com a senha (a sessão oculta nunca digita senha).
