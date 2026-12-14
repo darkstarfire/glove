@@ -76,6 +76,7 @@ enum KeyAction {
     Search,
     SearchKey(crate::lock::LockKey),
     SearchMove(i32),
+    SearchCmd(crate::search::SearchCmd),
     /// Tecla com a tela bloqueada.
     LockKey(crate::lock::LockKey),
     /// Tecla com um menu aberto.
@@ -756,6 +757,21 @@ impl Glove {
                 st.suppressed_keys.push(code);
                 return FilterResult::Intercept(Some(KeyAction::ExposeEsc));
             }
+            // Quick Search open: Ctrl+Enter, Ctrl+K, Ctrl+Y and Ctrl+P are the panel's.
+            if st.search.open && mods.ctrl && !mods.logo && !mods.alt && !mods.shift {
+                use crate::search::SearchCmd;
+                let k = match name.as_str() {
+                    "return" | "kp_enter" => Some(SearchCmd::Second),
+                    "k" => Some(SearchCmd::Actions),
+                    "y" => Some(SearchCmd::QuickLook),
+                    "p" => Some(SearchCmd::Filter),
+                    _ => None,
+                };
+                if let Some(k) = k {
+                    st.suppressed_keys.push(code);
+                    return FilterResult::Intercept(Some(KeyAction::SearchCmd(k)));
+                }
+            }
             // Busca Rápida aberta: o texto vai para o campo (atalhos com Super/Ctrl seguem).
             if st.search.open && !mods.logo && !mods.ctrl && !(st.nested && mods.alt) {
                 let k = match name.as_str() {
@@ -968,6 +984,7 @@ impl Glove {
             Some(KeyAction::WinSwitcher(k)) => self.win_switcher_key(k),
             Some(KeyAction::DashKey(k)) => self.dashboard_key(k),
             Some(KeyAction::SearchMove(d)) => self.search_move(d),
+            Some(KeyAction::SearchCmd(c)) => self.search_cmd(c),
             Some(KeyAction::LockKey(k)) => self.lock_key(k),
             Some(KeyAction::Menu(k)) => self.menu_key(k),
             Some(KeyAction::VolumeUp) => self.step_volume(1.0),

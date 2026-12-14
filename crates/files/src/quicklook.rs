@@ -19,6 +19,8 @@ const MAX_TEXT: usize = 48 * 1024;
 #[derive(Default)]
 pub struct QuickLook {
     pub open: bool,
+    /// Asked on the command line (`--quicklook`): opens with the first frame.
+    pub start: bool,
     /// O item que a janela mostrou por último (para avisar a outra janela quando muda).
     pub seen: Option<PathBuf>,
     /// Texto já lido: (arquivo, linhas) e a rolagem.

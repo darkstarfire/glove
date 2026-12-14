@@ -7200,3 +7200,129 @@ msgstr "Done: the login screen was updated."
 
 msgid "Ligar o Num Lock ao iniciar a sessão"
 msgstr "Turn Num Lock on when the session starts"
+
+msgid "Abrir no Navegador"
+msgstr "Open in Browser"
+
+msgid "Abrir o Lixo"
+msgstr "Open Trash"
+
+msgid "Alternar Claro e Escuro"
+msgstr "Toggle Light and Dark"
+
+msgid "Apelido"
+msgstr "Alias"
+
+msgid "Atalhos Web"
+msgstr "Quicklinks"
+
+msgid "Aumentar o Volume"
+msgstr "Turn Volume Up"
+
+msgid "Ações"
+msgstr "Actions"
+
+msgid "Ações do sistema (bloquear, dormir, volume, Lixo…)"
+msgstr "System actions (lock, sleep, volume, Trash…)"
+
+msgid "Bloquear a Tela"
+msgstr "Lock Screen"
+
+msgid "Buscar Arquivos"
+msgstr "Search Files"
+
+msgid "Comandos"
+msgstr "Commands"
+
+msgid "Compactados"
+msgstr "Archives"
+
+msgid "Contas e conversões de unidades"
+msgstr "Sums and unit conversions"
+
+msgid "Copiar Caminho"
+msgstr "Copy Path"
+
+msgid "Copiar Comando"
+msgstr "Copy Command"
+
+msgid "Copiar Endereço"
+msgstr "Copy Address"
+
+msgid "Copiar Nome"
+msgstr "Copy Name"
+
+msgid "Copiar Resultado"
+msgstr "Copy Answer"
+
+msgid "Definir Apelido…"
+msgstr "Set Alias…"
+
+msgid "Digite o nome do atalho na Busca Rápida para abrir o endereço. Com {texto} no endereço, o que vier depois do nome entra no lugar: “wiki tigre”."
+msgstr "Type the name of the quicklink in Quick Search to open the address. With {texto} in the address, what comes after the name goes in its place: “wiki tiger”."
+
+msgid "Digite o nome do comando na Busca Rápida para rodá-lo. Com {texto} na linha, o que vier depois do nome entra no lugar. O comando roda como você, nunca como administrador."
+msgstr "Type the name of the command in Quick Search to run it. With {texto} in the line, what comes after the name goes in its place. The command runs as you, never as administrator."
+
+msgid "Diminuir o Volume"
+msgstr "Turn Volume Down"
+
+msgid "Dormir"
+msgstr "Sleep"
+
+msgid "Escreva o apelido; vazio tira o apelido"
+msgstr "Type the alias; empty removes it"
+
+msgid "Escreva o caminho da pasta (ex.: ~/Particular) e clique em Adicionar."
+msgstr "Type the path of the folder (e.g. ~/Private) and click Add."
+
+msgid "Esvaziar o Lixo…"
+msgstr "Empty Trash…"
+
+msgid "Executar"
+msgstr "Run"
+
+msgid "Faixa Anterior"
+msgstr "Previous Track"
+
+msgid "Favoritos"
+msgstr "Favorites"
+
+msgid "Linha de comando"
+msgstr "Command line"
+
+msgid "Mostrar a Mesa"
+msgstr "Show Desktop"
+
+msgid "Nenhum arquivo"
+msgstr "No files"
+
+msgid "Nenhuma ação"
+msgstr "No actions"
+
+msgid "Ocultar os Outros"
+msgstr "Hide Others"
+
+msgid "Próxima Faixa"
+msgstr "Next Track"
+
+msgid "Pôr nos Favoritos"
+msgstr "Add to Favorites"
+
+msgid "Resultados"
+msgstr "Results"
+
+msgid "Salvar Apelido"
+msgstr "Save Alias"
+
+msgid "Tirar dos Favoritos"
+msgstr "Remove from Favorites"
+
+msgid "Tocar ou Pausar"
+msgstr "Play or Pause"
+
+msgid "Todos os Tipos"
+msgstr "All Types"
+
+msgid "Volume em {}%"
+msgstr "Volume at {}%"

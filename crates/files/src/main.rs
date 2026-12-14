@@ -3290,6 +3290,9 @@ impl App for Files {
             self.quicklook_ui(ui);
             return;
         }
+        if std::mem::take(&mut self.ql.start) && !self.ql.open {
+            self.toggle_quicklook(ui);
+        }
         if ui.window_id() == new_folder::NEW_FOLDER_WIN {
             self.new_folder_ui(ui);
             return;
@@ -3638,6 +3641,8 @@ pub fn main() {
     let mut files = Files::new(start);
     if let Some(p) = show.filter(|p| !p.is_dir()) {
         files.selected = Some(p);
+        // "--show FILE --quicklook": the Quick Look of the file, over its folder.
+        files.ql.start = args.iter().any(|a| a == "--quicklook");
     }
     if let Err(e) = run(opts, files) {
         eprintln!("glove-files: {e}");

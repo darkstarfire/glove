@@ -396,6 +396,10 @@ struct Prefs {
     /// Busca Rápida: pasta escolhida na lista da privacidade e a que vai entrar.
     busca_sel: Option<usize>,
     busca_nova: String,
+    /// Quick Search pane: the tab, and for web shortcuts and commands the chosen row and
+    /// the name and value being typed.
+    busca_tab: usize,
+    busca_entry: [(Option<usize>, String, String); 2],
     /// Menu de contexto de um painel da grade: (posição, painel).
     ctx: Option<((f32, f32), Pane)>,
 }
@@ -533,6 +537,8 @@ impl Prefs {
             search: String::new(),
             busca_sel: None,
             busca_nova: String::new(),
+            busca_tab: 0,
+            busca_entry: Default::default(),
             ctx: None,
         }
     }
@@ -2332,7 +2338,74 @@ impl Prefs {
 
     /// Busca Rápida: o que aparece nos resultados e as pastas que ficam de fora.
     fn busca(&mut self, ui: &mut Ui) {
-        ui.space(8.0);
+        ui.space(4.0);
+        let mut tab = self.busca_tab;
+        let shown = tab;
+        ui.tab_box(&mut tab, &[tr!("Resultados"), tr!("Atalhos Web"), tr!("Comandos")], 330.0 + grow(), |ui| match shown {
+            0 => self.busca_resultados(ui),
+            1 => self.busca_entries(ui, 0),
+            _ => self.busca_entries(ui, 1),
+        });
+        self.busca_tab = tab;
+    }
+
+    /// Web shortcuts (0) and commands of the user (1): a name and what it opens or runs.
+    fn busca_entries(&mut self, ui: &mut Ui, which: usize) {
+        let mut list = if which == 0 { self.config.search.links.clone() } else { self.config.search.commands.clone() };
+        let mut changed = false;
+        ui.paragraph(if which == 0 {
+            tr!("Digite o nome do atalho na Busca Rápida para abrir o endereço. Com {texto} no endereço, o que vier depois do nome entra no lugar: “wiki tigre”.")
+        } else {
+            tr!("Digite o nome do comando na Busca Rápida para rodá-lo. Com {texto} na linha, o que vier depois do nome entra no lugar. O comando roda como você, nunca como administrador.")
+        });
+        ui.space(6.0);
+        let rows: Vec<String> = list.iter().map(|e| format!("{} — {}", e.name, e.value)).collect();
+        let lw = ui.available_width();
+        let (sel, name, value) = &mut self.busca_entry[which];
+        ui.list(sel, &rows, lw, 130.0 + grow());
+        ui.space(6.0);
+        const LW: f32 = 90.0;
+        ui.form_row(tr!("Nome"), LW, |ui| {
+            ui.text_field(name, 160.0);
+        });
+        ui.form_row(if which == 0 { tr!("Endereço") } else { tr!("Linha de comando") }, LW, |ui| {
+            ui.text_field(value, lw - LW - 40.0);
+        });
+        ui.space(4.0);
+        ui.form_row("", LW, |ui| ui.horizontal(|ui| {
+            let ready = !name.trim().is_empty() && !value.trim().is_empty();
+            ui.set_enabled(ready);
+            if ui.button(tr!("Adicionar")) {
+                // The same name again replaces the entry.
+                list.retain(|e| e.name != name.trim());
+                list.push(glove_config::SearchEntry { name: name.trim().to_string(), value: value.trim().to_string() });
+                name.clear();
+                value.clear();
+                changed = true;
+            }
+            ui.spacing(8.0);
+            ui.set_enabled(sel.is_some());
+            if ui.button(tr!("Remover")) {
+                if let Some(i) = sel.take() {
+                    if i < list.len() {
+                        list.remove(i);
+                        changed = true;
+                    }
+                }
+            }
+            ui.set_enabled(true);
+        }));
+        if changed {
+            if which == 0 {
+                self.config.search.links = list;
+            } else {
+                self.config.search.commands = list;
+            }
+            self.save();
+        }
+    }
+
+    fn busca_resultados(&mut self, ui: &mut Ui) {
         ui.label(tr!("Mostrar nos resultados:"));
         ui.space(4.0);
         let mut sp = self.config.search.clone();
@@ -2341,6 +2414,8 @@ impl Prefs {
             changed |= ui.checkbox(&mut sp.apps, tr!("Aplicativos"));
             changed |= ui.checkbox(&mut sp.prefs, tr!("Preferências do Sistema"));
             changed |= ui.checkbox(&mut sp.files, tr!("Pastas e arquivos"));
+            changed |= ui.checkbox(&mut sp.calculator, tr!("Contas e conversões de unidades"));
+            changed |= ui.checkbox(&mut sp.system, tr!("Ações do sistema (bloquear, dormir, volume, Lixo…)"));
         });
         ui.space(12.0);
         ui.label(tr!("Privacidade: a busca não olha estas pastas."));
@@ -2348,11 +2423,11 @@ impl Prefs {
         let rows: Vec<String> = sp.excluded.clone();
         ui.indent(16.0, |ui| {
             // Na janela mínima, 420 de largura; depois acompanha a janela.
-            let lw = 420.0 + (ui.available_width() - 588.0).max(0.0);
-            ui.list(&mut self.busca_sel, &rows, lw, 110.0 + grow());
+            let lw = (ui.available_width() - 16.0).min(420.0 + (ui.available_width() - 588.0).max(0.0)).max(260.0);
+            ui.list(&mut self.busca_sel, &rows, lw, 90.0 + grow());
             ui.space(6.0);
             ui.horizontal(|ui| {
-                ui.text_field(&mut self.busca_nova, 300.0);
+                ui.text_field(&mut self.busca_nova, 260.0);
                 ui.spacing(8.0);
                 if ui.button(tr!("Adicionar")) && !self.busca_nova.trim().is_empty() {
                     let t = self.busca_nova.trim();
@@ -2378,7 +2453,7 @@ impl Prefs {
                 }
                 ui.set_enabled(true);
             });
-            ui.small("Escreva o caminho da pasta (ex.: ~/Particular) e clique em Adicionar.");
+            ui.small_wrapped(tr!("Escreva o caminho da pasta (ex.: ~/Particular) e clique em Adicionar."));
         });
         if changed {
             self.config.search = sp;

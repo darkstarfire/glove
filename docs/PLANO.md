@@ -2416,3 +2416,20 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
 - [x] 37.1 O componente do glove-ui (`checkbox` e `radio`) desenhava o texto numa linha só, e um texto
   longo passava da borda da caixa (Preferências ▸ Teclado). Numa coluna, o texto maior que a área quebra
   em linhas (`toggle_label`), e a área de clique cobre todas; numa fileira horizontal segue numa linha.
+
+## Fase 38 — Busca Rápida como lançador (pedido de 14/12/2026; OpenSpec `quick-search-launcher`)
+
+Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada uma numa versão.
+
+- [x] 38.1 Etapa 1 (0.15.120): ações por resultado (Enter, Ctrl+Enter, Ctrl+K com lista filtrável) e
+  faixa de ações no rodapé do painel; calculadora e conversões de unidades na linha de busca (corpus
+  de 156 textos); ações do sistema pelo nome (as quatro destrutivas só pela janela que pergunta);
+  arquivos por todas as palavras em qualquer ordem, tela "Buscar Arquivos" com recentes e filtro por
+  tipo (Ctrl+P), Olhada Rápida (Ctrl+Y, `glove-files --show ARQ --quicklook`); atalhos web, comandos
+  próprios, apelidos e favoritos (Preferências ▸ Busca Rápida em abas). Medido com 30.000 arquivos:
+  resultados 3,6 ms de mediana (pior 5,6 ms); quadro do painel 0,40 ms de mediana.
+- [ ] 38.2 Pendência da etapa 1: a primeira pintura com ícones de apps instalados ainda leva 14–31 ms
+  (carga do ícone no quadro); carregar fora do quadro.
+- [ ] 38.3 Etapa 2: histórico da área de transferência no painel.
+- [ ] 38.4 Etapa 3: arrumar janelas.
+- [ ] 38.5 Etapa 4: emoji e símbolos, e trechos de texto.
