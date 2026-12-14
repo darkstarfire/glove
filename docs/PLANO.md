@@ -2394,3 +2394,11 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
   Teclado da tela de boas-vindas (`keyboard.num_lock`, desligada de fábrica); marcar ou desmarcar vale na
   hora; trocar de layout não desliga mais o Num Lock (o layout novo zerava as travas). Só a sessão: a
   tela de login não segue essa opção.
+
+## Fase 35 — Leque do Dock mais suave (pedido de 14/12/2026; feito na 0.15.117)
+
+- [x] 35.1 A curva do leque ficou leve (`FAN_BEND` 1,25 → 0,45: o 12º item vai 65 pt para o lado, antes
+  180) e cada item acompanha a curva no seu ponto (inclinação de 0° a uns 11°, antes até 69°); cabem mais
+  itens na altura (a folga dos nomes em pé caiu de 230 para 64 pt). Etiqueta do nome branca com texto
+  preto; preta com texto branco só no moderno escuro; azul sob o mouse. Preparo do quadro pelo caminho
+  da GPU 0,10–0,14 ms nas escalas 1, 1,25 e 2 (`GLOVE_FAN_BENCH`).
