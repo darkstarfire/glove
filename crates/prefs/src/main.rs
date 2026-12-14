@@ -1628,7 +1628,7 @@ impl Prefs {
         let height = match shown {
             1 => 120.0 + SHORTCUT_GROUPS.len() as f32 * 24.0 + open_rows as f32 * 30.0,
             2 => 410.0,
-            _ => 298.0,
+            _ => 314.0,
         };
         ui.tab_box(&mut tab, &[tr!("Teclado"), tr!("Atalhos de Teclado"), tr!("Menu de Entrada")], height + grow(), |ui| match shown {
             0 => {

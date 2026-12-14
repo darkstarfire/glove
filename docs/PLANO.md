@@ -2410,3 +2410,9 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
   do usuário (caía no Zed, pelo `mimeinfo.cache`). O `Exec` sai sem aspas quando o caminho permite, e o
   Arquivos (duplo clique e Obter Informações) lê o app padrão direto das listas (`default_app`), sem
   perguntar ao `xdg-mime`; app desinstalado na lista não conta.
+
+## Fase 37 — Caixa de seleção quebra a linha (defeito relatado em 14/12/2026; feito na 0.15.119)
+
+- [x] 37.1 O componente do glove-ui (`checkbox` e `radio`) desenhava o texto numa linha só, e um texto
+  longo passava da borda da caixa (Preferências ▸ Teclado). Numa coluna, o texto maior que a área quebra
+  em linhas (`toggle_label`), e a área de clique cobre todas; numa fileira horizontal segue numa linha.
