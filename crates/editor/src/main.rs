@@ -512,6 +512,27 @@ impl Editor {
     }
 
     /// What Insert offers in the Markdown mode (the menu and the right click).
+    /// The editing items every right click begins with (the same ids as the Edit menu: its
+    /// shortcuts do the work, on the side that has the keyboard).
+    fn edit_items(sel: bool) -> Vec<MenuItem> {
+        vec![
+            MenuItem::new("cut", tr!("Recortar"), "Ctrl+X").enabled(sel),
+            MenuItem::new("copy", tr!("Copiar"), "Ctrl+C").enabled(sel),
+            MenuItem::new("paste", tr!("Colar"), "Ctrl+V"),
+            MenuItem::Separator,
+            MenuItem::new("select-all", tr!("Selecionar tudo"), "Ctrl+A"),
+        ]
+    }
+
+    /// Right click on the text of `doc`: the cursor goes there, unless it was on the selection.
+    fn click_keeps_selection(doc: &mut rich::Doc, pos: rich::Pos) {
+        let (a, b) = doc.selection();
+        let on_sel = doc.has_selection() && doc.offset_of(a) <= doc.offset_of(pos) && doc.offset_of(pos) <= doc.offset_of(b);
+        if !on_sel {
+            doc.set_cursor(pos, false);
+        }
+    }
+
     fn md_items() -> Vec<MenuItem> {
         vec![
             MenuItem::new("md-h1", tr!("Título 1"), ""),
@@ -1818,6 +1839,13 @@ impl Editor {
         match self.md.as_ref().map(|m| m.layout) {
             None => {
                 self.view.ui(ui, &mut self.doc, &self.fb, area, enabled);
+                // Right click on the document: cut, copy, paste.
+                if enabled && ui.right_clicked(area) {
+                    let at = ui.pointer();
+                    let pos = self.view.pos_at_screen(&self.doc, &self.fb, at);
+                    Self::click_keeps_selection(&mut self.doc, pos);
+                    ui.context_menu(at, &Self::edit_items(self.doc.has_selection()));
+                }
             }
             Some(layout) => {
                 // The source (left, or the whole window) and the preview (right, or whole).
@@ -1854,12 +1882,11 @@ impl Editor {
                         // The cursor goes where it was clicked (unless on the selection: then
                         // the elements go around it).
                         let pos = self.view.pos_at_screen(&self.doc, &self.fb, at);
-                        let (a, b) = self.doc.selection();
-                        let on_sel = self.doc.has_selection() && self.doc.offset_of(a) <= self.doc.offset_of(pos) && self.doc.offset_of(pos) <= self.doc.offset_of(b);
-                        if !on_sel {
-                            self.doc.set_cursor(pos, false);
-                        }
-                        ui.context_menu(at, &Self::md_items());
+                        Self::click_keeps_selection(&mut self.doc, pos);
+                        let mut items = Self::edit_items(self.doc.has_selection());
+                        items.push(MenuItem::Separator);
+                        items.extend(Self::md_items());
+                        ui.context_menu(at, &items);
                     }
                 }
                 if let Some(r) = pre {
@@ -1892,11 +1919,11 @@ impl Editor {
                         if enabled && visual && ui.right_clicked(r) {
                             let at = ui.pointer();
                             let pos = m.preview.pos_at_screen(&m.pdoc, &fb, at);
-                            if !m.pdoc.has_selection() {
-                                m.pdoc.set_cursor(pos, false);
-                            }
-                            // Over a table: adding and taking out rows and columns first.
-                            let mut items = Vec::new();
+                            Self::click_keeps_selection(&mut m.pdoc, pos);
+                            // Cut, copy and paste first; over a table, adding and taking out
+                            // rows and columns next.
+                            let mut items = Self::edit_items(m.pdoc.has_selection());
+                            items.push(MenuItem::Separator);
                             if m.pdoc.paras.get(m.pdoc.cursor.p).is_some_and(|p| p.style.cell.is_some()) {
                                 items.extend([
                                     MenuItem::new("md-row-above", tr!("Inserir Linha Acima"), ""),
