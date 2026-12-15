@@ -4,7 +4,7 @@
 
 use glove_config::tr;
 use glove_ui::{
-    paint::{draw::*, Color},
+    paint::draw::*,
     run, App, Menu, MenuItem, Rect, Ui, WindowOptions, SEARCH_H,
 };
 
@@ -213,14 +213,19 @@ impl App for Ajuda {
             }
         }
         // The page.
-        let r = Rect::new(list_w + 16.0, bar + 8.0, w - list_w - 24.0, h - bar - 16.0);
-        ui.c.fill_rect(r.x, r.y, r.w, r.h, &solid(Color::WHITE));
-        ui.c.stroke(rrect(r.x - 0.5, r.y - 0.5, r.w + 1.0, r.h + 1.0, 0.0), &solid(rgba(150, 150, 156, 255)), 1.0);
+        // The same sunken area as the list of topics.
+        let frame = Rect::new(list_w + 16.0, bar + 8.0, w - list_w - 24.0, h - bar - 16.0);
+        ui.sunken(frame);
+        let r = Rect::new(frame.x + 1.0, frame.y + 1.0, frame.w - 2.0, frame.h - 2.0);
         let Some(p) = self.page.filter(|p| found.contains(p)).or_else(|| found.first().copied()) else {
             ui.fonts.draw(ui.c, tr!("Nada encontrado para essa busca."), r.x + 20.0, r.y + 30.0, 12.0, false, rgba(130, 130, 136, 255));
+            ui.sunken_edge(frame);
             return;
         };
         let page = &self.pages[p];
+        // The page scrolls with the wheel and with its bar, at the right.
+        let sb = Rect::new(r.x + r.w - glove_ui::SCROLLBAR_W, r.y, glove_ui::SCROLLBAR_W, r.h);
+        let r = Rect::new(r.x, r.y, r.w - glove_ui::SCROLLBAR_W, r.h);
         let max = r.w - 50.0;
         // (text, size, bold, indent, space before)
         let mut lines: Vec<(String, f32, bool, f32)> = vec![(page.title.clone(), 18.0, true, 0.0)];
@@ -243,6 +248,7 @@ impl App for Ajuda {
         }
         let total: f32 = lines.iter().map(|l| l.1 * 1.6).sum::<f32>() + 30.0;
         self.scroll = (self.scroll - ui.scroll_in(r)).clamp(0.0, (total - r.h).max(0.0));
+        ui.vscrollbar_in(sb, &mut self.scroll, total, r.h, 12.0 * 1.6 * 3.0);
         let mut y = r.y + 30.0 - self.scroll;
         for (t, px, bold, indent) in lines {
             if y > r.y + 10.0 && y < r.y + r.h {
@@ -254,6 +260,7 @@ impl App for Ajuda {
             }
             y += px * 1.6;
         }
+        ui.sunken_edge(frame);
     }
 
     fn menus(&self) -> Vec<Menu> {

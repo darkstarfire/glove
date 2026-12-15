@@ -11,7 +11,7 @@ A Ajuda é este app: o manual do Glove, com uma página para cada recurso, ajust
 
 - À esquerda fica a lista dos tópicos, agrupados por assunto: Começar, Mesa, janelas e Dock, Busca Rápida, Sistema, Aplicativos e Preferências. Clique num tópico para ler a página à direita.
 - A página Todos os atalhos mostra cada atalho com a tecla que ele tem agora no seu computador, inclusive os que você mudou.
-- Role a página com a roda do mouse ou o touchpad.
+- Role a página com a roda do mouse, o touchpad ou a barra de rolagem à direita; a lista de tópicos também tem a sua.
 - Digite no campo Buscar na ajuda, no alto: a lista passa a mostrar só os tópicos que têm todas as palavras digitadas, no título ou no texto. Apague o campo para ver todos de novo.
 - Quando nenhum tópico tem as palavras, a página mostra “Nada encontrado para essa busca.”.
 

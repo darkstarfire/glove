@@ -11,7 +11,7 @@ Help is this app: the Glove manual, with a page for each feature, setting and ap
 
 - On the left is the list of topics, grouped by subject: Getting started, Desktop, windows and Dock, Quick Search, System, Applications and Preferences. Click a topic to read its page on the right.
 - The page All shortcuts shows each shortcut with the key it has now on your computer, including the ones you changed.
-- Scroll the page with the mouse wheel or the touchpad.
+- Scroll the page with the mouse wheel, the touchpad or the scroll bar on the right; the list of topics has its own too.
 - Type in the Search help field, at the top: the list then shows only the topics that have all the words you typed, in the title or in the text. Erase the field to see them all again.
 - When no topic has the words, the page shows “Nothing found for this search.”.
 
