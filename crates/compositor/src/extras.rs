@@ -35,6 +35,8 @@ pub enum ExtraKind {
     Control,
     /// The clipboard history.
     Clipboard,
+    /// Caps Lock is on (the icon is there only while it is).
+    CapsLock,
     Input,
     Display,
     Wifi,
@@ -334,6 +336,11 @@ impl Glove {
         if !self.greeter {
             v.extend(self.bandeja.visiveis().into_iter().map(ExtraKind::Tray));
         }
+        // Caps Lock on: its sign stays in the bar (also at the login, where a password is
+        // typed), with the same option as the notice on the screen.
+        if self.extras.leds.caps == Some(true) && self.config.keyboard.lock_notice {
+            v.push(ExtraKind::CapsLock);
+        }
         if self.config.keyboard.show_input_menu && !self.config.keyboard.input_menu.is_empty() {
             v.push(ExtraKind::Input);
         }
@@ -378,6 +385,7 @@ impl Glove {
                 ExtraKind::Display => Extra::Display,
                 ExtraKind::Control => Extra::Control,
                 ExtraKind::Clipboard => Extra::Clipboard,
+                ExtraKind::CapsLock => Extra::CapsLock,
                 ExtraKind::Input => Extra::Input { badge: glove_config::layout_badge(&self.config.keyboard.layout, &self.config.keyboard.variant) },
                 ExtraKind::Clock => {
                     let c = &self.config.clock;
@@ -460,6 +468,10 @@ impl Glove {
             ExtraKind::Recording => {
                 let parar = MenuNode::new(MenuItem::item(glove_config::tr!("Parar Gravação")), Some(MenuAction::StopRecording));
                 self.show_menu(BarTarget::Extra(k), vec![parar]);
+            }
+            ExtraKind::CapsLock => {
+                let note = MenuNode::new(MenuItem::item(glove_config::tr!("Caps Lock Ligado")).disabled(), None);
+                self.show_menu(BarTarget::Extra(k), vec![note]);
             }
             ExtraKind::Control => self.open_control(k),
             ExtraKind::Clipboard => {
@@ -1005,6 +1017,8 @@ impl Glove {
         leds.scroll = Some(self.extras.scroll_lock);
         let old = std::mem::replace(&mut self.extras.leds, leds);
         self.extras.leds_pending = Some(leds);
+        // The sign of Caps Lock in the menu bar comes and goes.
+        self.dirty = true;
         let changed = [(LockKey::Caps, old.caps, leds.caps), (LockKey::Num, old.num, leds.num), (LockKey::Scroll, old.scroll, leds.scroll)];
         let Some((key, on)) = changed.iter().find(|(_, a, b)| a.unwrap_or(false) != b.unwrap_or(false)).map(|(k, _, b)| (*k, b.unwrap_or(false))) else { return };
         if !self.extras.quiet_leds {

@@ -23,7 +23,7 @@
 - [x] 3.4 Aplicar o tema (GSettings `gtk-theme` + `gtk-theme-name` e `gtk-application-prefer-dark-theme` no settings.ini) com a opção ligada, e nada com ela desligada; verificar com teste num HOME temporário partindo de `Mint-Y-Dark-Blue`/`Breeze`.
 - [x] 3.5 Bloco `/* Glove: begin */ … /* Glove: end */` no `~/.config/gtk-4.0/gtk.css`, preservando o resto do arquivo; verificar com teste que regras do usuário antes e depois do bloco continuam idênticas.
 - [ ] 3.6 Na sessão oculta, com um app GTK 3 de teste (python gi) e o GIMP: trocar Claro → Moderno Escuro → Grafite; verificar pelas capturas que o app aberto troca em até 2 s e que um app com `GDK_BACKEND=x11` abre no tema certo.
-  - Feito com o app de teste: o app aberto troca em menos de 2 s (pelo dconf e pelo portal GTK, num D-Bus privado) e o de `GDK_BACKEND=x11` abre no tema certo. **Falta o GIMP**, no computador do usuário depois de publicado.
+  - Feito com o app de teste: o app aberto troca em menos de 2 s (pelo dconf e pelo portal GTK, num D-Bus privado) e o de `GDK_BACKEND=x11` abre no tema certo. Com o GIMP 3.0.4 (14/12/2026, sessão oculta, Claro → Moderno Escuro → Grafite): a barra de título do Glove troca na hora, mas o conteúdo do GIMP **não** acompanha — o GIMP 3 desenha com o tema dele (Preferências ▸ Tema do próprio GIMP) e ignora o `gtk-theme` do sistema. Não é falha do mecanismo; acompanhar exigiria gravar o esquema de cores no `gimprc` do usuário, o que fica para decisão do usuário.
 
 ## 4. Tema Qt com o Kvantum
 

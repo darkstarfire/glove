@@ -2390,6 +2390,9 @@ Meta: abrir um PDF de estudo e fazer nele o que se faz num livro de papel — ma
 - [x] 34.3 A troca de layout do teclado avisa do mesmo jeito (0.15.114): a lista dos layouts do Menu de
   Entrada no mesmo vidro, com o escolhido aceso; vale para o atalho (Super+Alt+Espaço) e para o menu da
   barra; segue a mesma opção de Teclado. Pintura 0,1–0,3 ms, uma vez.
+- [x] 34.4 Caps Lock ligado fica à vista (0.15.125): o sinal ⇪ entra na barra de menus enquanto a tecla
+  está ligada (também na tela de login, onde se digita a senha) e sai ao desligar; o clique diz "Caps
+  Lock Ligado". Segue a mesma opção de Teclado. Conferido nos temas claro e moderno escuro.
 - [x] 34.4 Num Lock ligado ao iniciar a sessão (0.15.115): opção em Preferências ▸ Teclado e no passo
   Teclado da tela de boas-vindas (`keyboard.num_lock`, desligada de fábrica); marcar ou desmarcar vale na
   hora; trocar de layout não desliga mais o Num Lock (o layout novo zerava as travas). Só a sessão: a
@@ -2450,7 +2453,8 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
   pelo menu e por atalho, e os 23 comandos de arrumar; Wayland e X11): `geoanim.rs` guarda de onde e
   para onde, e o que a janela já desenhou, a barra de título e a sombra são esticados pela GPU na
   moldura do momento (nenhuma pintura nova). "Reduzir efeitos" troca direto. Pior quadro nos cinco
-  temas: 3,7 ms.
+  temas: 3,7 ms. Conferido depois (0.15.125): com "Reduzir efeitos" a troca é direta (5 quadros
+  contra 22 em três comandos) e a janela vai e volta entre dois monitores por atalho, no mesmo lugar.
 - [x] 38.5 Etapa 4 (0.15.123): "Emoji e Símbolos" (Ctrl+Super+Espaço ou pela Busca) — grade com os
   emoji coloridos da fonte do sistema (glove-paint passou a desenhar glifos coloridos, com bandeiras,
   tons de pele e sequências como uma figura só), busca por nome em português e inglês (1.978
