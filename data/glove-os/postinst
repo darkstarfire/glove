@@ -16,6 +16,12 @@ case "$1" in
         /usr/share/glove-os/boot-screen || true
         # Up to 0.15.1 the GRUB background pointed to /usr/share/glove/papeis, which is now
         # /usr/share/glove/wallpapers: the menu is written again with the new path.
+        # The NVIDIA driver already installed: the image the system starts from takes the
+        # modeset of /etc/modprobe.d/glove-nvidia.conf (the driver may load from it).
+        if { [ -z "${2:-}" ] || dpkg --compare-versions "$2" lt 0.15.132; } && command -v update-initramfs >/dev/null 2>&1 \
+            && find /lib/modules -name 'nvidia-drm.ko*' 2>/dev/null | grep -q .; then
+            update-initramfs -u >/dev/null 2>&1 || true
+        fi
         if [ -n "${2:-}" ] && dpkg --compare-versions "$2" lt 0.15.2 && command -v update-grub >/dev/null 2>&1; then
             update-grub >/dev/null 2>&1 || true
         fi

@@ -177,7 +177,9 @@ mod tests {
         }
         let all = build(&ids, &s);
         syntax_ok(&all.script, "all");
-        assert_eq!(all.parts, vec![Part::Sources, Part::Update, Part::Install, Part::Rust]);
+        assert_eq!(all.parts, vec![Part::Sources, Part::Update, Part::Install, Part::After, Part::Rust]);
+        // The NVIDIA driver with the control of the screen on (Glove needs it).
+        assert!(all.script.contains("options nvidia-drm modeset=1") && all.script.contains("update-initramfs -u"));
         assert!(all.script.contains("Components: main contrib non-free non-free-firmware"));
         assert!(all.script.contains("cp -a -- '/etc/apt/sources.list.d/debian.sources' '/etc/apt/sources.list.d/debian.sources.glove-bak'"));
         // No package twice.

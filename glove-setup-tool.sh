@@ -647,6 +647,8 @@ package_glove_os() {
     install -m 644 "$d/fastfetch.jsonc" "$tmp/etc/xdg/fastfetch/config.jsonc"
     install -m 644 "$d/neofetch.conf" "$tmp/etc/skel/.config/neofetch/config.conf"
     install -m 644 "$d/apt-glove-os.conf" "$tmp/etc/apt/apt.conf.d/99glove-os"
+    mkdir -p "$tmp/etc/modprobe.d"
+    install -m 644 "$d/glove-nvidia.conf" "$tmp/etc/modprobe.d/glove-nvidia.conf"
     install -m 644 "$d/grub-glove-os.cfg" "$tmp/etc/default/grub.d/glove-os.cfg"
     mkdir -p "$tmp/etc/grub.d"
     install -m 755 "$root_dir/data/grub/06_glove" "$tmp/etc/grub.d/06_glove"

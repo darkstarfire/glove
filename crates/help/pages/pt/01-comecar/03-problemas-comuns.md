@@ -8,5 +8,10 @@
 ## O computador está lento
 - Em Preferências ▸ Aparência, ligue Reduzir efeitos: as animações ficam quase instantâneas.
 - O app Monitor mostra os apps que mais usam memória e processador.
+## Tela preta depois de instalar o driver da NVIDIA
+- O driver precisa do modo de vídeo ligado (modeset) e das peças GBM e EGL para Wayland. Atualize o Glove pela Atualização, ou entre num terminal de texto com Ctrl+Alt+F3 e rode:
+- sudo sh -c "echo 'options nvidia-drm modeset=1 fbdev=1' > /etc/modprobe.d/glove-nvidia.conf"
+- sudo apt install libnvidia-egl-gbm1 libnvidia-egl-wayland1
+- sudo update-initramfs -u, e depois sudo reboot.
 ## Ver o que aconteceu
 - O app Registros mostra o registro da sessão do Glove e do sistema.

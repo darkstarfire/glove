@@ -671,6 +671,22 @@ fn wait_active(
     Ok(dispatcher.into_source_inner())
 }
 
+/// What to say when the card gives no control of the screen. The NVIDIA driver loaded
+/// without modeset is the usual case (Debian's default): it says how to turn it on.
+fn no_screen_control(err: &str) -> String {
+    nvidia_without_modeset(std::fs::read_to_string("/sys/module/nvidia_drm/parameters/modeset").ok().as_deref())
+        .map(|hint| format!("{err}\n\n{hint}"))
+        .unwrap_or_else(|| err.to_string())
+}
+
+/// The hint for the NVIDIA driver without modeset (`modeset` is the parameter of nvidia_drm,
+/// "N" when off; None when the driver is not loaded).
+fn nvidia_without_modeset(modeset: Option<&str>) -> Option<&'static str> {
+    (modeset?.trim() == "N").then_some(
+        "O driver da NVIDIA está carregado sem o controle da tela (modeset), que o Glove precisa.\nPara ligar, num console de texto (Ctrl+Alt+F3), entre e rode:\n\necho 'options nvidia-drm modeset=1 fbdev=1' | sudo tee /etc/modprobe.d/glove-nvidia.conf\nsudo apt install libnvidia-egl-gbm1 libnvidia-egl-wayland1\nsudo update-initramfs -u\nsudo reboot",
+    )
+}
+
 pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &DisplayHandle) -> Result<Box<Drm>, Box<dyn std::error::Error>> {
     let (mut session, notifier) = LibSeatSession::new().map_err(|e| format!("sem sessão (entre pela tela de login ou por um console de texto): {e}"))?;
     let seat = session.seat();
@@ -693,7 +709,7 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &Dis
         }
     };
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
-    let (drm, drm_notifier) = DrmDevice::new(fd.clone(), true)?;
+    let (drm, drm_notifier) = DrmDevice::new(fd.clone(), true).map_err(|e| no_screen_control(&e.to_string()))?;
     let gbm = GbmDevice::new(fd.clone())?;
     // SAFETY: o display EGL guarda uma cópia do GBM, que vive junto com ele.
     let egl = unsafe { EGLDisplay::new(gbm.clone())? };
@@ -1152,6 +1168,14 @@ fn scanout_flags() -> FrameFlags {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_nvidia_driver_without_modeset_is_explained() {
+        assert!(super::nvidia_without_modeset(Some("N\n")).is_some_and(|h| h.contains("modeset=1")));
+        assert_eq!(super::nvidia_without_modeset(Some("Y\n")), None);
+        assert_eq!(super::nvidia_without_modeset(None), None);
+    }
+
     /// The settings of the laptop screen do not go to a monitor that takes its place.
     #[test]
     fn settings_stay_with_their_monitor() {
