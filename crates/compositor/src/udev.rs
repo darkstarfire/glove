@@ -500,7 +500,7 @@ impl Drm {
         };
         state.space.map_output(&output, p.pos);
         tracing::info!("monitor {} em {} (escala {}, posição {},{})", c.name, mode_string(&p.mode), p.scale, p.pos.0, p.pos.1);
-        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, scanout: scanout_flags(), refusals: 0, last_refusal: None, rebuilt: None, idle: None })
+        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, scanout: scanout_flags(&self.drm), refusals: 0, last_refusal: None, rebuilt: None, idle: None })
     }
 
     /// The part of a screen that talks to the GPU: a surface on `crtc` (its first frame
@@ -1181,12 +1181,39 @@ fn frame_time(mode: &DrmMode) -> Duration {
 
 /// What the screens may show straight from the apps' buffers at first.
 /// GLOVE_NO_SCANOUT=1: nothing (every frame composed).
-fn scanout_flags() -> FrameFlags {
-    if std::env::var_os("GLOVE_NO_SCANOUT").is_some() { FrameFlags::empty() } else { FrameFlags::DEFAULT }
+fn scanout_flags(drm: &DrmDevice) -> FrameFlags {
+    use smithay::reexports::drm::Device as _;
+    let driver = drm.get_driver().map(|d| d.name().to_string_lossy().into_owned()).unwrap_or_default();
+    let flags = scanout_for(&driver, std::env::var_os("GLOVE_NO_SCANOUT").is_some());
+    if flags != FrameFlags::DEFAULT {
+        tracing::info!("placa {driver}: buffers dos apps sempre compostos ({flags:?})");
+    }
+    flags
+}
+
+/// The NVIDIA driver puts no fence on the apps' buffers (no implicit sync): shown straight
+/// on a plane, a buffer the app is still drawing appears torn. Composed, the GPU waits
+/// for it in order; only the pointer (Glove's own buffer) stays on its plane.
+fn scanout_for(driver: &str, off: bool) -> FrameFlags {
+    if off {
+        FrameFlags::empty()
+    } else if driver.starts_with("nvidia") {
+        FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT
+    } else {
+        FrameFlags::DEFAULT
+    }
 }
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_nvidia_driver_composes_the_apps_buffers() {
+        use smithay::backend::drm::compositor::FrameFlags;
+        assert_eq!(super::scanout_for("nvidia-drm", false), FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT);
+        assert_eq!(super::scanout_for("i915", false), FrameFlags::DEFAULT);
+        assert_eq!(super::scanout_for("amdgpu", true), FrameFlags::empty());
+    }
 
     #[test]
     fn the_nvidia_driver_without_its_gbm_backend_is_explained() {
