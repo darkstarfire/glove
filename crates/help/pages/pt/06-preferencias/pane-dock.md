@@ -5,7 +5,7 @@ Este painel ajusta o tamanho, a ampliação, a posição e o comportamento do Do
 ## Tamanho e ampliação
 
 - Tamanho do Dock: de “Pequeno” a “Grande”, de 32 a 72 px. O valor aparece ao lado. O padrão é 56 px.
-- Ampliação: os ícones crescem quando o mouse passa por eles, cada um no seu lugar (o Dock não estica e os outros ícones não se mexem). Vem ligada. O controle embaixo, de “Mínima” a “Máxima”, diz até que tamanho eles crescem, do tamanho do Dock até 128 px. O padrão é 80 px.
+- Ampliação: os ícones crescem quando o mouse passa por eles e os vizinhos abrem espaço; os ícones longe do mouse ficam parados. Vem ligada. O controle embaixo, de “Mínima” a “Máxima”, diz até que tamanho eles crescem, do tamanho do Dock até 128 px. O padrão é 80 px.
 
 ## Posição
 

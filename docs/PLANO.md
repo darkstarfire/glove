@@ -2495,5 +2495,5 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
 - [x] 41.4 Moderno Claro e Moderno Escuro trazem o efeito Lâmpada Mágica ao minimizar; voltar a um visual clássico traz a Escala (`Config::set_appearance`, no instalador, nas Preferências, no assistente e no compositor).
 - [x] 41.5 Firefox como navegador padrão na ISO e no pacote glove-os (firefox-esr, com a Jangada junto); `/etc/xdg/glove-mimeapps.list` põe o Firefox para os links.
 - [x] 41.6 Firefox e apps GTK com fechar, minimizar e maximizar: override do GSettings só na sessão Glove (`90_glove.gschema.override`) e o portal do Glove responde `button-layout`.
-- [x] 41.7 Ampliação do Dock no lugar: cada ícone cresce sem empurrar os outros; o Dock não estica e o ícone ampliado fica por cima.
+- [x] 41.7 Ampliação do Dock sem tremer (0.15.129): os vizinhos abrem espaço como antes, mas o Dock estica de forma contínua em volta do mouse (um ganho total que não depende de onde o mouse está): os ícones longe dele ficam parados e o ponto sob o mouse não se mexe. Antes, a soma dos tamanhos mudava entre um ícone e outro e o Dock inteiro balançava. (Na 0.15.128 os ícones cresciam no lugar, por cima dos vizinhos: não agradou.)
 - [ ] 41.8 Conferir no Xeon: gravação com o nouveau e depois com o driver da NVIDIA (o compositor no driver proprietário ainda não foi testado).

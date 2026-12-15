@@ -5,7 +5,7 @@ This pane adjusts the size, magnification, position and behavior of the Dock. To
 ## Size and magnification
 
 - Dock Size: from “Small” to “Large”, from 32 to 72 px. The value appears next to it. The default is 56 px.
-- Magnification: the icons grow when the mouse passes over them, each in its place (the Dock doesn’t stretch and the other icons don’t move). It comes on. The control below, from “Min” to “Max”, says how big they grow, from the Dock size up to 128 px. The default is 80 px.
+- Magnification: the icons grow when the mouse passes over them and the neighbours make room; the icons far from the mouse stay still. It comes on. The control below, from “Min” to “Max”, says how big they grow, from the Dock size up to 128 px. The default is 80 px.
 
 ## Position
 

@@ -34,7 +34,7 @@ Right-click the icon, or hold the click.
 ## Settings
 In Preferences ▸ Dock:
 - Dock Size, from Small to Large.
-- Magnification: the icons grow under the pointer, each in its place, over its neighbours; the Dock and the other icons don’t move. The slider goes from Min to Max.
+- Magnification: the icons grow under the pointer and the neighbours make room; the icons far from the pointer stay still. The slider goes from Min to Max.
 - Position on screen: Left, Bottom or Right.
 - Animate opening applications: the icon bounces while the app opens.
 - Automatically hide and show the Dock: the Dock disappears and comes back when the pointer touches the edge of the screen. With “Only when a window takes the Dock’s place” ticked, it only disappears when a window goes to its place.

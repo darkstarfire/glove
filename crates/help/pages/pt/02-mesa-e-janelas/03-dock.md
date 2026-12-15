@@ -34,7 +34,7 @@ Clique com o botão direito no ícone, ou segure o clique.
 ## Ajustes
 Em Preferências ▸ Dock:
 - Tamanho do Dock, de Pequeno a Grande.
-- Ampliação: os ícones crescem debaixo do ponteiro, cada um no seu lugar, por cima dos vizinhos; o Dock e os outros ícones não se mexem. A régua vai de Mínima a Máxima.
+- Ampliação: os ícones crescem debaixo do ponteiro e os vizinhos abrem espaço; os ícones longe do ponteiro ficam parados. A régua vai de Mínima a Máxima.
 - Posição na tela: Esquerda, Embaixo ou Direita.
 - Animar a abertura de aplicativos: o ícone pula enquanto o app abre.
 - Ocultar e mostrar o Dock automaticamente: o Dock some e volta quando o ponteiro encosta na borda da tela. Com “Só quando uma janela ocupar o lugar do Dock” marcado, ele só some quando uma janela vai para o lugar dele.
