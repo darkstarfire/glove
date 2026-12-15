@@ -112,8 +112,15 @@ impl Id {
         match self {
             Id::Repos => vec![],
             // GBM and EGL Wayland: Glove draws the screen through them (without them, the
-            // NVIDIA driver gives it no screen).
-            Id::Nvidia if deb => vec!["linux-headers-amd64", "nvidia-kernel-dkms", "nvidia-driver", "firmware-misc-nonfree", "libnvidia-encode1", "libnvidia-allocator1", "libegl-nvidia0", "libgles-nvidia2", "libnvidia-egl-gbm1", "libnvidia-egl-wayland1"],
+            // NVIDIA driver gives it no screen). Debian only recommends several of these,
+            // and the system installs without recommends: each one is named here (the
+            // allocator is the GBM of NVIDIA, nvidia-settings the control panel).
+            Id::Nvidia if deb => vec![
+                "linux-headers-amd64", "nvidia-kernel-dkms", "nvidia-driver", "firmware-misc-nonfree",
+                "libnvidia-encode1", "libnvidia-allocator1", "libegl-nvidia0", "libgles-nvidia1", "libgles-nvidia2",
+                "libglx-nvidia0", "libnvidia-cfg1", "libnvidia-egl-gbm1", "libnvidia-egl-wayland1",
+                "nvidia-vulkan-icd", "nvidia-persistenced", "nvidia-settings", "nvidia-smi",
+            ],
             Id::Nvidia => vec!["ubuntu-drivers-common"],
             Id::AmdGraphics => vec!["firmware-amd-graphics"],
             Id::Wireless => {
@@ -252,6 +259,7 @@ pub mod tests {
         assert!(Id::Nvidia.packages(&s).contains(&"nvidia-driver"));
         assert!(Id::Nvidia.packages(&s).contains(&"libnvidia-egl-gbm1"));
         assert!(Id::Nvidia.packages(&s).contains(&"libnvidia-allocator1"));
+        assert!(Id::Nvidia.packages(&s).contains(&"nvidia-settings"));
         assert_eq!(Id::Nvidia.after(&s), Some(NVIDIA_MODESET));
         let plain = sys(Family::Debian, &[(INTEL, 0x9a49, 0x030000)], "");
         assert!(!Id::Nvidia.shown(&plain) && !Id::Wireless.shown(&plain) && !Id::Microcode.shown(&plain));
