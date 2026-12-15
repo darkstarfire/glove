@@ -683,7 +683,23 @@ fn no_screen_control(err: &str) -> String {
 /// "N" when off; None when the driver is not loaded).
 fn nvidia_without_modeset(modeset: Option<&str>) -> Option<&'static str> {
     (modeset?.trim() == "N").then_some(
-        "O driver da NVIDIA está carregado sem o controle da tela (modeset), que o Glove precisa.\nPara ligar, num console de texto (Ctrl+Alt+F3), entre e rode:\n\necho 'options nvidia-drm modeset=1 fbdev=1' | sudo tee /etc/modprobe.d/glove-nvidia.conf\nsudo apt install libnvidia-egl-gbm1 libnvidia-egl-wayland1\nsudo update-initramfs -u\nsudo reboot",
+        "O driver da NVIDIA está carregado sem o controle da tela (modeset), que o Glove precisa.\nPara ligar, num console de texto (Ctrl+Alt+F3), entre e rode:\n\nprintf 'options nvidia-drm modeset=1 fbdev=1\\noptions nvidia-current-drm modeset=1 fbdev=1\\n' | sudo tee /etc/modprobe.d/glove-nvidia.conf\nsudo apt install libnvidia-allocator1 libegl-nvidia0 libnvidia-egl-gbm1 libnvidia-egl-wayland1\nsudo update-initramfs -u\nsudo reboot",
+    )
+}
+
+/// Where the GBM backend of the NVIDIA driver lives (Debian, Fedora, Arch).
+const NVIDIA_GBM_BACKENDS: [&str; 4] = [
+    "/usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so",
+    "/usr/lib/aarch64-linux-gnu/gbm/nvidia-drm_gbm.so",
+    "/usr/lib64/gbm/nvidia-drm_gbm.so",
+    "/usr/lib/gbm/nvidia-drm_gbm.so",
+];
+
+/// The hint for the NVIDIA driver without its GBM backend: GBM falls back to Mesa and the
+/// screen is drawn by the processor (llvmpipe), slow and fragile at high resolutions.
+fn nvidia_without_gbm(nvidia_loaded: bool, backend_exists: bool) -> Option<&'static str> {
+    (nvidia_loaded && !backend_exists).then_some(
+        "O driver da NVIDIA está sem a peça que liga o GBM à placa (nvidia-drm_gbm.so): a tela vai ser desenhada pelo processador. Para resolver, num console de texto (Ctrl+Alt+F3): sudo apt install libnvidia-allocator1 libegl-nvidia0 libnvidia-egl-gbm1 libnvidia-egl-wayland1 && sudo reboot",
     )
 }
 
@@ -710,6 +726,9 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &Dis
     };
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
     let (drm, drm_notifier) = DrmDevice::new(fd.clone(), true).map_err(|e| no_screen_control(&e.to_string()))?;
+    if let Some(hint) = nvidia_without_gbm(std::path::Path::new("/sys/module/nvidia_drm").exists(), NVIDIA_GBM_BACKENDS.iter().any(|p| std::path::Path::new(p).exists())) {
+        tracing::warn!("{hint}");
+    }
     let gbm = GbmDevice::new(fd.clone())?;
     // SAFETY: o display EGL guarda uma cópia do GBM, que vive junto com ele.
     let egl = unsafe { EGLDisplay::new(gbm.clone())? };
@@ -1168,6 +1187,13 @@ fn scanout_flags() -> FrameFlags {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_nvidia_driver_without_its_gbm_backend_is_explained() {
+        assert!(super::nvidia_without_gbm(true, false).is_some_and(|h| h.contains("libnvidia-allocator1")));
+        assert_eq!(super::nvidia_without_gbm(true, true), None);
+        assert_eq!(super::nvidia_without_gbm(false, false), None);
+    }
 
     #[test]
     fn the_nvidia_driver_without_modeset_is_explained() {

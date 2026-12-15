@@ -32,7 +32,7 @@ pub enum Screen {
 
 /// Turns on the control of the screen of the NVIDIA driver (also in the image the system
 /// starts from). The glove-os package brings the same file.
-pub const NVIDIA_MODESET: &str = "echo 'options nvidia-drm modeset=1 fbdev=1' > /etc/modprobe.d/glove-nvidia.conf && update-initramfs -u";
+pub const NVIDIA_MODESET: &str = "printf 'options nvidia-drm modeset=1 fbdev=1\\noptions nvidia-current-drm modeset=1 fbdev=1\\n' > /etc/modprobe.d/glove-nvidia.conf && update-initramfs -u";
 
 impl Id {
     pub const ALL: [Id; 15] = [
@@ -113,7 +113,7 @@ impl Id {
             Id::Repos => vec![],
             // GBM and EGL Wayland: Glove draws the screen through them (without them, the
             // NVIDIA driver gives it no screen).
-            Id::Nvidia if deb => vec!["linux-headers-amd64", "nvidia-kernel-dkms", "nvidia-driver", "firmware-misc-nonfree", "libnvidia-encode1", "libnvidia-egl-gbm1", "libnvidia-egl-wayland1"],
+            Id::Nvidia if deb => vec!["linux-headers-amd64", "nvidia-kernel-dkms", "nvidia-driver", "firmware-misc-nonfree", "libnvidia-encode1", "libnvidia-allocator1", "libegl-nvidia0", "libgles-nvidia2", "libnvidia-egl-gbm1", "libnvidia-egl-wayland1"],
             Id::Nvidia => vec!["ubuntu-drivers-common"],
             Id::AmdGraphics => vec!["firmware-amd-graphics"],
             Id::Wireless => {
@@ -251,6 +251,7 @@ pub mod tests {
         assert_eq!(Id::Microcode.packages(&s), vec!["intel-microcode"]);
         assert!(Id::Nvidia.packages(&s).contains(&"nvidia-driver"));
         assert!(Id::Nvidia.packages(&s).contains(&"libnvidia-egl-gbm1"));
+        assert!(Id::Nvidia.packages(&s).contains(&"libnvidia-allocator1"));
         assert_eq!(Id::Nvidia.after(&s), Some(NVIDIA_MODESET));
         let plain = sys(Family::Debian, &[(INTEL, 0x9a49, 0x030000)], "");
         assert!(!Id::Nvidia.shown(&plain) && !Id::Wireless.shown(&plain) && !Id::Microcode.shown(&plain));
