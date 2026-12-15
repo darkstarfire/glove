@@ -2476,6 +2476,7 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
 - [x] 39.3 "Todos os atalhos" lista cada atalho com a tecla que vale agora (lida da configuração), inclusive os mudados.
 - [x] 39.4 Lista de tópicos por assunto: `list_grouped` no glove-ui (títulos de grupo que não se escolhem).
 - Regra: cada novidade atualiza a sua página (pt e en) na mesma versão.
+- [x] 39.5 (0.15.127) Revisão das traduções que as páginas revelaram: "Voltar" (Back), "Reverter" na troca de resolução, "Limpar" (Clear) em Caracteres e no Visualizador, "Monitor" (Display) em Acessibilidade, "espaço" (Space) nas teclas; o aviso do Correio aponta Arquivo ▸ Contas…; o assistente ganha nome e ícone no Dock; textos da Ajuda antiga tirados do catálogo.
 
 ## Fase 40 — Drivers, codecs e ferramentas (pedido de 14/12/2026; feito na 0.15.126, OpenSpec `system-extras-setup`)
 

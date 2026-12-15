@@ -8,7 +8,7 @@ Glove has settings for people who see better with the screen magnified, with mor
 - This zoom magnifies the whole screen. The green button of the windows and the “Zoom window” shortcut are something else: they change the size of a window.
 ## Inverting colors
 - Ctrl+Super+Alt+8 inverts the screen colors; pressed again, it undoes it.
-- In Preferences ▸ Accessibility ▸ Seeing ▸ “System Monitor”: “Black on white” (normal) or “White on black” (inverted).
+- In Preferences ▸ Accessibility ▸ Seeing ▸ “Display”: “Black on white” (normal) or “White on black” (inverted).
 ## Grayscale and contrast
 - “Use grayscale” takes the colors off the screen.
 - “Enhance contrast”: drag from “Normal” to “Maximum”.

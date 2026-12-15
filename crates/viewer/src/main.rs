@@ -1019,7 +1019,7 @@ impl Viewer {
                 if ui.small_button(tr!("Desfazer")) {
                     act = Some("undo");
                 }
-                if ui.small_button(tr!("Limpar")) {
+                if ui.small_button(tr!("Limpar|apagar")) {
                     act = Some("clear");
                 }
                 ui.set_active(unsaved);

@@ -192,7 +192,7 @@ impl App for Chars {
             let (mut copy_t, mut clear) = (false, false);
             ui.area(Rect::new(w - 200.0, ty - 2.0, 190.0, 26.0), |ui| {
                 ui.horizontal(|ui| {
-                    clear = ui.button(tr!("Limpar"));
+                    clear = ui.button(tr!("Limpar|apagar"));
                     copy_t = ui.default_button(tr!("Copiar"));
                 });
             });

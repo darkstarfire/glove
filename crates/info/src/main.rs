@@ -58,7 +58,7 @@ pub fn section(i: usize) -> Vec<(String, String)> {
                 let name = e.file_name().to_string_lossy().into_owned();
                 if name.contains('-') && read(&format!("/sys/class/drm/{name}/status")) == "connected" {
                     let modes = read(&format!("/sys/class/drm/{name}/modes"));
-                    v.push(kv(tr!("Monitor"), format!("{} ({})", name.split_once('-').map(|x| x.1).unwrap_or(&name), modes.lines().next().unwrap_or(""))));
+                    v.push(kv(tr!("Monitor|tela"), format!("{} ({})", name.split_once('-').map(|x| x.1).unwrap_or(&name), modes.lines().next().unwrap_or(""))));
                 }
             }
             v

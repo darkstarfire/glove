@@ -2704,7 +2704,7 @@ impl Prefs {
                 ui.form_note(LW, tr!("Super+Alt+8 liga e desliga; Super+Alt+= e Super+Alt+− aproximam e afastam."));
                 ui.space(10.0);
                 let mut inv = usize::from(a.invert);
-                ui.form_row(tr!("Monitor"), LW, |ui| {
+                ui.form_row(tr!("Monitor|tela"), LW, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing(14.0);
                         if ui.radio_group(&mut inv, &[tr!("Preto no branco"), tr!("Branco no preto")]) {

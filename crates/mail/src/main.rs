@@ -736,7 +736,7 @@ impl Correio {
         } else if let Some(m) = &self.message {
             m.clone()
         } else if self.accounts.is_empty() {
-            tr!("Nenhuma conta. Use Correio ▸ Contas… para adicionar uma.").into()
+            tr!("Nenhuma conta. Use Arquivo ▸ Contas… para adicionar uma.").into()
         } else {
             format!("{} {}{}", rows.len(), if rows.len() == 1 { "mensagem" } else { "mensagens" }, if unread > 0 { format!(", {unread} não lidas") } else { String::new() })
         };

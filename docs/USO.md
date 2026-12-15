@@ -164,10 +164,10 @@ mesmo motor): o WhatsApp Web e os bancos aceitam. Os vídeos (H.264, VP9, AV1) v
   Preferências ▸ Avançado (ou abra com `JANGADA_NO_GPU=1 jangada`): o processador desenha tudo.
 - **Slackware:** no -current o motor vem junto no pacote; no 15.0 (GTK 4 velho para o motor), o
   instalador põe a Jangada 1.15, a do motor do Chromium.
-- Abrir de novo (pelo Dock ou `jangada endereço`) abre uma aba na janela que já está aberta. No
-  Glove OS ela é o navegador padrão do sistema.
-- Sem o pacote, o ícone abre o Firefox ou outro navegador instalado. A escolha das Preferências
-  (`navegador = "..."`) vale antes de tudo.
+- Abrir de novo (pelo Dock ou `jangada endereço`) abre uma aba na janela que já está aberta.
+- O navegador padrão do Glove OS é o Firefox; o ícone do Navegador abre o Firefox, ou o NetSurf em
+  computadores com menos de 1 GB de memória, e a Jangada quando os outros não estão. A escolha das
+  Preferências (`navegador = "..."`) vale antes de tudo.
 
 ## Abas (Arquivos, Editor e Terminal)
 

@@ -423,6 +423,7 @@ pub(crate) fn pretty_app_name(app_id: &str) -> String {
         "glove.Dictionary" => return tr!("Dicionário").into(),
         "glove.Fonts" => return tr!("Livro de Fontes").into(),
         "glove.Mail" => return tr!("Correio").into(),
+        "glove.Welcome" => return tr!("Bem-vindo").into(),
         id if id.starts_with("glove.") => return "Glove".into(),
         _ => {}
     }

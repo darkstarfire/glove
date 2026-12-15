@@ -19,7 +19,7 @@ A screenshot is a picture of the screen, or of a piece of it. Glove saves the pi
 ## Drawing on it in the Viewer
 - The top strip has “Color:” (eight colors) and “Stroke:” (four thicknesses). Draw with the mouse over the image.
 - In “Shape” choose between freehand drawing, line, dashed line, arrow, rectangle and ellipse, from the point where you press to where you release.
-- “Undo” (Ctrl+Z) removes the last stroke, “Clean Up” removes all of them and “Save” (Ctrl+S) writes the drawings into the image.
+- “Undo” (Ctrl+Z) removes the last stroke, “Clear” removes all of them and “Save” (Ctrl+S) writes the drawings into the image.
 - On any image open in the Viewer, “Draw” (Ctrl+D) turns drawing mode on and off.
 ## The Screenshot app
 - In “What:” choose “An area (drag)”, “A window (click)” or “Whole screen”. In window capture, the window under the mouse is highlighted and the click photographs it.

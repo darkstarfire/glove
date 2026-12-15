@@ -10,7 +10,7 @@ Glove shows app notifications (from Firefox, Thunderbird, Glove’s own apps and
 - The little bubble in the menu bar, to the right of the clock, shows how many notifications are still unread. Click it to open the center.
 - The center keeps the last 60 notifications, newest on top, each with the time it arrived. Use the mouse wheel to scroll the list.
 - Click a notification to answer the app and bring it to the front. The × in the corner of the row only removes the notification from the list.
-- “Clean Up” deletes the whole list.
+- “Clear” deletes the whole list.
 - Esc or a click outside closes the center. When you open the center, the unread count goes back to zero and the banners that were on screen disappear (they are all in the list).
 ## Do Not Disturb
 - Click “Do Not Disturb” at the top of the notification center, or the button of the same name in the Control Center.

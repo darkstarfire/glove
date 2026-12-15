@@ -91,7 +91,7 @@ pub fn pretty_keys(keys: &str) -> String {
             "Right" => "→".to_string(),
             "Up" => "↑".to_string(),
             "Down" => "↓".to_string(),
-            "space" | "Space" => tr!("espaço").to_string(),
+            "space" | "Space" => tr!("espaço|tecla").to_string(),
             "Return" => "Enter".to_string(),
             "BackSpace" => "Backspace".to_string(),
             "Escape" => "Esc".to_string(),
@@ -370,7 +370,7 @@ mod tests {
         assert!(clip.is_some());
         assert!(find_page(&pt, "app-files").is_some());
         assert_eq!(pretty_keys("Super+Left"), "Super+←");
-        assert_eq!(pretty_keys("Ctrl+Super+space"), format!("Ctrl+Super+{}", tr!("espaço")));
+        assert_eq!(pretty_keys("Ctrl+Super+space"), format!("Ctrl+Super+{}", tr!("espaço|tecla")));
     }
 
     #[test]

@@ -20,7 +20,7 @@ The buttons at the top (or the View menu) switch between Characters, Keyboard an
 
 - Shows the keyboard of the layout in use (ABNT2 or US). The keys you press on the real keyboard light up on the screen.
 - Click the keys to build a text in the Text field, below. Shift applies to the next key.
-- Copy copies the text you built; Clean Up erases it.
+- Copy copies the text you built; Clear erases it.
 
 ## Font
 
