@@ -2223,7 +2223,7 @@ impl Glove {
         let items = slots.band.iter().filter_map(|s| s.0.map(|a| (Item::App(a), s.1 + g.fview, s.2))).chain(fside.iter().copied());
         for (it, x, y) in items {
             let (tx, ty) = (x - m, y - m);
-            if turned && ty >= top - 1.0 && ty + th <= bot + 1.0 {
+            if turned && fits_band(y, l.tile_h, top, bot) {
                 jig.push((it, (tx, ty), jiggle_angle(g, it), 1.0, 1.0));
                 continue;
             }
@@ -2431,6 +2431,13 @@ fn dots_canvas(pages: usize, page: usize, a: f32, sc: f32) -> Option<Canvas> {
         c.fill(circle(8.0 + p as f32 * 18.0, 8.0, 3.5), &solid(rgba(255, 255, 255, al as u8)));
     }
     Some(c)
+}
+
+/// A tile of the open folder inside its band (the band still): the tile itself, not its
+/// margin (the margin, 10% of the tile, can be taller than the band's padding on large
+/// tiles, and the row would stay still in the edit mode).
+fn fits_band(y: f32, tile_h: f32, top: f32, bot: f32) -> bool {
+    y >= top - 1.0 && y + tile_h <= bot + 1.0
 }
 
 /// The turn of a tile in edit mode, in degrees (0 outside it): each tile with its own phase.
@@ -3048,6 +3055,18 @@ mod tests {
         assert_eq!(l.tile_at(l.x - 1.0, l.y), None);
         let b = Band { top: 300.0, h: 100.0, full_h: 100.0, up: 0.0, split: 300.0, notch_x: 0.0, rows: 1, pages: 1 };
         assert_eq!((b.shift(200.0), b.shift(300.0)), (200.0, 400.0));
+    }
+
+    /// Large tiles (a 4K screen): the margin is taller than the band's padding, and the
+    /// folder's apps still jiggle in the edit mode.
+    #[test]
+    fn large_tiles_jiggle_in_an_open_folder() {
+        for tile_h in [110.0_f32, 130.0, 150.0, 190.0] {
+            let top = 300.0;
+            let bot = top + BAND_TITLE + tile_h + BAND_PAD;
+            assert!(super::fits_band(top + BAND_TITLE, tile_h, top, bot), "tile_h {tile_h}");
+        }
+        assert!(!super::fits_band(250.0, 130.0, 300.0, 500.0));
     }
 
     /// An empty folder of its own for a test (never the real home).
