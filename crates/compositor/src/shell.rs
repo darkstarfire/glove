@@ -1434,6 +1434,7 @@ impl Glove {
             }
         }
         t.send_pending_configure();
+        self.glide_from(w, geo);
         self.dirty = true;
     }
 
@@ -1494,7 +1495,20 @@ impl Glove {
         };
         let _ = x.configure(rect);
         self.space.map_element(w.clone(), rect.loc, true);
+        let top = deco_top(w);
+        let framed = |r: Rectangle<i32, Logical>| Rectangle::new((r.loc.x, r.loc.y - top).into(), (r.size.w, r.size.h + top).into());
+        self.animate_geometry(w, framed(geo), framed(rect));
         self.dirty = true;
+    }
+
+    /// The window (Wayland) was just told its new size and place: it glides there from
+    /// `geo`, the area it had. The new size is the one asked of it.
+    fn glide_from(&mut self, w: &Window, geo: Rectangle<i32, Logical>) {
+        let Some(loc) = self.space.element_location(w) else { return };
+        let Some(size) = w.toplevel().and_then(|t| t.with_pending_state(|s| s.size)) else { return };
+        let top = deco_top(w);
+        let framed = |r: Rectangle<i32, Logical>| Rectangle::new((r.loc.x, r.loc.y - top).into(), (r.size.w, r.size.h + top).into());
+        self.animate_geometry(w, framed(geo), framed(Rectangle::new(loc, size)));
     }
 
     /// A área útil mudou (o Dock mudou de tamanho ou de lado): as janelas em zoom

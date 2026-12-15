@@ -2428,8 +2428,11 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
   tipo (Ctrl+P), Olhada Rápida (Ctrl+Y, `glove-files --show ARQ --quicklook`); atalhos web, comandos
   próprios, apelidos e favoritos (Preferências ▸ Busca Rápida em abas). Medido com 30.000 arquivos:
   resultados 3,6 ms de mediana (pior 5,6 ms); quadro do painel 0,40 ms de mediana.
-- [ ] 38.2 Pendência da etapa 1: a primeira pintura com ícones de apps instalados ainda leva 14–31 ms
-  (carga do ícone no quadro); carregar fora do quadro.
+- [x] 38.2 (0.15.124) A primeira pintura com ícones de apps instalados levava 14–31 ms (carga do
+  ícone no quadro). Uma pintura com limite de tempo (`glove_paint::budget`) não espera mais o disco:
+  o ícone desconhecido é procurado e desenhado numa linha de execução à parte (`glove-icons`) e entra
+  numa pintura seguinte. Painel com nomes de apps nunca vistos: abaixo de 1 ms; pior caso da bateria
+  (18 linhas de arquivos, primeira vez) 10,9 ms, mediana 0,33 ms.
 - [x] 38.3 Etapa 2 (0.15.121): histórico da área de transferência no painel (Shift+Super+V, ou Tab na
   Busca) — busca por palavras, filtro por tipo (Ctrl+P), colar, copiar, colar como texto puro, fixar
   (Ctrl+1…0), apagar e apagar tudo; colar em sequência (atalho opcional; série = cópias feitas com até
@@ -2443,7 +2446,11 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
   Busca Rápida ▸ Janelas. Geometria em função pura com 7 testes (um e dois monitores). A troca é
   direta, como o zoom da janela (não existe animação de tamanho de janela para reaproveitar); pior
   quadro 5,6 ms.
-- [ ] 38.6 Animar a mudança de tamanho/posição das janelas (zoom e arrumar), pela GPU.
+- [x] 38.6 (0.15.124) A janela desliza até o tamanho/lugar novo em 180 ms (zoom pelo botão verde,
+  pelo menu e por atalho, e os 23 comandos de arrumar; Wayland e X11): `geoanim.rs` guarda de onde e
+  para onde, e o que a janela já desenhou, a barra de título e a sombra são esticados pela GPU na
+  moldura do momento (nenhuma pintura nova). "Reduzir efeitos" troca direto. Pior quadro nos cinco
+  temas: 3,7 ms.
 - [x] 38.5 Etapa 4 (0.15.123): "Emoji e Símbolos" (Ctrl+Super+Espaço ou pela Busca) — grade com os
   emoji coloridos da fonte do sistema (glove-paint passou a desenhar glifos coloridos, com bandeiras,
   tons de pele e sequências como uma figura só), busca por nome em português e inglês (1.978
@@ -2452,5 +2459,8 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
   `~/.config/glove/snippets.toml` com `{data}`, `{hora}` e `{area}`: "Buscar Trechos", "Criar Trecho"
   (do texto copiado) e edição em Preferências ▸ Busca Rápida ▸ Trechos. Busca 0,4 ms de mediana;
   painel 0,2 ms parado e 3,4 ms enquanto carrega figuras novas (limite de 3 ms por quadro), pior 10 ms.
-- [ ] 38.7 Emoji coloridos também no texto dos apps do Glove (hoje o emoji colado aparece como
-  quadrado no Glove Writer e nos campos do glove-ui; em apps GTK/Qt e no Firefox aparece certo).
+- [x] 38.7 (0.15.124) Emoji coloridos no texto dos apps do Glove: `Fonts::draw/measure/index_at/
+  ellipsize` cortam o texto em trechos de fonte e emoji (figura da fonte de emoji, guardada na GPU);
+  texto sem emoji segue pelo caminho de antes. O cursor, o Backspace e o Delete tratam o emoji
+  inteiro (bandeira, tom de pele, família) como um passo só, nos campos do glove-ui e no Glove
+  Writer. Conferido no Writer e nas Preferências, nos cinco temas.

@@ -1887,8 +1887,8 @@ impl Doc {
     pub fn prev_pos(&self, p: Pos) -> Pos {
         if p.o > 0 {
             let t = &self.paras[p.p].text;
-            let o = t[..p.o].char_indices().next_back().map_or(0, |(i, _)| i);
-            Pos::new(p.p, o)
+            // A whole emoji (flag, skin tone, family) is one step.
+            Pos::new(p.p, glove_ui::paint::emoji::prev_stop(t, p.o))
         } else if p.p > 0 {
             Pos::new(p.p - 1, self.paras[p.p - 1].text.len())
         } else {
@@ -1899,7 +1899,7 @@ impl Doc {
     pub fn next_pos(&self, p: Pos) -> Pos {
         let t = &self.paras[p.p].text;
         if p.o < t.len() {
-            Pos::new(p.p, p.o + t[p.o..].chars().next().map_or(1, char::len_utf8))
+            Pos::new(p.p, glove_ui::paint::emoji::next_stop(t, p.o))
         } else if p.p + 1 < self.paras.len() {
             Pos::new(p.p + 1, 0)
         } else {

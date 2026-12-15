@@ -622,7 +622,14 @@ impl Glove {
                 // Os popups (listas suspensas) podem passar das bordas da janela.
                 let mut with_popups = w.bbox_with_popups();
                 with_popups.loc += geo.loc - w.geometry().loc;
-                if !framed.overlaps(area) && !with_popups.overlaps(area) {
+                // Gliding from another monitor: it shows on the ones in the way.
+                let gliding = self.geo_anim_span(w).is_some_and(|r| r.overlaps(area.to_f64()));
+                if !framed.overlaps(area) && !with_popups.overlaps(area) && !gliding {
+                    continue;
+                }
+                if let Some(mut r) = self.geo_anim_rect(w) {
+                    r.loc -= origin.to_f64();
+                    self.push_stretched_window(renderer, w, r, sc, &mut out);
                     continue;
                 }
                 out.extend(self.window_elements(renderer, w, geo.loc - origin, sc));
@@ -1118,6 +1125,14 @@ impl Glove {
             if self.min_animating(w) {
                 continue;
             }
+            // Gliding to a new size or place: stretched onto the frame of the moment.
+            if let Some(mut r) = self.geo_anim_rect(w) {
+                if let Some(real) = self.space.element_location(w) {
+                    r.loc += (loc - real).to_f64();
+                }
+                self.push_stretched_window(renderer, w, r, sc, &mut out);
+                continue;
+            }
             out.extend(self.window_elements(renderer, w, loc, sc));
             if let Some(deco) = w.user_data().get::<RefCell<Deco>>() {
                 let d = deco.borrow();
@@ -1342,6 +1357,46 @@ impl Glove {
                     out.push(GloveElement::ScaledTexture(RescaleRenderElement::from_element(el, o, s)));
                 }
             }
+        }
+    }
+
+    /// A window gliding to a new size or place (`geoanim`): what it has drawn, its title
+    /// bar and its shadow stretched by the GPU onto the frame `r` (with the title bar; the
+    /// bar keeps its height). Nothing is drawn again: the same textures, another size.
+    fn push_stretched_window(&self, renderer: &mut GlesRenderer, w: &smithay::desktop::Window, r: Rectangle<f64, Logical>, sc: f64, out: &mut Vec<GloveElement>) {
+        let geo = w.geometry();
+        if geo.size.w <= 0 || geo.size.h <= 0 {
+            return;
+        }
+        let top = crate::shell::deco_top(w) as f64;
+        let (kx, ky) = ((r.size.w / geo.size.w as f64).max(0.01), ((r.size.h - top).max(1.0) / geo.size.h as f64).max(0.01));
+        // The surfaces: drawn at a point P and stretched around it.
+        let px = r.loc.x - geo.loc.x as f64 * kx;
+        let py = r.loc.y + top - geo.loc.y as f64 * ky;
+        let origin = Point::<f64, Logical>::from((px, py)).to_physical(sc).to_i32_round();
+        let surf = w.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(renderer, origin, Scale::from(sc), 1.0);
+        let modo = self.corner_mode(w);
+        let rounder = self.rounder(renderer, modo.is_some());
+        let win = Rectangle::<f64, Logical>::new((r.loc.x, r.loc.y + top).into(), (r.size.w, (r.size.h - top).max(1.0)).into()).to_physical(sc).to_i32_round();
+        out.extend(surf.into_iter().map(|el| {
+            let el = RescaleRenderElement::from_element(el, origin, Scale::from((kx, ky)));
+            match (&rounder, modo) {
+                (Some(p), Some((cantos, raio))) => match crate::cantos::Rounded::wrap(el, p, win, sc, cantos, raio) {
+                    Ok(r) => GloveElement::RoundedScaled(r),
+                    Err(e) => GloveElement::Scaled(e),
+                },
+                _ => GloveElement::Scaled(el),
+            }
+        }));
+        let Some(deco) = w.user_data().get::<RefCell<Deco>>() else { return };
+        let d = deco.borrow();
+        // The bar and the shadow were painted for the size the window has now.
+        let Some(t) = &d.title else { return };
+        let painted = (t.size.w.max(1) as f64, (geo.size.h as f64 + top).max(1.0));
+        let (fx, fy) = (r.size.w / painted.0, r.size.h / painted.1);
+        out.extend(mem_scaled_alpha(renderer, (r.loc.x, r.loc.y), (r.size.w, t.size.h as f64), t, sc, None));
+        for (sx, sy, s) in &d.shadows {
+            out.extend(mem_scaled_alpha(renderer, (r.loc.x + *sx as f64 * fx, r.loc.y + *sy as f64 * fy), (s.size.w as f64 * fx, s.size.h as f64 * fy), s, sc, None));
         }
     }
 

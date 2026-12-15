@@ -38,8 +38,9 @@ alternar ½ → ⅓ → ⅔ ao repetir o comando de metade.
 ### Requirement: Metas de pronto
 
 A geometria de todos os comandos SHALL ter teste de unidade com a área útil de um e de dois monitores.
-A mudança de posição é direta, como o zoom da janela (a animação de tamanho de janela é o item 38.6
-do `docs/PLANO.md`), e o quadro SHALL ficar abaixo de 16,7 ms na bateria de desempenho.
+A janela SHALL deslizar até o lugar novo em cerca de 180 ms, esticada pela GPU (o mesmo vale para o
+zoom da janela); com "Reduzir efeitos" a mudança MUST ser direta. O quadro SHALL ficar abaixo de
+16,7 ms na bateria de desempenho.
 
 #### Scenario: Testes de geometria
 - **WHEN** os testes de unidade rodam

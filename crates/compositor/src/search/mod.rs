@@ -1478,11 +1478,11 @@ impl Glove {
             };
             s.size = (chrome::qs_w() as i32, h.ceil() as i32);
             let panel = QsPanel { query: &s.query, title, caret, rows: &rows, selected, searching, listed, empty, footer: &footer, grid };
-            // New emoji pictures take a few milliseconds of each painting, no more: the
-            // rest of a new page comes in the next ones.
-            glove_paint::emoji::start_budget(std::time::Duration::from_millis(3));
+            // New pictures (icons of installed apps read from disk, emoji) take a few
+            // milliseconds of each painting, no more: the rest comes in the next ones.
+            glove_paint::budget::start(std::time::Duration::from_millis(3));
             s.tex = chrome::quick_search(&self.fonts, &self.theme, &panel, sc).map(to_tex);
-            let more = glove_paint::emoji::end_budget();
+            let more = glove_paint::budget::end();
             s.key = (!more).then_some(key);
             if more {
                 self.dirty = true;

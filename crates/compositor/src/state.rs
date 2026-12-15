@@ -220,6 +220,8 @@ pub struct Glove {
     /// Janelas indo para o Dock ou voltando dele.
     pub min_anims: Vec<crate::minimize::MinAnim>,
     pub min_anim_timer_on: bool,
+    /// Windows gliding to a new size or place (zoom, tiling).
+    pub geo_anims: Vec<crate::geoanim::GeoAnim>,
     /// Lugar no Dock de onde cada janela está voltando.
     pub restore_slots: Vec<(Window, smithay::utils::Rectangle<f64, Logical>)>,
     /// Ícones de app já desenhados para o canto das miniaturas.
@@ -403,6 +405,7 @@ impl Glove {
             launching: Vec::new(),
             min_anims: Vec::new(),
             min_anim_timer_on: false,
+            geo_anims: Vec::new(),
             restore_slots: Vec::new(),
             badges: Vec::new(),
             badge_places: Vec::new(),

@@ -129,7 +129,8 @@ impl Glove {
         self.min_anim_timer();
     }
 
-    fn min_anim_timer(&mut self) {
+    /// The timer of the window animations (these and the glides of `geoanim`).
+    pub fn min_anim_timer(&mut self) {
         self.dirty = true;
         if self.min_anim_timer_on {
             return;
@@ -142,7 +143,8 @@ impl Glove {
                 let done: Vec<Window> = st.min_anims.iter().filter(|a| a.done()).map(|a| a.window.clone()).collect();
                 st.min_anims.retain(|a| !a.done());
                 st.restore_slots.retain(|(w, _)| !done.contains(w));
-                if st.min_anims.is_empty() {
+                st.geo_anims.retain(|a| !a.done());
+                if st.min_anims.is_empty() && st.geo_anims.is_empty() {
                     st.min_anim_timer_on = false;
                     TimeoutAction::Drop
                 } else {

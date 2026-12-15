@@ -338,6 +338,7 @@ impl Glove {
             t.send_pending_configure();
         }
         self.space.map_element(w.clone(), loc, true);
+        self.animate_geometry(&w, cur, target);
         self.dirty = true;
     }
 }
