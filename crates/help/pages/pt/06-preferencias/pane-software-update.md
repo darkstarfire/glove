@@ -1,0 +1,42 @@
+# Atualização de Software
+
+Mostra o que há para atualizar no computador, o Glove e os pacotes do sistema, numa lista só, e instala tudo com um botão. Abra em Preferências ▸ Atualização de Software.
+
+No alto do painel aparece a versão do Glove instalada, como “Glove OS” seguido do número.
+
+## A lista
+
+Ao abrir o painel, a busca roda sozinha e sem senha: enquanto ela dura, aparece “Procurando atualizações…”. Depois, o painel mostra “Tudo em dia.” ou quantas atualizações há disponíveis, com a lista delas.
+
+- Cada linha tem uma etiqueta: “Glove” para o que é do Glove e “Sistema” para os pacotes do sistema.
+- Uma versão nova do Glove aparece na primeira linha, como “Glove OS”, o número da versão e um resumo.
+- Clique na linha do Glove para ler, abaixo da lista, as “Novidades da versão”.
+- As linhas do sistema mostram o nome do pacote e a versão nova.
+
+## O botão
+
+O painel tem um botão só, que muda conforme a lista.
+
+- “Buscar Atualizações” aparece quando a lista está vazia. Procura de novo, sem senha.
+- “Aplicar Atualizações” aparece quando há algo na lista. Instala tudo o que está nela, do Glove e do sistema, de uma vez. Pede a senha de administrador.
+
+Só uma conta de administrador pode atualizar o sistema.
+
+## Durante a instalação
+
+- Uma barra mostra o andamento, com a porcentagem e o que está sendo baixado ou instalado. Em sistemas que não usam o apt, aparece um indicador giratório com “Baixando e instalando…”.
+- No fim, o painel diz “Sistema atualizado.” ou, quando o Glove mudou, “Atualizado. Encerre a sessão e entre de novo para usar o Glove novo.”
+- “Encerrar Sessão…” aparece depois de uma atualização do Glove, para sair e entrar já na versão nova.
+- Se outro programa estiver instalando ao mesmo tempo (a atualização automática do sistema, por exemplo), o painel pede para tentar de novo em alguns minutos.
+
+Depois de cada instalação a lista é lida de novo; se sobrar algo, o botão volta a ser “Aplicar Atualizações”.
+
+## Repositório do Glove
+
+Num sistema que ainda não recebe as atualizações do Glove pelo gerenciador de pacotes, aparece o botão “Adicionar o Repositório do Glove” quando há uma versão nova. Ele configura o sistema para receber o Glove junto com as outras atualizações e pede a senha de administrador.
+
+Se o Glove foi instalado pelo código neste computador, o painel explica como atualizar pela pasta do código em vez de oferecer a instalação.
+
+## Drivers, Codecs e Ferramentas
+
+O botão “Drivers, Codecs e Ferramentas…”, no fim do painel, abre a tela de drivers de vídeo e de Wi-Fi, codecs de áudio e vídeo e ferramentas para programar, a mesma do assistente do primeiro uso. Veja o tópico Drivers, codecs e ferramentas.

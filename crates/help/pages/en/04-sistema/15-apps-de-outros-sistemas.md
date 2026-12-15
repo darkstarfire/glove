@@ -1,0 +1,24 @@
+# Apps from other systems
+Besides Glove’s apps, you can use programs made for Linux in general: GIMP, LibreOffice, Firefox, KDE and GNOME apps, AppImage programs. Glove takes care to make them look like Glove.
+## The Glove look in GTK and Qt apps
+- With Preferences ▸ Appearance ▸ “Use the appearance in GTK and Qt apps” checked, GIMP, LibreOffice, Kate and other outside apps take on the look chosen in Appearance: the colors, the buttons, the scroll bars. It comes checked.
+- When you change the look or switch from light to dark in Appearance, these apps follow.
+- Unchecked, they go back to the theme they had before Glove touched it.
+- Apps that ask the system whether the look is light or dark and what the accent color is (the newer GNOME apps, Qt 6 apps, Firefox) get the answer from Glove.
+- The mouse pointer is Glove’s in these apps too.
+- The icons of outside apps are always their own.
+## Dialogs, notifications and tray
+- When one of these apps asks to open or save a file through the system service, Glove’s Open and Save window appears (see the topic Open and Save).
+- Their notifications arrive in the notification center and their background icons in the tray.
+## X11 apps
+- Older programs, made for the X11 graphics system, open normally.
+- Preferences ▸ Default Apps ▸ “Open X11 apps (Xwayland, about 20 MB more)” turns this support on and off. It comes on; turning it off saves memory if you don’t use any. The change takes effect in the next session.
+## AppImage
+- An AppImage is a program in a single file. Double-click it in Files or on the desktop: the “Install” window opens with the program’s icon, an arrow and the Applications folder.
+- Drag the icon to the folder, or click “Install”: the program is copied to the Applications folder of your account and starts appearing in All Apps and in Quick Search, and it can go to the Dock.
+- “Open Without Installing” only runs the program this time. Once installed, the button becomes “Open”.
+## Browser
+- The Browser icon in the Dock opens Firefox, with your usual profile.
+- On computers with less than 1 GB of memory, it opens NetSurf, which is lighter.
+- To choose another one: Preferences ▸ Default Apps ▸ “Programs Glove opens:” ▸ “Browser”. “Automatic (by memory)” is the rule above; the list shows the installed browsers.
+- The browser that opens links clicked in other apps is the one in the “Browser” row at the top of the same pane.

@@ -2468,3 +2468,20 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
   texto sem emoji segue pelo caminho de antes. O cursor, o Backspace e o Delete tratam o emoji
   inteiro (bandeira, tom de pele, família) como um passo só, nos campos do glove-ui e no Glove
   Writer. Conferido no Writer e nas Preferências, nos cinco temas.
+
+## Fase 39 — Ajuda que cobre tudo (pedido de 14/12/2026; feito na 0.15.126)
+
+- [x] 39.1 Páginas em arquivos (`crates/help/pages/<idioma>/<seção>/*.md`), embutidas ao compilar; seis seções (Começar; Mesa, janelas e Dock; Busca Rápida; Sistema; Aplicativos; Preferências), 102 páginas em português e em inglês.
+- [x] 39.2 Uma página por app (`app-<crate>.md`) e por painel das Preferências (`pane-<id>.md`), conferidas pelos testes do glove-help; toda página em pt tem a sua em en.
+- [x] 39.3 "Todos os atalhos" lista cada atalho com a tecla que vale agora (lida da configuração), inclusive os mudados.
+- [x] 39.4 Lista de tópicos por assunto: `list_grouped` no glove-ui (títulos de grupo que não se escolhem).
+- Regra: cada novidade atualiza a sua página (pt e en) na mesma versão.
+
+## Fase 40 — Drivers, codecs e ferramentas (pedido de 14/12/2026; feito na 0.15.126, OpenSpec `system-extras-setup`)
+
+- [x] 40.1 Etapas "Drivers e codecs" e "Desenvolvimento" no assistente de primeiro uso, antes de "Tudo pronto".
+- [x] 40.2 Repositórios de terceiros (contrib/non-free/non-free-firmware; universe/restricted/multiverse), com cópia `.glove-bak`, só nas linhas oficiais, sem repetir.
+- [x] 40.3 Drivers e firmwares pelo hardware achado (NVIDIA, AMD, Wi-Fi Intel/Realtek/Atheros/Broadcom, microcódigo), codecs.
+- [x] 40.4 Ferramentas de compilação, Git e SSH; Python, Node.js, PHP, Java, Go e Ruby; suíte do Glove e do Rust (rustup na conta da pessoa).
+- [x] 40.5 Uma senha só, andamento por parte, "Tentar de Novo"; `glove-welcome --extras` e o botão em Preferências ▸ Atualização de Software.
+- [ ] 40.6 Instalação real conferida pelo usuário no computador dele (a sessão de testes não tem senha de administrador).

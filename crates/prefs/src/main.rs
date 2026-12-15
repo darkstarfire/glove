@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use glove_config::KEYBOARD_LAYOUTS as LAYOUTS;
 
-mod admin;
+use glove_ui::admin;
 mod atualizar;
 mod bluetooth;
 mod compart;
@@ -1919,7 +1919,7 @@ impl Prefs {
             let (mut keep, mut back) = (false, false);
             ui.horizontal(|ui| {
                 keep = ui.default_button(tr!("Manter"));
-                back = ui.button(tr!("Voltar"));
+                back = ui.button(tr!("Reverter"));
             });
             if keep {
                 self.confirm = None;

@@ -1,8 +1,12 @@
 //! glove-welcome: assistente de primeiro uso (abre na primeira entrada).
-//! Passos: boas-vindas, teclado, data e hora, aparência, foto e pronto. As
-//! escolhas valem na hora (o Glove relê a configuração).
+//! Passos: boas-vindas, teclado, data e hora, aparência, foto, drivers e codecs,
+//! desenvolvimento, instalação e pronto. As escolhas valem na hora (o Glove relê a
+//! configuração). `glove-welcome --extras` abre só drivers, desenvolvimento e
+//! instalação (o botão de Preferências ▸ Atualização de Software).
 //!
-//! Com GLOVE_TEST=1 não mexe no sistema (fuso e foto da conta): só na configuração.
+//! Com GLOVE_TEST=1 não mexe no sistema (fuso, foto da conta, pacotes): só na configuração.
+
+mod extras;
 
 use glove_config::tr;
 use std::time::Duration;
@@ -18,7 +22,7 @@ use glove_ui::{
 };
 
 const W: f32 = 560.0;
-const H: f32 = 440.0;
+const H: f32 = 500.0;
 
 /// Teclados mais comuns (layout, variante, nome).
 const LAYOUTS: [(&str, &str, &str); 6] = [
@@ -41,12 +45,31 @@ const ZONES: [(&str, &str); 7] = [
     ("America/Noronha", "Fernando de Noronha"),
 ];
 
-const STEPS: usize = 6;
+/// The screens of the assistant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Hello,
+    Keyboard,
+    Clock,
+    Look,
+    Photo,
+    Drivers,
+    Developer,
+    Install,
+    Ready,
+}
+
+const FIRST_USE: [Page; 9] = [Page::Hello, Page::Keyboard, Page::Clock, Page::Look, Page::Photo, Page::Drivers, Page::Developer, Page::Install, Page::Ready];
+const EXTRAS_ONLY: [Page; 3] = [Page::Drivers, Page::Developer, Page::Install];
 /// Quantos avatares para escolher.
 const AVATARS: usize = 12;
 
 struct Welcome {
+    pages: Vec<Page>,
     step: usize,
+    extras: extras::Extras,
+    /// Only the extras (`--extras`).
+    extras_only: bool,
     config: Config,
     layout: usize,
     zone: usize,
@@ -78,15 +101,19 @@ impl Welcome {
     }
 
     /// Ao sair de um passo: aplica o que foi escolhido nele.
+    fn page(&self) -> Page {
+        self.pages[self.step]
+    }
+
     fn apply(&mut self) {
-        match self.step {
-            1 => {
+        match self.page() {
+            Page::Keyboard => {
                 let (l, v, _) = LAYOUTS[self.layout];
                 self.config.keyboard.layout = l.into();
                 self.config.keyboard.variant = v.into();
                 self.save();
             }
-            2 => {
+            Page::Clock => {
                 let (zone, _) = ZONES[self.zone];
                 if !zone.is_empty() && !self.test {
                     let ok = std::process::Command::new("timedatectl").args(["set-timezone", zone]).status().map(|s| s.success()).unwrap_or(false);
@@ -95,11 +122,11 @@ impl Welcome {
                     }
                 }
             }
-            3 => {
+            Page::Look => {
                 self.config.theme = Variant::ALL[self.theme].id().into();
                 self.save();
             }
-            4 => {
+            Page::Photo => {
                 if let Some(i) = self.avatar {
                     if let Err(e) = self.set_photo(i) {
                         self.note = Some(tr!("Não foi possível guardar a foto: {}", e));
@@ -159,8 +186,9 @@ impl App for Welcome {
     fn ui(&mut self, ui: &mut Ui) {
         let w = ui.c.w;
         let accent = ui.theme.accent;
-        match self.step {
-            0 => {
+        let mut running = false;
+        match self.page() {
+            Page::Hello => {
                 glove_ui::paint::icons::logo(ui.c, w / 2.0 - 56.0, 64.0, 112.0, accent);
                 let t = tr!("Bem-vindo ao Glove");
                 let tw = ui.text_width(t, 24.0, true);
@@ -170,7 +198,7 @@ impl App for Welcome {
                     ui.fonts.draw(ui.c, line, (w - lw) / 2.0, 250.0 + k as f32 * 19.0, 13.0, false, rgba(50, 50, 50, 255));
                 }
             }
-            1 => {
+            Page::Keyboard => {
                 title(ui, tr!("Teclado"), tr!("Escolha o teclado que você usa. Ele vale na hora: experimente digitar acentos em qualquer app."));
                 let names: Vec<&str> = LAYOUTS.iter().map(|l| tr(l.2)).collect();
                 let mut cur = self.layout;
@@ -185,7 +213,7 @@ impl App for Welcome {
                 });
                 self.layout = cur;
             }
-            2 => {
+            Page::Clock => {
                 let now = glove_ui::local_time();
                 let sub = format!("Agora são {:02}:{:02} no fuso {}.", now.4, now.5, self.zone_now);
                 title(ui, tr!("Data e hora"), &sub);
@@ -197,7 +225,7 @@ impl App for Welcome {
                 });
                 self.zone = cur;
             }
-            3 => {
+            Page::Look => {
                 title(ui, tr!("Aparência"), tr!("Escolha o visual das janelas, menus e botões."));
                 let names: Vec<&str> = Variant::ALL.iter().map(|v| v.label()).collect();
                 let mut cur = self.theme;
@@ -211,7 +239,7 @@ impl App for Welcome {
                     self.save();
                 }
             }
-            4 => {
+            Page::Photo => {
                 title(ui, tr!("Sua foto"), tr!("Ela aparece na tela de login e no bloqueio de tela."));
                 let (cols, s, gap) = (6, 64.0, 14.0);
                 let x0 = (w - (cols as f32 * (s + gap) - gap)) / 2.0;
@@ -234,7 +262,19 @@ impl App for Welcome {
                     self.avatar = None;
                 }
             }
-            _ => {
+            Page::Drivers => {
+                title(ui, tr!("Drivers e codecs"), tr!("Marque o que quer instalar. Tudo é instalado de uma vez, no fim, com a senha de administrador."));
+                self.extras.options_ui(ui, extras::catalog::Screen::Drivers, 112.0);
+            }
+            Page::Developer => {
+                title(ui, tr!("Desenvolvimento"), tr!("Ferramentas para programar. Marque só o que vai usar: dá para voltar aqui depois em Preferências ▸ Atualização de Software."));
+                self.extras.options_ui(ui, extras::catalog::Screen::Developer, 112.0);
+            }
+            Page::Install => {
+                title(ui, tr!("Instalando"), tr!("Pode continuar usando o computador enquanto isso."));
+                running = self.extras.install_ui(ui, 120.0);
+            }
+            Page::Ready => {
                 glove_ui::paint::icons::logo(ui.c, w / 2.0 - 48.0, 72.0, 96.0, accent);
                 let t = tr!("Tudo pronto");
                 let tw = ui.text_width(t, 24.0, true);
@@ -250,30 +290,63 @@ impl App for Welcome {
         }
 
         // Pontinhos do passo e os botões.
-        for i in 0..STEPS {
+        for i in 0..self.pages.len() {
             let x = 40.0 + i as f32 * 14.0;
             let col = if i == self.step { accent } else { rgba(190, 190, 194, 255) };
             ui.c.fill(glove_ui::paint::draw::circle(x, H - 30.0, 4.0), &solid(col));
         }
-        let last = self.step == STEPS - 1;
-        let (mut back, mut next) = (false, false);
-        if self.step > 0 && !last {
+        // The extras end the window when there is nothing (more) to install.
+        let last = self.step == self.pages.len() - 1 || (self.extras_only && self.page() == Page::Developer && !self.extras.has_work());
+        let (mut back, mut next, mut retry) = (false, false, false);
+        if self.step > 0 && !(last && !self.extras_only) && !running {
             ui.area(Rect::new(w - 260.0, H - 44.0, 100.0, 24.0), |ui| back = ui.button(tr!("Voltar")));
         }
-        ui.area(Rect::new(w - 150.0, H - 44.0, 120.0, 24.0), |ui| next = ui.default_button(if last { tr!("Começar") } else { tr!("Continuar") }));
-        if ui.keys().iter().any(|k| k.key == glove_ui::ui::Key::Enter) {
+        if self.page() == Page::Install && self.extras.failed() {
+            ui.area(Rect::new(w - 410.0, H - 44.0, 120.0, 24.0), |ui| retry = ui.button(tr!("Tentar de Novo")));
+        }
+        let label = if last && self.extras_only {
+            tr!("Concluir")
+        } else if last {
+            tr!("Começar")
+        } else if self.page() == Page::Developer && self.extras.has_work() {
+            tr!("Instalar")
+        } else {
+            tr!("Continuar")
+        };
+        ui.set_active(!running);
+        ui.area(Rect::new(w - 150.0, H - 44.0, 120.0, 24.0), |ui| next = ui.default_button(label));
+        ui.set_active(true);
+        if !running && ui.keys().iter().any(|k| k.key == glove_ui::ui::Key::Enter) {
             next = true;
         }
-        if back {
+        if retry {
+            self.extras.retry();
+        } else if back {
             self.note = None;
             self.step -= 1;
-        } else if next {
+            // The installation is not a place to come back to: it is skipped.
+            if self.page() == Page::Install {
+                self.extras.install = None;
+                self.step -= 1;
+            }
+        } else if next && !running {
             self.note = None;
             self.apply();
             if last {
-                self.config.welcome_done = true;
-                self.save();
+                if !self.extras_only {
+                    self.config.welcome_done = true;
+                    self.save();
+                }
                 ui.close = true;
+            } else if self.page() == Page::Developer {
+                if self.extras.has_work() {
+                    self.extras.begin();
+                    self.step += 1;
+                } else {
+                    // Nothing to install: past the installation.
+                    self.extras.install = None;
+                    self.step += 2;
+                }
             } else {
                 self.step += 1;
             }
@@ -285,8 +358,12 @@ pub fn main() {
     let config = Config::load();
     let layout = LAYOUTS.iter().position(|(l, v, _)| *l == config.keyboard.layout && *v == config.keyboard.variant).unwrap_or(0);
     let theme = Variant::ALL.iter().position(|v| v.id() == config.theme).unwrap_or(0);
-    let app = Welcome { step: 0, config, layout, zone: 0, zone_now: current_zone(), theme, avatar: None, note: None, test: std::env::var_os("GLOVE_TEST").is_some() };
-    let opts = WindowOptions { title: tr!("Bem-vindo").into(), app_id: "glove.Welcome".into(), size: (W as u32, H as u32), fixed: true, min_size: None };
+    let extras_only = std::env::args().skip(1).any(|a| a == "--extras");
+    let test = std::env::var_os("GLOVE_TEST").is_some();
+    let pages = if extras_only { EXTRAS_ONLY.to_vec() } else { FIRST_USE.to_vec() };
+    let app = Welcome { pages, step: 0, extras: extras::Extras::new(test), extras_only, config, layout, zone: 0, zone_now: current_zone(), theme, avatar: None, note: None, test };
+    let title = if extras_only { tr!("Drivers, Codecs e Ferramentas") } else { tr!("Bem-vindo") };
+    let opts = WindowOptions { title: title.into(), app_id: "glove.Welcome".into(), size: (W as u32, H as u32), fixed: true, min_size: None };
     if let Err(e) = run(opts, app) {
         eprintln!("glove-welcome: {e}");
     }

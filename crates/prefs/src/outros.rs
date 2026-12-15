@@ -90,21 +90,7 @@ pub enum Op {
     Repositorio,
 }
 
-/// Andamento do apt pela linha do `APT::Status-Fd`: (fração 0 a 1, o que está fazendo).
-/// "dlstatus:2:40.5:Baixando x" (baixar, a primeira metade) e "pmstatus:x:30.0:Instalando x"
-/// (instalar, a segunda).
-pub fn apt_progress(line: &str) -> Option<(f32, String)> {
-    let mut it = line.splitn(4, ':');
-    let kind = it.next()?;
-    let _ = it.next()?;
-    let pct: f32 = it.next()?.trim().parse().ok()?;
-    let text = it.next().unwrap_or("").trim().to_string();
-    match kind {
-        "dlstatus" => Some((pct / 200.0, text)),
-        "pmstatus" => Some((0.5 + pct / 200.0, text)),
-        _ => None,
-    }
-}
+pub use glove_ui::admin::apt_progress;
 
 /// A package of the Glove (it gets the Glove tag in the list).
 pub fn is_glove_package(name: &str) -> bool {
@@ -414,6 +400,15 @@ impl Atualizacao {
         }
         if self.atualizado && ui.button(tr!("Encerrar Sessão…")) {
             let _ = Command::new(sibling("glove-logout")).arg("logout").spawn();
+        }
+        // Drivers, codecs and developer tools: the screens of the first-use assistant.
+        ui.space(14.0);
+        ui.separator();
+        ui.space(8.0);
+        ui.small(tr!("Drivers de vídeo e de Wi-Fi, codecs de áudio e vídeo e ferramentas para programar."));
+        ui.space(4.0);
+        if ui.button(tr!("Drivers, Codecs e Ferramentas…")) {
+            let _ = Command::new(sibling("glove-welcome")).arg("--extras").spawn();
         }
     }
 }

@@ -1,0 +1,225 @@
+//! From the choices to what runs: one shell script, run once as administrator (the
+//! sources, the list of packages, one `apt-get install`, the driver tool of Ubuntu), and
+//! the part of the person, without password (the Rust of rustup, in their home). The
+//! script tells where it is by lines `GLOVE-PART <part> start|ok|fail`, and the apt by
+//! its `APT::Status-Fd` lines.
+
+use super::catalog::Id;
+use super::system::SystemInfo;
+use glove_config::tr;
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Sources,
+    Update,
+    Install,
+    After,
+    Rust,
+}
+
+impl Part {
+    pub fn key(self) -> &'static str {
+        match self {
+            Part::Sources => "sources",
+            Part::Update => "update",
+            Part::Install => "install",
+            Part::After => "after",
+            Part::Rust => "rust",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Part> {
+        [Part::Sources, Part::Update, Part::Install, Part::After, Part::Rust].into_iter().find(|p| p.key() == k)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Part::Sources => tr!("Ligar os repositórios de terceiros"),
+            Part::Update => tr!("Atualizar a lista de pacotes"),
+            Part::Install => tr!("Instalar os pacotes"),
+            Part::After => tr!("Instalar o driver de vídeo indicado"),
+            Part::Rust => tr!("Preparar o Rust na sua conta"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Plan {
+    /// Every part, in order (the last ones may be of the person).
+    pub parts: Vec<Part>,
+    /// The script for the administrator (empty: nothing to run as administrator).
+    pub script: String,
+    pub packages: Vec<&'static str>,
+    /// The files of sources that change (path, new text).
+    pub sources: Vec<(PathBuf, String)>,
+    /// Commands of the person, one after the other.
+    pub user: Vec<Vec<String>>,
+}
+
+impl Plan {
+    pub fn is_empty(&self) -> bool {
+        self.parts.is_empty()
+    }
+    pub fn needs_admin(&self) -> bool {
+        !self.script.is_empty()
+    }
+}
+
+/// A word for the shell, between single quotes.
+pub fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn check(part: Part, cond: &str) -> String {
+    let k = part.key();
+    format!("part {k} start\nif {cond}; then part {k} ok; else part {k} fail; exit 1; fi\n")
+}
+
+pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
+    let mut plan = Plan::default();
+    if chosen.contains(&Id::Repos) {
+        plan.sources = super::sources::changes(&sys.sources, sys.family);
+    }
+    for id in Id::ALL.iter().filter(|i| chosen.contains(i)) {
+        for p in id.packages(sys) {
+            if !plan.packages.contains(&p) {
+                plan.packages.push(p);
+            }
+        }
+    }
+    let after: Vec<&str> = Id::ALL.iter().filter(|i| chosen.contains(i)).filter_map(|i| i.after(sys)).collect();
+    let mut s = String::from(
+        "#!/bin/bash\n# Written by glove-welcome (Drivers, Codecs and Tools); run once as administrator.\nset -u\nexport DEBIAN_FRONTEND=noninteractive\npart() { printf 'GLOVE-PART %s %s\\n' \"$1\" \"$2\"; }\n",
+    );
+    if !plan.sources.is_empty() {
+        plan.parts.push(Part::Sources);
+        s.push_str("part sources start\nok=1\n");
+        for (path, text) in &plan.sources {
+            let p = path.to_string_lossy();
+            let (f, b) = (quote(&p), quote(&format!("{p}.glove-bak")));
+            let mut end = String::from("GLOVE_EOF");
+            while text.lines().any(|l| l == end) {
+                end.push('_');
+            }
+            let nl = if text.ends_with('\n') { "" } else { "\n" };
+            s.push_str(&format!("[ -e {b} ] || cp -a -- {f} {b} || ok=0\ncat > {f} <<'{end}' || ok=0\n{text}{nl}{end}\n"));
+        }
+        s.push_str("if [ \"$ok\" = 1 ]; then part sources ok; else part sources fail; exit 1; fi\n");
+    }
+    if !plan.sources.is_empty() || !plan.packages.is_empty() {
+        plan.parts.push(Part::Update);
+        s.push_str(&check(Part::Update, "apt-get update"));
+    }
+    if !plan.packages.is_empty() {
+        plan.parts.push(Part::Install);
+        let cmd = format!(
+            "apt-get -y -o APT::Status-Fd=1 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install {}",
+            plan.packages.join(" ")
+        );
+        s.push_str(&check(Part::Install, &cmd));
+    }
+    if !after.is_empty() {
+        plan.parts.push(Part::After);
+        s.push_str(&check(Part::After, &after.join(" && ")));
+    }
+    if plan.parts.is_empty() {
+        s.clear();
+    }
+    if chosen.contains(&Id::GloveRust) {
+        plan.parts.push(Part::Rust);
+        let w = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        plan.user = vec![w(&["rustup", "default", "stable"]), w(&["rustup", "component", "add", "rustfmt", "clippy", "rust-analyzer"])];
+    }
+    plan.script = s;
+    plan
+}
+
+/// A line of the script: (part, "start" | "ok" | "fail").
+pub fn marker(line: &str) -> Option<(Part, &str)> {
+    let rest = line.trim().strip_prefix("GLOVE-PART ")?;
+    let (k, st) = rest.split_once(' ')?;
+    Some((Part::from_key(k)?, st.trim()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::catalog::tests::sys;
+    use super::super::hardware::{BROADCOM, INTEL, NVIDIA};
+    use super::super::system::Family;
+    use super::*;
+
+    const DEB822: &str = "Types: deb\nURIs: http://deb.debian.org/debian/\nSuites: trixie trixie-updates\nComponents: main\n";
+
+    /// `bash -n` (and shellcheck, when there is one) accept the script.
+    fn syntax_ok(script: &str, name: &str) {
+        let f = std::env::temp_dir().join(format!("glove-extras-{name}-{}.sh", std::process::id()));
+        std::fs::write(&f, script).unwrap();
+        let o = std::process::Command::new("bash").arg("-n").arg(&f).output().unwrap();
+        assert!(o.status.success(), "bash -n {name}: {}\n{script}", String::from_utf8_lossy(&o.stderr));
+        if let Ok(o) = std::process::Command::new("shellcheck").args(["-S", "warning"]).arg(&f).output() {
+            assert!(o.status.success(), "shellcheck {name}: {}", String::from_utf8_lossy(&o.stdout));
+        }
+        let _ = std::fs::remove_file(&f);
+    }
+
+    #[test]
+    fn every_combination_makes_a_valid_script() {
+        let mut s = sys(Family::Debian, &[(NVIDIA, 0x1c82, 0x030000), (INTEL, 0x2723, 0x028000), (BROADCOM, 0x4727, 0x028000)], "GenuineIntel");
+        s.sources = vec![(PathBuf::from("/etc/apt/sources.list.d/debian.sources"), DEB822.into()), (PathBuf::from("/etc/apt/sources.list"), "deb http://deb.debian.org/debian/ trixie main\n".into())];
+        let ids: Vec<Id> = Id::ALL.to_vec();
+        // Each option alone, and all of them.
+        for (n, id) in ids.iter().enumerate() {
+            let p = build(&[*id], &s);
+            if !p.script.is_empty() {
+                syntax_ok(&p.script, &format!("one-{n}"));
+            }
+        }
+        let all = build(&ids, &s);
+        syntax_ok(&all.script, "all");
+        assert_eq!(all.parts, vec![Part::Sources, Part::Update, Part::Install, Part::Rust]);
+        assert!(all.script.contains("Components: main contrib non-free non-free-firmware"));
+        assert!(all.script.contains("cp -a -- '/etc/apt/sources.list.d/debian.sources' '/etc/apt/sources.list.d/debian.sources.glove-bak'"));
+        // No package twice.
+        let mut seen = std::collections::HashSet::new();
+        assert!(all.packages.iter().all(|p| seen.insert(*p)));
+        assert!(all.packages.contains(&"nvidia-driver") && all.packages.contains(&"rustup") && all.packages.contains(&"broadcom-sta-dkms"));
+        assert_eq!(all.user[0], vec!["rustup", "default", "stable"]);
+    }
+
+    #[test]
+    fn the_script_really_writes_the_sources() {
+        // Run the sources part on copies in a temporary folder (no apt, no root).
+        let d = std::env::temp_dir().join(format!("glove-extras-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("it's.sources");
+        std::fs::write(&f, DEB822).unwrap();
+        let mut s = sys(Family::Debian, &[], "");
+        s.sources = vec![(f.clone(), DEB822.into())];
+        let p = build(&[Id::Repos], &s);
+        let only_sources: String = p.script.split("part update start").next().unwrap().to_string();
+        let o = std::process::Command::new("bash").arg("-c").arg(&only_sources).output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert!(out.contains("GLOVE-PART sources start") && out.contains("GLOVE-PART sources ok"), "{out}");
+        assert!(std::fs::read_to_string(&f).unwrap().contains("Components: main contrib non-free non-free-firmware\n"));
+        assert_eq!(std::fs::read_to_string(d.join("it's.sources.glove-bak")).unwrap(), DEB822);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn nothing_chosen_and_ubuntu() {
+        let s = sys(Family::Debian, &[], "");
+        let p = build(&[], &s);
+        assert!(p.is_empty() && !p.needs_admin());
+        let u = sys(Family::Ubuntu, &[(NVIDIA, 0x2484, 0x030000)], "");
+        let p = build(&[Id::Nvidia, Id::Codecs], &u);
+        assert_eq!(p.parts, vec![Part::Update, Part::Install, Part::After]);
+        assert!(p.script.contains("ubuntu-drivers install"));
+        syntax_ok(&p.script, "ubuntu");
+        // Only Rust already installed by the system: the person part alone.
+        assert_eq!(marker("GLOVE-PART install fail"), Some((Part::Install, "fail")));
+        assert_eq!(marker("Reading package lists..."), None);
+        assert_eq!(quote("a'b"), "'a'\\''b'");
+    }
+}

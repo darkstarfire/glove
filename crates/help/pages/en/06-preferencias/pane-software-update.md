@@ -1,0 +1,42 @@
+# Software Update
+
+Shows what there is to update on the computer, Glove and the system packages, in a single list, and installs everything with one button. Open it in Preferences ▸ Software Update.
+
+At the top of the pane appears the installed Glove version, as “Glove OS” followed by the number.
+
+## The list
+
+When you open the pane, the search runs by itself and without a password: while it lasts, “Checking for updates…” appears. Then the pane shows “Everything is up to date.” or how many updates are available, with their list.
+
+- Each row has a label: “Glove” for what belongs to Glove and “System” for the system packages.
+- A new Glove version appears on the first row, as “Glove OS”, the version number and a summary.
+- Click the Glove row to read, below the list, the “What's new in version”.
+- The system rows show the package name and the new version.
+
+## The button
+
+The pane has a single button, which changes according to the list.
+
+- “Check for Updates” appears when the list is empty. It searches again, without a password.
+- “Apply Updates” appears when there is something in the list. It installs everything in it, from Glove and the system, at once. It asks for the administrator password.
+
+Only an administrator account can update the system.
+
+## During the installation
+
+- A bar shows the progress, with the percentage and what is being downloaded or installed. On systems that do not use apt, a spinning indicator appears with “Downloading and installing…”.
+- At the end, the pane says “System updated.” or, when Glove changed, “Updated. Log out and back in to use the new Glove.”
+- “Log Out…” appears after a Glove update, to log out and back in on the new version.
+- If another program is installing at the same time (the automatic system update, for example), the pane asks you to try again in a few minutes.
+
+After each installation the list is read again; if something is left, the button goes back to “Apply Updates”.
+
+## Glove repository
+
+On a system that does not yet receive Glove updates through the package manager, the “Add the Glove Repository” button appears when there is a new version. It sets the system up to receive Glove along with the other updates and asks for the administrator password.
+
+If Glove was installed from the source code on this computer, the pane explains how to update from the source folder instead of offering the installation.
+
+## Drivers, Codecs and Tools
+
+The “Drivers, Codecs and Tools…” button, at the end of the pane, opens the screen of graphics and Wi-Fi drivers, audio and video codecs and programming tools, the same one as in the first-use assistant. See the topic Drivers, codecs and tools.

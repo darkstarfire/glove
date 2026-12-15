@@ -1,0 +1,50 @@
+# Teclado
+
+Este painel ajusta a repetição das teclas e o layout do teclado, troca os atalhos de teclado e escolhe os layouts do Menu de Entrada. Tem três abas.
+
+## Teclado
+
+- Velocidade de repetição: de “Lenta” a “Rápida”, quantas vezes por segundo uma tecla segurada se repete. O padrão é 30 por segundo.
+- Atraso até repetir: de “Longo” a “Curto”, quanto tempo segurar a tecla até ela começar a repetir. O padrão é 300 milésimos de segundo.
+- Teste aqui: um campo para digitar e sentir os dois ajustes.
+- Layout do teclado: o layout em uso. Vale na hora para todos os apps. O padrão é “Português (Brasil, ABNT2)”. A lista traz também Inglês (EUA), Inglês (EUA, internacional), Português (Portugal), Espanhol (América Latina), Espanhol (Espanha), Inglês (Reino Unido), Francês, Alemão e Italiano, mais os que você acrescentar.
+- Ligar o Num Lock ao iniciar a sessão: vem desligado.
+- Avisar na tela ao trocar de layout e ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock; com o Caps Lock ligado, o sinal dele fica na barra de menus: vem ligado. O aviso da tela de login fica em Preferências ▸ Telas do Sistema.
+- Adicionar Layout…: abre a janela “Adicionar Teclado”.
+
+## Adicionar Teclado
+
+A janela procura no catálogo de teclados do sistema. Digite o idioma ou o nome do teclado (por exemplo abnt, alemão ou dvorak) no campo “Buscar teclado” e clique num resultado: ele entra na lista de layouts e passa a ser o layout em uso. Os que já estão na lista aparecem com ✓.
+
+## Atalhos de Teclado
+
+A aba lista os atalhos do Glove em seis grupos. Clique no triângulo de um grupo para abri-lo ou fechá-lo.
+
+- Janelas: fechar, minimizar, zoom, tela cheia, alternar entre apps e janelas, Exposé, Painel de Widgets e Todos os Apps.
+- Arrumar janelas: metades, quartos e terços da tela.
+- Tamanho e monitor da janela: maximizar, centralizar, maior e menor, passar para outro monitor e restaurar.
+- Mesas virtuais: ir para a mesa anterior ou a seguinte e levar a janela junto.
+- Aplicativos: abrir o Terminal, as Preferências e a Busca Rápida, ocultar o app e ocultar os outros.
+- Sistema: capturas e gravação de tela, histórico da área de transferência, emoji, trechos de texto, forçar encerrar, bloquear a tela, próximo layout de teclado, zoom, inverter as cores e sair do Glove.
+
+A lista completa, com a tecla de cada um no momento, está na página de atalhos desta Ajuda.
+
+## Como trocar um atalho
+
+- Abra o grupo do atalho.
+- Clique no campo ao lado do nome do atalho.
+- Pressione a nova combinação de teclas. Ela é gravada e vale na hora.
+- Para desistir, pressione Esc: o atalho fica como estava.
+
+## Restaurar os atalhos padrão
+
+O botão “Restaurar padrões”, no fim da aba, devolve todos os atalhos de todos os grupos às combinações originais, de uma vez. Não há como restaurar um atalho só.
+
+## Menu de Entrada
+
+O Menu de Entrada troca de layout de teclado pela barra de menu ou pelo teclado.
+
+- Marque na lista os layouts que você usa. Cada linha mostra o nome do layout e a sigla que aparece na barra. No começo vêm marcados Português (Brasil, ABNT2) e Inglês (EUA).
+- A barra de menu e o atalho “Próximo layout de teclado” (Super+Alt+espaço, se não foi trocado) passam pelos layouts marcados.
+- Mostrar o Menu de Entrada na barra de menu: vem desligado.
+- Mostrar o histórico da área de transferência na barra de menu: vem ligado.

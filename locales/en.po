@@ -1285,7 +1285,7 @@ msgid "Manter"
 msgstr "Keep"
 
 msgid "Voltar"
-msgstr "Revert"
+msgstr "Back"
 
 msgid "Velocidade do clique duplo"
 msgstr "Double-Click Speed"
@@ -7548,3 +7548,168 @@ msgstr "Arranging windows"
 
 msgid "A janela em uso pode ir para um lugar exato da tela sem arrastar: metade, um quarto, um terço, tela cheia, centro. Ela desliza até lá.\n# Pelo teclado\n- Super+← põe a janela na metade esquerda; Super+→ na metade direita.\n- Super+↓ devolve a janela ao lugar e ao tamanho de antes.\n# Pela Busca Rápida\n- Aperte Super+espaço e digite o lugar: “metade de cima”, “quarto”, “terço”, “dois terços”, “maximizar”, “quase maximizar”, “centralizar”, “maior”, “menor”, “próximo monitor”, “restaurar”.\n# Mais atalhos e ajustes\n- Todos os comandos podem ganhar uma tecla em Preferências ▸ Teclado ▸ Atalhos de Teclado (grupos Arrumar janelas e Tamanho e monitor da janela).\n- Em Preferências ▸ Busca Rápida ▸ Janelas: a folga entre as janelas e as bordas, e a alternância — repetir o comando da metade passa para um terço e depois para dois terços.\n- O botão verde da janela continua fazendo o zoom.\n- Com Reduzir efeitos ligado, a janela muda de lugar sem deslizar."
 msgstr "The window in use can go to an exact place on the screen without dragging: a half, a quarter, a third, the whole screen, the center. It glides there.\n# From the keyboard\n- Super+← puts the window in the left half; Super+→ in the right half.\n- Super+↓ returns the window to the place and size it had before.\n# From Quick Search\n- Press Super+Space and type the place: “top half”, “quarter”, “third”, “two thirds”, “maximize”, “almost maximize”, “center”, “larger”, “smaller”, “next display”, “restore”.\n# More shortcuts and settings\n- Every command can be given a key in Preferences ▸ Keyboard ▸ Keyboard Shortcuts (groups Arranging windows and Window size and display).\n- In Preferences ▸ Quick Search ▸ Windows: the gap between the windows and the edges, and the cycling — repeating the half command goes to a third and then to two thirds.\n- The green button of the window still does the zoom.\n- With Reduce effects on, the window changes place without gliding."
+
+msgid "sem tecla"
+msgstr "no key"
+
+msgid "vírgula"
+msgstr "comma"
+
+msgid "A instalação foi cancelada."
+msgstr "The installation was canceled."
+
+msgid "Algo deu errado."
+msgstr "Something went wrong."
+
+msgid "Atualizar a lista de pacotes"
+msgstr "Update the package list"
+
+msgid "Codecs de áudio e vídeo"
+msgstr "Audio and video codecs"
+
+msgid "Concluir"
+msgstr "Done"
+
+msgid "Correções do fabricante do processador, carregadas ao ligar."
+msgstr "Fixes from the processor maker, loaded at startup."
+
+msgid "Desenvolvimento"
+msgstr "Development"
+
+msgid "Disponível depois de instalar o Glove OS. Na sessão do pendrive nada é instalado no computador."
+msgstr "Available after installing Glove OS. Nothing is installed on the computer from the USB stick session."
+
+msgid "Driver da própria NVIDIA, para placas GeForce GTX 750 ou mais novas. As mais antigas ficam com o driver livre."
+msgstr "NVIDIA's own driver, for GeForce GTX 750 cards or newer. Older cards keep the free driver."
+
+msgid "Driver de vídeo da NVIDIA"
+msgstr "NVIDIA graphics driver"
+
+msgid "Drivers de vídeo e de Wi-Fi, codecs de áudio e vídeo e ferramentas para programar."
+msgstr "Graphics and Wi-Fi drivers, audio and video codecs, and programming tools."
+
+msgid "Drivers e codecs"
+msgstr "Drivers and codecs"
+
+msgid "Drivers, Codecs e Ferramentas"
+msgstr "Drivers, Codecs and Tools"
+
+msgid "Drivers, Codecs e Ferramentas…"
+msgstr "Drivers, Codecs and Tools…"
+
+msgid "Esta conta não pode instalar programas: peça a quem administra o computador."
+msgstr "This account cannot install software: ask the person who manages this computer."
+
+msgid "Estas opções são para sistemas Debian e Ubuntu, que usam o APT; este sistema não usa."
+msgstr "These options are for Debian and Ubuntu systems, which use APT; this system does not."
+
+msgid "Ferramentas de compilação, Git e SSH"
+msgstr "Build tools, Git and SSH"
+
+msgid "Ferramentas para programar. Marque só o que vai usar: dá para voltar aqui depois em Preferências ▸ Atualização de Software."
+msgstr "Tools for programming. Check only what you will use: you can come back later in Preferences ▸ Software Update."
+
+msgid "Firmware da rede sem fio"
+msgstr "Wireless network firmware"
+
+msgid "Firmware de vídeo da AMD"
+msgstr "AMD graphics firmware"
+
+msgid "Firmwares de outras placas e periféricos que a lista acima não cobre."
+msgstr "Firmware for other cards and devices not covered above."
+
+msgid "Instalado."
+msgstr "Installed."
+
+msgid "Instalando"
+msgstr "Installing"
+
+msgid "Instalar o driver de vídeo indicado"
+msgstr "Install the recommended graphics driver"
+
+msgid "Instalar os drivers, codecs e ferramentas escolhidos."
+msgstr "Install the chosen drivers, codecs and tools."
+
+msgid "Instalar os pacotes"
+msgstr "Install the packages"
+
+msgid "Liga as partes contrib, non-free e non-free-firmware do Debian, de onde vêm os drivers e firmwares abaixo."
+msgstr "Turns on Debian's contrib, non-free and non-free-firmware sections, where the drivers and firmware below come from."
+
+msgid "Liga as partes universe, restricted e multiverse do Ubuntu."
+msgstr "Turns on Ubuntu's universe, restricted and multiverse sections."
+
+msgid "Ligar os repositórios de terceiros"
+msgstr "Turn on the third-party repositories"
+
+msgid "Linguagens"
+msgstr "Languages"
+
+msgid "Marque o que quer instalar. Tudo é instalado de uma vez, no fim, com a senha de administrador."
+msgstr "Check what you want to install. Everything is installed at once, at the end, with the administrator password."
+
+msgid "Microcódigo do processador"
+msgstr "Processor microcode"
+
+msgid "Necessário para a aceleração das placas de vídeo Radeon."
+msgstr "Needed for acceleration on Radeon graphics cards."
+
+msgid "Node.js com npm."
+msgstr "Node.js with npm."
+
+msgid "Não deu certo:"
+msgstr "It didn't work:"
+
+msgid "O JDK padrão do sistema com Maven."
+msgstr "The system's default JDK with Maven."
+
+msgid "O Secure Boot está ligado: o driver só carrega depois de registrar a chave dele (MOK). Veja wiki.debian.org/SecureBoot."
+msgstr "Secure Boot is on: the driver only loads after its key (MOK) is enrolled. See wiki.debian.org/SecureBoot."
+
+msgid "O compilador Go."
+msgstr "The Go compiler."
+
+msgid "O driver indicado pelo Ubuntu para a sua placa (ubuntu-drivers)."
+msgstr "The driver Ubuntu recommends for your card (ubuntu-drivers)."
+
+msgid "PHP de linha de comando com Composer."
+msgstr "Command-line PHP with Composer."
+
+msgid "Para o Wi-Fi funcionar com a placa deste computador."
+msgstr "So Wi-Fi works with this computer's card."
+
+msgid "Para tocar MP3, AAC, H.264, HEVC e outros formatos em todos os apps."
+msgstr "To play MP3, AAC, H.264, HEVC and other formats in every app."
+
+msgid "Pode continuar usando o computador enquanto isso."
+msgstr "You can keep using the computer meanwhile."
+
+msgid "Preparar o Rust na sua conta"
+msgstr "Set up Rust in your account"
+
+msgid "Python 3 com pip, venv e pipx."
+msgstr "Python 3 with pip, venv and pipx."
+
+msgid "Quer instalar a suíte de desenvolvimento do Glove e do Rust?"
+msgstr "Install the Glove and Rust development suite?"
+
+msgid "Repositórios de drivers e firmwares de terceiros"
+msgstr "Third-party driver and firmware repositories"
+
+msgid "Ruby completo, com gems e a documentação."
+msgstr "Full Ruby, with gems and documentation."
+
+msgid "Rust estável pelo rustup (com rustfmt, clippy e rust-analyzer) e as bibliotecas para compilar o Glove. Uns 2 GB."
+msgstr "Stable Rust through rustup (with rustfmt, clippy and rust-analyzer) and the libraries to build Glove. About 2 GB."
+
+msgid "Tentar de Novo"
+msgstr "Try Again"
+
+msgid "Todos os firmwares não livres"
+msgstr "All non-free firmware"
+
+msgid "Tudo instalado. Alguns drivers só passam a valer depois de reiniciar o computador."
+msgstr "All installed. Some drivers only take effect after restarting the computer."
+
+msgid "build-essential, make, cmake, ninja, meson, pkg-config, gdb, Git, Git LFS e o cliente SSH."
+msgstr "build-essential, make, cmake, ninja, meson, pkg-config, gdb, Git, Git LFS and the SSH client."
