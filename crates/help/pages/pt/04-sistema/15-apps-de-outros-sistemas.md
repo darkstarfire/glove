@@ -6,6 +6,7 @@ Além dos apps do Glove, dá para usar os programas feitos para o Linux em geral
 - Desmarcada, eles voltam ao tema que tinham antes de o Glove mexer.
 - Os apps que perguntam ao sistema se o visual é claro ou escuro e qual é a cor de destaque (os do GNOME mais novos, os Qt 6, o Firefox) recebem a resposta do Glove.
 - O ponteiro do mouse é o do Glove também nesses apps.
+- Os apps que desenham a própria barra de título (o Firefox, os do GNOME) mostram fechar, minimizar e maximizar à esquerda, como as janelas do Glove.
 - Os ícones dos apps de fora são sempre os deles.
 ## Diálogos, avisos e bandeja
 - Quando um desses apps pede para abrir ou salvar um arquivo pelo serviço do sistema, aparece a janela de Abrir e Salvar do Glove (veja o tópico Abrir e Salvar).
@@ -18,7 +19,7 @@ Além dos apps do Glove, dá para usar os programas feitos para o Linux em geral
 - Arraste o ícone para a pasta, ou clique em “Instalar”: o programa é copiado para a pasta Aplicativos da sua conta e passa a aparecer em Todos os Apps e na Busca Rápida, e pode ir para o Dock.
 - “Abrir sem Instalar” só roda o programa desta vez. Depois de instalado, o botão vira “Abrir”.
 ## Navegador
-- O ícone Navegador do Dock abre o Firefox, com o seu perfil de sempre.
+- O ícone Navegador do Dock abre o Firefox, o navegador padrão do Glove OS, com o seu perfil de sempre. A Jangada, o navegador do Glove, vem instalada junto.
 - Em computadores com menos de 1 GB de memória, abre o NetSurf, que é mais leve.
 - Para escolher outro: Preferências ▸ Aplicativos Padrão ▸ “Programas que o Glove abre:” ▸ “Navegador”. “Automático (pela memória)” é a regra acima; a lista mostra os navegadores instalados.
 - O navegador que abre os links clicados em outros apps é o da linha “Navegador” do alto do mesmo painel.

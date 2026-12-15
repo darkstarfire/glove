@@ -39,6 +39,11 @@ btrfs-progs
 # Apps Qt com o tema do visual do Glove (o Glove gera os temas do Kvantum)
 qt-style-kvantum
 
+# Navegador padrão: o Firefox, em português (a Jangada, o navegador do Glove, vem junto
+# pelo pacote glove-os)
+firefox-esr
+firefox-esr-l10n-pt-br
+
 # Rede
 network-manager
 wpasupplicant

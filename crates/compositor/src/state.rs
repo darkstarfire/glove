@@ -1001,7 +1001,8 @@ fn portals_conf_text(gtk: bool, keyring: bool) -> String {
     let mut text = format!("{PORTALS_MARK}. You can edit it: Glove does not write over it.\n[preferred]\n");
     text.push_str(if gtk { "default=gtk;\n" } else { "default=*;\n" });
     text.push_str("org.freedesktop.impl.portal.FileChooser=glove;gtk;\n");
-    // Glove answers light or dark and the accent; the GTK portal the other settings.
+    // Glove answers light or dark, the accent and the window buttons; the GTK portal the
+    // other settings.
     text.push_str("org.freedesktop.impl.portal.Settings=glove;gtk;\n");
     if keyring {
         text.push_str("org.freedesktop.impl.portal.Secret=gnome-keyring;\n");

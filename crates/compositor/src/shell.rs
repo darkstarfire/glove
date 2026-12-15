@@ -2280,7 +2280,7 @@ impl Glove {
     pub fn set_theme(&mut self, v: Variant) {
         self.theme = Theme::new(v);
         self.theme_gen += 1;
-        self.config.theme = v.id().to_string();
+        self.config.set_appearance(v.id());
         self.screen_theme = Theme::new(Variant::from_config(&self.config.screen_theme(glove_config::Screen::Session)));
         let _ = self.config.save();
         self.dirty = true;
@@ -2820,6 +2820,8 @@ impl Glove {
             let pad = e.pad as f64 * k;
             g.icon_places.push((e.tex.clone(), x as f64 - pad, y as f64 - pad, w, h));
         }
+        // The elements go front first: the biggest (magnified) icon over its neighbours.
+        g.icon_places.sort_by(|a, b| b.3.total_cmp(&a.3));
         // No máximo uns 48 MB de texturas: saem as usadas há mais tempo.
         let mut bytes: usize = g.icons.iter().map(|e| (e.tex.px.0 * e.tex.px.1 * 4) as usize).sum();
         while bytes > 48 << 20 {

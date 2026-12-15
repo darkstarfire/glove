@@ -11,7 +11,7 @@ use glove_config::tr;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::collections::VecDeque;
@@ -48,6 +48,9 @@ pub struct RecordingRequest {
     pub audio_sistema: bool,
     /// Microfone (fonte padrão).
     pub microfone: bool,
+    /// The frames come as NV12 (converted by the card: a plane of luma, then the chroma
+    /// pairs at half size), not RGBA: no conversion left for the encoder to do.
+    pub nv12: bool,
 }
 
 /// Gravação em andamento: o processo `ffmpeg` e a thread que alimenta seu `stdin`.
@@ -101,7 +104,7 @@ pub fn montar_args(cfg: &EncoderConfig, req: &RecordingRequest, saida: &Path) ->
     push_all(&mut a, &["-hide_banner", "-loglevel", "warning", "-y"]);
     a.extend(cfg.pre_input_args.iter().cloned());
 
-    push_all(&mut a, &["-f", "rawvideo", "-pix_fmt", "rgba", "-s"]);
+    push_all(&mut a, &["-f", "rawvideo", "-pix_fmt", if req.nv12 { "nv12" } else { "rgba" }, "-s"]);
     a.push(format!("{}x{}", req.largura, req.altura));
     // Sem `-r` na entrada: com ele, o ffmpeg conta quadros a `fps` e ignora o tempo de
     // parede, e o vídeo fica curto quando a tela não chega a `fps` (era 10 s para 30 s).
@@ -137,6 +140,8 @@ pub fn montar_args(cfg: &EncoderConfig, req: &RecordingRequest, saida: &Path) ->
     a.push(cfg.video_codec.into());
     a.extend(cfg.video_args.iter().cloned());
     if let Some(pf) = cfg.pixel_format {
+        // x264 and NVENC take NV12 as it comes: asking for yuv420p would convert it back.
+        let pf = if req.nv12 && matches!(cfg.video_codec, "libx264" | "h264_nvenc" | "hevc_nvenc") { "nv12" } else { pf };
         push_all(&mut a, &["-pix_fmt", pf]);
     }
     if let (Some(ac), true) = (cfg.audio_codec, fontes > 0) {
@@ -272,8 +277,21 @@ fn inicia(cfg: &EncoderConfig, req: &RecordingRequest, saida: PathBuf) -> Result
     inicia_com_args(cfg, &args, saida)
 }
 
+/// Nice value of the ffmpeg of a recording.
+const PRIORIDADE_FFMPEG: libc::c_int = 10;
+
 fn inicia_com_args(cfg: &EncoderConfig, args: &[String], saida: PathBuf) -> Result<ActiveRecording, String> {
-    let mut child = Command::new("ffmpeg")
+    let mut cmd = Command::new("ffmpeg");
+    // The encoder runs below the desktop: with the CPU short, the frames of the screen and
+    // the apps come first and the recording waits (x264 takes every core it finds).
+    // SAFETY: only setpriority, async-signal-safe, between fork and exec.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setpriority(libc::PRIO_PROCESS, 0, PRIORIDADE_FFMPEG);
+            Ok(())
+        });
+    }
+    let mut child = cmd
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -361,7 +379,7 @@ fn saida_pelo_sigint(status: ExitStatus) -> bool {
 }
 
 impl ActiveRecording {
-    /// Envia um quadro RGBA (`largura * altura * 4` bytes) sem bloquear.
+    /// Sends a frame (RGBA, `largura * altura * 4` bytes, or NV12, `* 3 / 2`) without blocking.
     /// Retorna `false` se a fila está cheia ou o ffmpeg já caiu; o quadro é descartado.
     pub fn enviar(&self, quadro: Vec<u8>) -> bool {
         self.frames.as_ref().is_some_and(|tx| tx.try_send(quadro).is_ok())
@@ -568,6 +586,7 @@ mod testes {
             pasta_saida: pasta,
             audio_sistema: false,
             microfone: false,
+            nv12: false,
         }
     }
 
@@ -581,6 +600,21 @@ mod testes {
             video_args: vec!["-q:v".into(), "5".into()],
             file_extension: "mp4",
         }
+    }
+
+    #[test]
+    fn nv12_frames_go_to_x264_without_conversion() {
+        let mut r = pedido(PathBuf::from("/tmp"));
+        r.nv12 = true;
+        // The formats after each -pix_fmt: the input's, then the output's.
+        let formatos = |a: &[String]| a.windows(2).filter(|w| w[0] == "-pix_fmt").map(|w| w[1].clone()).collect::<Vec<_>>();
+        let mut c = cfg(None);
+        c.video_codec = "libx264";
+        assert_eq!(formatos(&montar_args(&c, &r, Path::new("/tmp/x.mp4"))), ["nv12", "nv12"]);
+        // Another encoder converts to what it takes.
+        assert_eq!(formatos(&montar_args(&cfg(None), &r, Path::new("/tmp/x.mp4"))), ["nv12", "yuv420p"]);
+        r.nv12 = false;
+        assert_eq!(formatos(&montar_args(&c, &r, Path::new("/tmp/x.mp4"))), ["rgba", "yuv420p"]);
     }
 
     #[test]

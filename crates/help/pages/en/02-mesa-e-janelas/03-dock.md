@@ -17,7 +17,7 @@ Right-click the icon, or hold the click.
 - With the app open: Open Another Instance, Hide and Quit. With it closed: Open.
 ## Minimized windows
 - Each minimized window becomes a thumbnail after the separator, with the app’s icon in the corner. Click it to bring the window back.
-- The minimize effect: Preferences ▸ Dock, “Minimize using” (Scale Effect or Genie Effect).
+- The minimize effect: Preferences ▸ Dock, “Minimize using” (Scale Effect or Genie Effect). Choosing Modern Light or Modern Dark in Preferences ▸ Appearance switches to the Genie Effect; going back to a classic look switches to Scale.
 ## The Downloads folder
 - One click on the Downloads icon opens the folder above it, newest items first.
 - In Fan view, the items sit one over another along a curve; the mouse wheel or the touchpad scrolls through them.
@@ -34,7 +34,7 @@ Right-click the icon, or hold the click.
 ## Settings
 In Preferences ▸ Dock:
 - Dock Size, from Small to Large.
-- Magnification: the icons grow under the pointer; the slider goes from Min to Max.
+- Magnification: the icons grow under the pointer, each in its place, over its neighbours; the Dock and the other icons don’t move. The slider goes from Min to Max.
 - Position on screen: Left, Bottom or Right.
 - Animate opening applications: the icon bounces while the app opens.
 - Automatically hide and show the Dock: the Dock disappears and comes back when the pointer touches the edge of the screen. With “Only when a window takes the Dock’s place” ticked, it only disappears when a window goes to its place.

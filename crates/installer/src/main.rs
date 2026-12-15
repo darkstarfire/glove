@@ -523,7 +523,7 @@ impl Instalador {
             // No Glove ao vivo, a sessão já muda (a simulação não mexe em nada).
             if !self.simular {
                 let mut c = glove_config::Config::load();
-                c.theme = v.id().into();
+                c.set_appearance(v.id());
                 c.appearance.icon_theme = icones.into();
                 let _ = c.save();
             }

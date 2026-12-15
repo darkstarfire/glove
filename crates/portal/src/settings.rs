@@ -1,7 +1,8 @@
 //! The Settings portal of Glove: whether the visual is light or dark, its accent and the
 //! contrast (`org.freedesktop.appearance`), read by GTK 4/libadwaita, Qt 6, Firefox and others,
-//! with `SettingChanged` when the visual changes in Preferences. The other namespaces (fonts,
-//! cursor…) stay with the GTK portal (glove-portals.conf lists both).
+//! with `SettingChanged` when the visual changes in Preferences, and the window buttons of
+//! the GTK apps (`org.gnome.desktop.wm.preferences` `button-layout`). The other namespaces
+//! (fonts, cursor…) stay with the GTK portal (glove-portals.conf lists both).
 
 use std::collections::HashMap;
 
@@ -31,10 +32,41 @@ pub fn value(l: &Look, key: &str) -> Option<Value<'static>> {
 
 const KEYS: [&str; 3] = ["color-scheme", "accent-color", "contrast"];
 
+/// The window buttons of the apps that draw their own title bar (GTK 3 and 4: Firefox,
+/// the GNOME apps): GTK on Wayland reads them from the portal, not from settings.ini, and
+/// without an answer it shows only the close button. Glove answers it itself, so it does
+/// not depend on the GTK portal nor on dconf being installed.
+pub const WM_NAMESPACE: &str = "org.gnome.desktop.wm.preferences";
+/// Close, minimize and maximize on the left, as in Glove.
+const BUTTONS: &str = "close,minimize,maximize:";
+
+/// The layout of the buttons: the one in `~/.config/gtk-3.0/settings.ini` (written by Glove
+/// on the first session, or changed by the person), or Glove's.
+pub fn button_layout(settings_ini: &str) -> String {
+    settings_ini
+        .lines()
+        .find_map(|l| {
+            let (k, v) = l.split_once('=')?;
+            (k.trim() == "gtk-decoration-layout").then(|| v.trim().to_string())
+        })
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| BUTTONS.to_string())
+}
+
+fn current_button_layout() -> String {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
+    button_layout(&base.and_then(|b| std::fs::read_to_string(b.join("gtk-3.0/settings.ini")).ok()).unwrap_or_default())
+}
+
+/// Whether a namespace pattern list of ReadAll takes `ns`.
+fn wants_ns(patterns: &[String], ns: &str) -> bool {
+    patterns.is_empty() || patterns.iter().any(|p| p.is_empty() || p == ns || p.strip_suffix('*').is_some_and(|pre| ns.starts_with(pre)))
+}
+
 /// Whether a namespace pattern of ReadAll (an exact name, or a prefix ending in `*`; empty =
 /// all) takes ours.
 pub fn wants(patterns: &[String]) -> bool {
-    patterns.is_empty() || patterns.iter().any(|p| p.is_empty() || p == NAMESPACE || p.strip_suffix('*').is_some_and(|pre| NAMESPACE.starts_with(pre)))
+    wants_ns(patterns, NAMESPACE)
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Settings")]
@@ -46,10 +78,18 @@ impl Settings {
             let keys: HashMap<String, OwnedValue> = KEYS.iter().filter_map(|k| Some((k.to_string(), OwnedValue::try_from(value(&l, k)?).ok()?))).collect();
             out.insert(NAMESPACE.to_string(), keys);
         }
+        if wants_ns(&namespaces, WM_NAMESPACE) {
+            if let Ok(v) = OwnedValue::try_from(Value::from(current_button_layout())) {
+                out.insert(WM_NAMESPACE.to_string(), HashMap::from([("button-layout".to_string(), v)]));
+            }
+        }
         out
     }
 
     fn read(&self, namespace: String, key: String) -> zbus::fdo::Result<OwnedValue> {
+        if namespace == WM_NAMESPACE && key == "button-layout" {
+            return OwnedValue::try_from(Value::from(current_button_layout())).map_err(|e| zbus::fdo::Error::Failed(e.to_string()));
+        }
         if namespace != NAMESPACE {
             return Err(zbus::fdo::Error::Failed("Requested setting not found".into()));
         }
@@ -112,5 +152,14 @@ mod tests {
         assert!(wants(&["org.freedesktop.appearance".into()]));
         assert!(wants(&["org.freedesktop.*".into()]));
         assert!(!wants(&["org.gnome.desktop.interface".into()]));
+        assert!(wants_ns(&["org.gnome.*".into()], WM_NAMESPACE));
+        assert!(!wants_ns(&["org.gnome.desktop.interface".into()], WM_NAMESPACE));
+    }
+
+    #[test]
+    fn firefox_gets_the_three_buttons() {
+        assert_eq!(button_layout(""), "close,minimize,maximize:");
+        assert_eq!(button_layout("[Settings]\ngtk-theme-name=Adwaita\n"), "close,minimize,maximize:");
+        assert_eq!(button_layout("[Settings]\ngtk-decoration-layout = :minimize,maximize,close\n"), ":minimize,maximize,close");
     }
 }

@@ -5,7 +5,7 @@ This pane adjusts the size, magnification, position and behavior of the Dock. To
 ## Size and magnification
 
 - Dock Size: from “Small” to “Large”, from 32 to 72 px. The value appears next to it. The default is 56 px.
-- Magnification: the icons grow when the mouse passes over them. It comes on. The control below, from “Min” to “Max”, says how big they grow, from the Dock size up to 128 px. The default is 80 px.
+- Magnification: the icons grow when the mouse passes over them, each in its place (the Dock doesn’t stretch and the other icons don’t move). It comes on. The control below, from “Min” to “Max”, says how big they grow, from the Dock size up to 128 px. The default is 80 px.
 
 ## Position
 
@@ -13,7 +13,7 @@ This pane adjusts the size, magnification, position and behavior of the Dock. To
 
 ## Animations
 
-- Minimize using: “Scale Effect” (the default) or “Genie Effect”.
+- Minimize using: “Scale Effect” (the default) or “Genie Effect”. The Modern Light and Modern Dark looks bring the Genie Effect; the classic ones, Scale. After choosing the look, you can change it here.
 - Animate opening applications: the icon bounces while the app opens. It comes on.
 
 ## Hiding the Dock

@@ -17,7 +17,7 @@ Clique com o botão direito no ícone, ou segure o clique.
 - Com o app aberto: Abrir Outra Instância, Ocultar e Encerrar. Com ele fechado: Abrir.
 ## Janelas minimizadas
 - Cada janela minimizada vira uma miniatura depois do separador, com o ícone do app no canto. Clique nela para a janela voltar.
-- O efeito de minimizar: Preferências ▸ Dock, “Minimizar usando” (Efeito Escala ou Efeito Lâmpada Mágica).
+- O efeito de minimizar: Preferências ▸ Dock, “Minimizar usando” (Efeito Escala ou Efeito Lâmpada Mágica). Escolher Moderno Claro ou Moderno Escuro em Preferências ▸ Aparência troca para a Lâmpada Mágica; voltar a um visual clássico troca para a Escala.
 ## A pasta Downloads
 - Um clique no ícone Downloads abre a pasta acima dele, com os itens mais novos primeiro.
 - Em leque, os itens ficam um sobre o outro numa curva; a roda do mouse ou o touchpad passam por eles.
@@ -34,7 +34,7 @@ Clique com o botão direito no ícone, ou segure o clique.
 ## Ajustes
 Em Preferências ▸ Dock:
 - Tamanho do Dock, de Pequeno a Grande.
-- Ampliação: os ícones crescem debaixo do ponteiro; a régua vai de Mínima a Máxima.
+- Ampliação: os ícones crescem debaixo do ponteiro, cada um no seu lugar, por cima dos vizinhos; o Dock e os outros ícones não se mexem. A régua vai de Mínima a Máxima.
 - Posição na tela: Esquerda, Embaixo ou Direita.
 - Animar a abertura de aplicativos: o ícone pula enquanto o app abre.
 - Ocultar e mostrar o Dock automaticamente: o Dock some e volta quando o ponteiro encosta na borda da tela. Com “Só quando uma janela ocupar o lugar do Dock” marcado, ele só some quando uma janela vai para o lugar dele.

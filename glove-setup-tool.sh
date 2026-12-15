@@ -194,6 +194,13 @@ stage() {
     mkdir -p "$dest/usr/share/wayland-sessions"
     sed "s|^Exec=.*|Exec=$prefix/bin/glove-session|" data/glove.desktop > "$dest/usr/share/wayland-sessions/glove.desktop"
     chmod 644 "$dest/usr/share/wayland-sessions/glove.desktop"
+    # The three window buttons in the GTK apps (Firefox): a GSettings default only for
+    # the Glove session. The packages' triggers compile the schemas; a direct install here.
+    mkdir -p "$dest/usr/share/glib-2.0/schemas"
+    install -m 644 data/glib/90_glove.gschema.override "$dest/usr/share/glib-2.0/schemas/90_glove.gschema.override"
+    if [ -z "$dest" ] && has glib-compile-schemas; then
+        glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
+    fi
     # PAM for unlocking the screen (only checks the password).
     mkdir -p "$dest/etc/pam.d"
     if [ "$pam" = debian ]; then
@@ -684,6 +691,10 @@ FIM
     else
         echo "$(t "aviso: sem o glove-art compilado ou o zip, o pacote sai sem o tema do Firefox" "warning: no built glove-art or zip, the package goes without the Firefox theme")" >&2
     fi
+    # The default browser is the Firefox (the Jangada comes too, for who wants it): for
+    # xdg-open and the apps from outside, with both installed, the Firefox answers the links.
+    printf '[Default Applications]\nx-scheme-handler/http=firefox-esr.desktop;firefox.desktop;jangada.desktop;\nx-scheme-handler/https=firefox-esr.desktop;firefox.desktop;jangada.desktop;\ntext/html=firefox-esr.desktop;firefox.desktop;jangada.desktop;\napplication/xhtml+xml=firefox-esr.desktop;firefox.desktop;jangada.desktop;\n' > "$tmp/etc/xdg/glove-mimeapps.list"
+    chmod 644 "$tmp/etc/xdg/glove-mimeapps.list"
     install -m 755 "$d/postinst" "$d/postrm" "$tmp/DEBIAN/"
     (cd "$tmp" && find etc -type f | sed 's|^|/|') > "$tmp/DEBIAN/conffiles"
     {
@@ -692,12 +703,12 @@ FIM
         echo "Architecture: all"
         echo "Maintainer: Fabio Carneiro <$(maintainer_email)>"
         echo "Installed-Size: $(size_kb "$tmp")"
-        # glove-mide-icons and jangada (the browser) are Depends (not Recommends) so
-        # that updates install them.
+        # glove-mide-icons, the Firefox (the default browser) and jangada (Glove's own
+        # browser, alongside) are Depends (not Recommends) so that updates install them.
         # qt-style-kvantum: the Qt apps drawn with the theme of the visual (Fase 29).
         # Carlito, Caladea and Liberation measure like Calibri, Cambria, Times New Roman,
         # Arial and Courier New: Word documents keep their lines and pages in the Editor.
-        echo "Depends: glove (>= $version), base-files, glove-mide-icons, jangada, qt-style-kvantum, fonts-crosextra-carlito, fonts-crosextra-caladea, fonts-liberation2"
+        echo "Depends: glove (>= $version), base-files, glove-mide-icons, firefox-esr | firefox, jangada, qt-style-kvantum, fonts-crosextra-carlito, fonts-crosextra-caladea, fonts-liberation2"
         echo "Recommends: plymouth, plymouth-label"
         # The gel wallpapers (glove-papeis, 0.12.58 and 0.12.59) were withdrawn: this
         # removes them on the next update.

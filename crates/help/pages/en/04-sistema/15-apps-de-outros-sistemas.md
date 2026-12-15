@@ -6,6 +6,7 @@ Besides Glove’s apps, you can use programs made for Linux in general: GIMP, Li
 - Unchecked, they go back to the theme they had before Glove touched it.
 - Apps that ask the system whether the look is light or dark and what the accent color is (the newer GNOME apps, Qt 6 apps, Firefox) get the answer from Glove.
 - The mouse pointer is Glove’s in these apps too.
+- The apps that draw their own title bar (Firefox, the GNOME apps) show close, minimize and maximize on the left, like Glove’s windows.
 - The icons of outside apps are always their own.
 ## Dialogs, notifications and tray
 - When one of these apps asks to open or save a file through the system service, Glove’s Open and Save window appears (see the topic Open and Save).
@@ -18,7 +19,7 @@ Besides Glove’s apps, you can use programs made for Linux in general: GIMP, Li
 - Drag the icon to the folder, or click “Install”: the program is copied to the Applications folder of your account and starts appearing in All Apps and in Quick Search, and it can go to the Dock.
 - “Open Without Installing” only runs the program this time. Once installed, the button becomes “Open”.
 ## Browser
-- The Browser icon in the Dock opens Firefox, with your usual profile.
+- The Browser icon in the Dock opens Firefox, Glove OS’s default browser, with your usual profile. Jangada, Glove’s browser, comes installed alongside.
 - On computers with less than 1 GB of memory, it opens NetSurf, which is lighter.
 - To choose another one: Preferences ▸ Default Apps ▸ “Programs Glove opens:” ▸ “Browser”. “Automatic (by memory)” is the rule above; the list shows the installed browsers.
 - The browser that opens links clicked in other apps is the one in the “Browser” row at the top of the same pane.

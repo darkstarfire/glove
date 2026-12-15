@@ -1,0 +1,6 @@
+# Glove: the window buttons of the GTK apps that draw their own title bar (Firefox, the
+# GNOME apps): close, minimize and maximize on the left, as in Glove. GTK 3 reads them
+# from GSettings, whose GNOME default ("appmenu:close") shows only the close button. Only
+# in the Glove session (XDG_CURRENT_DESKTOP=Glove); a choice of the person still wins.
+[org.gnome.desktop.wm.preferences:Glove]
+button-layout='close,minimize,maximize:'

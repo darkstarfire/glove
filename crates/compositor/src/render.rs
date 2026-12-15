@@ -11,7 +11,7 @@ use smithay::{
         damage::OutputDamageTracker,
         element::Id,
         gles::{element::TextureShaderElement, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType},
-        Renderer,
+        Frame, Renderer,
         Bind, ExportMem, Offscreen,
         element::{
             texture::TextureRenderElement,
@@ -1891,42 +1891,111 @@ pub(crate) fn grab(state: &Glove, renderer: &mut GlesRenderer, cursor: bool) -> 
     Ok((pm, sc))
 }
 
-/// Um quadro da gravação: a tela inteira (com o mouse) desenhada em `tex`, reaproveitada de
-/// um quadro para o outro (refeita só quando o tamanho da tela muda), e só o retângulo
-/// `(x, y, largura, altura)` (pixels físicos) copiado, direto da leitura da placa.
-/// `None`: o retângulo não cabe na tela.
+/// What a recording keeps between frames: the texture the screen is drawn into, the
+/// damage tracker that knows what it already holds, the NV12 conversion (program and
+/// output texture) and the readback started on the last frame (still on its way).
+#[derive(Default)]
+pub(crate) struct RecordingCanvas {
+    tex: Option<GlesTexture>,
+    damage: Option<OutputDamageTracker>,
+    /// None = not compiled yet; Some(None) = it did not compile (converted off the card).
+    nv12: Option<Option<GlesTexProgram>>,
+    out: Option<GlesTexture>,
+    pub(crate) pending: Option<PendingFrame>,
+}
+
+/// A frame on its way from the card: NV12 already, or RGBA of `w × h` to convert.
+pub(crate) struct PendingFrame {
+    mapping: smithay::backend::renderer::gles::GlesMapping,
+    rgba: Option<(usize, usize)>,
+}
+
+/// A frame of the recording, in NV12. The whole screen (with the mouse) is drawn into the
+/// kept texture, but only what changed since the last frame (the damage tracker remembers
+/// what the texture holds); with nothing changed in the area, nothing more is done and the
+/// recorder repeats the last frame. Otherwise the card converts the rectangle
+/// `(x, y, width, height)` (physical pixels; width a multiple of 4) to NV12 and the copy is
+/// started now and read on the next frame (`read_grab`): the card does it meanwhile, so
+/// the frame never waits for it. Before, each frame redrew everything, stalled on reading
+/// 4 bytes a pixel and left the conversion to ffmpeg.
+/// `Ok(false)`: the rectangle does not fit the screen.
 /// `fonte`: another monitor (its area and scale) instead of the main screen.
-pub(crate) fn grab_area(state: &Glove, renderer: &mut GlesRenderer, tex: &mut Option<GlesTexture>, (x, y, cw, ch): (usize, usize, usize, usize), fonte: crate::gravar::Fonte) -> Result<Option<Vec<u8>>, Box<dyn std::error::Error>> {
+pub(crate) fn grab_area(state: &Glove, renderer: &mut GlesRenderer, canvas: &mut RecordingCanvas, (x, y, cw, ch): (usize, usize, usize, usize), fonte: crate::gravar::Fonte) -> Result<bool, Box<dyn std::error::Error>> {
     let ((lw, lh), sc) = match fonte {
         Some((area, sc)) => ((area.size.w, area.size.h), sc),
         None => (state.output_size(), state.scale()),
     };
     let (w, h) = ((lw as f64 * sc).round() as i32, (lh as f64 * sc).round() as i32);
     let (pw, ph) = (w as usize, h as usize);
-    if x + cw > pw || y + ch > ph {
-        return Ok(None);
+    if x + cw > pw || y + ch > ph || cw % 4 != 0 || ch % 2 != 0 {
+        return Ok(false);
     }
-    if tex.as_ref().is_none_or(|t| smithay::backend::renderer::Texture::size(t) != (w, h).into()) {
-        *tex = None;
-        *tex = Some(renderer.create_buffer(Fourcc::Abgr8888, (w, h).into())?);
+    if canvas.tex.as_ref().is_none_or(|t| smithay::backend::renderer::Texture::size(t) != (w, h).into()) {
+        canvas.tex = None;
+        canvas.damage = None;
+        canvas.tex = Some(renderer.create_buffer(Fourcc::Abgr8888, (w, h).into())?);
     }
-    let Some(tex) = tex.as_mut() else { return Ok(None) };
+    // Age 1: the texture still holds the last frame. A new tracker draws it all (age 0).
+    let age = if canvas.damage.is_some() { 1 } else { 0 };
+    let dt = canvas.damage.get_or_insert_with(|| OutputDamageTracker::new((w, h), sc, Transform::Normal));
+    let Some(tex) = canvas.tex.as_mut() else { return Ok(false) };
     let elements = match fonte {
         Some((area, sc)) => state.build_extra_elements(renderer, area, sc),
         None => state.build_elements(renderer, true),
     };
-    let mut fb = renderer.bind(tex)?;
-    let mut dt = OutputDamageTracker::new((w, h), sc, Transform::Normal);
-    dt.render_output(renderer, &mut fb, 0, &elements, [0.0, 0.0, 0.0, 1.0])?;
-    let mapping = renderer.copy_framebuffer(&fb, Rectangle::from_size((w, h).into()), Fourcc::Abgr8888)?;
-    let dados = renderer.map_texture(&mapping)?;
-    let stride = pw * 4;
-    let mut out = Vec::with_capacity(cw * ch * 4);
-    for linha in y..y + ch {
-        let a = linha * stride + x * 4;
-        out.extend_from_slice(&dados[a..a + cw * 4]);
+    let crop = Rectangle::<i32, smithay::utils::Physical>::new((x as i32, y as i32).into(), (cw as i32, ch as i32).into());
+    let changed = {
+        let mut fb = renderer.bind(tex)?;
+        let r = dt.render_output(renderer, &mut fb, age, &elements, [0.0, 0.0, 0.0, 1.0])?;
+        r.damage.is_some_and(|d| d.iter().any(|r| r.overlaps(crop)))
+    };
+    if !changed && age != 0 {
+        return Ok(true);
     }
-    Ok(Some(out))
+    let program = canvas.nv12.get_or_insert_with(|| crate::nv12::compile(renderer)).clone();
+    let Some(program) = program else {
+        // Without the program: the rectangle as it is, converted when read.
+        let Some(tex) = canvas.tex.as_mut() else { return Ok(false) };
+        let fb = renderer.bind(tex)?;
+        let mapping = renderer.copy_framebuffer(&fb, Rectangle::new((x as i32, y as i32).into(), (cw as i32, ch as i32).into()), Fourcc::Abgr8888)?;
+        canvas.pending = Some(PendingFrame { mapping, rgba: Some((cw, ch)) });
+        return Ok(true);
+    };
+    let (ow, oh) = crate::nv12::output_size(cw, ch);
+    if canvas.out.as_ref().is_none_or(|t| smithay::backend::renderer::Texture::size(t) != (ow, oh).into()) {
+        canvas.out = None;
+        canvas.out = Some(renderer.create_buffer(Fourcc::Abgr8888, (ow, oh).into())?);
+    }
+    let (Some(screen), Some(out)) = (canvas.tex.as_ref(), canvas.out.as_mut()) else { return Ok(false) };
+    let whole = Rectangle::<i32, smithay::utils::Physical>::from_size((ow, oh).into());
+    let mut fb = renderer.bind(out)?;
+    {
+        let mut frame = renderer.render(&mut fb, (ow, oh).into(), Transform::Normal)?;
+        frame.render_texture_from_to(
+            screen,
+            Rectangle::from_size((w as f64, h as f64).into()),
+            whole,
+            &[whole],
+            &[whole],
+            Transform::Normal,
+            1.0,
+            Some(&program),
+            &[Uniform::new("screen", [w as f32, h as f32]), Uniform::new("area", [x as f32, y as f32, cw as f32, ch as f32])],
+        )?;
+        let _ = frame.finish()?;
+    }
+    let mapping = renderer.copy_framebuffer(&fb, Rectangle::from_size((ow, oh).into()), Fourcc::Abgr8888)?;
+    canvas.pending = Some(PendingFrame { mapping, rgba: None });
+    Ok(true)
+}
+
+/// The NV12 bytes of a frame started by `grab_area` (waits only if the card is not done).
+pub(crate) fn read_grab(renderer: &mut GlesRenderer, f: &PendingFrame) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let bytes = renderer.map_texture(&f.mapping)?;
+    Ok(match f.rgba {
+        Some((w, h)) => crate::nv12::from_rgba(bytes, w, h),
+        None => bytes.to_vec(),
+    })
 }
 
 fn screenshot(state: &Glove, renderer: &mut GlesRenderer, path: &std::path::Path, crop: Option<Rectangle<i32, Logical>>) -> Result<(), Box<dyn std::error::Error>> {

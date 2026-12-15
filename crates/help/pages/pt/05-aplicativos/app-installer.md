@@ -11,7 +11,7 @@ Continuar avança e Voltar retorna; nada é mexido no disco antes do último pas
 - Fuso Horário: use Procurar cidade e escolha a cidade mais perto de você.
 - Disco: onde instalar (veja abaixo).
 - Conta: Nome completo, Nome de usuário, Senha, Confirme a senha e Nome do computador. Essa é a sua conta de administrador.
-- Aparência: o visual do sistema inteiro. Vale também para a tela de login, a abertura e o desligamento do sistema, o bloqueio e a saída. Dá para mudar depois nas Preferências.
+- Aparência: o visual do sistema inteiro. Vale também para a tela de login, a abertura e o desligamento do sistema, o bloqueio e a saída, como ao trocar nas Preferências. Os visuais Moderno trazem o efeito Lâmpada Mágica ao minimizar. Dá para mudar depois nas Preferências.
 - Resumo: confira tudo, marque “Entendi. Pode instalar.” e clique em Instalar.
 ## Onde instalar
 - Apagar o disco inteiro e instalar o Glove OS: o aviso mostra qual disco será apagado. Tudo o que está nele se perde.

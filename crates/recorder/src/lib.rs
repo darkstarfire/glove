@@ -240,8 +240,8 @@ fn monta_video(
         VideoBackend::V4l2m2m => (vec![], v(&["-b:v", "4M"]), Some("yuv420p")),
         VideoBackend::Software => {
             let (args, pix) = match codec {
-                "libx264" => (v(&["-preset", "veryfast", "-crf", "23"]), "yuv420p"),
-                "libx265" => (v(&["-preset", "fast", "-crf", "28"]), "yuv420p"),
+                "libx264" => (v(&["-preset", "superfast", "-tune", "zerolatency", "-crf", "23"]), "yuv420p"),
+                "libx265" => (v(&["-preset", "ultrafast", "-crf", "28"]), "yuv420p"),
                 "libvpx-vp9" => (
                     v(&["-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-crf", "32", "-b:v", "0"]),
                     "yuv420p",

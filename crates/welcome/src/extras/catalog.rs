@@ -107,7 +107,7 @@ impl Id {
         let hw = &sys.hardware;
         match self {
             Id::Repos => vec![],
-            Id::Nvidia if deb => vec!["linux-headers-amd64", "nvidia-kernel-dkms", "nvidia-driver", "firmware-misc-nonfree"],
+            Id::Nvidia if deb => vec!["linux-headers-amd64", "nvidia-kernel-dkms", "nvidia-driver", "firmware-misc-nonfree", "libnvidia-encode1"],
             Id::Nvidia => vec!["ubuntu-drivers-common"],
             Id::AmdGraphics => vec!["firmware-amd-graphics"],
             Id::Wireless => {

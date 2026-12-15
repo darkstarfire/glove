@@ -2486,3 +2486,14 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
 - [x] 40.4 Ferramentas de compilação, Git e SSH; Python, Node.js, PHP, Java, Go e Ruby; suíte do Glove e do Rust (rustup na conta da pessoa).
 - [x] 40.5 Uma senha só, andamento por parte, "Tentar de Novo"; `glove-welcome --extras` e o botão em Preferências ▸ Atualização de Software.
 - [ ] 40.6 Instalação real conferida pelo usuário no computador dele (a sessão de testes não tem senha de administrador).
+
+## Fase 41 — Relatos do Xeon com GTX 1080 (15/12/2026; feito na 0.15.128)
+
+- [x] 41.1 Gravação de tela leve: o compositor redesenha para a gravação só o que mudou (rastreador de dano guardado, idade 1) e não faz nada com a tela parada; a placa converte o quadro para NV12 (shader `nv12.rs`, 1,5 byte por pixel na leitura em vez de 4) e a leitura é pedida num quadro e lida no seguinte (PBO, sem travar o quadro); o ffmpeg recebe NV12 sem converter, roda com nice 10 e o x264 usa `superfast` + `zerolatency`. Medido na sessão oculta: CPU do ffmpeg de 418 para 241 ticks em 10 s (1280×800); só o encoder em 1080p, de 11,5 para 5,3 s de CPU para 5 s de vídeo.
+- [x] 41.2 A opção NVIDIA de Drivers, Codecs e Ferramentas traz `libnvidia-encode1` (a gravação pela placa, NVENC). Com o nouveau, a GTX 1080 fica sem reclocking e sem NVENC.
+- [x] 41.3 O tema escolhido no instalador vale também para a tela de login (o instalador escreve `/etc/glove/login/config.toml`) e para a abertura, como nas Preferências; as Preferências criam o arquivo do login se ele não existir.
+- [x] 41.4 Moderno Claro e Moderno Escuro trazem o efeito Lâmpada Mágica ao minimizar; voltar a um visual clássico traz a Escala (`Config::set_appearance`, no instalador, nas Preferências, no assistente e no compositor).
+- [x] 41.5 Firefox como navegador padrão na ISO e no pacote glove-os (firefox-esr, com a Jangada junto); `/etc/xdg/glove-mimeapps.list` põe o Firefox para os links.
+- [x] 41.6 Firefox e apps GTK com fechar, minimizar e maximizar: override do GSettings só na sessão Glove (`90_glove.gschema.override`) e o portal do Glove responde `button-layout`.
+- [x] 41.7 Ampliação do Dock no lugar: cada ícone cresce sem empurrar os outros; o Dock não estica e o ícone ampliado fica por cima.
+- [ ] 41.8 Conferir no Xeon: gravação com o nouveau e depois com o driver da NVIDIA (o compositor no driver proprietário ainda não foi testado).

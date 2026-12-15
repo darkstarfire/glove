@@ -37,6 +37,7 @@ mod shot_thumb;
 mod search;
 mod region;
 mod gravar;
+mod nv12;
 mod saver;
 mod startup;
 mod stickies;

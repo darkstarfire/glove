@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use glove_config::tr;
 use glove_recorder::{ActiveRecording, Encerramento, RecordingRequest};
 use smithay::{
-    backend::renderer::gles::{GlesRenderer, GlesTexture},
+    backend::renderer::gles::GlesRenderer,
     reexports::calloop::{
         channel::{channel, Event},
         timer::{TimeoutAction, Timer},
@@ -25,7 +25,7 @@ use smithay::{
     utils::{Logical, Rectangle},
 };
 
-use crate::{render::grab_area, shell::window_info, state::Glove, CalloopData};
+use crate::{render::{grab_area, read_grab, RecordingCanvas}, shell::window_info, state::Glove, CalloopData};
 
 /// Quadros por segundo. Com a tela parada, o `glove-recorder` repete o último quadro.
 const FPS: u32 = 30;
@@ -33,7 +33,7 @@ const INTERVALO: Duration = Duration::from_millis(1000 / FPS as u64);
 /// De quanto em quanto tempo a barra é redesenhada e a queda do ffmpeg é checada.
 const TIQUE: Duration = Duration::from_millis(500);
 
-/// (x, y, largura, altura) em pixels físicos. Largura e altura são pares (yuv420p).
+/// (x, y, largura, altura) em pixels físicos. Width a multiple of 4, height even (NV12).
 type Recorte = (usize, usize, usize, usize);
 
 /// Resultado de subir o ffmpeg: a gravação, o recorte, a área lógica e se é uma
@@ -52,11 +52,14 @@ pub struct Gravacao {
     alvo: Rectangle<i32, Logical>,
     ultimo: Instant,
     inicio: Instant,
-    /// A textura em que cada quadro é desenhado, a mesma enquanto o tamanho da tela não
-    /// muda (sai junto com a gravação).
-    tela: Option<GlesTexture>,
+    /// The texture each frame is drawn into, its damage tracker and the readback on its
+    /// way (all go with the recording).
+    tela: RecordingCanvas,
     /// The screen recorded (the main one, or the monitor where the area was chosen).
     fonte: Fonte,
+    /// Time spent on the frames in the compositor (sum, worst, ticks, frames sent): it goes
+    /// to the log when the recording stops.
+    custo: (Duration, Duration, u32, u32),
 }
 
 impl Glove {
@@ -153,8 +156,10 @@ impl Glove {
         let y0 = fisico(ay as f64 * sc, ph);
         let x1 = fisico((ax + alvo.size.w) as f64 * sc, pw);
         let y1 = fisico((ay + alvo.size.h) as f64 * sc, ph);
-        let (w, h) = (x1.saturating_sub(x0) & !1, y1.saturating_sub(y0) & !1);
-        if w < 2 || h < 2 {
+        // Width a multiple of 4 and height even: the NV12 conversion on the card packs 4
+        // pixels in each texel and halves the chroma.
+        let (w, h) = (x1.saturating_sub(x0) & !3, y1.saturating_sub(y0) & !1);
+        if w < 4 || h < 2 {
             tracing::warn!("gravação: área pequena demais");
             return;
         }
@@ -167,6 +172,7 @@ impl Glove {
             pasta_saida: glove_recorder::pasta_padrao(),
             audio_sistema: sistema,
             microfone,
+            nv12: true,
         };
         self.gravacao_iniciando = true;
         self.dirty = true;
@@ -193,7 +199,7 @@ impl Glove {
                     notificar_gravacao(rec.caminho.clone(), &tr!("A gravação continua por software em um novo arquivo"), "");
                 }
                 let agora = Instant::now();
-                self.gravacao = Some(Gravacao { rec, recorte, alvo, ultimo: agora, inicio: agora, tela: None, fonte });
+                self.gravacao = Some(Gravacao { rec, recorte, alvo, ultimo: agora, inicio: agora, tela: RecordingCanvas::default(), fonte, custo: Default::default() });
                 self.dirty = true;
                 self.agendar_tique();
             }
@@ -260,6 +266,12 @@ impl Glove {
     pub fn parar_gravacao(&mut self) {
         let Some(g) = self.gravacao.take() else { return };
         self.dirty = true;
+        let (soma, pior, n, enviados) = g.custo;
+        tracing::info!(
+            "gravação: {n} tiques, {enviados} quadros enviados, captura média {:.2} ms, pior {:.2} ms",
+            soma.as_secs_f64() * 1000.0 / n.max(1) as f64,
+            pior.as_secs_f64() * 1000.0
+        );
         std::thread::spawn(move || {
             let fim = g.rec.parar();
             avisar_fim(fim, false);
@@ -274,15 +286,27 @@ pub fn quadro(state: &mut Glove, renderer: &mut GlesRenderer) {
         return;
     }
     g.ultimo = Instant::now();
+    let t0 = g.ultimo;
+    let mut enviado = false;
     let (recorte, fonte) = (g.recorte, g.fonte);
-    let mut tela = g.tela.take();
+    let mut tela = std::mem::take(&mut g.tela);
+    // The frame read from the card started on the last tick: by now it is there.
+    if let Some(m) = tela.pending.take() {
+        match read_grab(renderer, &m) {
+            Ok(q) => {
+                enviado = g.rec.enviar(q);
+            }
+            Err(e) => tracing::warn!("gravação: leitura do quadro falhou: {e}"),
+        }
+    }
     // Com o mouse, como no Mac.
-    let quadro = grab_area(state, renderer, &mut tela, recorte, fonte);
+    if let Err(e) = grab_area(state, renderer, &mut tela, recorte, fonte) {
+        tracing::warn!("gravação: quadro falhou: {e}");
+    }
     if let Some(g) = state.gravacao.as_mut() {
         g.tela = tela;
-        if let Ok(Some(quadro)) = quadro {
-            g.rec.enviar(quadro);
-        }
+        let t = t0.elapsed();
+        g.custo = (g.custo.0 + t, g.custo.1.max(t), g.custo.2 + 1, g.custo.3 + enviado as u32);
     }
 }
 

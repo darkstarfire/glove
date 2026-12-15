@@ -123,7 +123,7 @@ impl Welcome {
                 }
             }
             Page::Look => {
-                self.config.theme = Variant::ALL[self.theme].id().into();
+                self.config.set_appearance(Variant::ALL[self.theme].id());
                 self.save();
             }
             Page::Photo => {
@@ -235,7 +235,7 @@ impl App for Welcome {
                 if cur != self.theme {
                     // Vale na hora, para ver como fica.
                     self.theme = cur;
-                    self.config.theme = Variant::ALL[cur].id().into();
+                    self.config.set_appearance(Variant::ALL[cur].id());
                     self.save();
                 }
             }

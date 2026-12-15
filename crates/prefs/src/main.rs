@@ -972,7 +972,7 @@ impl Prefs {
         ui.form_row(tr!("Aparência"), LW, |ui| {
             ui.horizontal(|ui| {
                 if ui.popup(&mut v, &names, 160.0) {
-                    self.config.theme = Variant::ALL[v].id().into();
+                    self.config.set_appearance(Variant::ALL[v].id());
                     // Em todo o sistema, os ícones acompanham (Mide nas modernas, Glove nas
                     // clássicas).
                     if self.config.appearance.system_theme {

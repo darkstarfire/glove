@@ -176,7 +176,11 @@ pub fn lock_notice_as_admin(on: bool) -> Result<(), String> {
 /// Plymouth (os temas do Glove, se instalados).
 pub fn aplicar_como_admin(login: &str, abertura: &str) -> Result<(), String> {
     let mut feito = Vec::new();
-    if let Ok(t) = std::fs::read_to_string(LOGIN) {
+    // Without a configuration of its own (the Glove OS installed up to 0.15.127 had none),
+    // the login screen gets one: it is the only way it follows the appearance.
+    let login_dir = Path::new(LOGIN).parent().is_some_and(|d| d.is_dir());
+    let atual = std::fs::read_to_string(LOGIN).ok().or_else(|| login_dir.then(String::new));
+    if let Some(t) = atual {
         // O tema e os ícones dele (Mide nas modernas, Glove nas clássicas), se instalados.
         let mut novo = trocar_tema(&t, login);
         let icones = glove_config::icones_da_aparencia(login);
@@ -237,7 +241,7 @@ pub fn plymouth_atual() -> String {
 
 /// O que há para mudar no sistema (sem nada disso, nem pede a senha).
 pub fn ha_o_que_mudar() -> bool {
-    Path::new(LOGIN).exists() || plymouth_do_glove()
+    Path::new(LOGIN).exists() || Path::new(LOGIN).parent().is_some_and(|d| d.is_dir()) || plymouth_do_glove()
 }
 
 /// O pedido de senha e o trabalho em andamento.

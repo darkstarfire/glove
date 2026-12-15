@@ -183,8 +183,19 @@ pub fn plano(e: &Escolhas) -> Vec<Passo> {
     let icones = glove_config::icones_da_aparencia(&e.tema);
     cfg.push(escrever(
         &format!("{home}/.config/glove/config.toml"),
-        format!("theme = \"{}\"\nwelcome_done = true\n\n[appearance]\nicon_theme = \"{icones}\"\nsystem_theme = true\n\n[keyboard]\nlayout = \"{}\"\nvariant = \"{}\"\n", e.tema, e.layout, e.variante),
+        format!(
+            "theme = \"{}\"\nwelcome_done = true\n\n[appearance]\nicon_theme = \"{icones}\"\nsystem_theme = true\n\n[dock]\nminimize_effect = \"{}\"\n\n[keyboard]\nlayout = \"{}\"\nvariant = \"{}\"\n",
+            e.tema,
+            glove_config::minimize_effect_of(&e.tema),
+            e.layout,
+            e.variante
+        ),
     ));
+    // The login screen in the same appearance and keyboard. The live image has no
+    // configuration of its own for it, so `--system-theme` (below) had nothing to change
+    // and the login screen stayed in the default look.
+    cfg.push(rodar(&["mkdir", "-p", &format!("{ALVO}/etc/glove/login")]));
+    cfg.push(escrever("/etc/glove/login/config.toml", login_config(e)));
     cfg.push(escrever(&format!("{home}/.config/glove/environment.conf"), format!("LANG={}\n", e.idioma)));
     cfg.push(chroot(&["chown", "-R", &format!("{u}:{u}"), &format!("{home}/.config")]));
     passos.push(Passo { nome: tr!("Configurando o sistema").into(), peso: 0.08, acoes: cfg });
@@ -214,6 +225,13 @@ pub fn plano(e: &Escolhas) -> Vec<Passo> {
     boot.push(opcional(&["umount", "-R", ALVO]));
     passos.push(Passo { nome: tr!("Instalando o carregador de boot").into(), peso: 0.15, acoes: boot });
     passos
+}
+
+/// The configuration of the login screen of the new system: the appearance chosen, its
+/// icons and the keyboard.
+pub fn login_config(e: &Escolhas) -> String {
+    let icones = glove_config::icones_da_aparencia(&e.tema);
+    format!("theme = \"{}\"\n\n[appearance]\nicon_theme = \"{icones}\"\n\n[keyboard]\nlayout = \"{}\"\nvariant = \"{}\"\n", e.tema, e.layout, e.variante)
 }
 
 /// Andamento lido pela janela.
@@ -443,6 +461,21 @@ mod tests {
         assert!(c.iter().any(|x| x.contains("--target=x86_64-efi")));
         // A senha nunca aparece nos argumentos.
         assert!(!c.iter().any(|x| x.contains("segredo")));
+    }
+
+    #[test]
+    fn the_login_screen_and_the_account_get_the_appearance() {
+        let p = plano(&esc(Modo::Inteiro, true));
+        let written: Vec<(String, String)> = p.iter().flat_map(|x| x.acoes.iter()).filter_map(|a| if let Acao::Escrever { caminho, conteudo } = a { Some((caminho.clone(), conteudo.clone())) } else { None }).collect();
+        let login = written.iter().find(|(c, _)| c.ends_with("/etc/glove/login/config.toml")).expect("login config");
+        assert!(login.1.starts_with("theme = \"modern\"") && login.1.contains("icon_theme = \"mide\"") && login.1.contains("layout = \"br\""));
+        let user = written.iter().find(|(c, _)| c.ends_with("/home/ana/.config/glove/config.toml")).expect("user config");
+        assert!(user.1.contains("minimize_effect = \"genie\""));
+        // The login config is written before --system-theme runs (it changes the theme there too).
+        let order: Vec<String> = p.iter().flat_map(|x| x.acoes.iter()).map(|a| match a { Acao::Escrever { caminho, .. } => caminho.clone(), Acao::Rodar { args, .. } => args.join(" "), _ => String::new() }).collect();
+        let w = order.iter().position(|x| x.ends_with("/etc/glove/login/config.toml")).unwrap();
+        let t = order.iter().position(|x| x.contains("--system-theme modern modern")).unwrap();
+        assert!(w < t);
     }
 
     #[test]

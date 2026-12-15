@@ -11,7 +11,7 @@ Continue moves forward and Back goes back; nothing on the disk is touched before
 - Time Zone: use Search city and choose the city closest to you.
 - Disk: where to install (see below).
 - Account: Full name, User name, Password, Confirm password and Computer name. This is your administrator account.
-- Appearance: the look of the whole system. It also applies to the login screen, the startup and shutdown of the system, the lock and the logout. You can change it later in Preferences.
+- Appearance: the look of the whole system. It also applies to the login screen, the startup and shutdown of the system, the lock and the logout, as when changing it in Preferences. The Modern looks bring the Genie Effect when minimizing. You can change it later in Preferences.
 - Summary: check everything, check “I understand. Install.” and click Install.
 ## Where to install
 - Erase the whole disk and install Glove OS: the warning shows which disk will be erased. Everything on it is lost.

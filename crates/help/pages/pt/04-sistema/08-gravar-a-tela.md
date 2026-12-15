@@ -22,4 +22,6 @@ O Glove grava em vídeo a tela inteira, uma área ou uma janela, com ou sem som,
 - Se a queda foi na compressão pela placa de vídeo, a gravação continua sozinha num arquivo novo (“A gravação continua por software em um novo arquivo”).
 - “Não foi possível gravar a tela” aparece quando a gravação nem começa.
 ## Bom saber
+- A gravação pesa pouco: a placa de vídeo prepara cada quadro (só o que mudou na tela) e o vídeo é comprimido com prioridade baixa, para os apps não ficarem lentos.
+- Com placa NVIDIA, instale o driver da NVIDIA em Preferências ▸ Atualização de Software ▸ Drivers, Codecs e Ferramentas…: com ele, a própria placa comprime o vídeo e o processador fica livre.
 - Os atalhos mudam em Preferências ▸ Teclado ▸ Atalhos de Teclado, linhas “Gravar a tela”, “Gravar uma área” e “Gravação de tela: abrir ou parar”.
