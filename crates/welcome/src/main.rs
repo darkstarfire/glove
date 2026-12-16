@@ -264,11 +264,11 @@ impl App for Welcome {
             }
             Page::Drivers => {
                 title(ui, tr!("Drivers e codecs"), tr!("Marque o que quer instalar. Tudo é instalado de uma vez, no fim, com a senha de administrador."));
-                self.extras.options_ui(ui, extras::catalog::Screen::Drivers, 112.0);
+                self.extras.options_ui(ui, extras::catalog::Screen::Drivers, 112.0, H - 76.0);
             }
             Page::Developer => {
                 title(ui, tr!("Desenvolvimento"), tr!("Ferramentas para programar. Marque só o que vai usar: dá para voltar aqui depois em Preferências ▸ Atualização de Software."));
-                self.extras.options_ui(ui, extras::catalog::Screen::Developer, 112.0);
+                self.extras.options_ui(ui, extras::catalog::Screen::Developer, 112.0, H - 76.0);
             }
             Page::Install => {
                 title(ui, tr!("Instalando"), tr!("Pode continuar usando o computador enquanto isso."));

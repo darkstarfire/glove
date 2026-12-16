@@ -1,5 +1,6 @@
 //! Glove: ambiente gráfico leve com visual da era "gel".
 
+mod registro;
 mod prof;
 mod grabs;
 mod gpuchrome;
@@ -156,6 +157,11 @@ pub mod memstats {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The session log (glove-session): before anything else, a process of its own.
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--log") {
+        return registro::run(&args[2..]);
+    }
     if let Ok(filter) = tracing_subscriber::EnvFilter::try_from_default_env() {
         tracing_subscriber::fmt().with_env_filter(filter).init();
     } else {

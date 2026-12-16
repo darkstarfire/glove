@@ -47,6 +47,9 @@ pub struct Extras {
     rust_ready: bool,
     test: bool,
     pub install: Option<Install>,
+    /// The scrolling of the option lists: (offset, content height of the last frame), one
+    /// for each screen (Drivers, Developer).
+    scroll: [(f32, f32); 2],
 }
 
 fn home() -> std::path::PathBuf {
@@ -56,7 +59,7 @@ fn home() -> std::path::PathBuf {
 impl Extras {
     pub fn new(test: bool) -> Self {
         let sys = SystemInfo::read(std::path::Path::new("/"));
-        Self { sys, chosen: HashSet::new(), rust_ready: catalog::rust_ready(&home()), test, install: None }
+        Self { sys, chosen: HashSet::new(), rust_ready: catalog::rust_ready(&home()), test, install: None, scroll: [(0.0, 0.0); 2] }
     }
 
     /// Why the options are not offered here (None: they are).
@@ -127,39 +130,54 @@ impl Extras {
         ui.space(6.0);
     }
 
-    /// "Drivers e codecs" (`Screen::Drivers`) or "Desenvolvimento".
-    pub fn options_ui(&mut self, ui: &mut Ui, screen: Screen, top: f32) {
+    /// "Drivers e codecs" (`Screen::Drivers`) or "Desenvolvimento", from `top` down to
+    /// `bottom` (above the step dots and the buttons): with more options than fit (as on a
+    /// computer with an NVIDIA card and firmwares), the list scrolls.
+    pub fn options_ui(&mut self, ui: &mut Ui, screen: Screen, top: f32, bottom: f32) {
         let w = ui.c.w;
         if let Some(n) = self.notice() {
             ui.area(Rect::new(60.0, top, w - 120.0, 80.0), |ui| ui.small_wrapped(n));
             return;
         }
         let ids: Vec<Id> = Id::ALL.iter().copied().filter(|i| i.screen() == screen && i.shown(&self.sys) && !Id::LANGUAGES.contains(i)).collect();
-        let (_, used) = ui.area_size(Rect::new(56.0, top, w - 112.0, 330.0), |ui| {
+        let k = usize::from(screen == Screen::Developer);
+        let (mut offset, content) = self.scroll[k];
+        let view = Rect::new(56.0, top, w - 112.0 + glove_ui::ui::SCROLLBAR_W, (bottom - top).max(40.0));
+        let used = ui.scroll_view(view, &mut offset, content, |ui| {
             for id in ids {
                 self.option(ui, id);
             }
-        });
-        if screen == Screen::Developer {
-            let y = top + used + 4.0;
-            ui.fonts.draw(ui.c, tr!("Linguagens"), 58.0, y + 12.0, 12.0, true, rgba(40, 40, 44, 255));
-            let col = (w - 112.0) / 3.0;
-            for (k, id) in Id::LANGUAGES.iter().enumerate() {
-                let r = Rect::new(56.0 + (k % 3) as f32 * col, y + 22.0 + (k / 3) as f32 * 40.0, col - 8.0, 38.0);
-                let installed = self.installed(*id);
-                let mut on = installed || self.chosen.contains(id);
-                ui.area(r, |ui| {
-                    ui.set_active(!installed);
-                    if ui.checkbox(&mut on, id.name()) {
-                        self.set(*id, on);
-                    }
-                    ui.set_active(true);
-                    let pk = if installed { tr!("Instalado").to_string() } else { id.packages(&self.sys).join(", ") };
-                    let pk = ui.fonts.ellipsize(&pk, 11.0, false, r.w - 22.0);
-                    ui.indent(20.0, |ui| ui.small(&pk));
-                });
+            if screen == Screen::Developer {
+                self.languages_ui(ui);
             }
+        });
+        self.scroll[k] = (offset, used);
+    }
+
+    /// The languages of "Desenvolvimento", three to a row, where the list is now.
+    fn languages_ui(&mut self, ui: &mut Ui) {
+        ui.space(4.0);
+        let (x0, y) = ui.cursor();
+        let width = ui.available_width();
+        ui.fonts.draw(ui.c, tr!("Linguagens"), x0 + 2.0, y + 12.0, 12.0, true, rgba(40, 40, 44, 255));
+        let col = width / 3.0;
+        for (k, id) in Id::LANGUAGES.iter().enumerate() {
+            let r = Rect::new(x0 + (k % 3) as f32 * col, y + 22.0 + (k / 3) as f32 * 40.0, col - 8.0, 38.0);
+            let installed = self.installed(*id);
+            let mut on = installed || self.chosen.contains(id);
+            ui.area(r, |ui| {
+                ui.set_active(!installed);
+                if ui.checkbox(&mut on, id.name()) {
+                    self.set(*id, on);
+                }
+                ui.set_active(true);
+                let pk = if installed { tr!("Instalado").to_string() } else { id.packages(&self.sys).join(", ") };
+                let pk = ui.fonts.ellipsize(&pk, 11.0, false, r.w - 22.0);
+                ui.indent(20.0, |ui| ui.small(&pk));
+            });
         }
+        let rows = Id::LANGUAGES.len().div_ceil(3);
+        ui.space(22.0 + rows as f32 * 40.0);
     }
 
     /// What runs with the choices of now (without what is already there).

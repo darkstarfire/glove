@@ -63,4 +63,13 @@ if command -v systemctl >/dev/null; then
     systemctl --user import-environment XDG_CURRENT_DESKTOP XDG_SESSION_TYPE 2>/dev/null
 fi
 
+# The compositor's output and the apps' goes through a FIFO to "glove --log", which keeps
+# the file small (a line repeated without end becomes a count; past 16 MB only the latest
+# lines stay) and outlives a crash of the compositor to write its last words.
+fifo="$state_dir/session.fifo"
+rm -f "$fifo"
+if mkfifo -m 600 "$fifo" 2>/dev/null; then
+    "$glove" --log "$log" "$fifo" <"$fifo" &
+    exec "$glove" --session >"$fifo" 2>&1
+fi
 exec "$glove" --session >"$log" 2>&1
