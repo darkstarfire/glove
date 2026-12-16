@@ -178,7 +178,9 @@ pub fn aplicar_como_admin(login: &str, abertura: &str) -> Result<(), String> {
     let mut feito = Vec::new();
     // Without a configuration of its own (the Glove OS installed up to 0.15.127 had none),
     // the login screen gets one: it is the only way it follows the appearance.
-    let login_dir = Path::new(LOGIN).parent().is_some_and(|d| d.is_dir());
+    // The folder too: a system installed without it (this one had no /etc/glove/login)
+    // kept the classic login screen whatever was chosen.
+    let login_dir = Path::new(LOGIN).parent().is_some_and(|d| d.is_dir() || std::fs::create_dir_all(d).is_ok());
     let atual = std::fs::read_to_string(LOGIN).ok().or_else(|| login_dir.then(String::new));
     if let Some(t) = atual {
         // O tema e os ícones dele (Mide nas modernas, Glove nas clássicas), se instalados.
@@ -241,7 +243,12 @@ pub fn plymouth_atual() -> String {
 
 /// O que há para mudar no sistema (sem nada disso, nem pede a senha).
 pub fn ha_o_que_mudar() -> bool {
-    Path::new(LOGIN).exists() || Path::new(LOGIN).parent().is_some_and(|d| d.is_dir()) || plymouth_do_glove()
+    Path::new(LOGIN).exists() || Path::new(LOGIN).parent().is_some_and(|d| d.is_dir()) || login_e_do_glove() || plymouth_do_glove()
+}
+
+/// The login screen is Glove's (greetd runs `glove --greeter`), even without its folder yet.
+fn login_e_do_glove() -> bool {
+    ["/etc/greetd/config.toml", "/run/glove/greetd.toml"].iter().any(|f| std::fs::read_to_string(f).is_ok_and(|t| t.contains("--greeter")))
 }
 
 /// O pedido de senha e o trabalho em andamento.
@@ -271,7 +278,7 @@ impl TemaSistema {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|| "glove-prefs".into());
         let args = vec![exe, "--system-theme".into(), login.to_string(), abertura.to_string()];
-        self.esperado = Path::new(LOGIN).exists().then(|| login.to_string());
+        self.esperado = Some(login.to_string());
         match crate::admin::sudo_state() {
             crate::admin::Sudo::Free => self.job = Some(crate::admin::run(args, None)),
             crate::admin::Sudo::No => self.msg = Some(tr!("A tela de login e a abertura do sistema só mudam com uma conta de administrador.").into()),

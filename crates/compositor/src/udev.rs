@@ -18,7 +18,7 @@ use smithay::{
             Fourcc,
         },
         drm::{
-            compositor::{DrmCompositor, FrameFlags},
+            compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement},
             exporter::gbm::GbmFramebufferExporter,
             DrmDevice, DrmDeviceFd, DrmEvent,
         },
@@ -1024,6 +1024,15 @@ pub fn render_drm(data: &mut CalloopData) {
         let mut presented = false;
         match rendered {
             Ok(r) => {
+                // Without a fence for the screen (the NVIDIA driver before 560.35.3: smithay
+                // leaves IN_FENCE_FD out, the commit fails with it), the frame would go to the
+                // screen while the GPU still draws it, and the screen flashes torn: wait for it
+                // here, as smithay's own DrmOutput does. With a fence (Intel, AMD) nothing waits.
+                if !r.is_empty && r.needs_sync() {
+                    if let PrimaryPlaneElement::Swapchain(e) = &r.primary_element {
+                        let _ = e.sync.wait();
+                    }
+                }
                 if !r.is_empty {
                     match head.compositor.queue_frame(()) {
                         Ok(()) => {

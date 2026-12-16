@@ -142,7 +142,11 @@ impl Extras {
         let ids: Vec<Id> = Id::ALL.iter().copied().filter(|i| i.screen() == screen && i.shown(&self.sys) && !Id::LANGUAGES.contains(i)).collect();
         let k = usize::from(screen == Screen::Developer);
         let (mut offset, content) = self.scroll[k];
-        let view = Rect::new(56.0, top, w - 112.0 + glove_ui::ui::SCROLLBAR_W, (bottom - top).max(40.0));
+        // In the embossed box of the panels (as the Keyboard of the Preferences), the list
+        // scrolling inside it.
+        let frame = Rect::new(40.0, top, w - 80.0, (bottom - top).max(60.0));
+        ui.group_box(frame);
+        let view = Rect::new(frame.x + 16.0, frame.y + 10.0, frame.w - 22.0, frame.h - 20.0);
         let used = ui.scroll_view(view, &mut offset, content, |ui| {
             for id in ids {
                 self.option(ui, id);
@@ -263,8 +267,10 @@ impl Extras {
                 ui.wake_after(std::time::Duration::from_millis(100));
             }
         }
-        // The parts, each with its state.
-        let mut y = top + 8.0;
+        // The parts, each with its state, in the box of the options.
+        let rows = inst.parts.len() as f32 * 28.0;
+        ui.group_box(Rect::new(40.0, top - 8.0, w - 80.0, rows + 96.0));
+        let mut y = top + 18.0;
         for (p, s) in &inst.parts {
             let cx = 70.0;
             match s {
