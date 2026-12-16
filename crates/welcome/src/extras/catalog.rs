@@ -31,8 +31,12 @@ pub enum Screen {
 }
 
 /// Turns on the control of the screen of the NVIDIA driver (also in the image the system
-/// starts from). The glove-os package brings the same file.
-pub const NVIDIA_MODESET: &str = "printf 'options nvidia-drm modeset=1 fbdev=1\\noptions nvidia-current-drm modeset=1 fbdev=1\\n' > /etc/modprobe.d/glove-nvidia.conf && update-initramfs -u";
+/// starts from; the glove-os package brings the same file), and suspending: the driver keeps
+/// what is in the memory of the card (`PreserveVideoMemoryAllocations`, saved in /var/tmp)
+/// and the services of nvidia-suspend-common save and restore it. Without them, the windows
+/// come back black or broken after suspending. That option goes in a file of its own: with it
+/// and without the services (the glove-os package alone), the driver fails to suspend.
+pub const NVIDIA_MODESET: &str = "printf 'options nvidia-drm modeset=1 fbdev=1\\noptions nvidia-current-drm modeset=1 fbdev=1\\n' > /etc/modprobe.d/glove-nvidia.conf && printf 'options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\\noptions nvidia-current NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\\n' > /etc/modprobe.d/glove-nvidia-suspend.conf && { systemctl enable nvidia-suspend.service nvidia-hibernate.service nvidia-resume.service || true; } && update-initramfs -u";
 
 impl Id {
     pub const ALL: [Id; 15] = [
@@ -114,12 +118,14 @@ impl Id {
             // GBM and EGL Wayland: Glove draws the screen through them (without them, the
             // NVIDIA driver gives it no screen). Debian only recommends several of these,
             // and the system installs without recommends: each one is named here (the
-            // allocator is the GBM of NVIDIA, nvidia-settings the control panel).
+            // allocator is the GBM of NVIDIA, nvidia-settings the control panel, nvcuvid the
+            // video decoding of the card for the Videos app, nvidia-suspend-common the saving
+            // of the memory of the card when suspending).
             Id::Nvidia if deb => vec![
                 "linux-headers-amd64", "nvidia-kernel-dkms", "nvidia-driver", "firmware-misc-nonfree",
                 "libnvidia-encode1", "libnvidia-allocator1", "libegl-nvidia0", "libgles-nvidia1", "libgles-nvidia2",
                 "libglx-nvidia0", "libnvidia-cfg1", "libnvidia-egl-gbm1", "libnvidia-egl-wayland1",
-                "nvidia-vulkan-icd", "nvidia-persistenced", "nvidia-settings", "nvidia-smi",
+                "nvidia-vulkan-icd", "nvidia-persistenced", "nvidia-settings", "nvidia-smi", "nvidia-suspend-common", "libnvcuvid1",
             ],
             Id::Nvidia => vec!["ubuntu-drivers-common"],
             Id::AmdGraphics => vec!["firmware-amd-graphics"],
@@ -260,6 +266,8 @@ pub mod tests {
         assert!(Id::Nvidia.packages(&s).contains(&"libnvidia-egl-gbm1"));
         assert!(Id::Nvidia.packages(&s).contains(&"libnvidia-allocator1"));
         assert!(Id::Nvidia.packages(&s).contains(&"nvidia-settings"));
+        assert!(Id::Nvidia.packages(&s).contains(&"nvidia-suspend-common"));
+        assert!(NVIDIA_MODESET.contains("PreserveVideoMemoryAllocations=1") && NVIDIA_MODESET.contains("nvidia-resume.service"));
         assert_eq!(Id::Nvidia.after(&s), Some(NVIDIA_MODESET));
         let plain = sys(Family::Debian, &[(INTEL, 0x9a49, 0x030000)], "");
         assert!(!Id::Nvidia.shown(&plain) && !Id::Wireless.shown(&plain) && !Id::Microcode.shown(&plain));

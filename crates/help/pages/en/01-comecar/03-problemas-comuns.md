@@ -13,5 +13,12 @@
 - sudo sh -c "printf 'options nvidia-drm modeset=1 fbdev=1\noptions nvidia-current-drm modeset=1 fbdev=1\n' > /etc/modprobe.d/glove-nvidia.conf"
 - sudo apt install libnvidia-allocator1 libegl-nvidia0 libnvidia-egl-gbm1 libnvidia-egl-wayland1
 - sudo update-initramfs -u, then sudo reboot.
+## Black or broken windows after suspending, with NVIDIA
+- When suspending, the NVIDIA driver throws away the memory of the card unless it is asked to keep it. Install the driver again in Drivers, Codecs and Tools (it brings nvidia-suspend-common and turns the option on), or run:
+- sudo apt install nvidia-suspend-common
+- sudo sh -c "printf 'options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\noptions nvidia-current NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\n' > /etc/modprobe.d/glove-nvidia-suspend.conf"
+- sudo update-initramfs -u, then sudo reboot.
+## Black images in Jangada, with NVIDIA
+- The NVIDIA driver paints the images of pages as black squares. Jangada 2.3.5 or newer paints pages on the processor when the card is NVIDIA; update it from Software Update.
 ## See what happened
 - The Logs app shows the Glove session log and the system log.

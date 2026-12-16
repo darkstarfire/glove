@@ -13,5 +13,12 @@
 - sudo sh -c "printf 'options nvidia-drm modeset=1 fbdev=1\noptions nvidia-current-drm modeset=1 fbdev=1\n' > /etc/modprobe.d/glove-nvidia.conf"
 - sudo apt install libnvidia-allocator1 libegl-nvidia0 libnvidia-egl-gbm1 libnvidia-egl-wayland1
 - sudo update-initramfs -u, e depois sudo reboot.
+## Janelas pretas ou quebradas depois de suspender, com a NVIDIA
+- Ao suspender, o driver da NVIDIA descarta a memória da placa se não for pedido para guardá-la. Instale de novo o driver em Drivers, Codecs e Ferramentas (ele traz o nvidia-suspend-common e liga a opção), ou rode:
+- sudo apt install nvidia-suspend-common
+- sudo sh -c "printf 'options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\noptions nvidia-current NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\n' > /etc/modprobe.d/glove-nvidia-suspend.conf"
+- sudo update-initramfs -u, e depois sudo reboot.
+## Imagens pretas na Jangada, com a NVIDIA
+- O driver da NVIDIA pinta as imagens das páginas como quadrados pretos. A Jangada 2.3.5 ou mais nova pinta as páginas pelo processador quando a placa é da NVIDIA; atualize pela Atualização de Software.
 ## Ver o que aconteceu
 - O app Registros mostra o registro da sessão do Glove e do sistema.
