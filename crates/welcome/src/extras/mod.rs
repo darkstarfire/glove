@@ -50,6 +50,9 @@ pub struct Extras {
     /// The scrolling of the option lists: (offset, content height of the last frame), one
     /// for each screen (Drivers, Developer).
     scroll: [(f32, f32); 2],
+    /// The height of the options inside the box, by screen (the last frame's: the box grows
+    /// with them).
+    boxed: [f32; 2],
 }
 
 fn home() -> std::path::PathBuf {
@@ -59,7 +62,7 @@ fn home() -> std::path::PathBuf {
 impl Extras {
     pub fn new(test: bool) -> Self {
         let sys = SystemInfo::read(std::path::Path::new("/"));
-        Self { sys, chosen: HashSet::new(), rust_ready: catalog::rust_ready(&home()), test, install: None, scroll: [(0.0, 0.0); 2] }
+        Self { sys, chosen: HashSet::new(), rust_ready: catalog::rust_ready(&home()), test, install: None, scroll: [(0.0, 0.0); 2], boxed: [0.0; 2] }
     }
 
     /// Why the options are not offered here (None: they are).
@@ -142,19 +145,31 @@ impl Extras {
         let ids: Vec<Id> = Id::ALL.iter().copied().filter(|i| i.screen() == screen && i.shown(&self.sys) && !Id::LANGUAGES.contains(i)).collect();
         let k = usize::from(screen == Screen::Developer);
         let (mut offset, content) = self.scroll[k];
-        // In the embossed box of the panels (as the Keyboard of the Preferences), the list
-        // scrolling inside it.
-        let frame = Rect::new(40.0, top, w - 80.0, (bottom - top).max(60.0));
-        ui.group_box(frame);
-        let view = Rect::new(frame.x + 16.0, frame.y + 10.0, frame.w - 22.0, frame.h - 20.0);
+        // In the embossed box of the panels (as the Keyboard of the Preferences): the box as
+        // tall as the options, the whole page scrolling with the bar at the window's edge.
+        let boxed = self.boxed[k];
+        let mut measured = boxed;
+        let view = Rect::new(0.0, top, w, (bottom - top).max(60.0));
         let used = ui.scroll_view(view, &mut offset, content, |ui| {
-            for id in ids {
-                self.option(ui, id);
-            }
-            if screen == Screen::Developer {
-                self.languages_ui(ui);
-            }
+            let (_, y0) = ui.cursor();
+            let box_h = boxed.max(40.0) + 24.0;
+            ui.group_box(Rect::new(40.0, y0, w - 80.0, box_h));
+            let (_, h) = ui.area_size(Rect::new(56.0, y0 + 12.0, w - 112.0, 0.0), |ui| {
+                for id in ids {
+                    self.option(ui, id);
+                }
+                if screen == Screen::Developer {
+                    self.languages_ui(ui);
+                }
+            });
+            measured = h;
+            ui.alloc(w, box_h + 12.0);
         });
+        if (measured - boxed).abs() > 0.5 {
+            // The box follows the options in the next frame.
+            ui.wake_after(std::time::Duration::ZERO);
+        }
+        self.boxed[k] = measured;
         self.scroll[k] = (offset, used);
     }
 
@@ -335,3 +350,4 @@ impl Extras {
         self.begin();
     }
 }
+
