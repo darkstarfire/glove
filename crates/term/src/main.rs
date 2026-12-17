@@ -98,8 +98,9 @@ struct Session {
 fn spawn_shell(cols: u16, rows: u16, first: bool) -> std::io::Result<(OwnedFd, std::process::Child)> {
     use std::os::unix::process::CommandExt;
     let (mut master, mut slave) = (0, 0);
-    let ws = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
-    if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), &ws) } != 0 {
+    let mut ws = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
+    // Mutable pointers: Linux takes them as const, the BSDs as mut (both accept these).
+    if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &mut ws) } != 0 {
         return Err(std::io::Error::last_os_error());
     }
     let master = unsafe { OwnedFd::from_raw_fd(master) };

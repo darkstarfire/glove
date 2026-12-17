@@ -84,7 +84,7 @@ pub fn change_password(old: &str, new: &str) -> Result<(), String> {
     use std::os::fd::FromRawFd;
     unsafe {
         let (mut master, mut slave) = (0, 0);
-        if libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), std::ptr::null()) != 0 {
+        if libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) != 0 {
             return Err(tr!("não foi possível abrir um terminal para o passwd").into());
         }
         let pid = libc::fork();

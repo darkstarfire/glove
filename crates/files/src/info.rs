@@ -96,9 +96,9 @@ fn tree_size(p: &Path, n: &mut usize) -> u64 {
 
 fn get_comment(p: &Path) -> String {
     use std::ffi::CString;
-    let (Ok(path), Ok(attr)) = (CString::new(p.as_os_str().as_encoded_bytes()), CString::new(COMMENT_ATTR)) else { return String::new() };
+    let Ok(path) = CString::new(p.as_os_str().as_encoded_bytes()) else { return String::new() };
     let mut buf = vec![0u8; 4096];
-    let n = unsafe { libc::getxattr(path.as_ptr(), attr.as_ptr(), buf.as_mut_ptr() as *mut _, buf.len()) };
+    let n = glove_config::arquivos::xattr::get(&path, COMMENT_ATTR, &mut buf);
     if n <= 0 {
         return String::new();
     }
@@ -108,15 +108,7 @@ fn get_comment(p: &Path) -> String {
 fn set_comment(p: &Path, text: &str) -> Result<(), String> {
     use std::ffi::CString;
     let path = CString::new(p.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
-    let attr = CString::new(COMMENT_ATTR).unwrap();
-    let r = unsafe {
-        if text.is_empty() {
-            let r = libc::removexattr(path.as_ptr(), attr.as_ptr());
-            if r != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ENODATA) { 0 } else { r }
-        } else {
-            libc::setxattr(path.as_ptr(), attr.as_ptr(), text.as_ptr() as *const _, text.len(), 0)
-        }
-    };
+    let r = if text.is_empty() { glove_config::arquivos::xattr::remove(&path, COMMENT_ATTR) } else { glove_config::arquivos::xattr::set(&path, COMMENT_ATTR, text.as_bytes()) };
     if r == 0 { Ok(()) } else { Err(tr!("Este disco não guarda comentários ({})", std::io::Error::last_os_error())) }
 }
 

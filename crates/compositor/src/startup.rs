@@ -361,8 +361,12 @@ fn read_ahead(icon_theme: &str) {
         .name("read-ahead".into())
         .spawn(move || {
             // The lowest priority: the idle class of the disk and nice 19 (this thread only).
+            // (The disk's idle class is Linux's; the BSDs have only the nice.)
+            #[cfg(target_os = "linux")]
             unsafe {
                 libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13);
+            }
+            unsafe {
                 libc::setpriority(libc::PRIO_PROCESS, 0, 19);
             }
             for f in files {

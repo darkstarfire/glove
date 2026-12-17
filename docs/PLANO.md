@@ -2522,3 +2522,34 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
 - [x] 41.31 (0.15.151) Também ao deslizar para outro tamanho ou lugar (maximizar, encaixar): o fundo desfocado guardado é esticado sobre a região que a janela pede agora, e no fim do deslize desfocado de novo com o que ficou atrás.
 - [x] 41.32 (0.15.152) O Editor de Texto retoma a disposição do ponto que mudou. Num documento simples (uma seção de uma coluna, sem tabelas, notas nem imagens flutuantes) cada parágrafo guarda onde o fluxo estava ao começar (folha, altura, coluna mais longa): quando digitar acrescenta ou tira uma linha, a disposição recomeça desse parágrafo (ou do primeiro dos que vão juntos com ele), faz a tela na hora e para assim que a página volta a ficar como estava; se não voltar, segue uns 3 ms por quadro nos quadros seguintes (o que está mais abaixo fica onde estava até lá). A diagramação de fundo de um documento grande (aberto ou colado) também só recoloca do primeiro parágrafo que diagramou, a cada fatia (antes, a disposição inteira a cada 250 ms), as fatias passam de 12 para 8 ms e as duas passadas de um quadro não fazem mais uma fatia cada; a procura do primeiro parágrafo ainda estimado e dos que estão na tela não percorre mais o documento todo. Testes: digitar, apagar e mudar de lugar ao acaso (páginas e janela, com e sem tempo sobrando em cada quadro, telas grandes e pequenas) e colar um livro digitando no meio enquanto ele é diagramado terminam bit a bit iguais a uma disposição feita do zero. Medido com 3,6 milhões de palavras (80 mil parágrafos): digitando sem parar, pior quadro de 99 para 20 ms (média 4,4 ms); disposição inteira, 34 ms, que agora só acontece quando o documento muda de verdade (largura, estilos, parágrafos novos).
 - [x] 41.33 (0.15.153, glove-ui 0.2.168) Preferências ▸ Busca Rápida tremia ao trocar de aba: a caixa de abas tinha a altura do conteúdo da aba mostrada, e a janela encolhia e crescia de volta (586→590 px numa aba ainda não medida). Agora a caixa guarda a altura da aba mais alta já vista (vale para todas as caixas de abas); cada aba guarda só quanto passou da altura pedida, então a sobra de uma janela aumentada não fica. Teste `a_tab_box_keeps_one_height`; conferido na sessão oculta: 655 px nas seis abas.
+
+## Fase 42 — Glove OS BSD (pedido de 17/12/2026; começado)
+
+Em vez de reescrever init, boot, dispositivos, pacotes e ferramentas (Fase 30, Glove System), usar o que o
+FreeBSD entrega como um sistema só — loader.efi (sem GRUB, menu em Lua com a cara do Glove), rc.d, devd, pkg
+(e o sistema base em pacotes), ZFS com pontos de retorno a cada atualização, userland BSD — e pôr o Glove por
+cima, como o Mac sobre o Darwin. Na interface, no boot e na ISO o nome é Glove OS; o FreeBSD não aparece, só os
+avisos de licença numa tela de Licenças (`uname` e o ABI do pkg continuam FreeBSD).
+
+O código fica um só, no master: o que é de cada sistema vai atrás de `cfg(target_os)`, sem mudar nada no Linux.
+Laboratório: uma VM FreeBSD 15.2 (ZFS) em qemu/KVM, sem sudo, em `~/.cache/glove-bsd-lab`.
+
+- [x] 42.1 VM FreeBSD 15.2 com Rust 1.98, Wayland, libinput, Mesa, seatd e Xvfb; o código vai por rsync e
+  compila lá (`build.sh`).
+- [x] 42.2 O compositor compila no FreeBSD: atributos estendidos (`extattr_*` no lugar de `getxattr`),
+  `mallopt`/`malloc_trim`/`mallinfo2` só com a glibc, `ioprio_set` só no Linux.
+- [x] 42.3 A sessão abre no FreeBSD (Xvfb + winit, desenhada pelo processador): barra de menus, Dock e mesa.
+- [x] 42.4 O Glove inteiro compila no FreeBSD (0.15.154, glove-ui 0.2.169): `openpty` com ponteiros mutáveis
+  (Terminal, Contas), `syncfs` só no Linux (Discos), o Arquivos sem inotify fora do Linux (a vigilância por
+  kqueue fica para a 42.5) e os comentários pelos mesmos atributos dos rótulos. Abrem na sessão: Terminal (o
+  shell do sistema) e Sobre Este Computador ("Glove OS 0.15.154"; processador, gráficos e memória ainda vêm do
+  /proc e ficam vazios). Os testes do glove-config passam lá (os rótulos no ZFS pelo extattr).
+- [ ] 42.5 Camada de plataforma para os serviços do Linux: sessão e energia (logind → seatd/ACPI), rede
+  (NetworkManager → ifconfig/wpa_supplicant), discos (udisks → devd + mount), áudio, Bluetooth, /sys e /proc,
+  pacotes e atualização (apt → pkg), Serviços (systemd → rc.d), Central de Apps sem Flatpak (ports/pkg).
+- [ ] 42.6 Sessão de verdade na VM: DRM/KMS (drm-kmod), seatd, tela de login, XWayland.
+- [ ] 42.7 Hardware: Intel e AMD (drm-kmod) e NVIDIA (nvidia-drm), Wi-Fi, suspender.
+- [ ] 42.8 Instalador gráfico próprio (ZFS + loader.efi), boot com a cara do Glove, repositório pkg do Glove.
+- [ ] 42.9 CI: uma ISO Glove OS BSD gerada a cada versão, com suporte a NVIDIA e aos outros drivers (pedido do
+  usuário).
+- Em aberto: o Glove OS BSD substitui o Linux como base ou os dois convivem; o nome final.

@@ -801,7 +801,7 @@ impl Files {
             list_rows_cache: None,
             extra: Vec::new(),
             band: None,
-            notify_fd: unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) },
+            notify_fd: notify_init(),
             watched: HashMap::new(),
             search_scope: home(),
             cfg: glove_config::Config::load().files,
@@ -1234,7 +1234,7 @@ impl Files {
         want.retain(|p| !apps::is_virtual(p) && !smart::is_smart(p));
         let stale: Vec<i32> = self.watched.iter().filter(|(_, p)| !want.contains(p)).map(|(wd, _)| *wd).collect();
         for wd in stale {
-            unsafe { libc::inotify_rm_watch(self.notify_fd, wd) };
+            notify_remove(self.notify_fd, wd);
             self.watched.remove(&wd);
         }
         for p in want {
@@ -1242,8 +1242,7 @@ impl Files {
                 continue;
             }
             let Ok(c) = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()) else { continue };
-            let mask = libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_ATTRIB;
-            let wd = unsafe { libc::inotify_add_watch(self.notify_fd, c.as_ptr(), mask) };
+            let wd = notify_add(self.notify_fd, &c);
             if wd >= 0 {
                 self.watched.insert(wd, p);
             }
@@ -3774,3 +3773,34 @@ mod lixeira_tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
+
+// The folders in view are watched with Linux's inotify; elsewhere there is no watch yet
+// (-1: nothing is watched, the folders refresh as before the watch existed).
+#[cfg(target_os = "linux")]
+fn notify_init() -> i32 {
+    unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) }
+}
+
+#[cfg(target_os = "linux")]
+fn notify_add(fd: i32, path: &std::ffi::CStr) -> i32 {
+    let mask = libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_ATTRIB;
+    unsafe { libc::inotify_add_watch(fd, path.as_ptr(), mask) }
+}
+
+#[cfg(target_os = "linux")]
+fn notify_remove(fd: i32, wd: i32) {
+    unsafe { libc::inotify_rm_watch(fd, wd) };
+}
+
+#[cfg(not(target_os = "linux"))]
+fn notify_init() -> i32 {
+    -1
+}
+
+#[cfg(not(target_os = "linux"))]
+fn notify_add(_fd: i32, _path: &std::ffi::CStr) -> i32 {
+    -1
+}
+
+#[cfg(not(target_os = "linux"))]
+fn notify_remove(_fd: i32, _wd: i32) {}

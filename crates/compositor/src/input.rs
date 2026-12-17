@@ -281,10 +281,17 @@ impl Glove {
             // "mem": quanto ocupa cada cache e o heap (no registro). "trim": devolve
             // ao sistema a memória livre que o malloc segura, e mede de novo.
             Some(cmd @ ("mem" | "trim")) => {
-                if cmd == "trim" {
-                    unsafe { libc::malloc_trim(0) };
-                }
-                let mi = unsafe { libc::mallinfo2() };
+                // The heap figures are glibc's; elsewhere (the BSDs' jemalloc) they read 0.
+                #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                let mi = {
+                    if cmd == "trim" {
+                        unsafe { libc::malloc_trim(0) };
+                    }
+                    let m = unsafe { libc::mallinfo2() };
+                    HeapInfo { arena: m.arena, uordblks: m.uordblks, fordblks: m.fordblks, hblkhd: m.hblkhd }
+                };
+                #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+                let mi = HeapInfo::default();
                 let rss = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmRSS")).map(|l| l.to_string())).unwrap_or_default();
                 let kb = |b: usize| b / 1024;
                 let (gn, gb) = self.fonts.glyph_bytes();
@@ -1834,4 +1841,13 @@ thread_local! {
     static TYPING_MOVED: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
     /// The pinch going on goes to the window under the pointer (not taken by the system).
     static PINCH_TO_APP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What the "mem" debug command tells of the heap (glibc's mallinfo2, in bytes).
+#[derive(Default)]
+struct HeapInfo {
+    arena: usize,
+    uordblks: usize,
+    fordblks: usize,
+    hblkhd: usize,
 }

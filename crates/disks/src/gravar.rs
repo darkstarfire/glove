@@ -348,8 +348,15 @@ fn sync_dir(dir: &Path) {
     if let Ok(f) = std::fs::File::open(dir) {
         use std::os::fd::AsRawFd;
         // SAFETY: o descritor é do arquivo aberto acima.
+        // (syncfs is Linux's: elsewhere the whole system is synced.)
+        #[cfg(target_os = "linux")]
         unsafe {
             libc::syncfs(f.as_raw_fd());
+        }
+        #[cfg(not(target_os = "linux"))]
+        unsafe {
+            let _ = f.as_raw_fd();
+            libc::sync();
         }
     }
 }
