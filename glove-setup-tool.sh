@@ -652,10 +652,6 @@ package_glove_os() {
     install -m 644 "$d/apt-glove-os.conf" "$tmp/etc/apt/apt.conf.d/99glove-os"
     mkdir -p "$tmp/etc/modprobe.d"
     install -m 644 "$d/glove-nvidia.conf" "$tmp/etc/modprobe.d/glove-nvidia.conf"
-    # Sleep and hibernation off for now (the lid and the sleep keys lock instead).
-    mkdir -p "$tmp/etc/systemd/sleep.conf.d" "$tmp/etc/systemd/logind.conf.d"
-    install -m 644 "$d/glove-no-sleep.conf" "$tmp/etc/systemd/sleep.conf.d/glove-no-sleep.conf"
-    install -m 644 "$d/glove-logind.conf" "$tmp/etc/systemd/logind.conf.d/glove-no-sleep.conf"
     install -m 644 "$d/grub-glove-os.cfg" "$tmp/etc/default/grub.d/glove-os.cfg"
     mkdir -p "$tmp/etc/grub.d"
     install -m 755 "$root_dir/data/grub/06_glove" "$tmp/etc/grub.d/06_glove"

@@ -29,7 +29,10 @@ for b in glove glove-apps glove-portal glove-chooser glove-art; do
     [ -x "$B/$b" ] || die "missing $B/$b (cargo build --release)"
 done
 
-release_dev() { umount -f "$R/dev" 2>/dev/null || true; }
+release_dev() {
+    umount -f "$R/var/cache/pkg" 2>/dev/null || true
+    umount -f "$R/dev" 2>/dev/null || true
+}
 trap release_dev EXIT
 
 say "Base system $REL"
@@ -56,11 +59,26 @@ rm -rf "$R/usr/tests" "$R/usr/lib/debug"
 say "Packages"
 cp /etc/resolv.conf "$R/etc/resolv.conf"
 mount -t devfs devfs "$R/dev"
+# The downloaded packages stay outside the image, for the next build.
+mkdir -p "$W/pkg-cache" "$R/var/cache/pkg"
+mount -t nullfs "$W/pkg-cache" "$R/var/cache/pkg"
 pkgs=$(sed -e 's/#.*//' "$BSD/packages.txt" | xargs)
 # shellcheck disable=SC2086
 env ASSUME_ALWAYS_YES=yes pkg -c "$R" install -y pkg $pkgs
-pkg -c "$R" clean -ay >/dev/null
-rm -rf "$R/var/cache/pkg/"*
+umount "$R/var/cache/pkg"
+
+say "Trimming"
+# What only builds use: headers, static libraries, the compiler of the numeric libraries
+# that came with the image formats (libjxl -> openexr -> Imath -> numpy, boost, gcc) and,
+# of LLVM, all but the shared library the graphics drivers (Mesa) load.
+env ASSUME_ALWAYS_YES=yes pkg -c "$R" delete -fy py312-numpy openblas gcc14 binutils boost-libs py312-boost-libs >/dev/null 2>&1 || true
+for l in "$R"/usr/local/llvm[0-9]*; do
+    [ -d "$l" ] || continue
+    rm -rf "$l/bin" "$l/include" "$l/share" "$l/libexec" "$l/lib/clang" "$l/lib/cmake"
+done
+rm -rf "$R/usr/local/include" "$R/usr/local/lib32" "$R/usr/local/share/doc" "$R/usr/local/share/gtk-doc" "$R/usr/local/share/examples"
+find "$R/usr/local" -name '*.a' -type f -delete
+du -sh "$R"
 kldxref "$R/boot/kernel" "$R/boot/modules"
 
 say "Glove $VERSION"
@@ -129,10 +147,11 @@ rm -f "$R/etc/resolv.conf"
 say "Image"
 esp=$W/esp.img
 rm -rf "$W/esp" "$esp"
-mkdir -p "$W/esp/EFI/BOOT" "$W/esp/efi/freebsd"
+# FAT does not tell upper from lower case: EFI/FREEBSD is the loader's /efi/freebsd.
+mkdir -p "$W/esp/EFI/BOOT" "$W/esp/EFI/FREEBSD"
 cp "$R/boot/loader.efi" "$W/esp/EFI/BOOT/BOOTX64.EFI"
-cp "$BSD/esp/loader.env" "$W/esp/efi/freebsd/loader.env"
-makefs -t msdos -o fat_type=12 -o sectors_per_cluster=1 -o volume_label=EFISYS -s 4096k "$esp" "$W/esp"
+cp "$BSD/esp/loader.env" "$W/esp/EFI/FREEBSD/LOADER.ENV"
+makefs -t msdos -o fat_type=12 -o sectors_per_cluster=4 -o volume_label=EFISYS -s 4096k "$esp" "$W/esp"
 echo "/dev/iso9660/$LABEL / cd9660 ro 0 0" > "$R/etc/fstab"
 rm -f "$OUT"
 makefs -D -t cd9660 -o rockridge -o label="$LABEL" -o publisher="Glove OS" \

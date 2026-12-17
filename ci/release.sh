@@ -19,6 +19,11 @@ $msg
 \`sudo dd if=glove-os-$v-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync\`
 (apaga o pendrive), ou com o Discos do Glove (Disco Inicializável…).
 
+**Glove OS BSD (ISO ao vivo, amd64, prévia):** \`glove-os-bsd-$v-amd64.iso\`, com base BSD, partida por UEFI e
+BIOS e os drivers de vídeo escolhidos sozinhos (NVIDIA da GTX 900 em diante, Intel e AMD). Grava-se do mesmo
+jeito. Se vier em partes (\`.part00\`, \`.part01\`…), junte com \`cat glove-os-bsd-$v-amd64.iso.part* > glove-os-bsd-$v-amd64.iso\`
+e confira com \`sha256sum -c glove-os-bsd-$v-amd64.iso.sha256\`.
+
 **O Glove noutras distribuições** (amd64):
 
 | Distribuição | Arquivo | Instalar |

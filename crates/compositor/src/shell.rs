@@ -1922,7 +1922,7 @@ impl Glove {
             item(tr!("Preferências do Dock…"), MenuAction::DockPreferences),
         ];
         let logout = if self.nested { tr!("Sair do Glove…").to_string() } else { tr!("Encerrar Sessão de {}…", user_full_name()) };
-        let mut nodes = vec![
+        let nodes = vec![
             item(tr!("Sobre Este Computador"), MenuAction::About),
             item(tr!("Ajuda do Glove"), MenuAction::Help),
             MenuNode::sep(),
@@ -1940,9 +1940,6 @@ impl Glove {
             MenuNode::sep(),
             item(&logout, MenuAction::LogOut),
         ];
-        if !crate::lock::SLEEP_ALLOWED {
-            nodes.retain(|n| n.action != Some(MenuAction::Sleep));
-        }
         self.show_menu(BarTarget::Logo, nodes);
         // The documents shown came from the last reading; a new one starts in a thread,
         // for the next time the menu opens.

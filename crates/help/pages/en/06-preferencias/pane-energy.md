@@ -7,7 +7,6 @@ This pane says after how long without use the screen turns off and the computer 
 On a computer with a battery, the “Settings for:” menu chooses between “Power Adapter” and “Battery”: each one has its own times. The pane opens on the source in use at the moment. On a computer without a battery, the menu does not appear.
 
 ## Sleep
-Sleep is off for now: at the time set in “Put the computer to sleep when inactive for:”, the session is locked and the screen turns off, and the pane says “Sleep is off for now: at the time set, the session is locked and the screen turns off.”.
 
 Both controls go from 1 minute to 3 hours, or “Never”.
 

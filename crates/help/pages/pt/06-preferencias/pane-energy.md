@@ -7,7 +7,6 @@ Este painel diz depois de quanto tempo sem uso a tela apaga e o computador entra
 Num computador com bateria, o menu “Configurações para:” escolhe entre “Adaptador de energia” e “Bateria”: cada um tem os seus tempos. O painel abre na fonte em uso no momento. Num computador sem bateria, o menu não aparece.
 
 ## Repouso
-O repouso está desativado por enquanto: no tempo marcado em “Colocar o computador em repouso quando inativo por:”, a sessão é bloqueada e a tela apaga, e o painel avisa “O repouso está desativado por enquanto: no tempo marcado, a sessão é bloqueada e a tela apaga.”.
 
 Os dois controles vão de 1 minuto a 3 horas, ou “Nunca”.
 

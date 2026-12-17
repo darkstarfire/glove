@@ -7,7 +7,7 @@ Click the logo, in the left corner. It is the same in every app.
 - Dock: Turn Hiding On or Off, Turn Magnification On or Off, Position on Left, Bottom or Right, and Dock Preferences…
 - Recent Items: the last applications and documents opened; Clear Menu empties the list. How many appear: Preferences ▸ Appearance, in “Recent items”.
 - Force Quit… (Ctrl+Alt+Esc), to close an app that stopped responding.
-- Lock Screen (Super+L), Restart… and Shut Down… (Sleep is off for now)
+- Lock Screen (Super+L), Sleep, Restart… and Shut Down…
 - Log Out, with your name.
 - The shortcut Ctrl+Alt+Backspace (“Quit Glove”) closes Glove at once, without asking.
 ## The app menus

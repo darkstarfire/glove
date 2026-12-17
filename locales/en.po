@@ -7686,6 +7686,3 @@ msgstr "Compressing the screen recording…"
 
 msgid "O arquivo fica pronto em instantes; você será avisado."
 msgstr "The file will be ready shortly; you will be notified."
-
-msgid "O repouso está desativado por enquanto: no tempo marcado, a sessão é bloqueada e a tela apaga."
-msgstr "Sleep is off for now: at the set time, the session is locked and the screen turns off."

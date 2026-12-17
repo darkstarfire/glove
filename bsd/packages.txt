@@ -9,7 +9,6 @@ nvidia-drm-612-kmod-580
 egl-wayland
 mesa-libs
 mesa-dri
-libva-intel-media-driver
 
 # Session: seat, input, D-Bus, notifications, X11 apps.
 seatd

@@ -153,17 +153,6 @@ pub enum SleepEvent {
     Woke,
 }
 
-/// Sleep and hibernation are off for now: Glove does not ask the system to sleep (the
-/// menu, Quick Search and the login screen do not offer it), and what would put the
-/// computer to sleep (inactivity, the lid, the battery) locks and turns the screen off
-/// instead. The glove-os package turns them off in the system too (systemd sleep.conf.d).
-pub const SLEEP_ALLOWED: bool = false;
-
-/// Whether `verb` (systemctl's) puts the computer to sleep, rather than turning it off.
-fn is_sleep_verb(verb: &str) -> bool {
-    matches!(verb, "suspend" | "hibernate" | "hybrid-sleep" | "suspend-then-hibernate")
-}
-
 /// The panel going to the monitor with the mouse.
 const LOCK_MOVE: Duration = Duration::from_millis(420);
 
@@ -465,10 +454,6 @@ impl Glove {
                 // Dentro de outro desktop, quem põe o computador para dormir é ele.
                 if data.state.nested {
                     tracing::info!("repouso: dentro de outro desktop, só bloqueia e apaga");
-                    return TimeoutAction::Drop;
-                }
-                if !SLEEP_ALLOWED && is_sleep_verb(&verb) {
-                    tracing::info!("repouso desativado: só bloqueia e apaga a tela");
                     return TimeoutAction::Drop;
                 }
                 // Um instante para o monitor apagar antes de o sistema dormir.

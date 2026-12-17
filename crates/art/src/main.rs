@@ -58,9 +58,10 @@ fn save_compact(c: &Canvas, dir: &Path, name: &str) -> Result<(), String> {
     wr.write_image_data(&data).map_err(|e| format!("{name}: {e}"))
 }
 
-/// The boot artwork of the Glove OS BSD: the gel glove alone (the loader draws it over its
-/// black screen) and over black, opaque (the system's splash, while it starts and stops:
-/// the image the kernel keeps on the screen until the session takes it).
+/// The boot artwork of the Glove OS BSD: the gel glove alone (logo.png) and over black
+/// (splash.png: the image the kernel keeps in the middle of the screen while the system
+/// starts and stops, until the session takes it). The kernel draws only 32-bit images:
+/// the splash keeps its alpha channel, even opaque.
 fn boot(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let theme = Theme::new(Variant::from_config("light"));
@@ -71,7 +72,7 @@ fn boot(dir: &Path) -> Result<(), String> {
     let mut c = Canvas::new(s, s, SCALE).ok_or("canvas")?;
     c.fill_cell(0.0, 0.0, s, s, rgba(0, 0, 0, 255));
     glove_paint::icons::logo_for(&mut c, &theme, 0.0, 0.0, s);
-    save_compact(&c, dir, "splash.png")
+    save(&c, dir, "splash.png")
 }
 
 fn plymouth(dir: &Path, tema: &str) -> Result<(), String> {

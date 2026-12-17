@@ -291,7 +291,10 @@ impl Glove {
                     HeapInfo { arena: m.arena, uordblks: m.uordblks, fordblks: m.fordblks, hblkhd: m.hblkhd }
                 };
                 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-                let mi = HeapInfo::default();
+                let mi = {
+                    let _ = cmd;
+                    HeapInfo::default()
+                };
                 let rss = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmRSS")).map(|l| l.to_string())).unwrap_or_default();
                 let kb = |b: usize| b / 1024;
                 let (gn, gb) = self.fonts.glyph_bytes();

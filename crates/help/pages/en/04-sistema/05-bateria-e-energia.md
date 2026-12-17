@@ -8,8 +8,7 @@ On laptops, the battery icon in the menu bar shows the charge. Power Saving deci
 - “Show Percentage” writes the number next to the icon.
 - “Open Power Saving…” opens Preferences ▸ Power Saving.
 ## Sleep
-- Sleep and hibernation are off for now. The Glove menu, Quick Search and the login screen do not offer Sleep, and the system refuses both, wherever the request comes from.
-- Instead of sleeping, the session is locked and the screen turns off: at the time set in Power Saving, when the laptop lid closes and with the sleep keys of the keyboard.
+- In the Glove menu (the first one in the menu bar), “Sleep” puts the computer to sleep. In Quick Search, type “Sleep”.
 - Before sleeping the screen is locked, if the password is required (see the topic Lock the screen and screen saver).
 - Closing the laptop lid does what the system is set to do (usually sleep), with the screen locked first when the password is required. With an external monitor connected, only the laptop screen turns off and work goes on on the monitor.
 ## Preferences ▸ Power Saving ▸ Sleep

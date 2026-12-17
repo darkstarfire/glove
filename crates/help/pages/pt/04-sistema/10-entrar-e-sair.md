@@ -6,7 +6,7 @@ Entrar é escolher a sua conta e digitar a senha na tela de login. Sair pode ser
 - “Voltar” retorna à lista de pessoas.
 - Senha errada: o painel balança e a mensagem do erro aparece em vermelho.
 - Com mais de um ambiente gráfico instalado, aparece “Sessão:” para escolher em qual entrar. O Glove vem primeiro e a última escolha fica guardada.
-- No pé da tela ficam os botões “Reiniciar” e “Desligar” (o Repouso está desativado por enquanto).
+- No pé da tela ficam os botões “Repouso”, “Reiniciar” e “Desligar”.
 - A aparência da tela de login se escolhe em Preferências ▸ Telas do Sistema ▸ Tela de login (pede a senha de administrador). “Ver a Tela de Login…” mostra a tela numa janela, sem entrar nem desligar.
 ## Encerrar a sessão, reiniciar e desligar
 - No menu do Glove (o primeiro da barra de menu): “Reiniciar…”, “Desligar…” e “Encerrar Sessão de …” com o seu nome.
