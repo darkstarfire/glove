@@ -1463,24 +1463,7 @@ impl Glove {
         // A window with its background blurred (`fundo`): the last blurred background, shrunk
         // with it (what is behind it here is not what the blur was made of, but frosted glass
         // is what it shows).
-        if let Some(surface) = w.toplevel().map(|t| t.wl_surface().clone()) {
-            if crate::fundo::region(&surface).is_some() {
-                if let Some((tex, bid, br)) = crate::fundo::kept(&mut self.blur_caches.borrow_mut(), &surface) {
-                    let o = Point::<f64, Logical>::from((px + br.loc.x as f64 * s, py + br.loc.y as f64 * s));
-                    let size = smithay::utils::Size::<i32, Logical>::from(((br.size.w as f64 * s).round().max(1.0) as i32, (br.size.h as f64 * s).round().max(1.0) as i32));
-                    let ts = smithay::backend::renderer::Texture::size(&tex);
-                    let src = Rectangle::<f64, Logical>::from_size((ts.w as f64, ts.h as f64).into());
-                    let el = TextureRenderElement::from_static_texture(bid, renderer.context_id(), o.to_physical(sc), tex, 1, smithay::utils::Transform::Normal, None, Some(src), Some(size), None, Kind::Unspecified);
-                    out.push(match (&rounder, modo) {
-                        (Some(p), Some((cantos, raio))) => match crate::cantos::Rounded::wrap(el, p, win, sc, cantos, raio * s) {
-                            Ok(r) => GloveElement::RoundedTexture(r),
-                            Err(e) => GloveElement::Texture(e),
-                        },
-                        _ => GloveElement::Texture(el),
-                    });
-                }
-            }
-        }
+        out.extend(self.kept_blur(renderer, w, (px, py), (s, s), win, sc, s));
         if let Some(deco) = w.user_data().get::<RefCell<Deco>>() {
             if let Some(t) = &deco.borrow().title {
                 let o = Point::<f64, Logical>::from((r.loc.x, r.loc.y)).to_physical(sc).to_i32_round();
@@ -1491,6 +1474,32 @@ impl Glove {
                 }
             }
         }
+    }
+
+    /// The last blurred background of `w` (`fundo::kept`), for a window drawn moved and
+    /// scaled by `k` from the point `p` (logical) instead of in its place: nothing blurred
+    /// again. `None`: no blur asked or none made yet.
+    #[allow(clippy::too_many_arguments)]
+    fn kept_blur(&self, renderer: &mut GlesRenderer, w: &smithay::desktop::Window, p: (f64, f64), k: (f64, f64), win: Rectangle<i32, smithay::utils::Physical>, sc: f64, radius_k: f64) -> Option<GloveElement> {
+        use smithay::backend::renderer::element::Kind;
+        let surface = w.toplevel().map(|t| t.wl_surface().clone())?;
+        // The region it asks now (a window gliding to another size has asked the new one):
+        // the blurred picture kept is stretched over it.
+        let br = crate::fundo::region(&surface)?;
+        let (tex, id, _) = crate::fundo::kept(&mut self.blur_caches.borrow_mut(), &surface)?;
+        let o = Point::<f64, Logical>::from((p.0 + br.loc.x as f64 * k.0, p.1 + br.loc.y as f64 * k.1));
+        let size = smithay::utils::Size::<i32, Logical>::from(((br.size.w as f64 * k.0).round().max(1.0) as i32, (br.size.h as f64 * k.1).round().max(1.0) as i32));
+        let ts = smithay::backend::renderer::Texture::size(&tex);
+        let src = Rectangle::<f64, Logical>::from_size((ts.w as f64, ts.h as f64).into());
+        let el = TextureRenderElement::from_static_texture(id, renderer.context_id(), o.to_physical(sc), tex, 1, smithay::utils::Transform::Normal, None, Some(src), Some(size), None, Kind::Unspecified);
+        let modo = self.corner_mode(w);
+        Some(match (self.rounder(renderer, modo.is_some()), modo) {
+            (Some(pr), Some((cantos, raio))) => match crate::cantos::Rounded::wrap(el, &pr, win, sc, cantos, raio * radius_k) {
+                Ok(r) => GloveElement::RoundedTexture(r),
+                Err(e) => GloveElement::Texture(e),
+            },
+            _ => GloveElement::Texture(el),
+        })
     }
 
     /// A window gliding to a new size or place (`geoanim`): what it has drawn, its title
@@ -1521,6 +1530,8 @@ impl Glove {
                 _ => GloveElement::Scaled(el),
             }
         }));
+        // Its blurred background, stretched with it (`fundo`).
+        out.extend(self.kept_blur(renderer, w, (px, py), (kx, ky), win, sc, 1.0));
         let Some(deco) = w.user_data().get::<RefCell<Deco>>() else { return };
         let d = deco.borrow();
         // The bar and the shadow were painted for the size the window has now.
