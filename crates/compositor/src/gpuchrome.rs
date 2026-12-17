@@ -110,12 +110,55 @@ fn with_painter<T>(ctx: usize, f: impl FnOnce(&mut Painter) -> T) -> Option<T> {
 
 /// One pass of a blur into a new texture of `out` pixels.
 fn blur_pass(renderer: &mut GlesRenderer, src: &GlesTexture, src_px: (i32, i32), out: (i32, i32), step: glove_paint::gl::BlurStep) -> Option<GlesTexture> {
-    let ctx = renderer.egl_context().get_context_handle() as usize;
     let mut tex: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, Size::<i32, Buffer>::from(out)).ok()?;
+    blur_pass_into(renderer, &mut tex, src, src_px, out, step).then_some(tex)
+}
+
+/// `blur` into textures kept in `keep` from one call to the next (a blur done at every frame:
+/// none made again while the size stays). The result is one of them.
+pub fn blur_kept(renderer: &mut GlesRenderer, src: &GlesTexture, src_px: (i32, i32), out: (i32, i32), sigma: f32, dim: f32, keep: &mut Vec<GlesTexture>) -> Option<GlesTexture> {
+    use glove_paint::gl::BlurStep;
+    let out = (out.0.max(1), out.1.max(1));
+    let mut steps: Vec<((i32, i32), (i32, i32), BlurStep)> = Vec::new();
+    let mut px = src_px;
+    while px.0 > out.0 * 2 || px.1 > out.1 * 2 {
+        let next = ((px.0 / 2).max(out.0), (px.1 / 2).max(out.1));
+        steps.push((px, next, BlurStep::Down));
+        px = next;
+    }
+    if px != out {
+        steps.push((px, out, BlurStep::Down));
+    }
+    steps.push((out, out, BlurStep::Across(sigma)));
+    steps.push((out, out, BlurStep::Down2(sigma, dim)));
+    keep.truncate(steps.len());
+    let mut cur = src.clone();
+    for (k, (from, to, step)) in steps.into_iter().enumerate() {
+        let size = |t: &GlesTexture| smithay::backend::renderer::Texture::size(t);
+        if keep.get(k).is_none_or(|t| (size(t).w, size(t).h) != to) {
+            let t: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, Size::<i32, Buffer>::from(to)).ok()?;
+            if k < keep.len() {
+                keep[k] = t;
+            } else {
+                keep.push(t);
+            }
+        }
+        let mut t = keep[k].clone();
+        if !blur_pass_into(renderer, &mut t, &cur, from, to, step) {
+            return None;
+        }
+        cur = t;
+    }
+    Some(cur)
+}
+
+/// One pass of a blur into `tex` (`out` pixels).
+fn blur_pass_into(renderer: &mut GlesRenderer, tex: &mut GlesTexture, src: &GlesTexture, src_px: (i32, i32), out: (i32, i32), step: glove_paint::gl::BlurStep) -> bool {
+    let ctx = renderer.egl_context().get_context_handle() as usize;
     let id = src.tex_id();
-    let ok = {
-        let mut fb = renderer.bind(&mut tex).ok()?;
-        let mut frame = renderer.render(&mut fb, out.into(), Transform::Normal).ok()?;
+    {
+        let Ok(mut fb) = renderer.bind(tex) else { return false };
+        let Ok(mut frame) = renderer.render(&mut fb, out.into(), Transform::Normal) else { return false };
         let ok = frame
             .with_context(|_| {
                 with_painter(ctx, |p| {
@@ -128,8 +171,7 @@ fn blur_pass(renderer: &mut GlesRenderer, src: &GlesTexture, src_px: (i32, i32),
             .unwrap_or(false);
         let _ = frame.finish();
         ok
-    };
-    ok.then_some(tex)
+    }
 }
 
 /// The picture of `src` (`src_px` pixels) blurred by the GPU into `out` pixels: halved

@@ -3109,6 +3109,27 @@ impl Prefs {
             });
         });
         ui.form_note(LW, tr!("Fonte e tamanho valem para as próximas janelas do Terminal."));
+        ui.space(10.0);
+        // Fundo translúcido, com o que está atrás desfocado (pelo Glove, na placa de vídeo).
+        let mut op = self.config.terminal_opacity.clamp(0.5, 1.0);
+        ui.form_row(tr!("Opacidade"), LW, |ui| {
+            ui.horizontal(|ui| {
+                if ui.slider(&mut op, 0.5, 1.0, 220.0) {
+                    self.config.terminal_opacity = (op * 100.0).round() / 100.0;
+                    self.save();
+                }
+                let t = format!("{}%", (self.config.terminal_opacity.clamp(0.5, 1.0) * 100.0).round());
+                ui.small(&t);
+            });
+        });
+        let mut blur = self.config.terminal_blur;
+        ui.form_row("", LW, |ui| {
+            if ui.checkbox(&mut blur, tr!("Desfocar o que fica atrás")) {
+                self.config.terminal_blur = blur;
+                self.save();
+            }
+        });
+        ui.form_note(LW, tr!("As janelas do Terminal abertas mudam na hora."));
     }
 }
 

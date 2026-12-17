@@ -72,6 +72,9 @@ fn indexed(pal: &[(u8, u8, u8); 16], i: u8) -> (u8, u8, u8) {
 struct Session {
     /// Tema de cores (Preferências ▸ Terminal), trocado na hora.
     theme: glove_config::TermTheme,
+    /// Opacidade do fundo (1 = opaco) e se o Glove desfoca o que fica atrás.
+    opacity: f32,
+    blur: bool,
     term: Term<Listener>,
     parser: Processor,
     events: Rc<RefCell<Vec<Event>>>,
@@ -145,6 +148,8 @@ impl Session {
         let px = if cfg.terminal_font_size >= 6.0 { cfg.terminal_font_size } else { DEFAULT_PX };
         Ok(Self {
             theme: glove_config::term_theme(&cfg.terminal_theme),
+            opacity: cfg.terminal_opacity.clamp(0.5, 1.0),
+            blur: cfg.terminal_blur,
             term,
             parser: Processor::new(),
             events,
@@ -388,11 +393,18 @@ impl Session {
         self.term.scroll_display(Scroll::Bottom);
     }
 
+    /// The alpha of the background (and of the scroll bar's track).
+    fn bg_alpha(&self) -> u8 {
+        (self.opacity.clamp(0.5, 1.0) * 255.0).round() as u8
+    }
+
     fn draw(&self, c: &mut Canvas, fonts_ui: &Fonts, area: Rect, accent: Color) {
         let (cw, ch) = self.cell();
         let (_, ascent) = self.mono.mono_metrics(self.px);
         let (tb, tf, tc) = (self.theme.bg, self.theme.fg, self.theme.cursor);
-        c.fill_rect(area.x, area.y, area.w, area.h, &solid(rgba(tb.0, tb.1, tb.2, 255)));
+        // The background, translucent if asked (what is behind blurred by the compositor:
+        // `Ui::blur_behind`); the programs' own cell colors and the text stay solid.
+        c.fill_rect(area.x, area.y, area.w, area.h, &solid(rgba(tb.0, tb.1, tb.2, self.bg_alpha())));
         let content = self.term.renderable_content();
         let offset = content.display_offset as i32;
         let sel = content.selection;
@@ -707,8 +719,9 @@ impl Session {
 
         // Barra de rolagem (indica a posição no histórico)
         let sb = Rect::new(w - 15.0, top, 15.0, h - 15.0);
-        ui.c.fill_rect(sb.x, sb.y, sb.w, sb.h, &linear(sb.x, 0.0, sb.x + sb.w, 0.0, &[(0.0, rgba(210, 210, 214, 255)), (0.5, rgba(240, 240, 242, 255)), (1.0, rgba(220, 220, 224, 255))]));
-        ui.c.vline(sb.x, sb.y, sb.h, rgba(150, 150, 156, 255));
+        let a = self.bg_alpha();
+        ui.c.fill_rect(sb.x, sb.y, sb.w, sb.h, &linear(sb.x, 0.0, sb.x + sb.w, 0.0, &[(0.0, rgba(210, 210, 214, a)), (0.5, rgba(240, 240, 242, a)), (1.0, rgba(220, 220, 224, a))]));
+        ui.c.vline(sb.x, sb.y, sb.h, rgba(150, 150, 156, a));
         let hist = self.term.grid().history_size();
         if hist > 0 {
             let total = (hist + self.lines) as f32;
@@ -756,11 +769,19 @@ impl Terminal {
 }
 
 impl App for Terminal {
+    /// The shell paints its own background, translucent if asked (no window stripes under it).
+    fn paints_background(&self) -> bool {
+        true
+    }
+
     /// Preferências mudaram: o tema de cores vale na hora, em todas as abas.
     fn config_changed(&mut self) {
-        let theme = glove_config::term_theme(&glove_config::Config::load().terminal_theme);
+        let cfg = glove_config::Config::load();
+        let theme = glove_config::term_theme(&cfg.terminal_theme);
         for t in &mut self.tabs {
             t.theme = theme.clone();
+            t.opacity = cfg.terminal_opacity.clamp(0.5, 1.0);
+            t.blur = cfg.terminal_blur;
         }
     }
 
@@ -809,6 +830,9 @@ impl App for Terminal {
             }
         }
         let cur = self.cur.min(self.tabs.len() - 1);
+        // Translucent: what is behind the window blurred by the Glove (on the GPU).
+        let t = &self.tabs[cur];
+        ui.blur_behind(t.blur && t.opacity < 1.0);
         self.tabs[cur].ui(ui, top);
         // Tamanho da fonte vale para todas as abas.
         let px = self.tabs[cur].px;

@@ -7674,3 +7674,9 @@ msgstr "Clear"
 
 msgid "espaço|tecla"
 msgstr "Space"
+
+msgid "Opacidade"
+msgstr "Opacity"
+
+msgid "Desfocar o que fica atrás"
+msgstr "Blur what is behind"

@@ -221,6 +221,8 @@ pub struct Glove {
     pub min_anims: Vec<crate::minimize::MinAnim>,
     /// Janelas que acabaram de fechar, sumindo (`closeanim`).
     pub close_anims: Vec<crate::closeanim::CloseAnim>,
+    /// O fundo desfocado atrás das janelas que pedem (`fundo`), entre os quadros.
+    pub blur_caches: std::cell::RefCell<crate::fundo::Caches>,
     /// O contexto da placa em que as janelas são desenhadas (para achar as texturas delas).
     pub gl_ctx: std::cell::RefCell<Option<smithay::backend::renderer::ContextId<smithay::backend::renderer::gles::GlesTexture>>>,
     pub min_anim_timer_on: bool,
@@ -287,6 +289,7 @@ impl Glove {
         // The gestures of the touchpad for the apps (the pinch zooms in them).
         let _ = smithay::wayland::pointer_gestures::PointerGesturesState::new::<Self>(&dh);
         let viewporter_state = ViewporterState::new::<Self>(&dh);
+        crate::fundo::create_global(&dh);
         let activation_state = smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
@@ -409,6 +412,7 @@ impl Glove {
             launching: Vec::new(),
             min_anims: Vec::new(),
             close_anims: Vec::new(),
+            blur_caches: Default::default(),
             gl_ctx: Default::default(),
             min_anim_timer_on: false,
             geo_anims: Vec::new(),

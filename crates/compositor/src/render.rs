@@ -509,6 +509,7 @@ impl Glove {
     pub fn build_area_elements(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>, sc: f64, cursor: bool) -> Vec<GloveElement> {
         let mut out = Vec::new();
         let origin = area.loc;
+        let mut blur_jobs: Vec<crate::fundo::Job> = Vec::new();
         if self.saver.is_some() || self.idle.screen_off {
             return out;
         }
@@ -635,6 +636,7 @@ impl Glove {
                     continue;
                 }
                 out.extend(self.window_elements(renderer, w, geo.loc - origin, sc));
+                let insert_at = out.len();
                 if let Some(deco) = w.user_data().get::<RefCell<Deco>>() {
                     let d = deco.borrow();
                     let top = (geo.loc.x - origin.x, geo.loc.y - TITLE_H - origin.y);
@@ -644,6 +646,9 @@ impl Glove {
                     for (sx, sy, s) in &d.shadows {
                         out.extend(mem(renderer, (top.0 + sx, top.1 + sy).into(), s, sc));
                     }
+                }
+                if crate::fundo::region_of(w).is_some() {
+                    blur_jobs.push(crate::fundo::Job { window: w.clone(), insert_at, below_from: out.len(), origin: geo.loc - origin - w.geometry().loc, monitor: (origin.x, origin.y) });
                 }
             }
         }
@@ -670,6 +675,7 @@ impl Glove {
                 out.push(GloveElement::Texture(TextureRenderElement::from_texture_buffer((0.0, 0.0), &buf, None, Some(src), Some(area.size), Kind::Unspecified)));
             }
         }
+        self.blur_behind(renderer, sc, &mut out, blur_jobs, (origin.x, origin.y));
         out
     }
 
@@ -1167,6 +1173,7 @@ impl Glove {
             self.dock_elements(renderer, sc, &mut out);
         }
 
+        let mut blur_jobs: Vec<crate::fundo::Job> = Vec::new();
         if self.expose.is_some() {
             self.expose_elements(renderer, sc, &mut out);
         } else {
@@ -1194,6 +1201,7 @@ impl Glove {
                 continue;
             }
             out.extend(self.window_elements(renderer, w, loc, sc));
+            let insert_at = out.len();
             if let Some(deco) = w.user_data().get::<RefCell<Deco>>() {
                 let d = deco.borrow();
                 let top = (loc.x, loc.y - TITLE_H);
@@ -1203,6 +1211,11 @@ impl Glove {
                 for (sx, sy, s) in &d.shadows {
                     out.extend(mem(renderer, (top.0 + sx, top.1 + sy).into(), s, sc));
                 }
+            }
+            // A translucent window asking for its background blurred (`fundo`): done when the
+            // scene is whole (what is behind it comes later in the list).
+            if crate::fundo::region_of(w).is_some() {
+                blur_jobs.push(crate::fundo::Job { window: w.clone(), insert_at, below_from: out.len(), origin: loc - w.geometry().loc, monitor: (0, 0) });
             }
         }
         }
@@ -1221,7 +1234,31 @@ impl Glove {
         if let Some(b) = own.or(c.wallpaper.as_ref()) {
             out.extend(mem(renderer, (0, 0).into(), b, sc));
         }
+        self.blur_behind(renderer, sc, &mut out, blur_jobs, (0, 0));
         out
+    }
+
+    /// The blurred backgrounds of `jobs` put into `out`, each right behind its window (the
+    /// frontmost last, so that it blurs the ones behind with theirs).
+    fn blur_behind(&self, renderer: &mut GlesRenderer, sc: f64, out: &mut Vec<GloveElement>, mut jobs: Vec<crate::fundo::Job>, monitor: (i32, i32)) {
+        let mut caches = self.blur_caches.borrow_mut();
+        jobs.sort_by_key(|j| std::cmp::Reverse(j.insert_at));
+        for j in &jobs {
+            let Some((el, _)) = crate::fundo::blurred_behind(renderer, &mut caches, sc, out, j) else { continue };
+            let modo = self.corner_mode(&j.window);
+            let rounder = self.rounder(renderer, modo.is_some());
+            let geo = j.window.geometry();
+            let win = Rectangle::<i32, Logical>::new(j.origin + geo.loc, geo.size).to_physical_precise_round(sc);
+            let el = match (&rounder, modo) {
+                (Some(p), Some((cantos, raio))) => match crate::cantos::Rounded::wrap(el, p, win, sc, cantos, raio) {
+                    Ok(r) => GloveElement::RoundedTexture(r),
+                    Err(e) => GloveElement::Texture(e),
+                },
+                _ => GloveElement::Texture(el),
+            };
+            out.insert(j.insert_at.min(out.len()), el);
+        }
+        crate::fundo::sweep(&mut caches, monitor);
     }
 }
 

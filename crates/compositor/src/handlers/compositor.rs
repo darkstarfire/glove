@@ -66,6 +66,7 @@ impl CompositorHandler for Glove {
         // textures go).
         self.close_anim_on_unmap(surface);
         on_commit_buffer_handler::<Self>(surface);
+        crate::fundo::commit(surface);
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {

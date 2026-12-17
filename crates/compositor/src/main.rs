@@ -21,6 +21,7 @@ mod clipstore;
 mod tile;
 mod geoanim;
 mod closeanim;
+mod fundo;
 mod gestos;
 mod dmabuf;
 mod grade;
