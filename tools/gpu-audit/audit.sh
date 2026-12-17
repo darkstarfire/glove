@@ -12,7 +12,7 @@
 set -e
 pausa() { timeout "$1" tail -f /dev/null || true; }
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-B=$ROOT/target/release
+B=${GLOVE_AUDIT_BIN:-$ROOT/target/release}
 OUT=${1:-${TMPDIR:-/tmp}/glove-gpu-audit}
 LABEL=${2:-$(git -C "$ROOT" describe --tags --always 2>/dev/null)}
 DISP=${GLOVE_AUDIT_DISPLAY:-:78}
@@ -41,11 +41,21 @@ open('$H/Documentos/longo.txt','w').write('\n\n'.join(' '.join(random.choice(w) 
 [ -f "$H/Muitos/arquivo-599.txt" ] || for i in $(seq 0 599); do echo x > "$H/Muitos/arquivo-$i.txt"; done
 cp -f "$ROOT/data/wallpapers/glove-os.png" "$H/Imagens/foto.png"
 
-setsid nice -n 19 Xvfb "$DISP" -screen 0 1280x800x24 > "$OUT/xvfb.log" 2>&1 &
-XPID=$!
-pausa 2
-env -u WAYLAND_DISPLAY LP_NUM_THREADS=2 GLOVE_PROF=1 PATH="$B:$PATH" HOME="$H" DISPLAY="$DISP" GLOVE_BACKEND=winit GLOVE_DEBUG_CTL=1 XDG_RUNTIME_DIR="$RT" \
-  setsid nice -n 19 dbus-run-session -- "$B/glove" > "$OUT/glove.log" 2>&1 &
+if [ -n "$GLOVE_AUDIT_NESTED" ]; then
+  # Nested (GLOVE_AUDIT_NESTED=1): a window in the Wayland session running now, on its
+  # real GPU (GLOVE_WINIT_SIZE, default 2560x1440): the "render" numbers are the GPU's.
+  [ -n "$WAYLAND_DISPLAY" ] || { echo "GLOVE_AUDIT_NESTED: no Wayland session"; exit 1; }
+  ln -sf "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$WAYLAND_DISPLAY" "$RT/host-wayland"
+  XPID=
+  env GLOVE_PROF=1 PATH="$B:$PATH" HOME="$H" WAYLAND_DISPLAY="$RT/host-wayland" GLOVE_BACKEND=winit GLOVE_DEBUG_CTL=1 XDG_RUNTIME_DIR="$RT" \
+    GLOVE_WINIT_SIZE="${GLOVE_WINIT_SIZE:-2560x1440}" setsid dbus-run-session -- "$B/glove" > "$OUT/glove.log" 2>&1 &
+else
+  setsid nice -n 19 Xvfb "$DISP" -screen 0 1280x800x24 > "$OUT/xvfb.log" 2>&1 &
+  XPID=$!
+  pausa 2
+  env -u WAYLAND_DISPLAY LP_NUM_THREADS=2 GLOVE_PROF=1 PATH="$B:$PATH" HOME="$H" DISPLAY="$DISP" GLOVE_BACKEND=winit GLOVE_DEBUG_CTL=1 XDG_RUNTIME_DIR="$RT" \
+    setsid nice -n 19 dbus-run-session -- "$B/glove" > "$OUT/glove.log" 2>&1 &
+fi
 pausa 9
 C=$RT/glove-ctl
 c() { echo "$1" > "$C"; pausa "${2:-0.3}"; }
@@ -99,6 +109,9 @@ dump
 for p in $(pgrep -f "dbus-run-session -- $B/glove") $(pgrep -x glove) $(pgrep -x glove-apps); do
   if tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep -q "^XDG_RUNTIME_DIR=$RT"; then kill $p 2>/dev/null || true; fi
 done
-kill $XPID 2>/dev/null || true
+[ -n "$XPID" ] && kill $XPID 2>/dev/null || true
 rm -rf "$RT"
 python3 "$ROOT/tools/gpu-audit/report.py" "$OUT/glove.log" "$LABEL"
+# What the compositor painted on the CPU (the Dock, the bar, the titles…), by scenario.
+grep -a "PROFCPU" "$OUT/glove.log" | sed 's/.*PROFCPU //' > "$OUT/cpu.txt" || true
+[ -s "$OUT/cpu.txt" ] && { echo; echo "compositor: pintado na CPU (pixels por quadro, por cenário):"; cat "$OUT/cpu.txt"; }

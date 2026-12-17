@@ -194,6 +194,9 @@ impl Tex {
     /// The next frame: `fill` writes its RGBA pixels into the buffer kept from the frame
     /// before (no new allocation); they go to the GPU at the next upload.
     pub fn set_frame(&self, fill: impl FnOnce(&mut Vec<u8>)) {
+        if glove_paint::audit::on() {
+            glove_paint::audit::painted_on_cpu([0, 0, self.px.0, self.px.1]);
+        }
         if let Some(live) = &self.live {
             let mut l = live.borrow_mut();
             fill(&mut l.data);
@@ -249,6 +252,10 @@ pub fn to_tex(mut c: Canvas) -> Tex {
         // Recorded for the GPU: only the list is kept (the canvas has no pixels).
         let cmds = c.take_gpu();
         return Tex { pending: RefCell::new(None), cmds: RefCell::new(Some(cmds)), gpu: RefCell::new(None), size, px, live: None, raw: RefCell::new(None), blur: RefCell::new(None) };
+    }
+    // Painted on the CPU and sent as pixels (the audit counts it where it was made).
+    if glove_paint::audit::on() {
+        glove_paint::audit::painted_on_cpu([0, 0, px.0, px.1]);
     }
     Tex { pending: RefCell::new(Some(c)), cmds: RefCell::new(None), gpu: RefCell::new(None), size, px, live: None, raw: RefCell::new(None), blur: RefCell::new(None) }
 }

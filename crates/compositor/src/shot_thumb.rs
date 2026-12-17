@@ -94,7 +94,7 @@ impl ShotThumb {
         let sc = self.scale as f32;
         let mut c = glove_paint::chrome::gpu_canvas(w + 2.0 * m, h + 2.0 * m, sc)?;
         let s = ShadowSpec { blur: 10.0, offset_y: 3.0, radius: 6.0, alpha: 0.4 };
-        if let Some(sh) = Canvas::shadow(-m, -m, w + 2.0 * m, h + 2.0 * m, w, h, &s, sc) {
+        if let Some(sh) = Canvas::shadow_gpu(-m, -m, w + 2.0 * m, h + 2.0 * m, w, h, &s, sc) {
             c.draw_canvas(&sh, 0.0, 0.0);
         }
         c.fill(rrect(m, m, w, h, 6.0), &solid(glove_paint::Color::WHITE));

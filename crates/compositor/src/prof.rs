@@ -27,6 +27,8 @@ thread_local! {
 
 /// Audit: a scenario starts (`profmark NAME` of the debug control).
 pub fn mark(name: &str) {
+    // What is painted on the CPU from here on is counted, by where (`PROFCPU` at the dump).
+    glove_paint::audit::start();
     MARK.with(|m| *m.borrow_mut() = Some((name.to_string(), Instant::now(), Vec::new())));
     tracing::info!("PROFMARK {name}");
 }
@@ -54,6 +56,10 @@ pub fn dump() {
             frames.len(),
             frames.len() as f64 / el.max(0.001)
         );
+        let n = frames.len().max(1) as u64;
+        for (site, px, times) in glove_paint::audit::take().into_iter().take(15) {
+            tracing::info!("PROFCPU {name} px_per_frame={} times={times} {site}", px / n);
+        }
     });
 }
 
