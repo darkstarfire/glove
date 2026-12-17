@@ -20,7 +20,7 @@ use crate::layout::{estimate_para, hit_line, layout_para, line_of, note_label, x
 /// is laid out near the screen first and the rest a slice per frame.
 const BIG_CHANGE: usize = 40_000;
 /// The time given each frame to the paragraphs still estimated.
-const LAYOUT_SLICE: std::time::Duration = std::time::Duration::from_millis(12);
+const LAYOUT_SLICE: std::time::Duration = std::time::Duration::from_millis(8);
 use crate::rich::{BorderStyle, CharStyle, Doc, Frag, HeaderFooter, PageSetup, Para, ParaStyle, Pos, TableProps, VAlign, VMerge};
 
 /// Margens do texto no modo "ajustar à janela" (pontos).
@@ -163,6 +163,20 @@ pub struct DocView {
     /// width, the views and the count of paragraphs; each paragraph's id and version; and
     /// the paragraph of the cursor with its style then.
     typed: Option<Typed>,
+    /// Where the flow was when each paragraph began (sheet, height in it, the longest
+    /// column): a placement of a simple document can start again from any paragraph.
+    starts: Vec<(u32, f32, f32)>,
+    /// A placement started again (a line more or less while typing) that goes on in the
+    /// next frames, from here; what follows is still where it was before.
+    place_pending: Option<Resume>,
+    /// The time a placement started again may take in a frame once the screen is done, and
+    /// how many times one was started again and went on in a later frame (for the tests).
+    place_budget: Duration,
+    resumes: (u32, u32),
+    /// Every paragraph before this one is laid out for real (none estimated).
+    est_from: usize,
+    /// The first and the last paragraph the last slice of the layout laid out.
+    laid: Option<(usize, usize)>,
     /// Modo página (folhas com margens) ou ajustado à janela.
     pub page_mode: bool,
     /// Fitted to the window: the colour behind the text (white when None; a note's paper)
@@ -423,7 +437,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::default(), page_mode: false, paper: None, margin_x: MARGIN_X, margin_y: MARGIN_Y, bare_scroll: false, live_links: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, zoom_gesture: None, painted: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None, page_key: None, page_gen: 0, note_order: Vec::new(), had_walls: false, last_slice: None, last_place: None, typed: None }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::default(), page_mode: false, paper: None, margin_x: MARGIN_X, margin_y: MARGIN_Y, bare_scroll: false, live_links: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, zoom_gesture: None, painted: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None, page_key: None, page_gen: 0, note_order: Vec::new(), had_walls: false, last_slice: None, last_place: None, typed: None, starts: Vec::new(), place_pending: None, place_budget: Duration::from_millis(3), resumes: (0, 0), est_from: 0, laid: None }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -492,6 +506,12 @@ impl DocView {
         }
         if self.ensured == Some(key) {
             if !self.layout_pending {
+                // The rest of a placement started again: a slice more.
+                if let Some(r) = self.place_pending {
+                    let order = std::mem::take(&mut self.note_order);
+                    self.place_from(doc, area_w, &order, r, None);
+                    self.note_order = order;
+                }
                 return;
             }
             // Nothing changed but the layout is not finished (a big document opened or
@@ -506,6 +526,30 @@ impl DocView {
             let order = std::mem::take(&mut self.note_order);
             let slice = if self.exact_only { None } else { Some(LAYOUT_SLICE) };
             let (changed, near) = self.finish_layout_near(doc, fb, slice);
+            // A simple document: placed again only from the first paragraph laid out (until
+            // the screen is done; the rest in the next frames), every slice.
+            if let (true, Some((lo, hi))) = (changed && self.simple_flow(), self.laid_range()) {
+                let r = match self.place_pending {
+                    Some(pp) if pp.at <= lo => Some(pp),
+                    _ => self.starts.get(lo).filter(|s| s.0 != u32::MAX).map(|&(k, y, band_max)| Resume { at: lo, k, y, band_max }),
+                };
+                if let Some(r) = r {
+                    self.place_from(doc, area_w, &order, r, Some(hi));
+                    self.note_order = order;
+                    // Counted from the end of the slice: the other pass of the same frame
+                    // does not take another one.
+                    self.last_slice = Some(Instant::now());
+                    return;
+                }
+            }
+            if !changed {
+                if let Some(r) = self.place_pending {
+                    self.place_from(doc, area_w, &order, r, None);
+                    self.note_order = order;
+                    self.last_slice = Some(Instant::now());
+                    return;
+                }
+            }
             // Far from the screen: what moves is below it; placed again now and then (the
             // scroll bar follows), and when the layout ends.
             let due = self.last_place.is_none_or(|t| t.elapsed() >= std::time::Duration::from_millis(250));
@@ -521,6 +565,7 @@ impl DocView {
                 }
             }
             self.note_order = order;
+            self.last_slice = Some(Instant::now());
             return;
         }
         self.ensured = Some(key);
@@ -639,6 +684,11 @@ impl DocView {
         // A big change (pasting a long text): estimated first, laid out for real below
         // (near the screen now, the rest over the next frames).
         let estimate = !self.exact_only && stale.iter().map(|&k| doc.paras[k].text.len()).sum::<usize>() > BIG_CHANGE;
+        if estimate {
+            if let Some(&k) = stale.first() {
+                self.est_from = self.est_from.min(k);
+            }
+        }
         for k in stale {
             let p = &doc.paras[k];
             let w = self.para_w[k];
@@ -730,7 +780,7 @@ impl DocView {
     /// paragraph count or the width), laid out as usual.
     fn retype(&mut self, doc: &Doc, fb: &FontBook, area_w: f32) -> bool {
         let Some(t) = &self.typed else { return false };
-        if self.layout_pending || !self.floats.is_empty() || self.had_walls || t.n != doc.paras.len() || t.w != area_w.to_bits() || t.page_mode != self.page_mode || t.exact_only != self.exact_only || t.page_gen != self.page_gen {
+        if !self.floats.is_empty() || self.had_walls || t.n != doc.paras.len() || t.w != area_w.to_bits() || t.page_mode != self.page_mode || t.exact_only != self.exact_only || t.page_gen != self.page_gen {
             return false;
         }
         let Some((cid, cstyle)) = t.cursor.clone() else { return false };
@@ -760,7 +810,25 @@ impl DocView {
         let same = new.h == old.h && new.lines.len() == old.lines.len() && new.lines.iter().zip(&old.lines).all(|(a, b)| a.y == b.y && a.h == b.h && a.text_h == b.text_h && a.base == b.base);
         self.cache.insert(p.id, new);
         if !same {
-            return false;
+            // A line more or less: in a simple document, placed again from it (from the first
+            // of the paragraphs kept with it, or from where a placement still going on is).
+            if !self.simple_flow() {
+                return false;
+            }
+            let mut start = k;
+            while start > 0 && doc.paras[start - 1].style.keep_next {
+                start -= 1;
+            }
+            let r = match self.place_pending {
+                Some(pp) if pp.at <= start => pp,
+                _ => match self.starts.get(start) {
+                    Some(&(sk, y, band_max)) if sk != u32::MAX => Resume { at: start, k: sk, y, band_max },
+                    _ => return false,
+                },
+            };
+            let order = std::mem::take(&mut self.note_order);
+            self.place_from(doc, area_w, &order, r, Some(k));
+            self.note_order = order;
         }
         if let Some(t) = &mut self.typed {
             t.vers[k].1 = p.ver;
@@ -864,20 +932,34 @@ impl DocView {
         self.finish_layout_near(doc, fb, budget).0
     }
 
+    /// The paragraphs `finish_layout_near` laid out: the first and the last.
+    fn laid_range(&self) -> Option<(usize, usize)> {
+        self.laid
+    }
+
     /// `finish_layout`, and whether one of the paragraphs near the screen or the cursor was
     /// laid out (what shows moved).
     fn finish_layout_near(&mut self, doc: &Doc, fb: &FontBook, budget: Option<std::time::Duration>) -> (bool, bool) {
         let n = doc.paras.len();
+        self.laid = None;
         let est = |v: &Self, k: usize| v.cache.get(&doc.paras[k].id).is_some_and(|l| l.estimated);
-        if !(0..n).any(|k| est(self, k)) {
+        // From the first still estimated (those before it were laid out already; looked
+        // for from where the last slice stopped, not from the top every frame).
+        let Some(from) = (self.est_from.min(n)..n).find(|&k| est(self, k)) else {
+            self.est_from = n;
             self.layout_pending = false;
             return (false, false);
-        }
+        };
+        self.est_from = from;
         let t0 = Instant::now();
         let view_top = self.scroll / self.zoom.max(0.01);
         let vh = self.view_h.max(200.0);
-        // Near the screen (by the current placement)...
-        let mut must: Vec<usize> = (0..n).filter(|&k| self.lys.get(k).and_then(|ys| ys.first()).is_some_and(|&y| y >= view_top - vh && y <= view_top + 2.0 * vh)).collect();
+        // Near the screen (by the current placement: the lines go down the document, so
+        // found by halving)...
+        let (a, b) = (view_top - vh, view_top + 2.0 * vh);
+        let lo = partition(self.lys.len().min(n), |k| self.lys[k].first().is_some_and(|&y| y < a));
+        let hi = partition(self.lys.len().min(n), |k| self.lys[k].first().is_some_and(|&y| y <= b));
+        let mut must: Vec<usize> = (lo..hi.max(lo)).collect();
         // ...and a screen and a half around the cursor and the anchor (the view follows
         // the cursor after the paste).
         for c in [doc.cursor.p, doc.anchor.p] {
@@ -912,49 +994,98 @@ impl DocView {
             false
         };
         let mut changed = false;
+        let mut range: Option<(usize, usize)> = None;
+        let note = |range: &mut Option<(usize, usize)>, k: usize| *range = Some(range.map_or((k, k), |(a, b)| (a.min(k), b.max(k))));
         for &k in &must {
-            changed |= lay(self, k);
+            if lay(self, k) {
+                changed = true;
+                note(&mut range, k);
+            }
         }
         let near = changed;
-        // From the first still estimated (those before it were laid out already).
-        let from = (0..n).find(|&k| est(self, k)).unwrap_or(n);
+        let mut stop = n;
         for k in from..n {
             if budget.is_some_and(|b| t0.elapsed() >= b) {
+                stop = k;
                 break;
             }
-            changed |= lay(self, k);
+            if lay(self, k) {
+                changed = true;
+                note(&mut range, k);
+            }
         }
-        self.layout_pending = (0..n).any(|k| est(self, k));
+        // Before `stop`, all laid out; past it, the first still estimated.
+        self.est_from = stop;
+        self.layout_pending = (stop..n).any(|k| est(self, k));
+        self.laid = range;
         (changed, near)
     }
 
     /// Puts every line in its place (in a column or on pages), from the layouts in the
     /// cache (exact or estimated).
     fn place(&mut self, doc: &Doc, area_w: f32, order: &[u32]) {
+        self.place_pending = None;
         // Columns before a continuous section are balanced: placed once to know how much
         // they hold, then again with the height each column gets.
-        let caps = self.place_pass(doc, area_w, order, &HashMap::new());
+        let caps = self.place_pass(doc, area_w, order, &HashMap::new(), None);
         if !caps.is_empty() {
-            self.place_pass(doc, area_w, order, &caps);
+            self.place_pass(doc, area_w, order, &caps, None);
         }
+    }
+
+    /// A simple document (one section of one column, no tables, notes or floating
+    /// images): its placement can start again from any paragraph (`starts`).
+    fn simple_flow(&self) -> bool {
+        self.secs.len() == 1
+            && (!self.page_mode || self.secs[0].columns.count <= 1)
+            && self.tables.is_empty()
+            && self.note_order.is_empty()
+            && self.floats.is_empty()
+            && !self.had_walls
+            && self.endnotes.is_empty()
+            && self.starts.len() == self.lys.len()
+            && if self.page_mode { self.bands.len() == self.sheets.len() && !self.sheets.is_empty() } else { self.bands.len() == 1 }
+    }
+
+    /// Places again from paragraph `r.at` (a simple document whose paragraphs from there
+    /// changed): until the flow is again where it was at the start of a paragraph after
+    /// `changed_end` (the rest is where it was; in the window view, the rest just moves by
+    /// as much), or until the time is up once the screen is done (the rest goes on in the
+    /// next frames, `place_pending`).
+    fn place_from(&mut self, doc: &Doc, area_w: f32, order: &[u32], r: Resume, changed_end: Option<usize>) {
+        // A placement still going on further down: if this one meets the last one before
+        // reaching it, that one still has to go on from there.
+        let before = self.place_pending.take();
+        if changed_end.is_some() {
+            self.resumes.0 += 1;
+        } else {
+            self.resumes.1 += 1;
+        }
+        let end = changed_end.unwrap_or(r.at);
+        self.place_pass(doc, area_w, order, &HashMap::new(), Some((r, end, before)));
     }
 
     /// One placement; `caps` limits the height of the columns of some bands. Gives the
     /// bands that want balancing and their height.
-    fn place_pass(&mut self, doc: &Doc, area_w: f32, order: &[u32], caps: &HashMap<u32, f32>) -> HashMap<u32, f32> {
+    /// `resume`: started again (see `place_from`), with the last paragraph that changed.
+    fn place_pass(&mut self, doc: &Doc, area_w: f32, order: &[u32], caps: &HashMap<u32, f32>, resume: Option<(Resume, usize, Option<Resume>)>) -> HashMap<u32, f32> {
         let n = doc.paras.len();
         let note_h = |id: &u32, lays: &HashMap<u32, NoteLay>| lays.get(id).map_or(0.0, |l| l.h);
         let is_end = |id: &u32| doc.notes.iter().any(|n| n.id == *id && n.endnote);
-        self.para_page.clear();
+        if resume.is_none() {
+            self.para_page.clear();
+            // The lines of each paragraph go again into the vectors of the last placement
+            // (no two new ones for each paragraph each time).
+            self.lys.truncate(n);
+            self.lat.truncate(n);
+            self.lys.iter_mut().for_each(Vec::clear);
+            self.lat.iter_mut().for_each(Vec::clear);
+            self.starts.clear();
+        }
         self.para_page.resize(n, 0);
-        // The lines of each paragraph go again into the vectors of the last placement (no
-        // two new ones for each paragraph each time).
-        self.lys.truncate(n);
-        self.lat.truncate(n);
-        self.lys.iter_mut().for_each(Vec::clear);
-        self.lat.iter_mut().for_each(Vec::clear);
         self.lys.resize_with(n, Vec::new);
         self.lat.resize_with(n, Vec::new);
+        self.starts.resize(n, (u32::MAX, 0.0, 0.0));
         let paged = self.page_mode;
         // Folhas centralizadas; o texto corre de uma para a outra pelas linhas.
         let secs = std::mem::take(&mut self.secs);
@@ -964,7 +1095,69 @@ impl DocView {
         let mut placed: Vec<u32> = Vec::new();
         let mut ti = 0usize;
         let mut i = 0usize;
+        // Started again: the flow as it was at that paragraph, the sheets and bands before it
+        // as they were. The last placement is kept to be joined back.
+        let (old_sheets, old_bands, old_total) = (std::mem::take(&mut self.sheets), std::mem::take(&mut self.bands), self.total);
+        let mut shifted: Option<f32> = None;
+        let deadline = Instant::now() + self.place_budget;
+        // The screen (document points), to be done in this frame.
+        let screen_end = (self.scroll + self.view_h) / self.zoom.max(0.01) + 200.0;
+        if let Some((r, _, _)) = resume {
+            let k = r.k as usize;
+            if paged {
+                f.sheets = old_sheets[..=k].to_vec();
+                f.bands = old_bands[..=k].to_vec();
+                f.page_notes = vec![Vec::new(); k + 1];
+            } else {
+                f.bands = old_bands[..1].to_vec();
+            }
+            f.band_top = 0.0;
+            f.col = 0;
+            f.notes_h = 0.0;
+            f.y = r.y;
+            f.band_max = r.band_max;
+            let y1 = f.top() + f.band_max;
+            if let Some(b) = f.bands.last_mut() {
+                b.y1 = y1;
+            }
+            i = r.at;
+        }
         while i < n {
+            if let Some((_, changed_end, before)) = resume {
+                if i > changed_end {
+                    let now = (f.k() as u32, f.y, f.band_max);
+                    let old = self.starts[i];
+                    let valid = old.0 != u32::MAX;
+                    let k = f.k();
+                    if paged && valid && now == old {
+                        // Where it was: the rest too.
+                        f.sheets.extend_from_slice(old_sheets.get(k + 1..).unwrap_or(&[]));
+                        f.bands.truncate(k);
+                        f.bands.extend_from_slice(old_bands.get(k..).unwrap_or(&[]));
+                        f.page_notes.resize(f.sheets.len(), Vec::new());
+                        // The last placement had not got this far yet: it goes on.
+                        if let Some(b) = before.filter(|b| b.at > i) {
+                            self.place_pending = Some(b);
+                        }
+                        break;
+                    }
+                    let lines_on_screen = self.lys[i].first().is_some_and(|&y| y < screen_end) || f.abs_y() < screen_end;
+                    if !lines_on_screen && Instant::now() >= deadline {
+                        // Time is up: the rest where it was, the next frames go on from here.
+                        self.place_pending = Some(Resume { at: i, k: now.0, y: now.1, band_max: now.2 });
+                        if paged {
+                            f.sheets.extend_from_slice(old_sheets.get(k + 1..).unwrap_or(&[]));
+                            f.bands.extend_from_slice(old_bands.get(k + 1..).unwrap_or(&[]));
+                            f.page_notes.resize(f.sheets.len(), Vec::new());
+                        } else {
+                            // The window view: as tall as it was, plus what this part grew.
+                            shifted = Some(if valid { f.y - old.1 } else { 0.0 });
+                        }
+                        break;
+                    }
+                }
+            }
+            self.starts[i] = (f.k() as u32, f.y, f.band_max);
             let p = &doc.paras[i];
             // A new section: a new sheet, column or band, as it says.
             if i > 0 && doc.paras[i - 1].style.section_end.is_some() && paged {
@@ -1165,7 +1358,7 @@ impl DocView {
             let l = &self.cache[&p.id];
             let mut first_y = l.lines.first().map_or(0.0, |ln| ln.y);
             // No space between paragraphs of the same style that ask for it.
-            if let Some(q) = (i > 0).then(|| &doc.paras[i - 1]).filter(|q| q.style.cell.is_none() && q.style.style == p.style.style && q.style.role == p.style.role) {
+            if let Some(q) = (i > 0).then(|| &doc.paras[i - 1]).filter(|q| (q.style.contextual || p.style.contextual) && q.style.cell.is_none() && q.style.style == p.style.style && q.style.role == p.style.role) {
                 if q.style.contextual && !f.at_top() {
                     f.y -= q.style.space_after.min(f.y - f.band_top).max(0.0);
                 }
@@ -1249,11 +1442,14 @@ impl DocView {
             }
             let mut ys = std::mem::take(&mut self.lys[i]);
             let mut ats = std::mem::take(&mut self.lat[i]);
+            ys.clear();
+            ats.clear();
             let mut first_page = None;
             for (li, ln) in l.lines.iter().enumerate() {
                 // Notas que a linha traz: precisam caber no pé da mesma folha.
                 let mut new: Vec<u32> = Vec::new();
-                if paged {
+                // (No notes in the document: none to look for in each piece of each line.)
+                if paged && !order.is_empty() {
                     for s in &ln.segs {
                         if let Some(id) = s.style.note {
                             if !placed.contains(&id) && !new.contains(&id) && !is_end(&id) {
@@ -1312,7 +1508,10 @@ impl DocView {
             self.pages = 1;
             self.page_notes.clear();
             self.sheets.clear();
-            self.total = f.abs_y() + self.margin_y;
+            self.total = match shifted {
+                Some(d) => (old_total + d).max(f.abs_y() + self.margin_y),
+                None => f.abs_y() + self.margin_y,
+            };
             self.doc_w = area_w;
         }
         self.bands = std::mem::take(&mut f.bands);
@@ -1844,8 +2043,9 @@ impl DocView {
         if changed {
             self.ensure(doc, fb, width);
         }
-        // A big paste still being laid out: another frame soon (a slice each).
-        if self.layout_pending {
+        // A big paste still being laid out, or a placement started again still going on:
+        // another frame soon (a slice each).
+        if self.layout_pending || self.place_pending.is_some() {
             ui.wake_after(std::time::Duration::from_millis(1));
         }
         // Cursor sempre à vista depois de mexer pelo teclado.
@@ -3238,6 +3438,163 @@ mod zoom_tests {
 }
 
 #[cfg(test)]
+mod resumed_placement {
+    use super::*;
+
+    /// A simple document: paragraphs of many lengths, headings kept with the next one and a
+    /// page break now and then.
+    fn book(n: usize) -> Doc {
+        let words = "uma duas palavras longas quebram linhas aqui e ali conforme o texto segue";
+        let mut doc = Doc::new();
+        let text: Vec<String> = (0..n).map(|i| words.split(' ').cycle().take(3 + (i * 37) % 90).collect::<Vec<_>>().join(" ")).collect();
+        doc.insert_text(&text.join("\n"));
+        for (i, p) in doc.paras.iter_mut().enumerate() {
+            if i % 17 == 0 {
+                p.style.keep_next = true;
+            }
+            if i % 23 == 22 {
+                p.style.page_break_before = true;
+            }
+            if i % 13 == 5 {
+                p.style.widows = 2;
+                p.style.orphans = 2;
+            }
+        }
+        doc.version = doc.version.wrapping_add(1);
+        doc
+    }
+
+    fn settle(v: &mut DocView, doc: &Doc, fb: &FontBook) {
+        v.ensure(doc, fb, 820.0);
+        while v.layout_pending || v.place_pending.is_some() {
+            v.ensure(doc, fb, 820.0);
+        }
+    }
+
+    fn same(a: &DocView, b: &DocView) {
+        assert_eq!(a.lys, b.lys, "lines");
+        assert_eq!(a.lat, b.lat, "columns");
+        assert_eq!(a.para_page, b.para_page, "pages of the paragraphs");
+        assert_eq!(a.pages, b.pages, "pages");
+        assert_eq!(a.sheets.len(), b.sheets.len(), "sheets");
+        assert_eq!(a.bands.len(), b.bands.len(), "bands");
+        assert_eq!(a.starts, b.starts, "starts");
+        assert_eq!(a.total, b.total, "height");
+    }
+
+    /// Typing that adds and takes lines, placed again from the paragraph that changed (in
+    /// slices over the next frames), ends where a placement from the start does.
+    #[test]
+    fn placed_again_from_a_paragraph_as_from_the_start() {
+        let fb = FontBook::new();
+        for page in [true, false] {
+            let mut doc = book(700);
+            let mut v = DocView::new();
+            v.page_mode = page;
+            v.view_h = 600.0;
+            settle(&mut v, &doc, &fb);
+            let mut seed = 12345u64;
+            let mut rnd = |m: usize| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                ((seed >> 33) as usize) % m
+            };
+            for step in 0..80 {
+                // Sometimes no time at all after the screen: the rest in the next frames; a
+                // screen of many pages now and then.
+                v.place_budget = if step % 2 == 0 { Duration::ZERO } else { Duration::from_millis(3) };
+                v.view_h = if step % 5 == 1 { 4000.0 } else { 600.0 };
+                let k = rnd(doc.paras.len());
+                // Mostly typing on the screen; now and then somewhere else.
+                v.scroll = if step % 4 == 3 { (rnd(1000) as f32 / 1000.0) * v.total.max(1.0) } else { (v.lys[k].first().copied().unwrap_or(0.0) - 100.0).max(0.0) };
+                // The cursor goes to the paragraph (a placement from the start, once).
+                doc.set_cursor(Pos::new(k, doc.paras[k].text.len()), false);
+                doc.insert_text(" ");
+                v.ensure(&doc, &fb, 820.0);
+                for _ in 0..3 {
+                let len = doc.paras[k].text.len();
+                if step % 3 == 2 && len > 40 {
+                    // Take a piece out.
+                    let a = Pos::new(k, len - 30);
+                    let a = Pos::new(k, (0..=a.o).rev().find(|&o| doc.paras[k].text.is_char_boundary(o)).unwrap());
+                    doc.delete_range(a, Pos::new(k, len));
+                } else {
+                    doc.set_cursor(Pos::new(k, len), false);
+                    doc.insert_text(&" mais".repeat(1 + rnd(20)));
+                }
+                v.ensure(&doc, &fb, 820.0);
+                // A frame or two before the next key, sometimes none.
+                for _ in 0..rnd(3) {
+                    v.ensure(&doc, &fb, 820.0);
+                }
+                }
+                {
+                    settle(&mut v, &doc, &fb);
+                    let mut fresh = DocView::new();
+                    fresh.page_mode = page;
+                    fresh.view_h = 600.0;
+                    settle(&mut fresh, &doc, &fb);
+                    same(&v, &fresh);
+                }
+            }
+            println!("page={page}: started again {} times, went on {} times", v.resumes.0, v.resumes.1);
+            assert!(v.resumes.0 > 20 && v.resumes.1 > 5, "{:?}", v.resumes);
+        }
+    }
+}
+
+#[cfg(test)]
+mod resumed_while_laying_out {
+    use super::*;
+
+    /// A book pasted (laid out over many frames, estimated meanwhile) and typed in while it
+    /// is being laid out: in the end, where a layout of all of it at once puts it.
+    #[test]
+    fn a_book_pasted_and_typed_in_ends_as_laid_out_at_once() {
+        let fb = FontBook::new();
+        let words = "uma duas palavras longas quebram linhas aqui e ali conforme o texto segue";
+        let text: Vec<String> = (0..2500).map(|i| words.split(' ').cycle().take(3 + (i * 37) % 90).collect::<Vec<_>>().join(" ")).collect();
+        for page in [true, false] {
+            let mut doc = Doc::new();
+            let mut v = DocView::new();
+            v.page_mode = page;
+            v.view_h = 600.0;
+            v.ensure(&doc, &fb, 820.0);
+            doc.insert_text(&text.join("\n"));
+            v.ensure(&doc, &fb, 820.0);
+            assert!(v.layout_pending, "laid out over frames");
+            // In the middle, typing while it is laid out.
+            let k = 1200;
+            doc.set_cursor(Pos::new(k, doc.paras[k].text.len()), false);
+            for i in 0..60 {
+                doc.insert_text(if i % 7 == 6 { " uma palavra bem longa aqui" } else { " mais" });
+                v.scroll = (v.lys[k].first().copied().unwrap_or(0.0) - 100.0).max(0.0);
+                for _ in 0..3 {
+                    std::thread::sleep(Duration::from_millis(3));
+                    v.ensure(&doc, &fb, 820.0);
+                }
+            }
+            while v.layout_pending || v.place_pending.is_some() {
+                std::thread::sleep(Duration::from_millis(2));
+                v.ensure(&doc, &fb, 820.0);
+            }
+            let mut fresh = DocView::new();
+            fresh.page_mode = page;
+            fresh.exact_only = true;
+            fresh.view_h = 600.0;
+            fresh.ensure(&doc, &fb, 820.0);
+            assert!(!fresh.layout_pending);
+            assert_eq!(v.lys, fresh.lys, "lines");
+            assert_eq!(v.lat, fresh.lat, "columns");
+            assert_eq!(v.para_page, fresh.para_page);
+            assert_eq!(v.pages, fresh.pages);
+            assert_eq!(v.total, fresh.total);
+            assert_eq!(v.starts, fresh.starts);
+            println!("page={page}: started again {:?}", v.resumes);
+        }
+    }
+}
+
+#[cfg(test)]
 mod perf_probe {
     use super::*;
     use std::time::Instant;
@@ -3266,6 +3623,47 @@ mod perf_probe {
             settle(&mut v, 900.0 / 1.1);
             println!("page={page}: páginas {} primeiro quadro {first:?} tudo {:?}", v.pages, t.elapsed());
         }
+    }
+
+    /// One full placement of a book (80 000 paragraphs, about 3.6 million words) in pages.
+    #[test]
+    #[ignore]
+    fn place_book_timing() {
+        let fb = FontBook::new();
+        let line = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua ut enim ad minim veniam quis nostrud exercitation ullamco laboris nisi.";
+        let mut doc = Doc::new();
+        doc.insert_text(&(0..80000).map(|i| format!("{i} {line} {line}")).collect::<Vec<_>>().join("\n"));
+        let mut v = DocView::new();
+        v.page_mode = true;
+        v.view_h = 700.0;
+        v.exact_only = true;
+        v.ensure(&doc, &fb, 900.0);
+        let order = doc.note_order();
+        for _ in 0..3 {
+            let t = Instant::now();
+            v.place(&doc, 900.0, &order);
+            println!("páginas {} disposição {:?}", v.pages, t.elapsed());
+        }
+        // Typing at the middle: a line more now and then.
+        v.scroll = v.lys[40000][0];
+        doc.set_cursor(Pos::new(40000, 5), false);
+        doc.insert_text(" ");
+        v.ensure(&doc, &fb, 900.0);
+        let mut worst = std::time::Duration::ZERO;
+        let mut frames = 0;
+        for _ in 0..40 {
+            doc.insert_text("palavra ");
+            let t = Instant::now();
+            v.ensure(&doc, &fb, 900.0);
+            worst = worst.max(t.elapsed());
+            while v.place_pending.is_some() {
+                let t = Instant::now();
+                v.ensure(&doc, &fb, 900.0);
+                worst = worst.max(t.elapsed());
+                frames += 1;
+            }
+        }
+        println!("digitando: pior quadro {worst:?}, quadros de continuação {frames}, retomadas {:?}", v.resumes);
     }
 
     #[test]
@@ -4046,4 +4444,14 @@ impl Typed {
         let cursor = doc.paras.get(doc.cursor.p).map(|p| (p.id, p.style.clone()));
         Typed { w: area_w.to_bits(), page_mode: v.page_mode, exact_only: v.exact_only, page_gen: v.page_gen, n: doc.paras.len(), vers: doc.paras.iter().map(|p| (p.id, p.ver)).collect(), cursor }
     }
+}
+
+/// Where a placement starts again: the paragraph, and the flow there (sheet, height in it,
+/// the longest column).
+#[derive(Clone, Copy, Debug)]
+struct Resume {
+    at: usize,
+    k: u32,
+    y: f32,
+    band_max: f32,
 }
