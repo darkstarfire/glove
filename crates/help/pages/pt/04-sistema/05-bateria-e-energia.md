@@ -8,7 +8,8 @@ Nos notebooks, o ícone da bateria na barra de menu mostra a carga. O Economizad
 - “Mostrar porcentagem” escreve o número ao lado do ícone.
 - “Abrir Economizador de Energia…” abre Preferências ▸ Economizador de Energia.
 ## Repouso
-- No menu do Glove (o primeiro da barra de menu), “Repouso” põe o computador para dormir. Na Busca Rápida, digite “Dormir”.
+- O repouso e a hibernação estão desativados por enquanto. O menu do Glove, a Busca Rápida e a tela de entrada não oferecem o Repouso, e o sistema recusa os dois, venha o pedido de onde vier.
+- No lugar do repouso, a sessão é bloqueada e a tela apaga: no tempo marcado no Economizador de Energia, ao fechar a tampa do notebook e nas teclas de repouso do teclado.
 - Antes de dormir a tela é bloqueada, se a senha estiver pedida (veja o tópico Bloquear a tela e protetor).
 - Fechar a tampa do notebook faz o que o sistema está configurado para fazer (em geral, o repouso), com a tela bloqueada antes quando a senha está pedida. Com um monitor externo ligado, só a tela do notebook desliga e o trabalho continua no monitor.
 ## Preferências ▸ Economizador de Energia ▸ Repouso

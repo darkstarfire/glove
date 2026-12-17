@@ -47,6 +47,15 @@ Icon=drive-harddisk
 Categories=System;
 FIM
 
+# zsh, o shell padrão (como no Mac): o usuário ao vivo (o live-config cria com o adduser)
+# e as contas novas feitas com useradd e adduser.
+[ -x /usr/bin/zsh ] || { echo "glove: falta o zsh na imagem" >&2; exit 1; }
+touch /etc/adduser.conf /etc/default/useradd
+sed -i 's|^#\?DSHELL=.*|DSHELL=/usr/bin/zsh|' /etc/adduser.conf
+grep -q '^DSHELL=/usr/bin/zsh' /etc/adduser.conf || echo 'DSHELL=/usr/bin/zsh' >> /etc/adduser.conf
+sed -i 's|^#\? *SHELL=.*|SHELL=/usr/bin/zsh|' /etc/default/useradd
+grep -q '^SHELL=/usr/bin/zsh' /etc/default/useradd || echo 'SHELL=/usr/bin/zsh' >> /etc/default/useradd
+
 # Sem o assistente de boas-vindas no sistema ao vivo (o instalador pergunta tudo).
 mkdir -p /etc/skel/.config/glove
 # Ao vivo, a tela que apaga ou o repouso não pedem senha ao voltar (a conta ao vivo

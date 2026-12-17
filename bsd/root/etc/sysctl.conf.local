@@ -1,0 +1,7 @@
+# Glove OS
+# Input through evdev only (libinput), not the old mouse and keyboard devices.
+kern.evdev.rcpt_mask=12
+# Shared memory the browsers expect.
+kern.ipc.shm_allow_removed=1
+# Mounting USB sticks as the user.
+vfs.usermount=1

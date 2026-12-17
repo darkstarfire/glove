@@ -38,6 +38,11 @@ pub struct EncoderConfig {
     pub video_args: Vec<String>,
     /// Extensão do arquivo, sem o ponto.
     pub file_extension: &'static str,
+    /// The final compression, done after the recording stops (`-c:v …` and its
+    /// arguments); empty when the recording is already written in its final form. The
+    /// processor's encoder records with its fastest preset, so the desktop keeps its
+    /// pace, and compresses for real afterwards at the lowest priority.
+    pub finish_args: Vec<String>,
 }
 
 /// Encoders listados pelo `ffmpeg -encoders`, separados por tipo.
@@ -183,6 +188,7 @@ pub fn build_config(encoders: &Encoders, render: Option<&Path>) -> Result<Encode
         pre_input_args,
         video_args,
         file_extension,
+        finish_args: finishing(video_codec, backend),
     })
 }
 
@@ -207,6 +213,16 @@ fn escolhe_video<'a>(
         }
     }
     Err(tr!("Nenhum encoder de vídeo utilizável foi encontrado no FFmpeg instalado.").to_string())
+}
+
+/// The final compression of a recording made with `codec` (see `finish_args`): only
+/// x264 on the processor records fast and compresses afterwards; hardware encoders and
+/// the other codecs write the final file directly.
+fn finishing(codec: &str, backend: VideoBackend) -> Vec<String> {
+    match (backend, codec) {
+        (VideoBackend::Software, "libx264") => v(&["-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p"]),
+        _ => Vec::new(),
+    }
 }
 
 /// (antes da entrada, de vídeo, pix_fmt)
@@ -240,7 +256,9 @@ fn monta_video(
         VideoBackend::V4l2m2m => (vec![], v(&["-b:v", "4M"]), Some("yuv420p")),
         VideoBackend::Software => {
             let (args, pix) = match codec {
-                "libx264" => (v(&["-preset", "superfast", "-tune", "zerolatency", "-crf", "23"]), "yuv420p"),
+                // The fastest preset, at a higher quality: the real compression comes after
+                // the recording stops (`finishing`).
+                "libx264" => (v(&["-preset", "ultrafast", "-tune", "zerolatency", "-crf", "18"]), "yuv420p"),
                 "libx265" => (v(&["-preset", "ultrafast", "-crf", "28"]), "yuv420p"),
                 "libvpx-vp9" => (
                     v(&["-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-crf", "32", "-b:v", "0"]),
@@ -308,6 +326,16 @@ mod testes {
         assert_eq!(c.audio_codec, Some("aac"));
         assert_eq!(c.file_extension, "mp4");
         assert_eq!(c.pixel_format, Some("yuv420p"));
+    }
+
+    #[test]
+    fn x264_records_fast_and_compresses_after() {
+        let c = build_config(&enc(SAIDA), None).unwrap();
+        assert!(c.video_args.windows(2).any(|w| w[0] == "-preset" && w[1] == "ultrafast"));
+        assert!(c.finish_args.windows(2).any(|w| w[0] == "-preset" && w[1] == "medium"));
+        let nvenc = "V....D h264_nvenc  x\nA....D aac  x\n";
+        let c = build_config(&enc(nvenc), None).unwrap();
+        assert!(c.finish_args.is_empty(), "the hardware encoder writes the final file");
     }
 
     #[test]

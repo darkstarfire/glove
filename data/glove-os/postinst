@@ -22,6 +22,11 @@ case "$1" in
             && find /lib/modules -name 'nvidia*drm.ko*' 2>/dev/null | grep -q .; then
             update-initramfs -u >/dev/null 2>&1 || true
         fi
+        # Sleep off (logind.conf.d/glove-no-sleep.conf): logind reads its settings again
+        # now, without touching the sessions (systemd 254 and later; before, at the next boot).
+        if [ -d /run/systemd/system ]; then
+            systemctl reload systemd-logind >/dev/null 2>&1 || true
+        fi
         if [ -n "${2:-}" ] && dpkg --compare-versions "$2" lt 0.15.2 && command -v update-grub >/dev/null 2>&1; then
             update-grub >/dev/null 2>&1 || true
         fi

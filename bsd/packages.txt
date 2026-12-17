@@ -1,0 +1,46 @@
+# Packages of the Glove OS BSD live image (pkg names; one per line).
+
+# Graphics: KMS for Intel and AMD, the NVIDIA driver (580: Maxwell, Pascal, Volta and
+# later; the 620 dropped Pascal) with its KMS, GBM, EGL, Vulkan and nvidia-smi.
+drm-612-kmod
+gpu-firmware-kmod
+nvidia-driver-580
+nvidia-drm-612-kmod-580
+egl-wayland
+mesa-libs
+mesa-dri
+libva-intel-media-driver
+
+# Session: seat, input, D-Bus, notifications, X11 apps.
+seatd
+dbus
+libinput
+libudev-devd
+libxkbcommon
+xkeyboard-config
+xwayland
+libnotify
+glib
+libdrm
+basu
+
+# What the Glove apps use: PDFs, recording and video, fonts, icons, certificates.
+poppler-glib
+ffmpeg
+fontconfig
+dejavu
+noto-basic
+noto-emoji
+hicolor-icon-theme
+adwaita-icon-theme
+shared-mime-info
+desktop-file-utils
+xdg-utils
+ca_root_nss
+
+# The default browser.
+firefox
+
+# The default shell (as on the Mac) and administration as the live user.
+zsh
+sudo

@@ -933,7 +933,7 @@ impl Glove {
                 rows.push((self.search_row(tr!("Comandos"), &t), t));
             }
             if sp.system {
-                let mut sys: Vec<(u32, Sys)> = system::ALL.iter().map(|s| (score(&normalize(&s.name()), &q).max(score(s.keywords(), &q) / 2), *s)).filter(|(s, _)| *s > 0).collect();
+                let mut sys: Vec<(u32, Sys)> = system::ALL.iter().filter(|s| crate::lock::SLEEP_ALLOWED || **s != Sys::Sleep).map(|s| (score(&normalize(&s.name()), &q).max(score(s.keywords(), &q) / 2), *s)).filter(|(s, _)| *s > 0).collect();
                 sys.sort_by(|a, b| b.0.cmp(&a.0));
                 // The system actions and the commands that arrange the window, each under
                 // its name.

@@ -2,6 +2,8 @@
 
 O Terminal dá acesso à linha de comando do sistema. Cada janela ou aba roda o seu shell (o do seu usuário), começando na sua pasta pessoal.
 
+No Glove OS o shell padrão é o zsh, como no Mac. O prompt mostra “usuário@computador pasta %”, o Tab completa comandos e arquivos, e as setas para cima e para baixo buscam no histórico o que começa com o que já foi digitado. As suas preferências do zsh ficam no arquivo .zshrc da pasta pessoal; para voltar ao bash, rode no Terminal: chsh -s /bin/bash.
+
 ## Abrir
 
 - Clique no ícone do Terminal no Dock, ou aperte Super+Enter.

@@ -646,9 +646,16 @@ package_glove_os() {
     install -m 644 "$d/glove-os.png" "$o/logo.png"
     install -m 644 "$d/fastfetch.jsonc" "$tmp/etc/xdg/fastfetch/config.jsonc"
     install -m 644 "$d/neofetch.conf" "$tmp/etc/skel/.config/neofetch/config.conf"
+    # zsh, the default shell of the accounts (as on the Mac): the starting .zshrc (the
+    # Mac prompt, history, completion) and new accounts made with useradd and adduser.
+    install -m 644 "$d/zshrc" "$tmp/etc/skel/.zshrc"
     install -m 644 "$d/apt-glove-os.conf" "$tmp/etc/apt/apt.conf.d/99glove-os"
     mkdir -p "$tmp/etc/modprobe.d"
     install -m 644 "$d/glove-nvidia.conf" "$tmp/etc/modprobe.d/glove-nvidia.conf"
+    # Sleep and hibernation off for now (the lid and the sleep keys lock instead).
+    mkdir -p "$tmp/etc/systemd/sleep.conf.d" "$tmp/etc/systemd/logind.conf.d"
+    install -m 644 "$d/glove-no-sleep.conf" "$tmp/etc/systemd/sleep.conf.d/glove-no-sleep.conf"
+    install -m 644 "$d/glove-logind.conf" "$tmp/etc/systemd/logind.conf.d/glove-no-sleep.conf"
     install -m 644 "$d/grub-glove-os.cfg" "$tmp/etc/default/grub.d/glove-os.cfg"
     mkdir -p "$tmp/etc/grub.d"
     install -m 755 "$root_dir/data/grub/06_glove" "$tmp/etc/grub.d/06_glove"
@@ -708,9 +715,10 @@ FIM
         # glove-mide-icons, the Firefox (the default browser) and jangada (Glove's own
         # browser, alongside) are Depends (not Recommends) so that updates install them.
         # qt-style-kvantum: the Qt apps drawn with the theme of the visual (Fase 29).
+        # zsh: the default shell of new accounts (as on the Mac), with /etc/skel/.zshrc.
         # Carlito, Caladea and Liberation measure like Calibri, Cambria, Times New Roman,
         # Arial and Courier New: Word documents keep their lines and pages in the Editor.
-        echo "Depends: glove (>= $version), base-files, glove-mide-icons, firefox-esr | firefox, jangada, qt-style-kvantum, fonts-crosextra-carlito, fonts-crosextra-caladea, fonts-liberation2"
+        echo "Depends: glove (>= $version), base-files, glove-mide-icons, firefox-esr | firefox, jangada, qt-style-kvantum, fonts-crosextra-carlito, fonts-crosextra-caladea, fonts-liberation2, zsh"
         echo "Recommends: plymouth, plymouth-label"
         # The gel wallpapers (glove-papeis, 0.12.58 and 0.12.59) were withdrawn: this
         # removes them on the next update.

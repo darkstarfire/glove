@@ -2547,7 +2547,14 @@ Laboratório: uma VM FreeBSD 15.2 (ZFS) em qemu/KVM, sem sudo, em `~/.cache/glov
 - [ ] 42.5 Camada de plataforma para os serviços do Linux: sessão e energia (logind → seatd/ACPI), rede
   (NetworkManager → ifconfig/wpa_supplicant), discos (udisks → devd + mount), áudio, Bluetooth, /sys e /proc,
   pacotes e atualização (apt → pkg), Serviços (systemd → rc.d), Central de Apps sem Flatpak (ports/pkg).
-- [ ] 42.6 Sessão de verdade na VM: DRM/KMS (drm-kmod), seatd, tela de login, XWayland.
+- [ ] 42.6 Sessão de verdade na VM: DRM/KMS (drm-kmod), seatd, tela de login, XWayland. Na VM não dá: o drm-kmod
+  só tem i915, amdgpu e radeon, nenhuma placa virtual do qemu tem KMS e a Radeon 7000 emulada derruba o kernel
+  (radeonkms, divisão por zero). A sessão de verdade vai ser conferida no hardware, pela imagem ao vivo (42.9).
+- [x] 42.6a Gravação de tela sem codificador na placa (o caso do FreeBSD, sem NVENC): grava rápido (x264
+  ultrafast, crf 18; −38% de CPU) e comprime depois de parar (medium, crf 23, prioridade mínima; arquivo 44%
+  menor), com os avisos "Comprimindo…" e "salva"; se a compressão falhar, fica o arquivo rápido (0.15.155).
+- [x] 42.6b Dicas da NVIDIA no FreeBSD: modeset por hw.nvidiadrm.modeset=1 e kld_list, GBM em /usr/local/lib/gbm,
+  pacotes nvidia-driver-580 (o 620 deixou a Pascal de fora) (0.15.155).
 - [ ] 42.7 Hardware: Intel e AMD (drm-kmod) e NVIDIA (nvidia-drm), Wi-Fi, suspender.
 - [ ] 42.8 Instalador gráfico próprio (ZFS + loader.efi), boot com a cara do Glove, repositório pkg do Glove.
 - [ ] 42.9 CI: uma ISO Glove OS BSD gerada a cada versão, com suporte a NVIDIA e aos outros drivers (pedido do

@@ -1,0 +1,159 @@
+#!/bin/sh
+# Glove OS BSD: builds the live image, an ISO for DVDs and USB sticks that starts by UEFI
+# and by BIOS, from the release sets of the base system, the packages of
+# bsd/packages.txt, Glove itself (already built: cargo build --release) and bsd/root.
+# Runs on a FreeBSD 15 host, as root:
+#   sh bsd/build-image.sh [out.iso]
+# GLOVE_BSD_RELEASE (15.2-RELEASE) picks the base; GLOVE_BSD_WORK (/var/tmp/glove-bsd-image)
+# keeps the downloaded sets between runs.
+set -eu
+
+SRC=$(cd "$(dirname "$0")/.." && pwd)
+BSD=$SRC/bsd
+REL=${GLOVE_BSD_RELEASE:-15.2-RELEASE}
+VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$SRC/Cargo.toml" | head -1)
+OUT=${1:-$SRC/glove-os-bsd-$VERSION-amd64.iso}
+W=${GLOVE_BSD_WORK:-/var/tmp/glove-bsd-image}
+R=$W/root
+B=$SRC/target/release
+LABEL=GLOVE_OS
+DIST=https://download.freebsd.org/releases/amd64/$REL
+
+say() { printf '\n== %s\n' "$*"; }
+die() { printf 'build-image: %s\n' "$*" >&2; exit 1; }
+
+[ "$(uname -s)" = FreeBSD ] || die "this runs on FreeBSD"
+[ "$(id -u)" = 0 ] || die "run as root"
+[ -n "$VERSION" ] || die "no version in $SRC/Cargo.toml"
+for b in glove glove-apps glove-portal glove-chooser glove-art; do
+    [ -x "$B/$b" ] || die "missing $B/$b (cargo build --release)"
+done
+
+release_dev() { umount -f "$R/dev" 2>/dev/null || true; }
+trap release_dev EXIT
+
+say "Base system $REL"
+mkdir -p "$W/dist"
+fetch -q -o "$W/dist/MANIFEST" "$DIST/MANIFEST"
+for f in base kernel; do
+    want=$(awk -v f="$f.txz" '$1 == f { print $2 }' "$W/dist/MANIFEST")
+    [ -n "$want" ] || die "$f.txz is not in the MANIFEST of $REL"
+    if [ ! -f "$W/dist/$f.txz" ] || [ "$(sha256 -q "$W/dist/$f.txz")" != "$want" ]; then
+        fetch -o "$W/dist/$f.txz" "$DIST/$f.txz"
+    fi
+    [ "$(sha256 -q "$W/dist/$f.txz")" = "$want" ] || die "$f.txz does not match the MANIFEST"
+done
+if [ -d "$R" ]; then
+    release_dev
+    chflags -R noschg "$R"
+    rm -rf "$R"
+fi
+mkdir -p "$R"
+tar -xpf "$W/dist/base.txz" -C "$R"
+tar -xpf "$W/dist/kernel.txz" -C "$R"
+rm -rf "$R/usr/tests" "$R/usr/lib/debug"
+
+say "Packages"
+cp /etc/resolv.conf "$R/etc/resolv.conf"
+mount -t devfs devfs "$R/dev"
+pkgs=$(sed -e 's/#.*//' "$BSD/packages.txt" | xargs)
+# shellcheck disable=SC2086
+env ASSUME_ALWAYS_YES=yes pkg -c "$R" install -y pkg $pkgs
+pkg -c "$R" clean -ay >/dev/null
+rm -rf "$R/var/cache/pkg/"*
+kldxref "$R/boot/kernel" "$R/boot/modules"
+
+say "Glove $VERSION"
+bin=$R/usr/local/bin
+share=$R/usr/local/share
+install -m 755 "$B/glove" "$B/glove-apps" "$B/glove-portal" "$B/glove-chooser" "$bin/"
+for a in $(sed -n 's/^ *"\(glove-[a-z]*\)" => .*/\1/p' "$SRC/crates/apps/src/main.rs" | sort); do
+    ln -sf glove-apps "$bin/$a"
+done
+install -m 755 "$SRC/data/glove-session" "$bin/glove-session"
+mkdir -p "$share/wayland-sessions" "$share/glib-2.0/schemas" "$share/glove/wallpapers" "$share/doc/glove"
+sed "s|^Exec=.*|Exec=/usr/local/bin/glove-session|" "$SRC/data/glove.desktop" > "$share/wayland-sessions/glove.desktop"
+install -m 644 "$SRC/data/glib/90_glove.gschema.override" "$share/glib-2.0/schemas/"
+"$B/glove-art" icons "$share/icons/Glove" >/dev/null
+install -m 644 "$SRC"/data/wallpapers/*.png "$share/glove/wallpapers/"
+install -m 644 "$SRC/README.md" "$SRC/LICENSE" "$share/doc/glove/"
+# The base system's license notices stay where they are (/COPYRIGHT and the licenses of
+# each package in /usr/local/share/licenses); this says where.
+printf 'Glove OS is built on a BSD operating system. Its copyright and license notices are\nin /COPYRIGHT; those of each package, in /usr/local/share/licenses.\n' > "$share/doc/glove/BSD-NOTICES"
+# Unlocking the screen checks the password only.
+printf '# Glove screen unlock\nauth\t\trequired\tpam_unix.so\t\tno_warn try_first_pass\naccount\t\trequired\tpam_unix.so\n' > "$R/etc/pam.d/glove"
+chroot "$R" /usr/local/bin/glib-compile-schemas /usr/local/share/glib-2.0/schemas
+chroot "$R" /usr/local/bin/fc-cache -s >/dev/null 2>&1 || true
+[ -x "$R/usr/local/bin/gtk-update-icon-cache" ] && chroot "$R" /usr/local/bin/gtk-update-icon-cache -q /usr/local/share/icons/Glove || true
+
+say "Glove OS"
+cp -R "$BSD/root/" "$R/"
+mkdir -p "$R/boot/images"
+install -m 644 "$BSD/boot/logo.png" "$R/boot/images/glove-logo.png"
+install -m 644 "$BSD/boot/splash.png" "$R/boot/images/glove-splash.png"
+# /etc, /var, /root and /home in memory (rc.initdiskless, from /conf/base).
+touch "$R/etc/diskless"
+# The first console belongs to the session; the others keep their login.
+sed -i '' 's/^\(ttyv0[[:space:]].*\)onifexists/\1off/' "$R/etc/ttys"
+sed -i '' 's|im=\\r\\n%s/%m (%h) (%t)|im=\\r\\nGlove OS (%h) (%t)|' "$R/etc/gettytab"
+printf '\nGlove OS %s\n\n' "$VERSION" > "$R/etc/issue"
+rm -f "$R/etc/os-release"
+cat > "$R/etc/os-release" <<EOF
+NAME="Glove OS"
+VERSION="$VERSION"
+VERSION_ID="$VERSION"
+ID=gloveos
+ID_LIKE=freebsd
+PRETTY_NAME="Glove OS $VERSION"
+HOME_URL="https://fabioaacarneiro.github.io/glove"
+EOF
+ln -sf ../../etc/os-release "$R/usr/lib/os-release" 2>/dev/null || true
+
+say "Live user"
+# zsh, the default shell (as on the Mac), with the starting .zshrc of the Glove OS.
+install -m 644 "$SRC/data/glove-os/zshrc" "$R/usr/share/skel/dot.zshrc"
+pw -R "$R" useradd -D -s /usr/local/bin/zsh >/dev/null
+pw -R "$R" useradd glove -u 1000 -c "Glove" -d /home/glove -m -s /usr/local/bin/zsh -G wheel,video,operator
+echo live | pw -R "$R" usermod glove -h 0
+mkdir -p "$R/usr/local/etc/sudoers.d" "$R/home/glove/.config/glove"
+printf '%%wheel ALL=(ALL:ALL) NOPASSWD: ALL\n' > "$R/usr/local/etc/sudoers.d/glove-live"
+chmod 440 "$R/usr/local/etc/sudoers.d/glove-live"
+# No welcome assistant and no password when the screen comes back (nobody knows the
+# password of the live account, "live").
+printf 'welcome_done = true\n\n[energy]\nrequire_password = false\n' > "$R/home/glove/.config/glove/config.toml"
+chown -R 1000:1000 "$R/home/glove"
+
+release_dev
+rm -f "$R/etc/resolv.conf"
+
+say "Image"
+esp=$W/esp.img
+rm -rf "$W/esp" "$esp"
+mkdir -p "$W/esp/EFI/BOOT" "$W/esp/efi/freebsd"
+cp "$R/boot/loader.efi" "$W/esp/EFI/BOOT/BOOTX64.EFI"
+cp "$BSD/esp/loader.env" "$W/esp/efi/freebsd/loader.env"
+makefs -t msdos -o fat_type=12 -o sectors_per_cluster=1 -o volume_label=EFISYS -s 4096k "$esp" "$W/esp"
+echo "/dev/iso9660/$LABEL / cd9660 ro 0 0" > "$R/etc/fstab"
+rm -f "$OUT"
+makefs -D -t cd9660 -o rockridge -o label="$LABEL" -o publisher="Glove OS" \
+    -o bootimage="i386;$R/boot/cdboot" -o no-emul-boot \
+    -o bootimage="i386;$esp" -o no-emul-boot -o platformid=efi \
+    "$OUT" "$R"
+# USB sticks: a protective MBR and a GPT with the BIOS boot code and the EFI partition
+# (the one already inside the ISO) in the system area of the image.
+espparam=""
+for entry in $(etdump --format shell "$OUT"); do
+    eval "$entry"
+    if [ "${et_platform:-}" = efi ]; then
+        espparam="-p efi::$((et_sectors * 512)):$((et_lba * 2048))"
+        break
+    fi
+done
+[ -n "$espparam" ] || die "no EFI boot image in $OUT"
+# shellcheck disable=SC2086
+mkimg -s gpt --capacity "$(stat -f %z "$OUT")" -b "$R/boot/pmbr" -p freebsd-boot:="$R/boot/isoboot" $espparam -o "$W/hybrid.img"
+dd if="$W/hybrid.img" of="$OUT" bs=32k count=1 conv=notrunc 2>/dev/null
+rm -f "$W/hybrid.img" "$esp"
+sha256 -r "$OUT" | sed "s| .*/| |" > "$OUT.sha256"
+
+say "$(basename "$OUT"): $(du -h "$OUT" | cut -f1)"

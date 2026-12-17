@@ -1,0 +1,28 @@
+# Glove OS: zsh, the default shell (as on the Mac). Your own settings go below.
+
+# The Mac prompt: user@computer folder %   (# for root)
+PROMPT='%n@%m %1~ %# '
+
+# History shared by the open windows, without repeats.
+HISTFILE=~/.zsh_history
+HISTSIZE=10000
+SAVEHIST=10000
+setopt SHARE_HISTORY HIST_IGNORE_DUPS HIST_IGNORE_SPACE
+
+# Tab completes commands, options and files; arrows walk the history by what was typed.
+autoload -Uz compinit && compinit -d ~/.zcompdump
+zstyle ':completion:*' menu select
+zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
+bindkey -e
+autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
+zle -N up-line-or-beginning-search
+zle -N down-line-or-beginning-search
+bindkey '^[[A' up-line-or-beginning-search
+bindkey '^[[B' down-line-or-beginning-search
+bindkey '^[[H' beginning-of-line
+bindkey '^[[F' end-of-line
+bindkey '^[[3~' delete-char
+
+# Colors in ls and grep.
+if ls --color=auto -d . >/dev/null 2>&1; then alias ls='ls --color=auto'; else alias ls='ls -G'; fi
+alias grep='grep --color=auto'

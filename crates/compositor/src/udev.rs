@@ -672,35 +672,67 @@ fn wait_active(
 }
 
 /// What to say when the card gives no control of the screen. The NVIDIA driver loaded
-/// without modeset is the usual case (Debian's default): it says how to turn it on.
+/// without modeset is the usual case (Debian's default, and FreeBSD's): it says how to
+/// turn it on.
 fn no_screen_control(err: &str) -> String {
-    nvidia_without_modeset(std::fs::read_to_string("/sys/module/nvidia_drm/parameters/modeset").ok().as_deref())
+    nvidia_without_modeset(nvidia_modeset().as_deref())
         .map(|hint| format!("{err}\n\n{hint}"))
         .unwrap_or_else(|| err.to_string())
 }
 
+/// The modeset parameter of the loaded nvidia-drm, "Y" or "N"; None when it is not loaded.
+#[cfg(target_os = "linux")]
+fn nvidia_modeset() -> Option<String> {
+    std::fs::read_to_string("/sys/module/nvidia_drm/parameters/modeset").ok()
+}
+
+/// The modeset parameter of the loaded nvidia-drm (the `hw.nvidiadrm.modeset` sysctl),
+/// "Y" or "N"; None when it is not loaded.
+#[cfg(target_os = "freebsd")]
+fn nvidia_modeset() -> Option<String> {
+    let mut v: libc::c_int = 0;
+    let mut len = std::mem::size_of::<libc::c_int>();
+    // SAFETY: an int-sized buffer, with its size.
+    let r = unsafe { libc::sysctlbyname(c"hw.nvidiadrm.modeset".as_ptr(), (&mut v as *mut libc::c_int).cast(), &mut len, std::ptr::null(), 0) };
+    (r == 0).then(|| if v != 0 { "Y" } else { "N" }.to_string())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+fn nvidia_modeset() -> Option<String> {
+    None
+}
+
+/// How to turn modeset on, on this system.
+#[cfg(not(target_os = "freebsd"))]
+const MODESET_HINT: &str = "O driver da NVIDIA está carregado sem o controle da tela (modeset), que o Glove precisa.\nPara ligar, num console de texto (Ctrl+Alt+F3), entre e rode:\n\nprintf 'options nvidia-drm modeset=1 fbdev=1\\noptions nvidia-current-drm modeset=1 fbdev=1\\n' | sudo tee /etc/modprobe.d/glove-nvidia.conf\nsudo apt install libnvidia-allocator1 libegl-nvidia0 libnvidia-egl-gbm1 libnvidia-egl-wayland1\nsudo update-initramfs -u\nsudo reboot";
+#[cfg(target_os = "freebsd")]
+const MODESET_HINT: &str = "O driver da NVIDIA está carregado sem o controle da tela (modeset), que o Glove precisa.\nPara ligar, num console de texto (Ctrl+Alt+F3), entre como root e rode:\n\nsysrc -f /boot/loader.conf hw.nvidiadrm.modeset=1\nsysrc kld_list+=nvidia-drm\nreboot";
+
 /// The hint for the NVIDIA driver without modeset (`modeset` is the parameter of nvidia_drm,
 /// "N" when off; None when the driver is not loaded).
 fn nvidia_without_modeset(modeset: Option<&str>) -> Option<&'static str> {
-    (modeset?.trim() == "N").then_some(
-        "O driver da NVIDIA está carregado sem o controle da tela (modeset), que o Glove precisa.\nPara ligar, num console de texto (Ctrl+Alt+F3), entre e rode:\n\nprintf 'options nvidia-drm modeset=1 fbdev=1\\noptions nvidia-current-drm modeset=1 fbdev=1\\n' | sudo tee /etc/modprobe.d/glove-nvidia.conf\nsudo apt install libnvidia-allocator1 libegl-nvidia0 libnvidia-egl-gbm1 libnvidia-egl-wayland1\nsudo update-initramfs -u\nsudo reboot",
-    )
+    (modeset?.trim() == "N").then_some(MODESET_HINT)
 }
 
-/// Where the GBM backend of the NVIDIA driver lives (Debian, Fedora, Arch).
-const NVIDIA_GBM_BACKENDS: [&str; 4] = [
+/// Where the GBM backend of the NVIDIA driver lives (Debian, Fedora, Arch; FreeBSD).
+const NVIDIA_GBM_BACKENDS: [&str; 5] = [
     "/usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so",
     "/usr/lib/aarch64-linux-gnu/gbm/nvidia-drm_gbm.so",
     "/usr/lib64/gbm/nvidia-drm_gbm.so",
     "/usr/lib/gbm/nvidia-drm_gbm.so",
+    "/usr/local/lib/gbm/nvidia-drm_gbm.so",
 ];
+
+/// How to install the GBM backend, on this system.
+#[cfg(not(target_os = "freebsd"))]
+const GBM_HINT: &str = "O driver da NVIDIA está sem a peça que liga o GBM à placa (nvidia-drm_gbm.so): a tela vai ser desenhada pelo processador. Para resolver, num console de texto (Ctrl+Alt+F3): sudo apt install libnvidia-allocator1 libegl-nvidia0 libnvidia-egl-gbm1 libnvidia-egl-wayland1 && sudo reboot";
+#[cfg(target_os = "freebsd")]
+const GBM_HINT: &str = "O driver da NVIDIA está sem a peça que liga o GBM à placa (nvidia-drm_gbm.so): a tela vai ser desenhada pelo processador. Para resolver, num console de texto (Ctrl+Alt+F3), como root: pkg install nvidia-driver-580 nvidia-drm-kmod-580 egl-wayland && reboot";
 
 /// The hint for the NVIDIA driver without its GBM backend: GBM falls back to Mesa and the
 /// screen is drawn by the processor (llvmpipe), slow and fragile at high resolutions.
 fn nvidia_without_gbm(nvidia_loaded: bool, backend_exists: bool) -> Option<&'static str> {
-    (nvidia_loaded && !backend_exists).then_some(
-        "O driver da NVIDIA está sem a peça que liga o GBM à placa (nvidia-drm_gbm.so): a tela vai ser desenhada pelo processador. Para resolver, num console de texto (Ctrl+Alt+F3): sudo apt install libnvidia-allocator1 libegl-nvidia0 libnvidia-egl-gbm1 libnvidia-egl-wayland1 && sudo reboot",
-    )
+    (nvidia_loaded && !backend_exists).then_some(GBM_HINT)
 }
 
 pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &DisplayHandle) -> Result<Box<Drm>, Box<dyn std::error::Error>> {
@@ -726,7 +758,7 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &Dis
     };
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
     let (drm, drm_notifier) = DrmDevice::new(fd.clone(), true).map_err(|e| no_screen_control(&e.to_string()))?;
-    if let Some(hint) = nvidia_without_gbm(std::path::Path::new("/sys/module/nvidia_drm").exists(), NVIDIA_GBM_BACKENDS.iter().any(|p| std::path::Path::new(p).exists())) {
+    if let Some(hint) = nvidia_without_gbm(nvidia_modeset().is_some(), NVIDIA_GBM_BACKENDS.iter().any(|p| std::path::Path::new(p).exists())) {
         tracing::warn!("{hint}");
     }
     let gbm = GbmDevice::new(fd.clone())?;
@@ -1226,7 +1258,10 @@ mod tests {
 
     #[test]
     fn the_nvidia_driver_without_its_gbm_backend_is_explained() {
+        #[cfg(target_os = "linux")]
         assert!(super::nvidia_without_gbm(true, false).is_some_and(|h| h.contains("libnvidia-allocator1")));
+        #[cfg(target_os = "freebsd")]
+        assert!(super::nvidia_without_gbm(true, false).is_some_and(|h| h.contains("nvidia-driver-580")));
         assert_eq!(super::nvidia_without_gbm(true, true), None);
         assert_eq!(super::nvidia_without_gbm(false, false), None);
     }
@@ -1234,6 +1269,8 @@ mod tests {
     #[test]
     fn the_nvidia_driver_without_modeset_is_explained() {
         assert!(super::nvidia_without_modeset(Some("N\n")).is_some_and(|h| h.contains("modeset=1")));
+        #[cfg(target_os = "freebsd")]
+        assert!(super::nvidia_without_modeset(Some("N")).is_some_and(|h| h.contains("hw.nvidiadrm.modeset=1")));
         assert_eq!(super::nvidia_without_modeset(Some("Y\n")), None);
         assert_eq!(super::nvidia_without_modeset(None), None);
     }

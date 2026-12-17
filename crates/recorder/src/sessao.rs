@@ -492,32 +492,58 @@ impl ActiveRecording {
         let vazio = fs::metadata(&caminho).map(|m| m.len() == 0).unwrap_or(true);
         let erro = erro.or_else(|| vazio.then(|| tr!("O arquivo da gravação ficou vazio.").to_string()));
         if erro.is_none() && caminho.extension().is_some_and(|e| e == "mp4") {
-            sem_fragmentos(&caminho);
+            // The real compression of a fast recording; failing that, (or with nothing to
+            // compress) only the fragments come off, and the file stays as recorded.
+            let comprimido = !self.config.finish_args.is_empty() && comprimir(&caminho, &self.config.finish_args);
+            if !comprimido {
+                sem_fragmentos(&caminho);
+            }
         }
         Encerramento { caminho, erro }
     }
+
+    /// Whether `parar` compresses the file after the recording (the processor's encoder,
+    /// which records fast): stopping then takes a while, and whoever stops can say so.
+    pub fn compresses_after(&self) -> bool {
+        !self.config.finish_args.is_empty() && self.caminho.extension().is_some_and(|e| e == "mp4")
+    }
 }
 
-/// The finished recording as a plain MP4, with the index at the start (`+faststart`):
-/// it is written fragmented, so that what was recorded survives a crash, but WhatsApp and
-/// other apps refuse fragmented MP4s. A copy of the streams (no new encoding, seconds even
-/// for long recordings); if it fails, the fragmented file stays as it is.
-fn sem_fragmentos(caminho: &Path) {
-    let tmp = caminho.with_extension("tmp.mp4");
-    let mut child = match Command::new("ffmpeg")
-        .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+/// The final compression of a recording made fast (`EncoderConfig::finish_args`): a new
+/// encoding of the video at the lowest priority (and, on Linux, the disk's idle class),
+/// so the desktop does not feel it; the audio is copied. The file is replaced only when
+/// the compressed one comes out whole.
+fn comprimir(caminho: &Path, finish_args: &[String]) -> bool {
+    let mut cmd = Command::new("ffmpeg");
+    // SAFETY: only setpriority/ioprio_set, async-signal-safe, between fork and exec.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+            #[cfg(target_os = "linux")]
+            {
+                // IOPRIO_WHO_PROCESS, class IDLE (3) << 13.
+                libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13);
+            }
+            Ok(())
+        });
+    }
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
         .arg(caminho)
-        .args(["-map", "0", "-c", "copy", "-movflags", "+faststart"])
-        .arg(&tmp)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
+        .args(["-map", "0"])
+        .args(finish_args)
+        .args(["-c:a", "copy", "-movflags", "+faststart"]);
+    reescrever(caminho, cmd, "comprimir")
+}
+
+/// Runs `cmd` (an ffmpeg writing `caminho` with the `tmp.mp4` extension) and puts what it
+/// wrote in place of `caminho` when it ends well; otherwise removes it.
+fn reescrever(caminho: &Path, mut cmd: Command, o_que: &str) -> bool {
+    let tmp = caminho.with_extension("tmp.mp4");
+    let mut child = match cmd.arg(&tmp).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("[recorder] sem o ffmpeg para tirar os fragmentos: {e}");
-            return;
+            eprintln!("[recorder] sem o ffmpeg para {o_que}: {e}");
+            return false;
         }
     };
     // The compositor reaps its children itself (`waitpid(-1)`): the status may come from
@@ -537,10 +563,23 @@ fn sem_fragmentos(caminho: &Path) {
     };
     let cheio = fs::metadata(&tmp).is_ok_and(|m| m.len() > 0);
     if ok && cheio && fs::rename(&tmp, caminho).is_ok() {
-        return;
+        return true;
     }
-    eprintln!("[recorder] não deu para tirar os fragmentos de {}; fica como foi gravado", caminho.display());
+    eprintln!("[recorder] não deu para {o_que} {}; fica como foi gravado", caminho.display());
     let _ = fs::remove_file(&tmp);
+    false
+}
+
+/// The finished recording as a plain MP4, with the index at the start (`+faststart`):
+/// it is written fragmented, so that what was recorded survives a crash, but WhatsApp and
+/// other apps refuse fragmented MP4s. A copy of the streams (no new encoding, seconds even
+/// for long recordings); if it fails, the fragmented file stays as it is.
+fn sem_fragmentos(caminho: &Path) {
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(caminho)
+        .args(["-map", "0", "-c", "copy", "-movflags", "+faststart"]);
+    reescrever(caminho, cmd, "tirar os fragmentos de");
 }
 
 impl Drop for ActiveRecording {
@@ -599,6 +638,7 @@ mod testes {
             pre_input_args: vec![],
             video_args: vec!["-q:v".into(), "5".into()],
             file_extension: "mp4",
+            finish_args: vec![],
         }
     }
 
@@ -795,6 +835,61 @@ mod testes {
         if let Some(d) = dur {
             // 0,5 s de início (JANELA_INICIO) + 4 s gravando.
             assert!((3.5..=5.5).contains(&d), "duração {d} s, esperado ~4,5 s");
+        }
+    }
+
+    /// x264 on the processor: recorded fast, compressed after stopping. The file that
+    /// stays is the compressed one (H.264, whole, unfragmented, audio kept), and no
+    /// temporary file is left behind.
+    #[test]
+    fn a_fast_recording_is_compressed_after_stopping() {
+        if !ffmpeg_tem_aac() || !Command::new("ffmpeg").args(["-hide_banner", "-encoders"]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("libx264")) {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("glove-recorder-finish-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let caminho = dir.join("fast.mp4");
+        let mut c = cfg(Some("aac"));
+        c.video_codec = "libx264";
+        c.video_args = vec!["-preset".into(), "ultrafast".into(), "-crf".into(), "18".into()];
+        c.finish_args = ["-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p"].map(String::from).to_vec();
+        let rec = inicia_com_args(&c, &args_com_audio_infinito(&caminho), caminho.clone()).expect("o ffmpeg deve iniciar");
+        assert!(rec.compresses_after());
+        let (fim, _) = grava_por(rec, 2);
+        let streams = Command::new("ffprobe")
+            .args(["-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0"])
+            .arg(&caminho)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string());
+        let sobrou = fs::read_dir(&dir).unwrap().count();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fim.erro.is_none(), "{:?}", fim.erro);
+        assert_eq!(sobrou, 1, "o arquivo temporário da compressão ficou para trás");
+        if let Ok(s) = streams {
+            assert!(s.contains("h264") && s.contains("aac"), "streams: {s}");
+        }
+    }
+
+    /// A failed compression (here: an encoder that does not exist) keeps the recording.
+    #[test]
+    fn a_failed_compression_keeps_the_recording() {
+        if !ffmpeg_tem_aac() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("glove-recorder-nofinish-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let caminho = dir.join("kept.mp4");
+        let mut c = cfg(Some("aac"));
+        c.finish_args = vec!["-c:v".into(), "no-such-encoder".into()];
+        let rec = inicia_com_args(&c, &args_com_audio_infinito(&caminho), caminho.clone()).expect("o ffmpeg deve iniciar");
+        let (fim, _) = grava_por(rec, 2);
+        let dur = duracao(&caminho);
+        let sobrou = fs::read_dir(&dir).unwrap().count();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fim.erro.is_none(), "{:?}", fim.erro);
+        assert_eq!(sobrou, 1);
+        if let Some(d) = dur {
+            assert!(d > 1.5, "a gravação deve continuar tocável, duração {d}");
         }
     }
 

@@ -7,7 +7,7 @@ Clique no logo, no canto esquerdo. Ele é o mesmo em qualquer app.
 - Dock: Ativar ou Desativar Ocultação, Ativar ou Desativar Ampliação, Posição à Esquerda, Embaixo ou à Direita e Preferências do Dock…
 - Itens Recentes: os últimos aplicativos e documentos abertos; Limpar Menu esvazia a lista. Quantos aparecem: Preferências ▸ Aparência, em “Itens recentes”.
 - Forçar Encerrar… (Ctrl+Alt+Esc), para fechar um app que parou de responder.
-- Bloquear Tela (Super+L), Repouso, Reiniciar… e Desligar…
+- Bloquear Tela (Super+L), Reiniciar… e Desligar… (o Repouso está desativado por enquanto)
 - Encerrar Sessão, com o seu nome.
 - O atalho Ctrl+Alt+Backspace (“Sair do Glove”) fecha o Glove na hora, sem perguntar.
 ## Os menus do app

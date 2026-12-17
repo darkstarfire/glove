@@ -170,7 +170,8 @@ pub fn plano(e: &Escolhas) -> Vec<Passo> {
         chroot_opcional(&["dpkg", "--purge", "live-boot", "live-boot-initramfs-tools", "live-config", "live-config-systemd", "live-tools"]),
     ];
     // A conta: no grupo sudo (administrador) e nos de áudio, vídeo e rede que existirem.
-    cfg.push(chroot(&["useradd", "-m", "-s", "/bin/bash", "-c", &e.nome, "-G", "sudo", u]));
+    // zsh, the default shell (as on the Mac; the glove-os package brings it and its .zshrc).
+    cfg.push(chroot(&["useradd", "-m", "-s", "/usr/bin/zsh", "-c", &e.nome, "-G", "sudo", u]));
     for g in ["audio", "video", "plugdev", "netdev", "lpadmin", "bluetooth", "input", "render"] {
         cfg.push(chroot_opcional(&["usermod", "-aG", g, u]));
     }

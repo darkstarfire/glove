@@ -2,6 +2,8 @@
 
 Terminal gives access to the system's command line. Each window or tab runs its own shell (your user's), starting in your home folder.
 
+On Glove OS the default shell is zsh, as on the Mac. The prompt shows “user@computer folder %”, Tab completes commands and files, and the up and down arrows search the history for what starts with what was already typed. Your zsh settings are in the .zshrc file of your home folder; to go back to bash, run in Terminal: chsh -s /bin/bash.
+
 ## Opening
 
 - Click the Terminal icon in the Dock, or press Super+Enter.

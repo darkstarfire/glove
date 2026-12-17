@@ -272,6 +272,14 @@ impl Glove {
             soma.as_secs_f64() * 1000.0 / n.max(1) as f64,
             pior.as_secs_f64() * 1000.0
         );
+        // Recorded fast on the processor: the real compression runs now, at the lowest
+        // priority, and the file is ready only when it ends.
+        if g.rec.compresses_after() {
+            notificar(
+                &tr!("Comprimindo a gravação de tela…"),
+                &tr!("O arquivo fica pronto em instantes; você será avisado."),
+            );
+        }
         std::thread::spawn(move || {
             let fim = g.rec.parar();
             avisar_fim(fim, false);

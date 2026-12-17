@@ -7,6 +7,9 @@
 //!                                 pixels (1× e 2×), index.theme e os nomes comuns como atalhos
 //!   glove-art firefox <pasta>    tema do Glove para o Firefox (metal escovado, como o
 //!                                 Safari clássico): manifest.json e metal.png
+//!   glove-art boot <pasta>       arte da partida do Glove OS BSD: logo.png (a luva, fundo
+//!                                 transparente, para o carregador) e splash.png (a luva sobre
+//!                                 preto, enquanto o sistema sobe e ao desligar)
 //!   glove-art preview <arquivo>   folha de amostra do tema de ícones (PNG): todos os ícones
 //!                                 a 128 px com o nome freedesktop embaixo (preview do glove-icons)
 
@@ -53,6 +56,22 @@ fn save_compact(c: &Canvas, dir: &Path, name: &str) -> Result<(), String> {
     enc.set_adaptive_filter(png::AdaptiveFilterType::Adaptive);
     let mut wr = enc.write_header().map_err(|e| format!("{name}: {e}"))?;
     wr.write_image_data(&data).map_err(|e| format!("{name}: {e}"))
+}
+
+/// The boot artwork of the Glove OS BSD: the gel glove alone (the loader draws it over its
+/// black screen) and over black, opaque (the system's splash, while it starts and stops:
+/// the image the kernel keeps on the screen until the session takes it).
+fn boot(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let theme = Theme::new(Variant::from_config("light"));
+    let s = 128.0;
+    let mut c = Canvas::new(s, s, SCALE).ok_or("canvas")?;
+    glove_paint::icons::logo_for(&mut c, &theme, 0.0, 0.0, s);
+    save_compact(&c, dir, "logo.png")?;
+    let mut c = Canvas::new(s, s, SCALE).ok_or("canvas")?;
+    c.fill_cell(0.0, 0.0, s, s, rgba(0, 0, 0, 255));
+    glove_paint::icons::logo_for(&mut c, &theme, 0.0, 0.0, s);
+    save_compact(&c, dir, "splash.png")
 }
 
 fn plymouth(dir: &Path, tema: &str) -> Result<(), String> {
@@ -339,6 +358,10 @@ fn main() {
     glove_paint::icons::fix_calendar_date(7, 17);
     let r = match args.first().map(String::as_str) {
         Some("plymouth") => plymouth(Path::new(args.get(1).map(String::as_str).unwrap_or("data/plymouth/glove")), args.get(2).map(String::as_str).unwrap_or("light")),
+        Some("boot") => match args.get(1) {
+            Some(d) => boot(Path::new(d)).map(|_| println!("arte da partida em {d}")),
+            None => Err("usage: glove-art boot <folder>".into()),
+        },
         Some("icons") => match args.get(1) {
             Some(d) => icones(Path::new(d)).map(|n| println!("{n} imagens em {d}")),
             None => Err("usage: glove-art icons <folder>".into()),
@@ -351,7 +374,7 @@ fn main() {
             Some(f) => previa(Path::new(f)).map(|n| println!("{n} ícones em {f}")),
             None => Err("usage: glove-art preview <file.png>".into()),
         },
-        _ => Err("usage: glove-art plymouth <folder> | glove-art icons <folder> | glove-art firefox <folder> | glove-art preview <file.png>".into()),
+        _ => Err("usage: glove-art plymouth <folder> | glove-art boot <folder> | glove-art icons <folder> | glove-art firefox <folder> | glove-art preview <file.png>".into()),
     };
     if let Err(e) = r {
         eprintln!("glove-art: {e}");

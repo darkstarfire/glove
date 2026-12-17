@@ -315,8 +315,10 @@ impl App for Login {
         // Repouso, Reiniciar e Desligar (botões redondos com nome embaixo).
         let labels = [(tr!("Repouso"), "suspend"), (tr!("Reiniciar"), "reboot"), (tr!("Desligar"), "poweroff")];
         let by = H - 74.0;
-        for (k, (label, verb)) in labels.iter().enumerate() {
-            let bx = w / 2.0 + (k as f32 - 1.0) * 96.0;
+        let shown: Vec<usize> = (0..labels.len()).filter(|&k| SLEEP_ALLOWED || labels[k].1 != "suspend").collect();
+        for (pos, &k) in shown.iter().enumerate() {
+            let (label, verb) = &labels[k];
+            let bx = w / 2.0 + (pos as f32 - (shown.len() as f32 - 1.0) / 2.0) * 96.0;
             let r = Rect::new(bx - 17.0, by, 34.0, 34.0);
             let resp = ui.hit(r);
             let base = if resp.down { darken(rgba(236, 236, 240, 255), 0.2) } else { rgba(236, 236, 240, 255) };
@@ -335,6 +337,10 @@ impl App for Login {
 }
 
 /// Símbolos dos botões de energia: lua (repouso), seta circular (reiniciar), liga/desliga.
+/// Sleep is off for now (as in the session, `SLEEP_ALLOWED` of the compositor): the
+/// login screen offers only Restart and Shut Down.
+pub(crate) const SLEEP_ALLOWED: bool = false;
+
 fn power_glyph(ui: &mut Ui, k: usize, cx: f32, cy: f32, col: glove_ui::paint::Color, bg: glove_ui::paint::Color) {
     let mut pb = glove_ui::paint::tiny_skia::PathBuilder::new();
     match k {

@@ -15,6 +15,7 @@ O Glove grava em vídeo a tela inteira, uma área ou uma janela, com ou sem som,
 ## Parar
 - Clique na bolinha da barra de menu e escolha “Parar Gravação”, ou aperte Shift+Super+5.
 - Quando o arquivo fica pronto, chega o aviso “Gravação de tela salva”, com o botão “Abrir” para ver o vídeo.
+- Sem compressão pela placa de vídeo, o vídeo é gravado de um jeito rápido e comprimido de verdade depois que você para. Nesse caso chega primeiro o aviso “Comprimindo a gravação de tela…”; a compressão roda com a menor prioridade, sem deixar o computador lento.
 ## Onde o vídeo fica
 - Em Vídeos ▸ Gravações de tela, num arquivo .mp4 com o nome “Gravação de tela”, a data e a hora.
 ## Se algo der errado

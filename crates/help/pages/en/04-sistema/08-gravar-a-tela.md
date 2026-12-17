@@ -15,6 +15,7 @@ Glove records the whole screen, an area or a window as a video, with or without 
 ## Stopping
 - Click the dot in the menu bar and choose “Stop Recording”, or press Shift+Super+5.
 - When the file is ready, the notice “Screen recording saved” arrives, with the “Open” button to watch the video.
+- Without compression by the graphics card, the video is recorded in a fast way and really compressed after you stop. Then the notice “Compressing the screen recording…” comes first; the compression runs at the lowest priority, without slowing the computer down.
 ## Where the video goes
 - In Videos ▸ Screen Recordings, in an .mp4 file named “Screen Recording”, with the date and time.
 ## If something goes wrong

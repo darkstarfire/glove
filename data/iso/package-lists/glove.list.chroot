@@ -18,6 +18,7 @@ keyboard-configuration
 dbus-user-session
 systemd-timesyncd
 bash-completion
+zsh
 nano
 less
 curl

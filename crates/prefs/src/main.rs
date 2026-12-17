@@ -31,6 +31,10 @@ use glove_ui::{
     run, App, Column, Glyph, Menu, MenuItem, Rect, TableRow, TableState, TableStyle, Ticks, Ui, WindowOptions, SEGMENT_H, SEGMENT_W,
 };
 
+/// Sleep is off for now (as in the session, `SLEEP_ALLOWED` of the compositor): the
+/// Energy Saver says what happens instead.
+const SLEEP_ALLOWED: bool = false;
+
 const W: u32 = 660;
 const H: u32 = 480;
 /// A janela "Adicionar Teclado" (o catálogo de layouts do sistema).
@@ -2795,7 +2799,10 @@ impl Prefs {
                 }
                 // Aviso da era: a tela não apaga depois do repouso.
                 let (screen, sleep) = self.config.energy.timeouts(on_bat);
-                if sleep > 0 && (screen == 0 || screen >= sleep) {
+                if !SLEEP_ALLOWED {
+                    ui.space(6.0);
+                    ui.small(tr!("O repouso está desativado por enquanto: no tempo marcado, a sessão é bloqueada e a tela apaga."));
+                } else if sleep > 0 && (screen == 0 || screen >= sleep) {
                     ui.space(6.0);
                     ui.small(tr!("A tela não vai apagar antes: o computador entra em repouso primeiro."));
                 }

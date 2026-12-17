@@ -6,7 +6,7 @@ Logging in is choosing your account and typing the password on the login screen.
 - “Back” goes back to the list of people.
 - Wrong password: the panel shakes and the error message appears in red.
 - With more than one graphical environment installed, “Session:” appears to choose which one to log in to. Glove comes first and the last choice is remembered.
-- At the bottom of the screen are the “Sleep”, “Restart” and “Shut Down” buttons.
+- At the bottom of the screen are the “Restart” and “Shut Down” buttons (Sleep is off for now).
 - The look of the login screen is chosen in Preferences ▸ System Screens ▸ Login screen (asks for the administrator password). “Show the Login Screen…” shows the screen in a window, without logging in or shutting down.
 ## Logging out, restarting and shutting down
 - In the Glove menu (the first one in the menu bar): “Restart…”, “Shut Down…” and “Log Out …” with your name.

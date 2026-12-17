@@ -257,8 +257,10 @@ impl Login {
     fn energia_moderna(&mut self, ui: &mut Ui, w: f32, h: f32, busy: bool) {
         let labels = [(tr!("Repouso"), "suspend"), (tr!("Reiniciar"), "reboot"), (tr!("Desligar"), "poweroff")];
         let (by, r) = (h - 96.0, 21.0);
-        for (k, (label, verb)) in labels.iter().enumerate() {
-            let bx = w / 2.0 + (k as f32 - 1.0) * 110.0;
+        let shown: Vec<usize> = (0..labels.len()).filter(|&k| crate::SLEEP_ALLOWED || labels[k].1 != "suspend").collect();
+        for (pos, &k) in shown.iter().enumerate() {
+            let (label, verb) = &labels[k];
+            let bx = w / 2.0 + (pos as f32 - (shown.len() as f32 - 1.0) / 2.0) * 110.0;
             let resp = ui.hit(Rect::new(bx - 44.0, by - r, 88.0, r * 2.0 + 26.0));
             // No tema escuro o botão é grafite com o ícone branco; as cores já vêm
             // certas, então o remapeamento do escuro fica desligado aqui.
