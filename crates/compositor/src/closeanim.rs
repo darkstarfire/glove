@@ -46,6 +46,9 @@ pub struct CloseAnim {
     pub frame: Rectangle<f64, Logical>,
     /// De trás para a frente (a superfície e depois as filhas).
     pub pieces: Vec<Piece>,
+    /// O fundo desfocado que estava atrás dela (`fundo`) e a região dele, relativa ao
+    /// conteúdo: encolhe e some com ela.
+    pub blur: Option<(GlesTexture, Rectangle<i32, Logical>)>,
 }
 
 impl CloseAnim {
@@ -136,7 +139,8 @@ impl Glove {
         let top = crate::shell::deco_top(w);
         let loc = geo.loc - w.geometry().loc;
         let frame = Rectangle::<f64, Logical>::new((geo.loc.x as f64, (geo.loc.y - top) as f64).into(), (geo.size.w as f64, (geo.size.h + top) as f64).into());
-        self.close_anims.push(CloseAnim { window: w.clone(), start: Instant::now(), loc, frame, pieces });
+        let blur = crate::fundo::kept(&mut self.blur_caches.borrow_mut(), &root).map(|(t, _, r)| (t, r));
+        self.close_anims.push(CloseAnim { window: w.clone(), start: Instant::now(), loc, frame, pieces, blur });
         self.min_anim_timer();
     }
 

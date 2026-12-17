@@ -815,6 +815,21 @@ impl Glove {
                     _ => out.push(GloveElement::Texture(el)),
                 }
             }
+            // The blurred background it had, behind it.
+            if let Some((tex, r)) = &a.blur {
+                let (x, y) = at((a.loc.x + r.loc.x) as f64, (a.loc.y + r.loc.y) as f64);
+                let size = smithay::utils::Size::<i32, Logical>::from(((r.size.w as f64 * k).round().max(1.0) as i32, (r.size.h as f64 * k).round().max(1.0) as i32));
+                let ts = smithay::backend::renderer::Texture::size(tex);
+                let src = Rectangle::<f64, Logical>::from_size((ts.w as f64, ts.h as f64).into());
+                let el = TextureRenderElement::from_static_texture(Id::new(), renderer.context_id(), Point::<f64, Logical>::from((x, y)).to_physical(sc), tex.clone(), 1, smithay::utils::Transform::Normal, Some(alpha), Some(src), Some(size), None, Kind::Unspecified);
+                match (&rounder, modo) {
+                    (Some(pr), Some((cantos, raio))) => match crate::cantos::Rounded::wrap(el, pr, win, sc, cantos, raio * k) {
+                        Ok(r) => out.push(GloveElement::RoundedTexture(r)),
+                        Err(e) => out.push(GloveElement::Texture(e)),
+                    },
+                    _ => out.push(GloveElement::Texture(el)),
+                }
+            }
             if let Some(deco) = a.window.user_data().get::<RefCell<Deco>>() {
                 let d = deco.borrow();
                 if let Some(t) = &d.title {
@@ -1445,6 +1460,27 @@ impl Glove {
                 _ => GloveElement::Scaled(el),
             }
         }));
+        // A window with its background blurred (`fundo`): the last blurred background, shrunk
+        // with it (what is behind it here is not what the blur was made of, but frosted glass
+        // is what it shows).
+        if let Some(surface) = w.toplevel().map(|t| t.wl_surface().clone()) {
+            if crate::fundo::region(&surface).is_some() {
+                if let Some((tex, bid, br)) = crate::fundo::kept(&mut self.blur_caches.borrow_mut(), &surface) {
+                    let o = Point::<f64, Logical>::from((px + br.loc.x as f64 * s, py + br.loc.y as f64 * s));
+                    let size = smithay::utils::Size::<i32, Logical>::from(((br.size.w as f64 * s).round().max(1.0) as i32, (br.size.h as f64 * s).round().max(1.0) as i32));
+                    let ts = smithay::backend::renderer::Texture::size(&tex);
+                    let src = Rectangle::<f64, Logical>::from_size((ts.w as f64, ts.h as f64).into());
+                    let el = TextureRenderElement::from_static_texture(bid, renderer.context_id(), o.to_physical(sc), tex, 1, smithay::utils::Transform::Normal, None, Some(src), Some(size), None, Kind::Unspecified);
+                    out.push(match (&rounder, modo) {
+                        (Some(p), Some((cantos, raio))) => match crate::cantos::Rounded::wrap(el, p, win, sc, cantos, raio * s) {
+                            Ok(r) => GloveElement::RoundedTexture(r),
+                            Err(e) => GloveElement::Texture(e),
+                        },
+                        _ => GloveElement::Texture(el),
+                    });
+                }
+            }
+        }
         if let Some(deco) = w.user_data().get::<RefCell<Deco>>() {
             if let Some(t) = &deco.borrow().title {
                 let o = Point::<f64, Logical>::from((r.loc.x, r.loc.y)).to_physical(sc).to_i32_round();

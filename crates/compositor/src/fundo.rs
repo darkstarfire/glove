@@ -129,6 +129,8 @@ pub struct Cache {
     passes: Vec<GlesTexture>,
     /// Onde a região estava na última vez (mexeu: desfoca de novo).
     at: Rectangle<i32, Physical>,
+    /// A região desfocada, relativa à superfície.
+    region: Rectangle<i32, Logical>,
     seen: bool,
 }
 
@@ -164,10 +166,11 @@ pub fn blurred_behind<E: smithay::backend::renderer::element::RenderElement<Gles
     let fresh = caches.0.get(&key).is_none_or(|c| c.px != px);
     if fresh {
         let back: GlesTexture = renderer.create_buffer(smithay::backend::allocator::Fourcc::Abgr8888, Size::<i32, BufferCoords>::from(px)).ok()?;
-        caches.0.insert(key.clone(), Cache { back, px, damage: OutputDamageTracker::new(px, sc, Transform::Normal), blurred: None, passes: Vec::new(), at, seen: true });
+        caches.0.insert(key.clone(), Cache { back, px, damage: OutputDamageTracker::new(px, sc, Transform::Normal), blurred: None, passes: Vec::new(), at, region: r, seen: true });
     }
     let c = caches.0.get_mut(&key)?;
     c.seen = true;
+    c.region = r;
     // O que está atrás, levado para o canto da textura.
     let below: Vec<RescaleRenderElement<RelocateRenderElement<&E>>> = out[job.below_from.min(out.len())..]
         .iter()
@@ -193,6 +196,23 @@ pub fn blurred_behind<E: smithay::backend::renderer::element::RenderElement<Gles
     let src = Rectangle::<f64, Logical>::from_size((ts.w as f64, ts.h as f64).into());
     let el = TextureRenderElement::from_static_texture(id, renderer.context_id(), lr.loc.to_physical(sc), tex, 1, Transform::Normal, None, Some(src), Some(Size::<i32, Logical>::from((r.size.w, r.size.h))), None, Kind::Unspecified);
     Some((el, at))
+}
+
+/// O último fundo desfocado de `surface` e a região dele (relativa à superfície), para
+/// quando ela é desenhada sem o que está atrás (o Exposé, o fechar): fica guardado mais um
+/// quadro.
+pub fn kept(caches: &mut Caches, surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface) -> Option<(GlesTexture, Id, Rectangle<i32, Logical>)> {
+    let id = surface.id();
+    let mut found = None;
+    for (k, c) in caches.0.iter_mut() {
+        if k.0 == id {
+            c.seen = true;
+            if found.is_none() {
+                found = c.blurred.as_ref().map(|(t, i)| (t.clone(), i.clone(), c.region));
+            }
+        }
+    }
+    found
 }
 
 /// Esquece o que não apareceu neste quadro do monitor `monitor` (janelas fechadas, sem
