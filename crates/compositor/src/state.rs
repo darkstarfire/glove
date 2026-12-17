@@ -219,6 +219,10 @@ pub struct Glove {
     pub launching: Vec<(String, std::time::Instant, Option<std::time::Instant>)>,
     /// Janelas indo para o Dock ou voltando dele.
     pub min_anims: Vec<crate::minimize::MinAnim>,
+    /// Janelas que acabaram de fechar, sumindo (`closeanim`).
+    pub close_anims: Vec<crate::closeanim::CloseAnim>,
+    /// O contexto da placa em que as janelas são desenhadas (para achar as texturas delas).
+    pub gl_ctx: std::cell::RefCell<Option<smithay::backend::renderer::ContextId<smithay::backend::renderer::gles::GlesTexture>>>,
     pub min_anim_timer_on: bool,
     /// Windows gliding to a new size or place (zoom, tiling).
     pub geo_anims: Vec<crate::geoanim::GeoAnim>,
@@ -404,6 +408,8 @@ impl Glove {
             switcher_commit: false,
             launching: Vec::new(),
             min_anims: Vec::new(),
+            close_anims: Vec::new(),
+            gl_ctx: Default::default(),
             min_anim_timer_on: false,
             geo_anims: Vec::new(),
             restore_slots: Vec::new(),

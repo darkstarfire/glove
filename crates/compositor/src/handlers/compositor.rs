@@ -62,6 +62,9 @@ impl CompositorHandler for Glove {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        // A window taking its picture away: its last one goes on, fading (before the
+        // textures go).
+        self.close_anim_on_unmap(surface);
         on_commit_buffer_handler::<Self>(surface);
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();

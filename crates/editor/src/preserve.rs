@@ -274,11 +274,20 @@ fn unescape(s: &str) -> String {
 /// status bar ("Comentários: 3"). A pair of markers counts once.
 pub fn census(doc: &crate::rich::Doc) -> Vec<(ForeignKind, usize)> {
     let mut out: Vec<(ForeignKind, usize)> = Vec::new();
+    for p in &doc.paras {
+        census_merge(&mut out, &census_para(p));
+    }
+    out
+}
+
+/// `census` of a paragraph (kept by paragraph: a key typed counts only its own again).
+pub fn census_para(p: &crate::rich::Para) -> Vec<(ForeignKind, usize)> {
+    let mut out: Vec<(ForeignKind, usize)> = Vec::new();
     let mut add = |k: &ForeignKind| match out.iter_mut().find(|(x, _)| x == k) {
         Some(e) => e.1 += 1,
         None => out.push((k.clone(), 1)),
     };
-    for p in &doc.paras {
+    {
         if let Some(f) = &p.style.foreign {
             add(&f.kind);
         }
@@ -293,6 +302,16 @@ pub fn census(doc: &crate::rich::Doc) -> Vec<(ForeignKind, usize)> {
         }
     }
     out
+}
+
+/// Adds the counts of `more` to `out` (kinds in the order they first come).
+pub fn census_merge(out: &mut Vec<(ForeignKind, usize)>, more: &[(ForeignKind, usize)]) {
+    for (k, n) in more {
+        match out.iter_mut().find(|(x, _)| x == k) {
+            Some(e) => e.1 += n,
+            None => out.push((k.clone(), *n)),
+        }
+    }
 }
 
 /// What would not go to a file of another format (`target`: ODT or DOCX; `None` for RTF, plain

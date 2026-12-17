@@ -51,6 +51,9 @@ impl XdgShellHandler for Glove {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if let Some(w) = self.window_for(&surface) {
+            self.start_close_anim(&w);
+        }
         let was_focused = self.focused_window().is_none_or(|w| w.toplevel() == Some(&surface));
         if was_focused {
             self.focus_topmost(Some(surface.wl_surface()));

@@ -38,6 +38,7 @@ render_elements! {
     Shader=TextureShaderElement,
     Rounded=crate::cantos::Rounded,
     RoundedScaled=crate::cantos::Rounded<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    RoundedTexture=crate::cantos::Rounded<TextureRenderElement<GlesTexture>>,
 }
 
 /// Efeitos do Acesso Universal: escala de cinza, contraste e cores invertidas,
@@ -613,6 +614,7 @@ impl Glove {
                     out.extend(w.render_elements::<GloveElement>(renderer, (g.loc - origin).to_physical_precise_round(sc), Scale::from(sc), 1.0));
                 }
             }
+            self.closing_elements(renderer, origin, sc, &mut out);
             for w in self.space.elements().rev() {
                 if self.min_animating(w) {
                     continue;
@@ -777,7 +779,64 @@ impl Glove {
     /// Elementos da cena, da frente para o fundo (sem os efeitos de tela).
     /// As superfícies de uma janela cuja área (geometria) começa em `loc` (pontos, na
     /// tela). No Moderno, as que encostam nos cantos de baixo saem arredondadas.
+    /// The windows that just closed, shrinking a little and fading (`closeanim`), from their
+    /// last pictures; `origin`: the corner of this monitor.
+    fn closing_elements(&self, renderer: &mut GlesRenderer, origin: Point<i32, Logical>, sc: f64, out: &mut Vec<GloveElement>) {
+        use smithay::backend::renderer::element::Kind;
+        for a in self.close_anims.iter().rev() {
+            let (k, alpha) = a.zoom_alpha();
+            if alpha <= 0.0 {
+                continue;
+            }
+            let f = a.frame;
+            let (cx, cy) = (f.loc.x + f.size.w / 2.0 - origin.x as f64, f.loc.y + f.size.h / 2.0 - origin.y as f64);
+            // A point of the screen, shrunk toward the middle of the window.
+            let at = |x: f64, y: f64| (cx + (x - origin.x as f64 - cx) * k, cy + (y - origin.y as f64 - cy) * k);
+            let modo = self.corner_mode(&a.window);
+            let rounder = self.rounder(renderer, modo.is_some());
+            let geo = a.window.geometry();
+            let (wx, wy) = at((a.loc.x + geo.loc.x) as f64, (a.loc.y + geo.loc.y) as f64);
+            let win = Rectangle::<f64, Logical>::new((wx, wy).into(), (geo.size.w as f64 * k, geo.size.h as f64 * k).into()).to_physical(sc).to_i32_round();
+            for p in a.pieces.iter().rev() {
+                let (x, y) = at((a.loc.x + p.at.x) as f64, (a.loc.y + p.at.y) as f64);
+                let size = smithay::utils::Size::<i32, Logical>::from(((p.size.w as f64 * k).round().max(1.0) as i32, (p.size.h as f64 * k).round().max(1.0) as i32));
+                let el = TextureRenderElement::from_static_texture(Id::new(), renderer.context_id(), Point::<f64, Logical>::from((x, y)).to_physical(sc), p.tex.clone(), p.scale, p.transform, Some(alpha), Some(p.src), Some(size), None, Kind::Unspecified);
+                match (&rounder, modo) {
+                    (Some(pr), Some((cantos, raio))) => match crate::cantos::Rounded::wrap(el, pr, win, sc, cantos, raio * k) {
+                        Ok(r) => out.push(GloveElement::RoundedTexture(r)),
+                        Err(e) => out.push(GloveElement::Texture(e)),
+                    },
+                    _ => out.push(GloveElement::Texture(el)),
+                }
+            }
+            if let Some(deco) = a.window.user_data().get::<RefCell<Deco>>() {
+                let d = deco.borrow();
+                if let Some(t) = &d.title {
+                    let (x, y) = at(f.loc.x, f.loc.y);
+                    out.extend(mem_scaled_alpha(renderer, (x, y), (f.size.w * k, t.size.h as f64 * k), t, sc, Some(alpha)));
+                }
+                for (sx, sy, s) in &d.shadows {
+                    let (x, y) = at(f.loc.x + *sx as f64, f.loc.y + *sy as f64);
+                    out.extend(mem_scaled_alpha(renderer, (x, y), (s.size.w as f64 * k, s.size.h as f64 * k), s, sc, Some(alpha)));
+                }
+            }
+        }
+    }
+
     fn window_elements(&self, renderer: &mut GlesRenderer, w: &smithay::desktop::Window, loc: Point<i32, Logical>, sc: f64) -> Vec<GloveElement> {
+        // Where the windows' textures are (`closeanim` finds them with it).
+        if self.gl_ctx.borrow().is_none() {
+            *self.gl_ctx.borrow_mut() = Some(renderer.context_id());
+        }
+        let els = self.window_elements_of(renderer, w, loc, sc);
+        // Its pictures now, for when it closes (`closeanim`).
+        if let Some(ctx) = self.gl_ctx.borrow().as_ref() {
+            crate::closeanim::remember(w, ctx);
+        }
+        els
+    }
+
+    fn window_elements_of(&self, renderer: &mut GlesRenderer, w: &smithay::desktop::Window, loc: Point<i32, Logical>, sc: f64) -> Vec<GloveElement> {
         let render_loc = (loc - w.geometry().loc).to_physical_precise_round(sc);
         let modo = self.corner_mode(w);
         let rounder = self.rounder(renderer, modo.is_some());
@@ -1120,6 +1179,7 @@ impl Glove {
         };
         // The notes lie on the desk: they stay put while the desks slide.
         let incoming = self.space.elements().rev().filter_map(|w| self.space.element_location(w).map(|l| (w, if crate::shell::note_id(w).is_some() { l } else { l + Point::from((dx_in, 0)) })));
+        self.closing_elements(renderer, (0, 0).into(), sc, &mut out);
         for (w, loc) in incoming.collect::<Vec<_>>().into_iter().chain(outgoing) {
             // Voltando do Dock: desenhada pela animação, acima.
             if self.min_animating(w) {

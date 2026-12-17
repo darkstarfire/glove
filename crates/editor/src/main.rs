@@ -214,6 +214,10 @@ struct Editor {
     bar_end: f32,
     /// Palavras do documento (versão em que foram contadas, quantas).
     words: (u64, usize),
+    /// Words and kept elements by paragraph (id → version, words, elements): when the
+    /// document changes only the paragraphs that changed are counted again (counting every
+    /// word of a long document at each key was most of the frame).
+    counts: std::collections::HashMap<u64, (u64, usize, Vec<(crate::preserve::ForeignKind, usize)>), glove_ui::paint::gpu::FxBuild>,
     /// The preserved items (kinds and counts) at a document version, for the notice in the
     /// status bar.
     kept: (u64, Vec<(preserve::ForeignKind, usize)>),
@@ -328,7 +332,7 @@ impl Editor {
     }
 
     fn new(path: Option<PathBuf>, fb: Rc<FontBook>) -> Self {
-        let mut ed = Self { doc: Doc::new(), view: DocView::new(), fb, path: None, sheet: Sheet::None, last_title: String::new(), ruler: true, find: None, fonts: FontPanel::new(rich::DEFAULT_FAMILY, rich::DEFAULT_SIZE), colors: ColorPanel::new((0, 0, 0)), color_target: ColorTarget::Text, panel_sync: None, bar_end: 0.0, words: (u64::MAX, 0), kept: (u64::MAX, Vec::new()), ruler_drag: None, plain: false, pending_toc: None, tab_top: 0.0, open_in_tab: None, md: None, start: path.is_none(), new_ext: "rtf" };
+        let mut ed = Self { doc: Doc::new(), view: DocView::new(), fb, path: None, sheet: Sheet::None, last_title: String::new(), ruler: true, find: None, fonts: FontPanel::new(rich::DEFAULT_FAMILY, rich::DEFAULT_SIZE), colors: ColorPanel::new((0, 0, 0)), color_target: ColorTarget::Text, panel_sync: None, bar_end: 0.0, words: (u64::MAX, 0), counts: Default::default(), kept: (u64::MAX, Vec::new()), ruler_drag: None, plain: false, pending_toc: None, tab_top: 0.0, open_in_tab: None, md: None, start: path.is_none(), new_ext: "rtf" };
         if let Some(p) = path {
             match load(&p) {
                 Ok((doc, plain)) => {

@@ -257,6 +257,12 @@ impl Glove {
                     self.dirty = true;
                 }
             }
+            // "close": closes the active window, as its red button does.
+            Some("close") => {
+                if let Some(w) = self.focused_window() {
+                    self.close_window(&w);
+                }
+            }
             Some("move") => {
                 let x = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
                 let y = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);

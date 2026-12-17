@@ -20,6 +20,7 @@ mod clipboard;
 mod clipstore;
 mod tile;
 mod geoanim;
+mod closeanim;
 mod gestos;
 mod dmabuf;
 mod grade;

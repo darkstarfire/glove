@@ -1169,7 +1169,7 @@ pub fn render_drm(data: &mut CalloopData) {
             TimeoutAction::Drop
         });
     }
-    let animating = state.chrome.dock_hide_anim.is_some() || state.chrome.dock_zoom_anim.is_some() || state.chrome.peek_anim.is_some() || !state.min_anims.is_empty() || !state.geo_anims.is_empty();
+    let animating = state.chrome.dock_hide_anim.is_some() || state.chrome.dock_zoom_anim.is_some() || state.chrome.peek_anim.is_some() || !state.min_anims.is_empty() || !state.geo_anims.is_empty() || !state.close_anims.is_empty();
     if state.dirty && animating && !*retry && heads.iter().all(|h| h.pending.is_none()) {
         *retry = true;
         let _ = state.loop_handle.insert_source(Timer::from_duration(tick), |_, _, data| {

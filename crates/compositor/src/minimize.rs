@@ -144,7 +144,8 @@ impl Glove {
                 st.min_anims.retain(|a| !a.done());
                 st.restore_slots.retain(|(w, _)| !done.contains(w));
                 st.geo_anims.retain(|a| !a.done());
-                if st.min_anims.is_empty() && st.geo_anims.is_empty() {
+                st.close_anims.retain(|a| !a.done());
+                if st.min_anims.is_empty() && st.geo_anims.is_empty() && st.close_anims.is_empty() {
                     st.min_anim_timer_on = false;
                     TimeoutAction::Drop
                 } else {

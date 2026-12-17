@@ -222,6 +222,30 @@ impl Editor {
 
 impl Editor {
     /// A barra do pé da janela: zoom (− 100% +), a folha do cursor e as palavras.
+    /// The words and the kept elements of the document (`words`, `kept`), counting again
+    /// only the paragraphs that changed (`counts`).
+    fn recount(&mut self) {
+        let mut words = 0;
+        let mut kept = Vec::new();
+        for p in &self.doc.paras {
+            let e = self.counts.entry(p.id).or_insert((u64::MAX, 0, Vec::new()));
+            if e.0 != p.ver {
+                *e = (p.ver, p.text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count(), crate::preserve::census_para(p));
+            }
+            words += e.1;
+            if !e.2.is_empty() {
+                crate::preserve::census_merge(&mut kept, &e.2);
+            }
+        }
+        // Paragraphs that are gone (now and then).
+        if self.counts.len() > self.doc.paras.len() * 2 + 64 {
+            let ids: std::collections::HashSet<u64> = self.doc.paras.iter().map(|p| p.id).collect();
+            self.counts.retain(|k, _| ids.contains(k));
+        }
+        self.words = (self.doc.version, words);
+        self.kept = (self.doc.version, kept);
+    }
+
     pub fn draw_status_bar(&mut self, ui: &mut Ui, y: f32) {
         let w = ui.c.w;
         ui.c.fill_rect(0.0, y, w, STATUS_H, &vgrad(y, y + STATUS_H, &[(0.0, rgba(236, 236, 238, 255)), (1.0, rgba(216, 216, 220, 255))]));
@@ -271,7 +295,7 @@ impl Editor {
         x += 34.0;
         // Folha e palavras.
         if self.words.0 != self.doc.version {
-            self.words = (self.doc.version, self.doc.paras.iter().map(|p| p.text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count()).sum());
+            self.recount();
         }
         let mut info = String::new();
         if page {
@@ -284,7 +308,7 @@ impl Editor {
         ui.fonts.draw(ui.c, &info, x, y + 17.0, 11.0, false, rgba(60, 60, 66, 255));
         // What the document keeps that the Editor does not edit: a notice; a click lists it.
         if self.kept.0 != self.doc.version {
-            self.kept = (self.doc.version, crate::preserve::census(&self.doc));
+            self.recount();
         }
         let n: usize = self.kept.1.iter().map(|(_, k)| k).sum();
         if n > 0 {
