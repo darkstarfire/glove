@@ -159,6 +159,10 @@ pub struct DocView {
     /// something near the screen changed or now and then for the scroll bar).
     last_slice: Option<Instant>,
     last_place: Option<Instant>,
+    /// What the last full layout went by, for typing in one paragraph (`retype`): the
+    /// width, the views and the count of paragraphs; each paragraph's id and version; and
+    /// the paragraph of the cursor with its style then.
+    typed: Option<Typed>,
     /// Modo página (folhas com margens) ou ajustado à janela.
     pub page_mode: bool,
     /// Fitted to the window: the colour behind the text (white when None; a note's paper)
@@ -419,7 +423,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::default(), page_mode: false, paper: None, margin_x: MARGIN_X, margin_y: MARGIN_Y, bare_scroll: false, live_links: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, zoom_gesture: None, painted: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None, page_key: None, page_gen: 0, note_order: Vec::new(), had_walls: false, last_slice: None, last_place: None }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::default(), page_mode: false, paper: None, margin_x: MARGIN_X, margin_y: MARGIN_Y, bare_scroll: false, live_links: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, zoom_gesture: None, painted: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None, page_key: None, page_gen: 0, note_order: Vec::new(), had_walls: false, last_slice: None, last_place: None, typed: None }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -482,6 +486,10 @@ impl DocView {
             (doc.version, area_w.to_bits(), self.page_mode, self.exact_only, doc.paras.len(), doc.title_page, self.page_gen).hash(&mut h);
             h.finish()
         };
+        if self.ensured != Some(key) && self.retype(doc, fb, area_w) {
+            self.ensured = Some(key);
+            return;
+        }
         if self.ensured == Some(key) {
             if !self.layout_pending {
                 return;
@@ -705,6 +713,7 @@ impl DocView {
             self.place(doc, area_w, &order);
         }
         self.note_order = order;
+        self.typed = Some(Typed::of(self, doc, area_w));
         // Esquece os parágrafos que não existem mais (de vez em quando).
         if self.cache.len() > doc.paras.len() * 2 + 64 {
             let ids: std::collections::HashSet<u64> = doc.paras.iter().map(|p| p.id).collect();
@@ -712,6 +721,51 @@ impl DocView {
         }
         // As imagens apagadas do documento (nada mais aponta para elas).
         self.pics.get_mut().retain(|_, p| p.data.strong_count() > 0);
+    }
+
+    /// Typing in one paragraph: only that one laid out again. When its lines keep their
+    /// heights nothing else moves, and the placement of the whole document (most of a
+    /// keystroke in a book: 75 ms for 3.6 million words) is skipped. `false`: anything
+    /// else changed (another paragraph, its style, notes, floating images, tables, the
+    /// paragraph count or the width), laid out as usual.
+    fn retype(&mut self, doc: &Doc, fb: &FontBook, area_w: f32) -> bool {
+        let Some(t) = &self.typed else { return false };
+        if self.layout_pending || !self.floats.is_empty() || self.had_walls || t.n != doc.paras.len() || t.w != area_w.to_bits() || t.page_mode != self.page_mode || t.exact_only != self.exact_only || t.page_gen != self.page_gen {
+            return false;
+        }
+        let Some((cid, cstyle)) = t.cursor.clone() else { return false };
+        let mut changed = None;
+        for (k, (p, &(id, ver))) in doc.paras.iter().zip(&t.vers).enumerate() {
+            if p.id != id {
+                return false;
+            }
+            if p.ver != ver {
+                if changed.is_some() || id != cid {
+                    return false;
+                }
+                changed = Some(k);
+            }
+        }
+        let Some(k) = changed else { return false };
+        let p = &doc.paras[k];
+        if p.style != cstyle || p.style.cell.is_some() || p.runs.iter().any(|r| r.style.note.is_some()) {
+            return false;
+        }
+        let Some(old) = self.cache.get(&p.id) else { return false };
+        if old.estimated || !old.excl.is_empty() || old.lines.iter().any(|ln| ln.segs.iter().any(|s| s.style.note.is_some())) {
+            return false;
+        }
+        let lead = self.label_lead(doc, k, fb);
+        let new = crate::layout::layout_para_lead(p, self.para_w[k], fb, &self.nums, &[], lead);
+        let same = new.h == old.h && new.lines.len() == old.lines.len() && new.lines.iter().zip(&old.lines).all(|(a, b)| a.y == b.y && a.h == b.h && a.text_h == b.text_h && a.base == b.base);
+        self.cache.insert(p.id, new);
+        if !same {
+            return false;
+        }
+        if let Some(t) = &mut self.typed {
+            t.vers[k].1 = p.ver;
+        }
+        true
     }
 
     /// Where each floating image goes, from its anchor and the place of its paragraph.
@@ -3972,5 +4026,24 @@ mod link_tests {
         // A run that starts inside an address is still a link.
         assert_eq!(link_cuts(p, 10, 20), [(10, 20, true)]);
         assert!(link_cuts(p, 0, 4).iter().all(|c| !c.2));
+    }
+}
+
+/// What a full layout went by (see `DocView::retype`).
+struct Typed {
+    w: u32,
+    page_mode: bool,
+    exact_only: bool,
+    page_gen: u64,
+    n: usize,
+    vers: Vec<(u64, u64)>,
+    /// The paragraph of the cursor (its id) and its style.
+    cursor: Option<(u64, ParaStyle)>,
+}
+
+impl Typed {
+    fn of(v: &DocView, doc: &Doc, area_w: f32) -> Self {
+        let cursor = doc.paras.get(doc.cursor.p).map(|p| (p.id, p.style.clone()));
+        Typed { w: area_w.to_bits(), page_mode: v.page_mode, exact_only: v.exact_only, page_gen: v.page_gen, n: doc.paras.len(), vers: doc.paras.iter().map(|p| (p.id, p.ver)).collect(), cursor }
     }
 }
