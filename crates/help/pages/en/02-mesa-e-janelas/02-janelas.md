@@ -19,6 +19,7 @@ Each app opens in one or more windows. The title bar, at the top of the window, 
 - The same shortcut, or Window ▸ Exit Full Screen, goes back to the previous size.
 ## Closing the window and quitting the app
 - Super+Q closes the window in use.
+- On closing, the window shrinks a little toward its center and vanishes in a quick fade.
 - To quit the whole app, use Quit in the menu with the app’s name, or Quit in the menu of its Dock icon.
 - If the app stopped responding, use Force Quit (Ctrl+Alt+Esc).
 ## Switching apps and windows

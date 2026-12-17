@@ -19,6 +19,7 @@ Cada app abre em uma ou mais janelas. A barra de título, no alto da janela, tem
 - O mesmo atalho, ou Janela ▸ Sair da Tela Cheia, volta ao tamanho de antes.
 ## Fechar a janela e encerrar o app
 - Super+Q fecha a janela em uso.
+- Ao fechar, a janela encolhe um pouco em direção ao centro e some num esmaecer rápido.
 - Para encerrar o app inteiro, use Encerrar no menu com o nome do app, ou Encerrar no menu do ícone dele no Dock.
 - Se o app parou de responder, use Forçar Encerrar (Ctrl+Alt+Esc).
 ## Trocar de app e de janela

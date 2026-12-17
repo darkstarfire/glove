@@ -1,6 +1,6 @@
 # Terminal
 
-Chooses the colors, the font and the letter size of the Glove Terminal. Open it in Preferences ▸ Terminal.
+Chooses the colors, the font, the letter size and the transparency of the Glove Terminal. Open it in Preferences ▸ Terminal.
 
 ## Color theme
 
@@ -26,6 +26,18 @@ Open Terminal windows change right away.
 Font and size apply to the next Terminal windows; the ones already open stay as they are.
 
 Nerd Font icons show even with another font, if one is installed.
+
+## Transparency and blur
+
+The Terminal background can let you see what is behind the window, and Glove can blur what shows through it, like frosted glass. The blur is done by the graphics card and only redone when something behind changes or the window moves: idle or typing, it costs nothing.
+
+- “Opacity” goes from 50% (a very transparent background) to 100% (opaque, as before). It comes at 90%. The text always stays opaque; only the background turns translucent.
+- “Blur what is behind”, checked, blurs what shows through the background. Unchecked, what is behind shows sharp. It comes checked.
+- At 100% opacity there is no transparency and no blur.
+
+Both change right away in open Terminal windows.
+
+To make the Terminal transparent: open Preferences ▸ Terminal (or, in Terminal, Terminal ▸ Preferences…), drag “Opacity” to the left to the point you like and keep “Blur what is behind” checked for the frosted glass look.
 
 ## Another terminal
 

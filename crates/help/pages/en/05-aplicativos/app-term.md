@@ -23,6 +23,7 @@ Terminal gives access to the system's command line. Each window or tab runs its 
 - Ctrl+= makes the text of the window in use bigger and Ctrl+- makes it smaller (all of its tabs).
 - Terminal ▸ Preferences… opens the Terminal pane of Glove Preferences: the Color theme (Basic, Pro, Homebrew, Ocean, Grass, Novel, Red Sands, Manual, Night), the Font and the Size.
 - The theme changes right away in the open windows; the font and size apply to the next windows.
+- The background is translucent by default (90%), with what is behind blurred. In Terminal ▸ Preferences…, “Opacity” chooses how much shows through it (100% makes it opaque) and “Blur what is behind” turns the blur on or off. They change right away.
 
 ## Shortcuts
 

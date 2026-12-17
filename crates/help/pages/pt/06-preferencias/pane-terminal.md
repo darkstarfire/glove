@@ -1,6 +1,6 @@
 # Terminal
 
-Escolhe as cores, a fonte e o tamanho da letra do Terminal do Glove. Abra em Preferências ▸ Terminal.
+Escolhe as cores, a fonte, o tamanho da letra e a transparência do Terminal do Glove. Abra em Preferências ▸ Terminal.
 
 ## Tema de cores
 
@@ -26,6 +26,18 @@ As janelas do Terminal abertas mudam na hora.
 Fonte e tamanho valem para as próximas janelas do Terminal; as que já estão abertas ficam como estão.
 
 Ícones de Nerd Font aparecem mesmo com outra fonte, se houver uma instalada.
+
+## Transparência e desfoque
+
+O fundo do Terminal pode deixar ver o que está atrás da janela, e o Glove pode desfocar o que aparece por ele, como um vidro fosco. O desfoque é feito pela placa de vídeo e só é refeito quando algo atrás muda ou a janela se mexe: parado ou digitando, não pesa nada.
+
+- “Opacidade” vai de 50% (o fundo bem transparente) a 100% (opaco, como era antes). Vem em 90%. O texto continua sempre opaco; só o fundo fica translúcido.
+- “Desfocar o que fica atrás”, marcado, desfoca o que aparece pelo fundo. Desmarcado, o que está atrás aparece nítido. Vem marcado.
+- Com a opacidade em 100%, não há transparência nem desfoque.
+
+As duas mudam na hora nas janelas do Terminal abertas.
+
+Para deixar o Terminal transparente: abra Preferências ▸ Terminal (ou, no Terminal, Terminal ▸ Preferências…), arraste “Opacidade” para a esquerda até o ponto que preferir e deixe “Desfocar o que fica atrás” marcado se quiser o efeito de vidro fosco.
 
 ## Outro terminal
 

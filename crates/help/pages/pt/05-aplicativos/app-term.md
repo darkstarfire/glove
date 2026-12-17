@@ -23,6 +23,7 @@ O Terminal dá acesso à linha de comando do sistema. Cada janela ou aba roda o 
 - Ctrl+= aumenta e Ctrl+- diminui a letra da janela em uso (todas as abas dela).
 - Terminal ▸ Preferências… abre o painel Terminal das Preferências do Glove: o Tema de cores (Básico, Pro, Homebrew, Oceano, Grama, Novela, Areia Vermelha, Manual, Noite), a Fonte e o Tamanho.
 - O tema muda na hora nas janelas abertas; a fonte e o tamanho valem para as próximas janelas.
+- O fundo é translúcido de fábrica (90%), com o que está atrás desfocado. Em Terminal ▸ Preferências…, “Opacidade” escolhe o quanto se vê através dele (100% deixa opaco) e “Desfocar o que fica atrás” liga ou desliga o desfoque. Mudam na hora.
 
 ## Atalhos
 

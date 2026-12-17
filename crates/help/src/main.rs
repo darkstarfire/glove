@@ -167,11 +167,37 @@ fn wrap(ui: &Ui, text: &str, px: f32, bold: bool, max: f32) -> Vec<String> {
     out
 }
 
+/// The lines of `page` broken to `max`: (text, size, bold, indent).
+fn lay_page(ui: &Ui, page: &Page, max: f32) -> Vec<(String, f32, bool, f32)> {
+    let mut lines: Vec<(String, f32, bool, f32)> = vec![(page.title.clone(), 18.0, true, 0.0)];
+    for l in &page.body {
+        match l {
+            Line::Heading(t) => {
+                lines.push((String::new(), 6.0, false, 0.0));
+                lines.extend(wrap(ui, t, 14.0, true, max).into_iter().map(|l| (l, 14.0, true, 0.0)));
+            }
+            Line::Item(t) => {
+                for (k, l) in wrap(ui, t, 12.0, false, max - 16.0).into_iter().enumerate() {
+                    lines.push((if k == 0 { format!("•  {l}") } else { format!("    {l}") }, 12.0, false, 6.0));
+                }
+            }
+            Line::Text(t) => {
+                lines.extend(wrap(ui, t, 12.0, false, max).into_iter().map(|l| (l, 12.0, false, 0.0)));
+                lines.push((String::new(), 4.0, false, 0.0));
+            }
+        }
+    }
+    lines
+}
+
 struct Ajuda {
     pages: Vec<Page>,
     page: Option<usize>,
     query: String,
     scroll: f32,
+    /// The lines of the page shown, broken for its width (page, width, lines): measured word
+    /// by word, every frame, they cost most of a frame.
+    laid: Option<(usize, u32, Vec<(String, f32, bool, f32)>)>,
 }
 
 impl App for Ajuda {
@@ -228,29 +254,15 @@ impl App for Ajuda {
         let r = Rect::new(r.x, r.y, r.w - glove_ui::SCROLLBAR_W, r.h);
         let max = r.w - 50.0;
         // (text, size, bold, indent, space before)
-        let mut lines: Vec<(String, f32, bool, f32)> = vec![(page.title.clone(), 18.0, true, 0.0)];
-        for l in &page.body {
-            match l {
-                Line::Heading(t) => {
-                    lines.push((String::new(), 6.0, false, 0.0));
-                    lines.extend(wrap(ui, t, 14.0, true, max).into_iter().map(|l| (l, 14.0, true, 0.0)));
-                }
-                Line::Item(t) => {
-                    for (k, l) in wrap(ui, t, 12.0, false, max - 16.0).into_iter().enumerate() {
-                        lines.push((if k == 0 { format!("•  {l}") } else { format!("    {l}") }, 12.0, false, 6.0));
-                    }
-                }
-                Line::Text(t) => {
-                    lines.extend(wrap(ui, t, 12.0, false, max).into_iter().map(|l| (l, 12.0, false, 0.0)));
-                    lines.push((String::new(), 4.0, false, 0.0));
-                }
-            }
+        if self.laid.as_ref().is_none_or(|(lp, lw, _)| *lp != p || *lw != max.to_bits()) {
+            self.laid = Some((p, max.to_bits(), lay_page(ui, page, max)));
         }
+        let lines = &self.laid.as_ref().unwrap().2;
         let total: f32 = lines.iter().map(|l| l.1 * 1.6).sum::<f32>() + 30.0;
         self.scroll = (self.scroll - ui.scroll_in(r)).clamp(0.0, (total - r.h).max(0.0));
         ui.vscrollbar_in(sb, &mut self.scroll, total, r.h, 12.0 * 1.6 * 3.0);
         let mut y = r.y + 30.0 - self.scroll;
-        for (t, px, bold, indent) in lines {
+        for &(ref t, px, bold, indent) in lines {
             if y > r.y + 10.0 && y < r.y + r.h {
                 // Headings in navy on the light page; in the dark theme a light blue (the
                 // navy is too saturated for the automatic lightening and stayed dark).
@@ -274,7 +286,7 @@ pub fn main() {
     let want = std::env::args().nth(1).unwrap_or_default();
     let page = find_page(&pages, &want).or(Some(0));
     let opts = WindowOptions { title: tr!("Ajuda").into(), app_id: "glove.Help".into(), size: (860, 560), fixed: false, min_size: None };
-    if let Err(e) = run(opts, Ajuda { pages, page, query: String::new(), scroll: 0.0 }) {
+    if let Err(e) = run(opts, Ajuda { pages, page, query: String::new(), scroll: 0.0, laid: None }) {
         eprintln!("glove-help: {e}");
     }
 }
