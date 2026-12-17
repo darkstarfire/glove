@@ -76,18 +76,70 @@ impl Sprite {
     }
 }
 
-/// The pictures of the items in the running transition (by path; the names apart).
+/// The pictures of the items, kept from one transition to the next: switching Icons and
+/// List back and forth draws each icon once, not again at the start of every switch (the
+/// first frame of a switch drew them all: tens of milliseconds in a large window). By
+/// everything that decides the pixels (the file as it is now, the size, the scale, dark),
+/// so a changed file or another size makes a new one. One left out of two transitions in a
+/// row (another folder) goes, and so do the oldest past `KEEP_BYTES`.
 #[derive(Default)]
 pub struct Sprites {
-    icons: HashMap<PathBuf, Sprite>,
-    names: HashMap<PathBuf, Sprite>,
+    icons: HashMap<u64, (Sprite, u32)>,
+    names: HashMap<u64, (Sprite, u32)>,
+    /// The transition now (counts them).
+    turn: u32,
 }
 
+/// The most the kept pictures take (RGBA).
+const KEEP_BYTES: usize = 96 << 20;
+
 impl Sprites {
-    pub fn clear(&mut self) {
-        self.icons.clear();
-        self.names.clear();
+    /// The running transition ended: the next one is another turn.
+    pub fn transition_done(&mut self) {
+        let turn = self.turn;
+        self.icons.retain(|_, v| v.1 + 1 >= turn);
+        self.names.retain(|_, v| v.1 + 1 >= turn);
+        let bytes = |m: &HashMap<u64, (Sprite, u32)>| m.values().map(|v| v.0.data.len()).sum::<usize>();
+        while bytes(&self.icons) + bytes(&self.names) > KEEP_BYTES {
+            let oldest = self.icons.iter().map(|(k, v)| (v.1, *k, true)).chain(self.names.iter().map(|(k, v)| (v.1, *k, false))).min();
+            match oldest {
+                Some((_, k, true)) => self.icons.remove(&k),
+                Some((_, k, false)) => self.names.remove(&k),
+                None => break,
+            };
+        }
+        self.turn += 1;
     }
+
+    fn icon(&mut self, key: u64) -> Option<&Sprite> {
+        let turn = self.turn;
+        self.icons.get_mut(&key).map(|v| {
+            v.1 = turn;
+            &v.0
+        })
+    }
+
+    fn name(&mut self, key: u64) -> Option<&Sprite> {
+        let turn = self.turn;
+        self.names.get_mut(&key).map(|v| {
+            v.1 = turn;
+            &v.0
+        })
+    }
+}
+
+fn icon_key(entry: &Entry, side: f32, ui: &Ui) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&entry.path, entry.modified, entry.size, entry.link, entry.label, side.to_bits(), ui.c.scale.to_bits(), ui.c.dark_remap).hash(&mut h);
+    h.finish()
+}
+
+fn name_key(entry: &Entry, name: &str, px: f32, ui: &Ui) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&entry.path, name, px.to_bits(), ui.c.scale.to_bits(), ui.c.dark_remap).hash(&mut h);
+    h.finish()
 }
 
 /// The margin around an icon's picture (shadow, alias badge), as a share of the side.
@@ -152,7 +204,8 @@ pub fn draw(ui: &mut Ui, area: Rect, from: &HashMap<PathBuf, Spot>, to: &[Spot],
         }
         // The picture at the largest size of the way (scaling down stays sharp).
         let side = start.map_or(spot.s, |f| f.s.max(spot.s));
-        if !sprites.icons.contains_key(&spot.entry.path) {
+        let key = icon_key(&spot.entry, side, ui);
+        if sprites.icon(key).is_none() {
             // A text page still being made: drawn now, kept only once it is ready.
             if let Some(sp) = icon_sprite(ui, &spot.entry, side) {
                 if glove_ui::paint::textpage::pending() {
@@ -160,21 +213,22 @@ pub fn draw(ui: &mut Ui, area: Rect, from: &HashMap<PathBuf, Spot>, to: &[Spot],
                     blit(ui, &sp, pad, x, y, s / side);
                     ui.wake_after(std::time::Duration::from_millis(16));
                 } else {
-                    sprites.icons.insert(spot.entry.path.clone(), sp);
+                    sprites.icons.insert(key, (sp, sprites.turn));
                 }
             }
         }
-        if let Some(sp) = sprites.icons.get(&spot.entry.path) {
+        if let Some(sp) = sprites.icon(key) {
             let pad = (sp.size * PAD).ceil();
             blit(ui, sp, pad, x, y, s / sp.size);
         }
         if name {
-            if !sprites.names.contains_key(&spot.entry.path) {
+            let key = name_key(&spot.entry, &spot.name, spot.px, ui);
+            if sprites.name(key).is_none() {
                 if let Some(sp) = name_sprite(ui, &spot.name, spot.px, ink) {
-                    sprites.names.insert(spot.entry.path.clone(), sp);
+                    sprites.names.insert(key, (sp, sprites.turn));
                 }
             }
-            if let Some(sp) = sprites.names.get(&spot.entry.path) {
+            if let Some(sp) = sprites.name(key) {
                 blit(ui, sp, NAME_PAD, lx, ly - spot.px * 1.2, 1.0);
             }
         }
@@ -192,6 +246,25 @@ mod tests {
         assert_eq!(ease_in_out(1.0), 1.0);
         assert!((ease_in_out(0.5) - 0.5).abs() < 1e-6);
         assert!(ease_in_out(0.25) < 0.25 && ease_in_out(0.75) > 0.75);
+    }
+
+    #[test]
+    fn the_pictures_stay_for_the_next_switch() {
+        let pic = || Sprite::new(tiny_skia::Pixmap::new(4, 4).unwrap(), 4.0);
+        let mut sp = Sprites::default();
+        sp.icons.insert(1, (pic(), sp.turn));
+        sp.icons.insert(2, (pic(), sp.turn));
+        sp.transition_done();
+        // Back to the other view: the same picture, not made again.
+        assert!(sp.icon(1).is_some());
+        // Not used in two switches in a row (another folder): it goes; one used in the last
+        // switch stays.
+        sp.transition_done();
+        sp.transition_done();
+        assert!(sp.icon(2).is_none());
+        assert!(sp.icons.contains_key(&1));
+        sp.transition_done();
+        assert!(!sp.icons.contains_key(&1));
     }
 
     #[test]

@@ -737,6 +737,8 @@ struct Files {
     spots: Vec<morph::Spot>,
     /// The pictures of the moving items (made once per transition).
     sprites: morph::Sprites,
+    /// A transition ran since the last one ended (its pictures count as one turn).
+    morph_turn: bool,
     /// Where the user left each item in the icon view (by folder).
     places: places::Places,
     /// The icon view as last drawn: folder, cell size and each item's cell. For dropping items where they fall.
@@ -815,6 +817,7 @@ impl Files {
             morph: Transition::default(),
             morph_from: HashMap::new(),
             sprites: morph::Sprites::default(),
+            morph_turn: false,
             places: places::Places::default(),
             icon_geom: None,
             drag_origin: None,
@@ -3382,14 +3385,14 @@ impl App for Files {
             self.last_view = self.view;
             self.last_base = self.base.clone();
             self.morph_from = self.spots.drain(..).map(|sp| (sp.entry.path.clone(), sp)).collect();
-            self.sprites.clear();
+            self.morph_turn = true;
             self.morph.begin(std::time::Duration::from_millis(morph::MORPH_MS), 0.0);
         } else if self.base != self.last_base {
             let first = self.last_base.as_os_str().is_empty();
             self.last_base = self.base.clone();
             self.morph_from.clear();
-            self.sprites.clear();
             if !first {
+                self.morph_turn = true;
                 self.morph.begin(std::time::Duration::from_millis(morph::ENTER_MS), 0.0);
             }
         }
@@ -3405,9 +3408,11 @@ impl App for Files {
             let moving = if self.view == View::List { Rect::new(area.x, area.y + glove_ui::TABLE_HEADER_H, area.w, area.h - glove_ui::TABLE_HEADER_H) } else { area };
             morph::draw(ui, moving, &self.morph_from, &self.spots, k, &mut self.sprites);
         } else {
+            if std::mem::take(&mut self.morph_turn) {
+                self.sprites.transition_done();
+            }
             self.morph.stop();
             self.morph_from.clear();
-            self.sprites.clear();
         }
         // Contorno dos painéis (no Moderno, só a linha entre a lateral e a lista).
         if ui.theme.modern {
