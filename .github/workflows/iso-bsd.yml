@@ -1,0 +1,78 @@
+# A cada tag de versão (v0.15.156…): a ISO ao vivo do Glove OS BSD, montada dentro de uma
+# máquina virtual com a imagem oficial do sistema base (bsd/vm/run.sh, que roda
+# bsd/build-image.sh lá dentro), publicada na mesma release da ISO do Debian. Independente
+# dela: se esta falhar, a outra não muda.
+# Também pode ser rodado à mão (Actions → ISO do Glove OS BSD → Run workflow): a ISO fica
+# como artefato da execução, sem release.
+name: ISO do Glove OS BSD
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iso-bsd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iso-bsd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Liberar espaço em disco
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+                      /usr/local/share/boost /usr/share/swift /usr/local/.ghcup
+          sudo docker image prune -af >/dev/null || true
+          df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      # A máquina virtual com KVM (os executores do GitHub têm, mas o /dev/kvm vem fechado).
+      - name: Preparar o qemu
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils genisoimage xz-utils
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm || echo "::warning::Sem KVM: a máquina virtual vai ser lenta."
+
+      - name: Montar a ISO (dentro da máquina virtual)
+        run: bash bsd/vm/run.sh "$RUNNER_TEMP/bsd-vm" saida
+
+      - name: Preparar os arquivos
+        run: |
+          cd saida
+          # Release assets are limited to 2 GiB each: split a bigger ISO in parts (the
+          # .sha256 is of the whole ISO: join the parts with cat before checking).
+          for f in *.iso; do
+            if [ "$(stat -c %s "$f")" -gt 2000000000 ]; then
+              split -b 1900M -d "$f" "$f.part"
+              rm "$f"
+            fi
+          done
+          ls -lh
+
+      - name: Guardar como artefato (execução manual)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: glove-os-bsd
+          path: saida/
+          retention-days: 7
+
+      - name: Publicar na release da versão
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sh ci/release.sh "$GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" saida/* --clobber

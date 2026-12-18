@@ -13,19 +13,19 @@
 ## 2. NVIDIA and graphics on FreeBSD
 
 - [x] 2.1 The compositor's modeset hint names the FreeBSD loader tunable on FreeBSD (test).
-- [ ] 2.2 rc.d script choosing the graphics driver at boot (NVIDIA 580 with modeset, i915, amdgpu/radeon).
+- [x] 2.2 rc.d script choosing the graphics driver at boot (NVIDIA 580 with modeset, i915, amdgpu/radeon).
 
 ## 3. The live image
 
-- [ ] 3.1 `bsd/packages.txt` and `bsd/build-image.sh`: base, kernel, packages, Glove staged in `/usr/local`.
-- [ ] 3.2 Live file systems (read-only root, memory copies) and the session started by itself (seatd, live user).
-- [ ] 3.3 Boot branding (loader brand/logo, label GLOVE_OS) and BIOS + UEFI + USB hybrid ISO.
-- [ ] 3.4 Build the image in the lab VM and boot it in qemu: menu, live file systems, graphics script message.
+- [x] 3.1 `bsd/packages.txt` and `bsd/build-image.sh`: base, kernel, packages, Glove staged in `/usr/local`.
+- [x] 3.2 Live file systems (read-only root, memory copies) and the session started by itself (seatd, live user).
+- [x] 3.3 Boot branding (loader brand/logo, label GLOVE_OS) and BIOS + UEFI + USB hybrid ISO.
+- [x] 3.4 Build the image in the lab VM and boot it in qemu: menu, live file systems, graphics script message.
 
 ## 4. CI
 
-- [ ] 4.1 `bsd/vm/` scripts (FreeBSD cloud-init VM in qemu, ssh, build) shared by the lab and the CI.
-- [ ] 4.2 Workflow `iso-bsd.yml`: on tags and by hand, publish the ISO and its SHA-256 in the release.
+- [x] 4.1 `bsd/vm/` scripts (FreeBSD cloud-init VM in qemu, ssh, build) shared by the lab and the CI.
+- [x] 4.2 Workflow `iso-bsd.yml`: on tags and by hand, publish the ISO and its SHA-256 in the release.
 
 ## 5. Finish
 

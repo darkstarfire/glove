@@ -2557,6 +2557,16 @@ Laboratório: uma VM FreeBSD 15.2 (ZFS) em qemu/KVM, sem sudo, em `~/.cache/glov
   pacotes nvidia-driver-580 (o 620 deixou a Pascal de fora) (0.15.155).
 - [ ] 42.7 Hardware: Intel e AMD (drm-kmod) e NVIDIA (nvidia-drm), Wi-Fi, suspender.
 - [ ] 42.8 Instalador gráfico próprio (ZFS + loader.efi), boot com a cara do Glove, repositório pkg do Glove.
-- [ ] 42.9 CI: uma ISO Glove OS BSD gerada a cada versão, com suporte a NVIDIA e aos outros drivers (pedido do
-  usuário).
+- [x] 42.8a Boot com a cara do Glove (0.15.157): sem menu, sem marca e sem texto do carregador (loader.env no ESP
+  com texto preto no preto e modo gráfico desde a primeira linha; sem comentários: um "#" faz o carregador pular o
+  arquivo), a luva no meio da tela do kernel até a sessão e ao desligar (splash PNG de 32 bits: o vt só desenha
+  RGBA), /etc/issue, getty, motd e os-release como Glove OS. Conferido por UEFI (OVMF sem porta
+  serial: com ela o carregador fica em modo de vários consoles e ignora as cores). Pelo DVD, meio segundo das primeiras linhas do carregador ainda aparece: ele não lê o loader.env do ESP de El Torito (cd1, blocos de 2048); no pendrive o ESP é partição de verdade. Por BIOS inicia, mas em modo texto (o vbe_max_resolution não mudou o modo): fica para depois.
+- [x] 42.9 CI: uma ISO Glove OS BSD gerada a cada versão (0.15.157): bsd/build-image.sh (conjuntos base e kernel
+  do 15.2 conferidos pelo MANIFEST, pacotes de bsd/packages.txt com NVIDIA 580, Glove em /usr/local, sem o que só
+  serve para compilar: 7,5 → 3,5 GB), sistema ao vivo (raiz só leitura no disco; /etc, /var, /root e /home em
+  memória por rc.initdiskless), driver de vídeo escolhido na partida (glove_gpu), sessão sozinha como "glove"
+  (glove_session, seatd, zsh), ISO híbrida UEFI + BIOS + pendrive; bsd/vm/run.sh monta tudo numa máquina virtual
+  com a imagem oficial no executor do GitHub (iso-bsd.yml), publicando na mesma release. Falta conferir a sessão no
+  hardware (GTX 1080 do usuário).
 - Em aberto: o Glove OS BSD substitui o Linux como base ou os dois convivem; o nome final.

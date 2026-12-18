@@ -115,6 +115,9 @@ touch "$R/etc/diskless"
 sed -i '' 's/^\(ttyv0[[:space:]].*\)onifexists/\1off/' "$R/etc/ttys"
 sed -i '' 's|im=\\r\\n%s/%m (%h) (%t)|im=\\r\\nGlove OS (%h) (%t)|' "$R/etc/gettytab"
 printf '\nGlove OS %s\n\n' "$VERSION" > "$R/etc/issue"
+# No message of the day made from the kernel's name at boot.
+rm -f "$R/etc/motd"
+: > "$R/etc/motd"
 rm -f "$R/etc/os-release"
 cat > "$R/etc/os-release" <<EOF
 NAME="Glove OS"
@@ -147,10 +150,14 @@ rm -f "$R/etc/resolv.conf"
 say "Image"
 esp=$W/esp.img
 rm -rf "$W/esp" "$esp"
-# FAT does not tell upper from lower case: EFI/FREEBSD is the loader's /efi/freebsd.
-mkdir -p "$W/esp/EFI/BOOT" "$W/esp/EFI/FREEBSD"
+# The loader reads /efi/freebsd/loader.env before anything else: graphics mode and black
+# text from the first line (only key=value lines: a comment there makes it skip the whole
+# file). FAT tells no case apart, so it goes under the same EFI folder, its name in lower
+# case; a copy on the disc itself too.
+mkdir -p "$W/esp/EFI/BOOT" "$W/esp/EFI/freebsd" "$R/efi/freebsd"
 cp "$R/boot/loader.efi" "$W/esp/EFI/BOOT/BOOTX64.EFI"
-cp "$BSD/esp/loader.env" "$W/esp/EFI/FREEBSD/LOADER.ENV"
+cp "$BSD/esp/loader.env" "$W/esp/EFI/freebsd/loader.env"
+cp "$BSD/esp/loader.env" "$R/efi/freebsd/loader.env"
 makefs -t msdos -o fat_type=12 -o sectors_per_cluster=4 -o volume_label=EFISYS -s 4096k "$esp" "$W/esp"
 echo "/dev/iso9660/$LABEL / cd9660 ro 0 0" > "$R/etc/fstab"
 rm -f "$OUT"
