@@ -7787,11 +7787,11 @@ msgstr "The system did not describe the disks (kern.geom.confxml)."
 msgid "O sistema usa este disco."
 msgstr "The system uses this disk."
 
-msgid "O teste do disco ainda não funciona no Glove OS BSD."
-msgstr "The disk test does not work on Glove OS BSD yet."
-
 msgid "Só uma conta de administrador pode mudar os discos."
 msgstr "Only an administrator account can change the disks."
 
 msgid "UFS — FreeBSD (recomendado para o Glove OS BSD)"
 msgstr "UFS — FreeBSD (recommended for Glove OS BSD)"
+
+msgid "Este disco não tem o teste próprio."
+msgstr "This disk has no self-test of its own."

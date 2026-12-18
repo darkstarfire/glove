@@ -328,8 +328,7 @@ fn health(ifaces: &HashMap<String, Props>) -> Option<Health> {
 /// Desgaste do SSD NVMe (% da vida útil já usada) e a reserva disponível (%).
 pub fn nvme_wear(drive: &str) -> Option<(u8, u8)> {
     if cfg!(target_os = "freebsd") {
-        let _ = drive;
-        return None;
+        return crate::geom::nvme_wear(drive);
     }
     let m = call(drive, "org.freedesktop.UDisks2.NVMe.Controller", "SmartGetAttributes", &(no_options(),)).ok()?;
     let a: Props = m.body().deserialize().ok()?;
@@ -339,8 +338,8 @@ pub fn nvme_wear(drive: &str) -> Option<(u8, u8)> {
 /// Começa o teste curto do próprio disco (uns 2 minutos; o disco continua usável).
 pub fn selftest(drive: &str, nvme: bool) -> Result<(), String> {
     if cfg!(target_os = "freebsd") {
-        let _ = (drive, nvme);
-        return Err(glove_config::tr!("O teste do disco ainda não funciona no Glove OS BSD.").into());
+        let _ = nvme;
+        return crate::geom::selftest(drive);
     }
     let iface = if nvme { "org.freedesktop.UDisks2.NVMe.Controller" } else { "org.freedesktop.UDisks2.Drive.Ata" };
     call(drive, iface, "SmartSelftestStart", &("short", no_options())).map(|_| ())
@@ -349,7 +348,8 @@ pub fn selftest(drive: &str, nvme: bool) -> Result<(), String> {
 /// Lê de novo o SMART (os valores do udisks são de até meia hora atrás).
 pub fn smart_update(drive: &str, nvme: bool) {
     if cfg!(target_os = "freebsd") {
-        let _ = (drive, nvme);
+        let _ = nvme;
+        crate::geom::smart_update(drive);
         return;
     }
     let iface = if nvme { "org.freedesktop.UDisks2.NVMe.Controller" } else { "org.freedesktop.UDisks2.Drive.Ata" };

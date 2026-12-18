@@ -2611,8 +2611,11 @@ Laboratório: uma VM FreeBSD 15.2 (ZFS) em qemu/KVM, sem sudo, em `~/.cache/glov
   janela de senha do Glove (a senha fica 5 minutos na memória do app). Conferido na VM com um pendrive USB virtual
   (EHCI; o xHCI do qemu erra nas gravações grandes): montagem ao conectar, ícone na mesa, Arquivos, Ejetar,
   formatar (exFAT, GPT, MBR), criar partição UFS e NTFS, verificar, aumentar o UFS, renomear, apagar, gravar ISO
-  híbrida (conferida byte a byte) e o pendrive do Windows (GPT/FAT32 com os arquivos). Falta: a saúde do disco
-  (SMART, smartmontools) e conferir com pendrives e cartões de verdade.
+  híbrida (conferida byte a byte) e o pendrive do Windows (GPT/FAT32 com os arquivos). Saúde do Disco (0.15.165):
+  smartmontools na imagem, glove-media smart/smart-test (smartctl -j -a e -t short, sem senha como no udisks; nda/nvd
+  pelo controlador nvmeN do camcontrol devlist -v), lida no geom.rs (estado, temperatura, horas, setores ruins 5+197,
+  atributos falhando, teste e o desgaste NVMe) e guardada por 30 minutos (20 s com teste em andamento); conferido na
+  VM com um disco SATA (AHCI) e um NVMe emulados. Falta conferir com pendrives, cartões e discos de verdade.
 - [x] 42.8a Boot com a cara do Glove (0.15.157): sem menu, sem marca e sem texto do carregador (loader.env no ESP
   com texto preto no preto e modo gráfico desde a primeira linha; sem comentários: um "#" faz o carregador pular o
   arquivo), a luva no meio da tela do kernel até a sessão e ao desligar (splash PNG de 32 bits: o vt só desenha

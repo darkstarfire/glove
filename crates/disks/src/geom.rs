@@ -375,7 +375,132 @@ pub fn read() -> Result<Model, String> {
         }
     };
     drop(cache);
-    Ok(model_from(xml, &probe, &parse_mount_p(&mount_p, &labels(xml))))
+    let mut m = model_from(xml, &probe, &parse_mount_p(&mount_p, &labels(xml)));
+    for d in m.drives.iter_mut() {
+        d.health = health(dev(&d.path)).0;
+    }
+    Ok(m)
+}
+
+// --- disk health (SMART) -------------------------------------------------------------
+
+/// Disks smartctl reads: SATA (ada), SCSI/USB (da) and NVMe (nda, nvd).
+pub fn smart_name(name: &str) -> bool {
+    ["ada", "da", "nda", "nvd"].iter().any(|p| name.strip_prefix(p).is_some_and(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_digit())))
+}
+
+type Wear = Option<(u8, u8)>;
+/// disk → (when read, health, NVMe wear). Read again after 30 minutes (udisks does the
+/// same), every 20 seconds while a self-test runs, and right after one starts.
+static HEALTH: Mutex<Option<HashMap<String, (Instant, Option<crate::udisks::Health>, Wear)>>> = Mutex::new(None);
+
+fn health(name: &str) -> (Option<crate::udisks::Health>, Wear) {
+    if !smart_name(name) {
+        return (None, None);
+    }
+    let Ok(mut cache) = HEALTH.lock() else { return (None, None) };
+    let cache = cache.get_or_insert_with(HashMap::new);
+    if let Some((t, h, w)) = cache.get(name) {
+        let running = h.as_ref().is_some_and(|h| h.selftest == "inprogress");
+        if t.elapsed() < if running { Duration::from_secs(20) } else { Duration::from_secs(1800) } {
+            return (h.clone(), *w);
+        }
+    }
+    let (h, w) = bsd_media(&["smart", name]).ok().and_then(|j| parse_smart(&j)).map(|(h, w)| (Some(h), w)).unwrap_or((None, None));
+    cache.insert(name.to_string(), (Instant::now(), h.clone(), w));
+    (h, w)
+}
+
+/// Forgets the health read of `drive` ("/dev/ada0"): the next reading asks smartctl.
+pub fn smart_update(drive: &str) {
+    if let Ok(mut c) = HEALTH.lock() {
+        if let Some(c) = c.as_mut() {
+            c.remove(dev(drive));
+        }
+    }
+}
+
+pub fn nvme_wear(drive: &str) -> Option<(u8, u8)> {
+    health(dev(drive)).1
+}
+
+pub fn selftest(drive: &str) -> Result<(), String> {
+    let r = bsd_media(&["smart-test", dev(drive)]).map(|_| ()).map_err(|e| explain(&e));
+    smart_update(drive);
+    r
+}
+
+/// The self-test result as udisks names it.
+fn ata_selftest(code: u64) -> &'static str {
+    match code {
+        0 => "success",
+        1 => "aborted",
+        2 => "interrupted",
+        3 => "fatal",
+        5 => "error_electrical",
+        6 => "error_servo",
+        7 => "error_read",
+        8 => "error_handling",
+        15 => "inprogress",
+        _ => "error_unknown",
+    }
+}
+
+fn nvme_selftest(code: u64) -> &'static str {
+    match code {
+        0 => "success",
+        5 => "fatal",
+        6 | 7 => "error_unknown",
+        _ => "aborted",
+    }
+}
+
+/// smartctl's JSON (`smartctl -j -a`) → the health of Disk Utility, and the NVMe wear
+/// (% of the life used, % of spare left). None when the disk has no SMART.
+pub fn parse_smart(json: &str) -> Option<(crate::udisks::Health, Wear)> {
+    use serde_json::Value;
+    let j: Value = serde_json::from_str(json).ok()?;
+    let passed = j.pointer("/smart_status/passed")?.as_bool()?;
+    let u = |p: &str| j.pointer(p).and_then(Value::as_u64);
+    let temp_c = u("/temperature/current").filter(|t| *t > 0).map(|t| t as f64);
+    let power_on_hours = u("/power_on_time/hours");
+    let mut h = crate::udisks::Health { supported: true, failing: !passed, temp_c, power_on_hours, selftest_remaining: -1, ..Default::default() };
+    if let Some(n) = j.get("nvme_smart_health_information_log") {
+        h.nvme = true;
+        let cw = n.get("critical_warning").and_then(Value::as_u64).unwrap_or(0);
+        const BITS: [&str; 6] = ["spare", "temperature", "degraded", "readonly", "volatile_mem", "pmr_readonly"];
+        h.warnings = BITS.iter().enumerate().filter(|(i, _)| cw & (1 << i) != 0).map(|(_, w)| w.to_string()).collect();
+        h.failing |= cw != 0;
+        let log = j.get("nvme_self_test_log");
+        let op = log.and_then(|l| l.pointer("/current_self_test_operation/value")).and_then(Value::as_u64).unwrap_or(0);
+        if op != 0 {
+            h.selftest = "inprogress".into();
+            let done = log.and_then(|l| l.get("current_self_test_completion_percent")).and_then(Value::as_i64).unwrap_or(0);
+            h.selftest_remaining = (100 - done) as i32;
+        } else if let Some(r) = log.and_then(|l| l.pointer("/table/0/self_test_result/value")).and_then(Value::as_u64) {
+            h.selftest = nvme_selftest(r).into();
+        }
+        let wear = Some((n.get("percentage_used").and_then(Value::as_u64).unwrap_or(0).min(255) as u8, n.get("available_spare").and_then(Value::as_u64).unwrap_or(0).min(255) as u8));
+        return Some((h, wear));
+    }
+    if !j.pointer("/smart_support/available").and_then(Value::as_bool).unwrap_or(false) {
+        return None;
+    }
+    let attrs = j.pointer("/ata_smart_attributes/table").and_then(Value::as_array).cloned().unwrap_or_default();
+    h.attrs_failing = attrs.iter().filter(|a| a.get("when_failed").and_then(Value::as_str) == Some("now")).count() as i32;
+    // Bad sectors: reallocated (5) and waiting to be (197), as udisks counts them.
+    let raw = |id: u64| attrs.iter().find(|a| a.get("id").and_then(Value::as_u64) == Some(id)).and_then(|a| a.pointer("/raw/value")).and_then(Value::as_i64);
+    h.bad_sectors = match (raw(5), raw(197)) {
+        (None, None) => None,
+        (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
+    };
+    if let Some(v) = u("/ata_smart_data/self_test/status/value") {
+        h.selftest = ata_selftest(v >> 4).into();
+        if v >> 4 == 15 {
+            h.selftest_remaining = ((v & 15) * 10) as i32;
+        }
+    }
+    Some((h, None))
 }
 
 // --- administrator -------------------------------------------------------------------
@@ -467,6 +592,9 @@ pub fn explain(e: &str) -> String {
     }
     if last.contains("the system uses this disk") {
         return tr!("O sistema usa este disco.").into();
+    }
+    if last.contains("self-tests not supported") {
+        return tr!("Este disco não tem o teste próprio.").into();
     }
     if last.contains("no filesystem that Glove knows") {
         return tr!("Este volume não tem um sistema de arquivos que o Glove saiba montar.").into();
@@ -834,6 +962,32 @@ mod tests {
         let disks = m.disks();
         assert_eq!(disks.len(), 2);
         assert_eq!(m.parts_of(m.block("/dev/vtbd0").unwrap()).len(), 2);
+    }
+
+    #[test]
+    fn saude_do_disco() {
+        let ata = r#"{"smart_support":{"available":true,"enabled":true},"smart_status":{"passed":true},
+            "temperature":{"current":31},"power_on_time":{"hours":1200},
+            "ata_smart_data":{"self_test":{"status":{"value":249}}},
+            "ata_smart_attributes":{"table":[{"id":5,"when_failed":"","raw":{"value":3}},{"id":197,"when_failed":"now","raw":{"value":1}},{"id":9,"when_failed":"","raw":{"value":1200}}]}}"#;
+        let (h, w) = parse_smart(ata).unwrap();
+        assert!(!h.failing && !h.nvme && w.is_none());
+        assert_eq!((h.temp_c, h.power_on_hours, h.bad_sectors, h.attrs_failing), (Some(31.0), Some(1200), Some(4), 1));
+        assert_eq!((h.selftest.as_str(), h.selftest_remaining), ("inprogress", 90));
+        let nvme = r#"{"smart_support":{"available":true},"smart_status":{"passed":true,"nvme":{"value":0}},
+            "temperature":{"current":50},"power_on_time":{"hours":7},
+            "nvme_smart_health_information_log":{"critical_warning":5,"available_spare":97,"percentage_used":12},
+            "nvme_self_test_log":{"current_self_test_operation":{"value":0},"table":[{"self_test_result":{"value":0}}]}}"#;
+        let (h, w) = parse_smart(nvme).unwrap();
+        assert!(h.nvme && h.failing);
+        assert_eq!(h.warnings, vec!["spare", "degraded"]);
+        assert_eq!(h.selftest, "success");
+        assert_eq!(w, Some((12, 97)));
+        // A disk without SMART (USB stick) and smartctl's error.
+        assert!(parse_smart(r#"{"smart_support":{"available":false},"smart_status":{"passed":true}}"#).is_none());
+        assert!(parse_smart(r#"{"smartctl":{"exit_status":2}}"#).is_none());
+        assert_eq!(explain("self-tests not supported\n"), tr!("Este disco não tem o teste próprio."));
+        assert!(smart_name("ada0") && smart_name("nda12") && smart_name("da1") && !smart_name("da0p1") && !smart_name("vtbd0") && !smart_name("cd0"));
     }
 
     #[test]

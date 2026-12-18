@@ -51,6 +51,8 @@ fusefs-exfat            glove
 exfat-utils             glove
 fusefs-ntfs             glove
 mtools                  glove
+# Disk health (Disk Utility > Disk Health): smartctl for SATA and NVMe.
+smartmontools           glove
 e2fsprogs-core          glove
 
 # Speech (Preferences > Speech, reading aloud): spd-say and its voice.

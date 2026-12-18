@@ -16,6 +16,9 @@
 #   eject DISK       unmounts every partition of DISK and ejects it
 #   probe            for Disk Utility: "bus DISK usb|sdio|", "fs DEV TYPE LABEL" and
 #                    "md UNIT FILE" lines
+#   smart DISK       the health of DISK (smartctl -j -a, JSON), as udisks gives it to
+#                    anyone in the session
+#   smart-test DISK  starts the short self-test of DISK
 #
 # Only removable devices (da: USB, mmcsd/sdda: SD cards, cd: discs) and only partitions
 # of disks that the system itself does not use. Disk Utility also mounts internal disks
@@ -177,7 +180,39 @@ devices_of() {
 	ls /dev | grep -E "^$1((p|s)[0-9]+[a-h]?)?\$"
 }
 
+# The device smartctl talks to: the NVMe controller for nda/nvd disks, else the disk.
+smart_device() {
+	d=${1#/dev/}
+	echo "$d" | grep -Eqx '(ada|da|nda|nvd)[0-9]+' || die "not a disk: ${1:-}"
+	[ -e "/dev/$d" ] || die "no disk $d"
+	case "$d" in
+	nda*)
+		c=$(camcontrol devlist -v 2>/dev/null | awk -v d="$d" '
+			/^scbus/ { ctl = $3; next }
+			{ if (match($0, /\([^)]*\)$/)) { n = split(substr($0, RSTART + 1, RLENGTH - 2), a, ","); for (i = 1; i <= n; i++) if (a[i] == d) { print ctl; exit } } }')
+		case "$c" in nvme[0-9]*) echo "/dev/$c" ;; *) echo "/dev/$d" ;; esac ;;
+	nvd*)
+		c=$(sysctl -n "dev.nvd.${d#nvd}.%parent" 2>/dev/null)
+		case "$c" in nvme[0-9]*) echo "/dev/$c" ;; *) echo "/dev/$d" ;; esac ;;
+	*) echo "/dev/$d" ;;
+	esac
+}
+
 case "${1:-}" in
+smart)
+	t=$(smart_device "${2:-}") || exit 1
+	smartctl -j -a "$t"
+	exit 0
+	;;
+smart-test)
+	t=$(smart_device "${2:-}") || exit 1
+	out=$(smartctl -t short "$t" 2>&1)
+	r=$?
+	# smartctl's exit status is a bit mask: bits 0 and 1 are "did not run".
+	echo "$out" | grep -qi "not supported" && die "self-tests not supported"
+	[ $((r & 3)) -eq 0 ] || die "$(echo "$out" | grep -v '^smartctl\|^Copyright\|^$' | tail -1)"
+	exit 0
+	;;
 add)
 	d=$(devname "${2:-}") || exit 1
 	u=$(session_user)
@@ -236,6 +271,6 @@ probe)
 	exit 0
 	;;
 *)
-	die "usage: glove-media add|remove DEV | scan | mount DEV [ro] | unmount DEV | eject DISK | probe"
+	die "usage: glove-media add|remove DEV | scan | mount DEV [ro] | unmount DEV | eject DISK | probe | smart DISK | smart-test DISK"
 	;;
 esac
