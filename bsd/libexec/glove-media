@@ -1,0 +1,241 @@
+#!/bin/sh
+#
+# glove-media: USB drives, SD cards and discs of Glove OS on FreeBSD. Mounts them on
+# /media/USER/NAME for the person in the Glove session (as udisks does on Linux, so the
+# desk, Files and Disk Utility see them the same way), unmounts and ejects them.
+# Runs as root: from devd (glove-media.conf: a device appears or goes away), from the
+# session when it starts (scan) and from the programs of Glove through sudo (the glove
+# package lets the operator group run it without a password).
+#
+#   add DEV          (devd) a device appeared: mounts it for the session, if it has a
+#                    filesystem and is a removable one
+#   remove DEV       (devd) a device went away: lets go of its mount
+#   scan             mounts the removable devices present (the session just started)
+#   mount DEV [ro]   mounts DEV for the one who asked (sudo) and prints where
+#   unmount DEV      unmounts DEV
+#   eject DISK       unmounts every partition of DISK and ejects it
+#   probe            for Disk Utility: "bus DISK usb|sdio|", "fs DEV TYPE LABEL" and
+#                    "md UNIT FILE" lines
+#
+# Only removable devices (da: USB, mmcsd/sdda: SD cards, cd: discs) and only partitions
+# of disks that the system itself does not use. Disk Utility also mounts internal disks
+# and images (md) for an administrator: it runs this through "sudo env GLOVE_MEDIA_ANY=1",
+# which asks for the password (the rule without a password is only for this program, and
+# sudo does not let the caller set the variable).
+
+set -u
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
+export PATH LC_ALL=C
+
+# One at a time: devd (a partition that just appeared) and Disk Utility (mounting the
+# same partition it just made) would mount it twice.
+if [ -z "${GLOVE_MEDIA_LOCKED:-}" ]; then
+	GLOVE_MEDIA_LOCKED=1 exec lockf -k -t 60 /var/run/glove-media.lock "$0" "$@"
+fi
+
+die() { echo "$*" >&2; exit 1; }
+
+# /dev/da0p1, da0p1 -> da0p1 (only device names of removable media).
+devname() {
+	d=${1#/dev/}
+	kinds='da|mmcsd|sdda|cd'
+	[ "${GLOVE_MEDIA_ANY:-}" = 1 ] && kinds="$kinds|ada|nda|nvd|vtbd|md"
+	echo "$d" | grep -Eqx "($kinds)[0-9]+((p|s)[0-9]+[a-h]?)?" || die "not a removable device: ${1:-}"
+	echo "$d"
+}
+
+# da0p1 -> da0
+disk_of() { echo "$1" | sed -E 's/^([a-z]+[0-9]+).*/\1/'; }
+
+# The person in the Glove session (the owner of the compositor that is not the login
+# screen), or nothing.
+session_user() {
+	ps -ax -o user= -o command= | awk '$2 ~ /(^|\/)glove$/ && $3 != "--greeter" { print $1; exit }'
+}
+
+# Where devices are mounted now: "device mountpoint" (the mount point may have spaces:
+# "mount" prints "DEV on PATH (TYPE, ...)"), labels turned into devices.
+mounted() {
+	mount | sed -nE 's/^([^ ]+) on (.*) \([^()]*\)$/\1 \2/p' | while read -r dev mp; do
+		case "$dev" in
+		/dev/*/*) p=$(glabel status -s 2>/dev/null | awk -v l="${dev#/dev/}" '$1 == l { print $3; exit }'); [ -n "$p" ] && dev=/dev/$p ;;
+		esac
+		echo "$dev $mp"
+	done
+}
+
+mountpoint_of() {
+	mounted | while read -r dev mp; do
+		[ "$dev" = "/dev/$1" ] && { echo "$mp"; break; }
+	done
+}
+
+# The system uses this disk (the root, the live media, a ZFS pool): never touched.
+system_disk() {
+	disk=$1
+	mounted | while read -r dev mp; do
+		case "$mp" in /media/*) continue ;; esac
+		case "$dev" in "/dev/$disk"|/dev/${disk}p*|/dev/${disk}s*) echo yes; break ;; esac
+	done | grep -q yes && return 0
+	zpool status -P 2>/dev/null | grep -q "/dev/${disk}\(p\|s\|[[:space:]]\|$\)" && return 0
+	return 1
+}
+
+# "type label" of the filesystem (fstyp), tried for a few seconds: the device may still
+# be coming up.
+fs_of() {
+	i=0
+	while [ $i -lt 6 ]; do
+		t=$(fstyp -l "/dev/$1" 2>/dev/null) && { echo "$t"; return 0; }
+		sleep 0.5
+		i=$((i + 1))
+	done
+	return 1
+}
+
+# A free folder under /media/USER for the label.
+target_dir() {
+	user=$1 label=$2
+	name=$(echo "$label" | tr -d '/\000' | sed 's/^[ .]*//; s/[ ]*$//')
+	[ -n "$name" ] || name="Disco"
+	base=/media/$user
+	mkdir -p "$base" && chmod 755 "$base"
+	dir=$base/$name
+	k=2
+	while [ -e "$dir" ] && ! rmdir "$dir" 2>/dev/null; do
+		dir="$base/$name $k"
+		k=$((k + 1))
+	done
+	echo "$dir"
+}
+
+# Mounts /dev/$1 for user $2 (read-only with $3 = ro); prints the folder.
+do_mount() {
+	d=$1 user=$2 ro=${3:-}
+	m=$(mountpoint_of "$d")
+	if [ -n "$m" ]; then echo "$m"; return 0; fi
+	system_disk "$(disk_of "$d")" && die "the system uses this disk"
+	info=$(fs_of "$d") || die "no filesystem that Glove knows on /dev/$d"
+	type=${info%% *}
+	label=""
+	[ "$type" != "$info" ] && label=${info#* }
+	uid=$(id -u "$user") || die "no account $user"
+	gid=$(id -g "$user")
+	dir=$(target_dir "$user" "$label")
+	mkdir -p "$dir"
+	opt=noatime
+	[ "$ro" = ro ] && opt="$opt,ro"
+	case "$type" in
+	msdosfs)
+		mount -t msdosfs -o "$opt,-u=$uid,-g=$gid,-m=644,-M=755,-L=pt_BR.UTF-8" "/dev/$d" "$dir" ;;
+	exfat)
+		kldload -n fusefs
+		o="fsname=/dev/$d,uid=$uid,gid=$gid,umask=022"
+		[ "$ro" = ro ] && o="$o,ro"
+		mount.exfat -o "$o" "/dev/$d" "$dir" >/dev/null ;;
+	ntfs)
+		kldload -n fusefs
+		o="fsname=/dev/$d,uid=$uid,gid=$gid,umask=022"
+		[ "$ro" = ro ] && o="$o,ro"
+		ntfs-3g -o "$o" "/dev/$d" "$dir" >/dev/null ;;
+	ext2fs)
+		mount -t ext2fs -o "$opt" "/dev/$d" "$dir" ;;
+	ufs)
+		mount -t ufs -o "$opt" "/dev/$d" "$dir" ;;
+	cd9660)
+		mount -t cd9660 -o ro "/dev/$d" "$dir" ;;
+	udf)
+		mount -t udf -o ro "/dev/$d" "$dir" ;;
+	*)
+		rmdir "$dir" 2>/dev/null
+		die "Glove does not mount $type disks yet" ;;
+	esac || { rmdir "$dir" 2>/dev/null; die "the disk did not mount"; }
+	echo "$dir"
+}
+
+do_unmount() {
+	d=$1
+	m=$(mountpoint_of "$d")
+	[ -n "$m" ] || return 0
+	if ! umount "$m" 2>/dev/null; then
+		[ "${2:-}" = force ] && umount -f "$m" 2>/dev/null || die "busy"
+	fi
+	case "$m" in /media/*) rmdir "$m" 2>/dev/null ;; esac
+	return 0
+}
+
+# The asker (sudo) or the session.
+asker() {
+	u=${SUDO_USER:-}
+	[ -n "$u" ] || u=$(session_user)
+	[ -n "$u" ] || die "nobody in the session"
+	echo "$u"
+}
+
+# The devices of a disk that may hold a filesystem: the disk itself and its partitions.
+devices_of() {
+	ls /dev | grep -E "^$1((p|s)[0-9]+[a-h]?)?\$"
+}
+
+case "${1:-}" in
+add)
+	d=$(devname "${2:-}") || exit 1
+	u=$(session_user)
+	[ -n "$u" ] || exit 0
+	fs_of "$d" >/dev/null || exit 0
+	do_mount "$d" "$u" >/dev/null 2>&1
+	exit 0
+	;;
+remove)
+	d=$(devname "${2:-}") || exit 1
+	do_unmount "$d" force >/dev/null 2>&1
+	exit 0
+	;;
+scan)
+	u=$(asker)
+	for d in $(ls /dev | grep -E '^(da|mmcsd|sdda|cd)[0-9]+((p|s)[0-9]+)?$'); do
+		[ -n "$(mountpoint_of "$d")" ] && continue
+		system_disk "$(disk_of "$d")" && continue
+		fstyp "/dev/$d" >/dev/null 2>&1 || continue
+		do_mount "$d" "$u" >/dev/null 2>&1
+	done
+	exit 0
+	;;
+mount)
+	d=$(devname "${2:-}") || exit 1
+	do_mount "$d" "$(asker)" "${3:-}"
+	;;
+unmount)
+	d=$(devname "${2:-}") || exit 1
+	do_unmount "$d"
+	;;
+eject)
+	d=$(devname "${2:-}") || exit 1
+	disk=$(disk_of "$d")
+	system_disk "$disk" && die "the system uses this disk"
+	for p in $(devices_of "$disk"); do
+		do_unmount "$p" || exit 1
+	done
+	case "$disk" in
+	cd*) cdcontrol -f "/dev/$disk" eject >/dev/null 2>&1 ;;
+	da*) camcontrol eject "$disk" >/dev/null 2>&1 ;;
+	esac
+	exit 0
+	;;
+probe)
+	camcontrol devlist -v 2>/dev/null | awk '
+		/^scbus/ { usb = ($3 ~ /^umass/); next }
+		usb { if (match($0, /\([^)]*\)$/)) { n = split(substr($0, RSTART + 1, RLENGTH - 2), a, ","); for (i = 1; i <= n; i++) if (a[i] ~ /^da[0-9]+$/) print "bus", a[i], "usb" } }'
+	for disk in $(sysctl -n kern.disks) $(mdconfig -l 2>/dev/null); do
+		case "$disk" in mmcsd*|sdda*) echo "bus $disk sdio" ;; esac
+		for d in $(devices_of "$disk"); do
+			t=$(fstyp -l "/dev/$d" 2>/dev/null) && echo "fs $d $t"
+		done
+	done
+	mdconfig -lv 2>/dev/null | awk '$2 == "vnode" { f = $4; for (i = 5; i <= NF; i++) f = f " " $i; print "md", $1, f }'
+	exit 0
+	;;
+*)
+	die "usage: glove-media add|remove DEV | scan | mount DEV [ro] | unmount DEV | eject DISK | probe"
+	;;
+esac

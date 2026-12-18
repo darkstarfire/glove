@@ -46,6 +46,13 @@ ca_root_nss             glove
 curl                    glove
 gtk-update-icon-cache   glove
 
+# Disks of other systems (USB drives, Disk Utility): exFAT, NTFS and ext4.
+fusefs-exfat            glove
+exfat-utils             glove
+fusefs-ntfs             glove
+mtools                  glove
+e2fsprogs-core          glove
+
 # Speech (Preferences > Speech, reading aloud): spd-say and its voice.
 speech-dispatcher       glove
 espeak-ng               glove

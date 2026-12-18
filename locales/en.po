@@ -7753,3 +7753,45 @@ msgstr "Bluetooth did not respond (only an administrator account can use Bluetoo
 
 msgid "Nenhum adaptador Bluetooth USB encontrado."
 msgstr "No USB Bluetooth adapter found."
+
+msgid "Este volume não tem um sistema de arquivos que o Glove saiba montar."
+msgstr "This volume has no filesystem that Glove can mount."
+
+msgid "Ext4 — Linux"
+msgstr "Ext4 — Linux"
+
+msgid "FreeBSD (troca)"
+msgstr "FreeBSD (swap)"
+
+msgid "Inicialização do FreeBSD"
+msgstr "FreeBSD boot"
+
+msgid "Isto não é uma partição."
+msgstr "This is not a partition."
+
+msgid "Mudar os discos (Utilitário de Disco)."
+msgstr "Change the disks (Disk Utility)."
+
+msgid "O Glove OS BSD não formata em {}."
+msgstr "Glove OS BSD does not format as {}."
+
+msgid "O Glove OS BSD não sabe verificar este sistema de arquivos."
+msgstr "Glove OS BSD cannot check this filesystem."
+
+msgid "O nome do arquivo não é válido."
+msgstr "The file name is not valid."
+
+msgid "O sistema não descreveu os discos (kern.geom.confxml)."
+msgstr "The system did not describe the disks (kern.geom.confxml)."
+
+msgid "O sistema usa este disco."
+msgstr "The system uses this disk."
+
+msgid "O teste do disco ainda não funciona no Glove OS BSD."
+msgstr "The disk test does not work on Glove OS BSD yet."
+
+msgid "Só uma conta de administrador pode mudar os discos."
+msgstr "Only an administrator account can change the disks."
+
+msgid "UFS — FreeBSD (recomendado para o Glove OS BSD)"
+msgstr "UFS — FreeBSD (recommended for Glove OS BSD)"

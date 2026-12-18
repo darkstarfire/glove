@@ -1,0 +1,4 @@
+# Glove OS: mounting, unmounting and ejecting USB drives, SD cards and discs from the
+# desk, Files and Disk Utility, without a password (group operator: every account
+# Glove makes). Only this program, which touches only removable media.
+%operator ALL=(root) NOPASSWD: /usr/local/libexec/glove-media

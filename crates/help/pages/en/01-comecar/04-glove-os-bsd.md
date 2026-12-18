@@ -30,6 +30,9 @@ Besides the usual Glove OS, every version brings Glove OS on a BSD base: the ima
 - Energy Saver: the battery comes from the system's ACPI; the screen brightness changes with the keys and the menu (FreeBSD's backlight).
 - Speech: the voices of speech-dispatcher with eSpeak NG.
 - Bluetooth: turns the USB adapter on and off, looks for devices nearby, pairs, connects, disconnects and forgets, with no password on administrator accounts. Mice and keyboards work in the session (through bthidd); headphones and speakers play the sound of the system (through virtual_oss). Pairing is the classic one, by PIN (0000, which most devices accept): put the device in pairing mode before Pair. Bluetooth LE only devices (some new mice and keyboards) do not work on FreeBSD yet.
+## USB drives and disks
+- USB drives, memory cards and USB disks mount on their own when plugged in (and the ones already plugged in, when the session starts), in /media/your-account/volume-name, and show up on the desk and in Files. FAT, exFAT, NTFS, Ext4, UFS and CDs and DVDs work. Eject (on the desk, in Files or in Disk Utility) unmounts everything and lets the device go. None of this asks for a password.
+- Disk Utility: shows the disks, partitions and volumes read from FreeBSD itself (GEOM), mounts, unmounts, ejects, formats (UFS, FAT32, exFAT, NTFS or Ext4, and the whole disk as GPT or MBR), creates, deletes and changes partitions, checks and repairs volumes, grows UFS volumes and grows or shrinks Ext4 and NTFS, and makes bootable USB drives. What changes a disk asks for the administrator password once. Internal disks mount through Disk Utility, also with the password. Disk health (SMART) does not show on FreeBSD yet.
 ## The live system
 - The live account is glove, with the password live, and logs in on its own. The shell is zsh.
 - Everything that changes (files, settings) stays in memory and is gone when shutting down.
@@ -37,5 +40,4 @@ Besides the usual Glove OS, every version brings Glove OS on a BSD base: the ima
 - About This Computer, System Information and Activity Monitor show the processor, the memory, the cards, the disks and the processes, read from the system itself.
 - Screen recording uses the processor (the BSD base has no compression on the NVIDIA card): it records fast and compresses after stopping.
 ## Good to know
-- Not working yet as on the usual Glove OS, coming in the next versions: Disk Utility and automatic mounting of USB drives.
 - The copyright notices and the licenses of the base system are in /COPYRIGHT and in /usr/local/share/doc/glove/BSD-NOTICES.

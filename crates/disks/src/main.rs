@@ -7,6 +7,7 @@
 //! janela não travar enquanto a senha é pedida.
 
 mod dialogos;
+mod geom;
 mod gravar;
 mod udisks;
 
@@ -72,19 +73,23 @@ fn spawn_poller(period: Duration, mut read: impl FnMut() -> Result<Model, String
 /// Uma leitura dos discos: o modelo do udisks e o uso dos volumes montados (os desmontados
 /// ficam com a última medida). A conexão fica guardada entre as leituras.
 fn read_disks(conn: &mut Option<zbus::blocking::Connection>, usage: &Usage) -> Result<Model, String> {
-    if conn.is_none() {
-        *conn = zbus::blocking::Connection::system().ok();
-    }
-    let Some(c) = conn.as_ref() else {
-        return Err(tr!("Não foi possível falar com o serviço de discos (udisks2).").into());
-    };
-    let m = Model::read(c).map_err(|e| tr!("O serviço de discos (udisks2) não respondeu: {}", e))?;
+    let m = if cfg!(target_os = "freebsd") { geom::read()? } else { read_udisks(conn)? };
     // Medido antes de pegar a trava: a janela a usa ao desenhar.
     let used: Vec<(String, (u64, u64))> = m.blocks.iter().filter_map(|b| b.mounted().and_then(|at| statvfs(Path::new(at))).map(|(t, f)| (b.path.clone(), (t - f, t)))).collect();
     if let Ok(mut u) = usage.lock() {
         u.extend(used);
     }
     Ok(m)
+}
+
+fn read_udisks(conn: &mut Option<zbus::blocking::Connection>) -> Result<Model, String> {
+    if conn.is_none() {
+        *conn = zbus::blocking::Connection::system().ok();
+    }
+    let Some(c) = conn.as_ref() else {
+        return Err(tr!("Não foi possível falar com o serviço de discos (udisks2).").into());
+    };
+    Model::read(c).map_err(|e| tr!("O serviço de discos (udisks2) não respondeu: {}", e))
 }
 
 struct Disks {
@@ -1190,12 +1195,8 @@ impl App for Disks {
 /// `glove-disks --write <imagem> <dispositivo>`: cria o disco inicializável sem a
 /// janela (para scripts e testes), com o andamento no terminal.
 fn write_cli(iso: &str, device: &str) -> i32 {
-    let Ok(conn) = zbus::blocking::Connection::system() else {
-        eprintln!("glove-disks: sem o D-Bus do sistema");
-        return 1;
-    };
-    let Ok(model) = Model::read(&conn) else {
-        eprintln!("glove-disks: o udisks2 não respondeu");
+    let Ok(model) = (if cfg!(target_os = "freebsd") { geom::read() } else { read_udisks(&mut None) }) else {
+        eprintln!("glove-disks: os discos não puderam ser lidos");
         return 1;
     };
     let Some(di) = model.blocks.iter().position(|b| b.device == device && b.part.is_none()) else {

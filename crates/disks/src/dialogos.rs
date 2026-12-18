@@ -6,9 +6,22 @@ use glove_config::tr;
 use glove_ui::{paint::draw::*, Rect, Ui};
 
 /// Sistemas de arquivos oferecidos: (tipo no udisks, nome).
+#[cfg(not(target_os = "freebsd"))]
 pub const FORMATS: [(&str, &str); 5] = [("ext4", "Ext4 (Linux)"), ("vfat", "FAT32"), ("exfat", "exFAT"), ("ntfs", "NTFS (Windows)"), ("btrfs", "Btrfs (Linux)")];
+/// No Glove OS BSD: o UFS do FreeBSD no lugar do Btrfs, e primeiro.
+#[cfg(target_os = "freebsd")]
+pub const FORMATS: [(&str, &str); 5] = [("ufs", "UFS (FreeBSD)"), ("vfat", "FAT32"), ("exfat", "exFAT"), ("ntfs", "NTFS (Windows)"), ("ext4", "Ext4 (Linux)")];
 
 fn format_names() -> Vec<String> {
+    if cfg!(target_os = "freebsd") {
+        return vec![
+            tr!("UFS — FreeBSD (recomendado para o Glove OS BSD)").into(),
+            tr!("FAT32 — todos os sistemas (arquivos até 4 GB)").into(),
+            tr!("exFAT — pendrives e cartões (Windows, Mac, Linux)").into(),
+            tr!("NTFS — Windows").into(),
+            tr!("Ext4 — Linux").into(),
+        ];
+    }
     vec![
         tr!("Ext4 — Linux (recomendado para o Glove OS)").into(),
         tr!("FAT32 — todos os sistemas (arquivos até 4 GB)").into(),
@@ -19,6 +32,17 @@ fn format_names() -> Vec<String> {
 }
 
 /// Tipos de partição para editar: (GPT, MBR, nome).
+#[cfg(target_os = "freebsd")]
+pub const TYPES: [(&str, &str, &str); 7] = [
+    ("516e7cb6-6ecf-11d6-8ff8-00022d09712b", "0xa5", "FreeBSD (UFS)"),
+    ("ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", "0x07", "Windows / exFAT / NTFS"),
+    ("ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", "0x0c", "FAT32"),
+    ("0fc63daf-8483-4772-8e79-3d69d8477de4", "0x83", "Linux"),
+    ("c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "0xef", "Sistema EFI"),
+    ("516e7cb5-6ecf-11d6-8ff8-00022d09712b", "0xa5", "FreeBSD (troca)"),
+    ("83bd6b9d-7f41-11dc-be0b-001560b84f0f", "0xa5", "Inicialização do FreeBSD"),
+];
+#[cfg(not(target_os = "freebsd"))]
 pub const TYPES: [(&str, &str, &str); 6] = [
     ("0fc63daf-8483-4772-8e79-3d69d8477de4", "0x83", "Linux"),
     ("ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", "0x07", "Windows / exFAT / NTFS"),
@@ -31,7 +55,9 @@ pub const TYPES: [(&str, &str, &str); 6] = [
 /// O tipo de partição que combina com o sistema de arquivos.
 pub fn ptype_for(fs: &str, gpt: bool) -> &'static str {
     match (fs, gpt) {
-        ("ext4" | "btrfs", true) => TYPES[0].0,
+        ("ufs", true) => "516e7cb6-6ecf-11d6-8ff8-00022d09712b",
+        ("ufs", false) => "0xa5",
+        ("ext4" | "btrfs", true) => "0fc63daf-8483-4772-8e79-3d69d8477de4",
         ("ext4" | "btrfs", false) => "0x83",
         (_, true) => TYPES[1].0,
         ("vfat", false) => "0x0c",
@@ -227,6 +253,6 @@ mod tests {
         assert_eq!(parse_gb("0"), None);
         assert_eq!(parse_gb("abc"), None);
         assert_eq!(ptype_for("vfat", false), "0x0c");
-        assert_eq!(ptype_for("ext4", true), TYPES[0].0);
+        assert_eq!(ptype_for("ext4", true), "0fc63daf-8483-4772-8e79-3d69d8477de4");
     }
 }

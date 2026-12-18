@@ -2597,8 +2597,22 @@ Laboratório: uma VM FreeBSD 15.2 (ZFS) em qemu/KVM, sem sudo, em `~/.cache/glov
   pacote), com o hccontrol (inquiry, create_connection), hcsecd (PIN 0000, blocos marcados "# glove class" no
   hcsecd.conf), bthidd -u (evdev/uinput para o libinput) e virtual_oss -d dsp para fones (A2DP); conferido na VM sem
   adaptador (sudo, recusa de endereço, arquivos) — falta conferir com aparelho de verdade (o adaptador do PC do
-  usuário). Falta também: o Utilitário de Disco (UDisks; no BSD, geom/gpart) e a montagem automática de pendrives
-  (autofs/devd); conferir no hardware o brilho, a bateria e o Disco de Inicialização por UEFI.
+  usuário). Falta também conferir no hardware o brilho, a bateria e o Disco de Inicialização por UEFI.
+- [x] 42.8e Pendrives e Utilitário de Disco no BSD (0.15.164): bsd/libexec/glove-media (root pelo sudo sem senha para
+  o grupo operator, com lockf: uma operação de cada vez) monta em /media/USUÁRIO/NOME para quem está na sessão
+  (msdosfs com uid/gid, exFAT pelo mount.exfat e NTFS pelo ntfs-3g no FUSE, ext2fs, UFS, cd9660, udf), chamado pelo
+  devd (glove-media.conf: DEVFS CREATE/DESTROY de da/mmcsd/sdda/cd), pela sessão ao abrir (scan) e pelo Glove
+  (mount, unmount, eject com camcontrol/cdcontrol, probe com o barramento pelo camcontrol devlist -v e o fstyp de cada
+  aparelho); discos internos e imagens (md) só como administrador ("sudo env GLOVE_MEDIA_ANY=1", que pede a senha).
+  A mesa e o Arquivos leem as montagens pelo getmntinfo. O Utilitário de Disco lê o GEOM (kern.geom.confxml,
+  crates/disks/src/geom.rs) e faz as operações com gpart, newfs_msdos, mkexfatfs, mkntfs, mke2fs (-E root_owner),
+  newfs (UFS, o padrão no BSD), mlabel/exfatlabel/ntfslabel/e2label/tunefs, fsck_msdosfs/exfatfsck/ntfsfix/e2fsck/
+  fsck_ffs, growfs/resize2fs/ntfsresize e mdconfig (o disco inicializável do Windows), como administrador pela
+  janela de senha do Glove (a senha fica 5 minutos na memória do app). Conferido na VM com um pendrive USB virtual
+  (EHCI; o xHCI do qemu erra nas gravações grandes): montagem ao conectar, ícone na mesa, Arquivos, Ejetar,
+  formatar (exFAT, GPT, MBR), criar partição UFS e NTFS, verificar, aumentar o UFS, renomear, apagar, gravar ISO
+  híbrida (conferida byte a byte) e o pendrive do Windows (GPT/FAT32 com os arquivos). Falta: a saúde do disco
+  (SMART, smartmontools) e conferir com pendrives e cartões de verdade.
 - [x] 42.8a Boot com a cara do Glove (0.15.157): sem menu, sem marca e sem texto do carregador (loader.env no ESP
   com texto preto no preto e modo gráfico desde a primeira linha; sem comentários: um "#" faz o carregador pular o
   arquivo), a luva no meio da tela do kernel até a sessão e ao desligar (splash PNG de 32 bits: o vt só desenha

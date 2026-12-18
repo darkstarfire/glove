@@ -1,6 +1,7 @@
 //! O udisks2 (o serviço de discos do sistema) pelo D-Bus: lê os discos, as
 //! partições e os sistemas de arquivos, e pede as operações. As que mudam o
-//! disco passam pelo polkit (a janela de senha do Glove, `glove-auth`).
+//! disco passam pelo polkit (a janela de senha do Glove, `glove-auth`). No Glove OS BSD,
+//! cada operação vai para o `geom` (o próprio FreeBSD).
 
 use std::collections::HashMap;
 
@@ -326,6 +327,10 @@ fn health(ifaces: &HashMap<String, Props>) -> Option<Health> {
 
 /// Desgaste do SSD NVMe (% da vida útil já usada) e a reserva disponível (%).
 pub fn nvme_wear(drive: &str) -> Option<(u8, u8)> {
+    if cfg!(target_os = "freebsd") {
+        let _ = drive;
+        return None;
+    }
     let m = call(drive, "org.freedesktop.UDisks2.NVMe.Controller", "SmartGetAttributes", &(no_options(),)).ok()?;
     let a: Props = m.body().deserialize().ok()?;
     Some((get::<u8>(&a, "percent_used")?, get::<u8>(&a, "avail_spare").unwrap_or(0)))
@@ -333,12 +338,20 @@ pub fn nvme_wear(drive: &str) -> Option<(u8, u8)> {
 
 /// Começa o teste curto do próprio disco (uns 2 minutos; o disco continua usável).
 pub fn selftest(drive: &str, nvme: bool) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        let _ = (drive, nvme);
+        return Err(glove_config::tr!("O teste do disco ainda não funciona no Glove OS BSD.").into());
+    }
     let iface = if nvme { "org.freedesktop.UDisks2.NVMe.Controller" } else { "org.freedesktop.UDisks2.Drive.Ata" };
     call(drive, iface, "SmartSelftestStart", &("short", no_options())).map(|_| ())
 }
 
 /// Lê de novo o SMART (os valores do udisks são de até meia hora atrás).
 pub fn smart_update(drive: &str, nvme: bool) {
+    if cfg!(target_os = "freebsd") {
+        let _ = (drive, nvme);
+        return;
+    }
     let iface = if nvme { "org.freedesktop.UDisks2.NVMe.Controller" } else { "org.freedesktop.UDisks2.Drive.Ata" };
     let _ = call(drive, iface, "SmartUpdate", &(no_options(),));
 }
@@ -346,6 +359,9 @@ pub fn smart_update(drive: &str, nvme: bool) {
 /// Monta só para leitura, sem a mesa mostrar o volume (para medir o espaço usado).
 pub fn mount_quiet(block: &str, device: &str) -> Result<String, String> {
     glove_config::discos::mark_quiet(device);
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::mount_quiet(block);
+    }
     let mut o: HashMap<&str, Value> = HashMap::new();
     o.insert("options", Value::from("ro"));
     let m = call(block, "org.freedesktop.UDisks2.Filesystem", "Mount", &(o,))?;
@@ -389,28 +405,47 @@ pub fn explain(e: &zbus::Error) -> String {
 }
 
 pub fn mount(block: &str) -> Result<String, String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::mount(block);
+    }
     let m = call(block, "org.freedesktop.UDisks2.Filesystem", "Mount", &(no_options(),))?;
     m.body().deserialize::<String>().map_err(|e| e.to_string())
 }
 
 pub fn unmount(block: &str) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::unmount(block);
+    }
     call(block, "org.freedesktop.UDisks2.Filesystem", "Unmount", &(no_options(),)).map(|_| ())
 }
 
 pub fn power_off(drive: &str) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        let _ = drive;
+        return Ok(());
+    }
     call(drive, "org.freedesktop.UDisks2.Drive", "PowerOff", &(no_options(),)).map(|_| ())
 }
 
 pub fn eject(drive: &str) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::eject(drive);
+    }
     call(drive, "org.freedesktop.UDisks2.Drive", "Eject", &(no_options(),)).map(|_| ())
 }
 
 pub fn loop_delete(block: &str) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::loop_delete(block);
+    }
     call(block, "org.freedesktop.UDisks2.Loop", "Delete", &(no_options(),)).map(|_| ())
 }
 
 /// Abre o disco inteiro para gravar uma imagem por cima (pede a senha se precisar).
 pub fn open_for_restore(block: &str) -> Result<std::fs::File, String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::open_for_restore(block);
+    }
     let m = call(block, "org.freedesktop.UDisks2.Block", "OpenForRestore", &(no_options(),))?;
     let fd: zbus::zvariant::OwnedFd = m.body().deserialize().map_err(|e| e.to_string())?;
     Ok(std::fs::File::from(std::os::fd::OwnedFd::from(fd)))
@@ -418,6 +453,9 @@ pub fn open_for_restore(block: &str) -> Result<std::fs::File, String> {
 
 /// Abre o disco inteiro para ler (conferir uma gravação).
 pub fn open_for_backup(block: &str) -> Result<std::fs::File, String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::open_for_backup(block);
+    }
     let m = call(block, "org.freedesktop.UDisks2.Block", "OpenForBackup", &(no_options(),))?;
     let fd: zbus::zvariant::OwnedFd = m.body().deserialize().map_err(|e| e.to_string())?;
     Ok(std::fs::File::from(std::os::fd::OwnedFd::from(fd)))
@@ -431,6 +469,9 @@ pub fn format(block: &str, kind: &str, label: &str) -> Result<(), String> {
 
 /// Formata; `zero` apaga com zeros antes (demora: o disco inteiro é escrito).
 pub fn format_with(block: &str, kind: &str, label: &str, zero: bool) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::format(block, kind, label, zero);
+    }
     let mut o: HashMap<&str, Value> = HashMap::new();
     if zero {
         o.insert("erase", Value::from("zero"));
@@ -448,6 +489,9 @@ pub fn format_with(block: &str, kind: &str, label: &str, zero: bool) -> Result<(
 /// Cria uma partição na tabela (offset e tamanho em bytes; 0 = o resto do disco) e a
 /// formata; devolve o caminho dela no udisks.
 pub fn create_partition(table: &str, offset: u64, size: u64, ptype: &str, fs: &str, label: &str) -> Result<String, String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::create_partition(table, offset, size, ptype, fs, label);
+    }
     let mut fo: HashMap<&str, Value> = HashMap::new();
     if !label.is_empty() {
         fo.insert("label", Value::from(label.to_string()));
@@ -458,29 +502,47 @@ pub fn create_partition(table: &str, offset: u64, size: u64, ptype: &str, fs: &s
 }
 
 pub fn delete_partition(block: &str) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::delete_partition(block);
+    }
     call(block, "org.freedesktop.UDisks2.Partition", "Delete", &(no_options(),)).map(|_| ())
 }
 
 pub fn set_partition_type(block: &str, ptype: &str) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::set_partition_type(block, ptype);
+    }
     call(block, "org.freedesktop.UDisks2.Partition", "SetType", &(ptype, no_options())).map(|_| ())
 }
 
 pub fn set_partition_name(block: &str, name: &str) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::set_partition_name(block, name);
+    }
     call(block, "org.freedesktop.UDisks2.Partition", "SetName", &(name, no_options())).map(|_| ())
 }
 
 pub fn set_label(block: &str, label: &str) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::set_label(block, label);
+    }
     call(block, "org.freedesktop.UDisks2.Filesystem", "SetLabel", &(label, no_options())).map(|_| ())
 }
 
 /// Confere (e conserta, com `repair`) o sistema de arquivos; Ok(true) = sem problemas.
 pub fn check(block: &str, repair: bool) -> Result<bool, String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::check(block, repair);
+    }
     let m = call(block, "org.freedesktop.UDisks2.Filesystem", if repair { "Repair" } else { "Check" }, &(no_options(),))?;
     m.body().deserialize::<bool>().map_err(|e| e.to_string())
 }
 
 /// O udisks sabe redimensionar este sistema de arquivos? (pode crescer, pode encolher, montado?)
 pub fn can_resize(fs: &str) -> (bool, bool, bool) {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::can_resize(fs);
+    }
     let Ok(m) = call("/org/freedesktop/UDisks2/Manager", "org.freedesktop.UDisks2.Manager", "CanResize", &(fs,)) else { return (false, false, false) };
     // (b available, t mode, s util): mode = BDFSResizeFlags (2 diminuir desmontado, 4 aumentar
     // desmontado, 8 diminuir montado, 16 aumentar montado). Ext4 = 22.
@@ -490,16 +552,25 @@ pub fn can_resize(fs: &str) -> (bool, bool, bool) {
 
 /// Muda o tamanho da partição (bytes).
 pub fn resize_partition(block: &str, size: u64) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::resize_partition(block, size);
+    }
     call(block, "org.freedesktop.UDisks2.Partition", "Resize", &(size, no_options())).map(|_| ())
 }
 
 /// Muda o tamanho do sistema de arquivos (bytes; 0 = ocupar a partição toda).
 pub fn resize_fs(block: &str, size: u64) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::resize_fs(block, size);
+    }
     call(block, "org.freedesktop.UDisks2.Filesystem", "Resize", &(size, no_options())).map(|_| ())
 }
 
 /// Liga um arquivo de imagem como disco (só leitura); devolve o bloco dele.
 pub fn loop_setup(file: &std::path::Path) -> Result<String, String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::loop_setup(file);
+    }
     let f = std::fs::File::open(file).map_err(|e| e.to_string())?;
     let mut o: HashMap<&str, Value> = HashMap::new();
     o.insert("read-only", Value::from(true));
@@ -512,6 +583,9 @@ pub fn loop_setup(file: &std::path::Path) -> Result<String, String> {
 /// Espera o udisks mostrar o sistema de arquivos do bloco (logo depois de formatar
 /// ou de ligar uma imagem, ele ainda está lendo).
 pub fn wait_fs(block: &str) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::wait_fs(block);
+    }
     let conn = Connection::system().map_err(|e| e.to_string())?;
     for _ in 0..50 {
         let p = zbus::blocking::Proxy::new(&conn, BUS, block, "org.freedesktop.DBus.Properties").map_err(|e| e.to_string())?;
@@ -546,6 +620,10 @@ pub fn ptype_name(t: &str) -> String {
         "21686148-6449-6e6f-744e-656564454649" => tr!("Inicialização da BIOS").into(),
         "48465300-0000-11aa-aa11-00306543ecac" | "0xaf" => "Mac (HFS+)".into(),
         "7c3457ef-0000-11aa-aa11-00306543ecac" => "Mac (APFS)".into(),
+        "516e7cb6-6ecf-11d6-8ff8-00022d09712b" | "0xa5" => "FreeBSD (UFS)".into(),
+        "516e7cba-6ecf-11d6-8ff8-00022d09712b" => "FreeBSD (ZFS)".into(),
+        "516e7cb5-6ecf-11d6-8ff8-00022d09712b" => tr!("FreeBSD (troca)").into(),
+        "83bd6b9d-7f41-11dc-be0b-001560b84f0f" => tr!("Inicialização do FreeBSD").into(),
         "0x05" | "0x0f" | "0x85" => tr!("Estendida").into(),
         _ => t,
     }
@@ -571,6 +649,8 @@ pub fn fs_name(t: &str) -> String {
         "hfsplus" => "HFS+ (Mac)".into(),
         "apfs" => "APFS (Mac)".into(),
         "LVM2_member" => "LVM".into(),
+        "ufs" => "UFS (FreeBSD)".into(),
+        "zfs" | "zfs_member" => "ZFS".into(),
         "" => tr!("Desconhecido").into(),
         o => o.to_string(),
     }

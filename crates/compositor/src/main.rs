@@ -244,6 +244,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // The photo of ~/.face for the login screen too (it cannot read a closed home).
         if !state.nested {
             std::thread::spawn(lock::share_photo);
+            // FreeBSD: the USB drives already plugged in mount for this person now (the
+            // ones plugged in later, by devd).
+            if cfg!(target_os = "freebsd") {
+                std::thread::spawn(|| {
+                    if let Err(e) = glove_config::discos::bsd_media(&["scan"]) {
+                        tracing::warn!("pendrives: {e}");
+                    }
+                });
+            }
         }
         // Cópias de Segurança: confere de hora em hora (o app sai na hora se estiver
         // desligado, sem disco ou com uma cópia recente). A primeira, 10 min depois de entrar.

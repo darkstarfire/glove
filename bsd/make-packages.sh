@@ -62,10 +62,13 @@ done
 # The login service runs as root (rc.d/glove_login).
 install -m 755 "$B/glove-greetd" "$P/sbin/"
 install -m 555 "$BSD"/rc.d/glove_* "$P/etc/rc.d/"
-# The Bluetooth of Preferences: the helper that runs as root and the sudo rule for it.
+# The helpers that run as root (Bluetooth, removable media) and their sudo rules.
 mkdir -p "$P/libexec" "$P/etc/sudoers.d"
-install -m 555 "$BSD/libexec/glove-bluetooth" "$P/libexec/"
-install -m 440 "$BSD/sudoers.d/glove-bluetooth" "$P/etc/sudoers.d/"
+install -m 555 "$BSD/libexec/glove-bluetooth" "$BSD/libexec/glove-media" "$P/libexec/"
+install -m 440 "$BSD/sudoers.d/glove-bluetooth" "$BSD/sudoers.d/glove-media" "$P/etc/sudoers.d/"
+# USB drives, SD cards and discs mount by themselves (devd calls glove-media).
+mkdir -p "$P/etc/devd"
+install -m 644 "$BSD/devd/glove-media.conf" "$P/etc/devd/"
 # Unlocking the screen and the login screen check the password (OpenPAM reads
 # /usr/local/etc/pam.d too); the login screen also wants the account usable.
 printf '# Glove screen unlock\nauth\t\trequired\tpam_unix.so\t\tno_warn try_first_pass\naccount\t\trequired\tpam_unix.so\n' > "$P/etc/pam.d/glove"
@@ -127,6 +130,8 @@ if ! pw usershow greeter >/dev/null 2>&1; then
 fi
 mkdir -p /var/cache/glove-greeter
 chown greeter:greeter /var/cache/glove-greeter
+# The devd rule of glove-media (USB drives): a running devd reads it again.
+if service devd status >/dev/null 2>&1; then service devd restart >/dev/null 2>&1 || true; fi
 EOD
   post-deinstall: <<EOD
 /usr/local/bin/glib-compile-schemas /usr/local/share/glib-2.0/schemas >/dev/null 2>&1 || true
