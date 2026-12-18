@@ -524,7 +524,7 @@ impl Inicializacao {
                 Ok(Ok(())) => {
                     if *reboot {
                         self.msg = Some(tr!("Reiniciando…").into());
-                        let _ = Command::new("systemctl").arg("reboot").spawn();
+                        let _ = glove_config::power_command("reboot").spawn();
                     } else {
                         self.msg = Some(tr!("Pronto: o computador passa a iniciar nesse sistema.").into());
                         self.loaded = false;

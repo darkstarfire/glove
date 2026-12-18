@@ -1,17 +1,26 @@
-# Glove OS BSD (prévia)
-Além do Glove OS de sempre, cada versão traz uma prévia do Glove OS com base BSD: a imagem ao vivo glove-os-bsd-X.Y.Z-amd64.iso, na mesma página de downloads. Ela abre o Glove direto do pendrive ou do DVD, sem instalar nada e sem mexer nos discos do computador.
+# Glove OS BSD
+Além do Glove OS de sempre, cada versão traz o Glove OS com base BSD: a imagem glove-os-bsd-X.Y.Z-amd64.iso, na mesma página de downloads. Ela abre o Glove direto do pendrive ou do DVD, sem mexer nos discos, e instala o sistema no computador quando você quiser.
 ## Gravar e iniciar
 - Grave a imagem num pendrive do mesmo jeito que a do Glove OS: com o Discos (Disco Inicializável…) ou com o comando dd.
 - Se a imagem vier em partes (.part00, .part01…), junte antes com: cat glove-os-bsd-X.Y.Z-amd64.iso.part* > glove-os-bsd-X.Y.Z-amd64.iso
 - Inicia por UEFI e por BIOS. Da hora em que liga até o Glove aparecer, a tela mostra só a luva sobre o preto, e a luva volta ao desligar.
+## Instalar no computador
+- O instalador abre sozinho ao entrar no sistema ao vivo e fica na Busca Rápida (Instalar o Glove OS). Os passos são os mesmos do Glove OS de sempre: idioma e teclado, fuso horário, disco, a sua conta e a aparência.
+- O disco pode ser usado inteiro ou dividido com outro sistema (no espaço livre ou numa partição escolhida). Ao lado de outro sistema, o computador precisa iniciar por UEFI e ter uma partição EFI.
+- O sistema é instalado em ZFS, o formato de disco do próprio BSD: tudo comprimido e conferido contra erros, com o sistema separado das pastas pessoais. A partida usa o carregador do próprio sistema, sem GRUB.
+- Depois de instalar, a tela de login do Glove abre a cada partida. A sua conta é de administrador: o que pede permissão usa a sua senha.
 ## Placas de vídeo
 - O driver é escolhido sozinho a cada partida: NVIDIA (da GTX 900 em diante, com o driver 580 da própria NVIDIA e aceleração completa), Intel e AMD.
 - Sem placa reconhecida (por exemplo, numa máquina virtual), a luva fica na tela e o Glove não abre. Os consoles de texto continuam disponíveis em Ctrl+Alt+F2.
+## Rede
+- A rede a cabo conecta sozinha.
+- O Wi-Fi aparece no menu da barra e em Preferências > Rede, com as redes por perto, a senha e as redes guardadas. A imagem traz o firmware das placas Wi-Fi que o sistema reconhece (Intel, Realtek, MediaTek e Qualcomm).
 ## O sistema ao vivo
 - A conta ao vivo é glove, com a senha live, e entra sozinha. O shell é o zsh.
 - Tudo o que muda (arquivos, ajustes) fica na memória e some ao desligar.
-- Para a imagem ser pequena, o sistema vai comprimido e as ferramentas de desenvolvimento (compilador, cabeçalhos, Python, manuais) ficam de fora, para instalar depois só o que precisar (com sudo pkg install nome-do-pacote, quando o sistema estiver instalado no disco: no sistema ao vivo, o sistema é só de leitura)
+- Para a imagem ser pequena, o sistema vai comprimido e as ferramentas de desenvolvimento (compilador, cabeçalhos, Python, manuais) ficam de fora, para instalar depois só o que precisar com sudo pkg install nome-do-pacote, no sistema instalado (no sistema ao vivo, o sistema é só de leitura).
+- Sobre Este Computador, Informações do Sistema e o Monitor de Atividade mostram o processador, a memória, as placas, os discos e os processos, lidos do próprio sistema.
 - A gravação de tela usa o processador (a base BSD não tem a compressão da placa da NVIDIA): grava rápido e comprime depois de parar.
 ## Bom saber
-- É uma prévia: ainda não há instalador para o disco, e redes sem fio, som e alguns painéis das Preferências ainda não funcionam como no Glove OS de sempre.
+- Som, Bluetooth, Discos e alguns painéis das Preferências ainda não funcionam como no Glove OS de sempre: eles chegam nas próximas versões.
 - Os avisos de direitos autorais e as licenças do sistema base ficam em /COPYRIGHT e em /usr/local/share/doc/glove/BSD-NOTICES.

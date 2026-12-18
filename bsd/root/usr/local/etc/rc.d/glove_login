@@ -1,0 +1,43 @@
+#!/bin/sh
+#
+# PROVIDE: glove_login
+# REQUIRE: LOGIN seatd dbus glove_gpu
+# KEYWORD: shutdown
+#
+# Glove OS: the login service (glove-greetd) on the first console. It shows the Glove
+# login screen, or, on the live system, opens the session of the live account right away
+# (/etc/glove/autologin). If it stops, daemon(8) starts it again.
+
+. /etc/rc.subr
+
+name="glove_login"
+desc="Login service of Glove OS"
+rcvar="glove_login_enable"
+pidfile="/var/run/${name}.pid"
+start_cmd="glove_login_start"
+stop_cmd="glove_login_stop"
+
+: ${glove_login_lang:="pt_BR.UTF-8"}
+
+glove_login_start()
+{
+	# The boot is black on black (teken.fg_color, only the glove shows): the text
+	# consoles (Ctrl+Alt+F2…) get readable colors back. ttyv0 is the session's.
+	for t in /dev/ttyv[1-7]; do
+		[ -c "$t" ] && /usr/sbin/vidcontrol white black < "$t" > "$t" 2>/dev/null
+	done
+	/usr/sbin/daemon -r -P "$pidfile" -f \
+	    /usr/bin/env -i PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin \
+	    LANG="$glove_login_lang" \
+	    /usr/local/sbin/glove-greetd --greeter-user greeter --vt 1 \
+	    --session /usr/local/bin/glove-session -- /usr/local/bin/glove --greeter
+}
+
+glove_login_stop()
+{
+	[ -f "$pidfile" ] && pkill -TERM -F "$pidfile"
+	return 0
+}
+
+load_rc_config $name
+run_rc_command "$1"

@@ -80,11 +80,10 @@ pub(crate) fn user_photo(login: &str) -> Option<glove_paint::Pixmap> {
 /// (the home is usually closed to others): without this, the lock screen shows the photo
 /// and the login screen does not.
 pub(crate) fn share_photo() {
-    use std::os::unix::fs::MetadataExt;
     let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else { return };
     let face = home.join(".face");
     let Ok(fm) = std::fs::metadata(&face) else { return };
-    let Ok(uid) = std::fs::metadata("/proc/self").map(|m| m.uid()) else { return };
+    let uid = unsafe { libc::getuid() };
     let Some(login) = std::env::var("USER").ok().filter(|s| !s.is_empty()) else { return };
     let icon = std::path::PathBuf::from("/var/lib/AccountsService/icons").join(&login);
     let newer = match std::fs::metadata(&icon) {
@@ -461,7 +460,7 @@ impl Glove {
                     .loop_handle
                     .insert_source(Timer::from_duration(Duration::from_millis(500)), move |_, _, _| {
                         let verb = verb.clone();
-                        std::thread::spawn(move || match std::process::Command::new("systemctl").arg(&verb).output() {
+                        std::thread::spawn(move || match glove_config::power_command(&verb).output() {
                             Ok(o) if o.status.success() => {}
                             Ok(o) => tracing::warn!("repouso: o sistema não suspendeu ({})", String::from_utf8_lossy(&o.stderr).trim()),
                             Err(e) => tracing::warn!("repouso: sem o systemctl ({e})"),
@@ -769,7 +768,8 @@ fn pam_check(user: &str, password: String) -> Result<(), String> {
     let secret = secret?;
     let user = CString::new(user).map_err(|_| "usuário inválido".to_string())?;
     let result = unsafe {
-        let lib = libc::dlopen(c"libpam.so.0".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+        // libpam.so.0 on Linux, libpam.so.6 on FreeBSD.
+        let lib = [c"libpam.so.0", c"libpam.so.6", c"libpam.so"].iter().map(|n| libc::dlopen(n.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)).find(|l| !l.is_null()).unwrap_or(std::ptr::null_mut());
         if lib.is_null() {
             return Err("libpam não encontrada".into());
         }

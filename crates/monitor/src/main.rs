@@ -25,12 +25,26 @@ fn cpu_split(prev: &[u64], cur: &[u64]) -> (f32, f32, f32) {
     (user / total, system / total, idle / total)
 }
 
+#[cfg(target_os = "freebsd")]
+fn cpu_fields() -> Vec<u64> {
+    glove_config::sys::cpu_fields()
+}
+
+#[cfg(not(target_os = "freebsd"))]
 fn cpu_fields() -> Vec<u64> {
     let s = std::fs::read_to_string("/proc/stat").unwrap_or_default();
     s.lines().next().unwrap_or("").split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect()
 }
 
 /// Memória em KB: (total, livre, em cache, disponível, swap total, swap livre).
+#[cfg(target_os = "freebsd")]
+fn mem_detail() -> (u64, u64, u64, u64, u64, u64) {
+    let m = glove_config::sys::memory();
+    (m.total, m.free, m.cached, m.available, m.swap_total, m.swap_free)
+}
+
+/// Memória em KB: (total, livre, em cache, disponível, swap total, swap livre).
+#[cfg(not(target_os = "freebsd"))]
 fn mem_detail() -> (u64, u64, u64, u64, u64, u64) {
     let s = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let get = |k: &str| s.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse().ok()).unwrap_or(0u64);
@@ -105,14 +119,21 @@ struct Proc {
 
 /// Soma de "jiffies" da CPU: (ocupado, total).
 fn cpu_times() -> (u64, u64) {
-    let s = std::fs::read_to_string("/proc/stat").unwrap_or_default();
-    let v: Vec<u64> = s.lines().next().unwrap_or("").split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+    let v = cpu_fields();
     let total: u64 = v.iter().sum();
     let idle = v.get(3).copied().unwrap_or(0) + v.get(4).copied().unwrap_or(0);
     (total - idle, total)
 }
 
 /// (total, disponível) em KB.
+#[cfg(target_os = "freebsd")]
+fn mem_info() -> (u64, u64) {
+    let m = glove_config::sys::memory();
+    (m.total, m.available)
+}
+
+/// (total, disponível) em KB.
+#[cfg(not(target_os = "freebsd"))]
 fn mem_info() -> (u64, u64) {
     let s = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let get = |k: &str| s.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -128,6 +149,54 @@ fn users() -> HashMap<u32, String> {
             Some((f.get(2)?.parse().ok()?, f.first()?.to_string()))
         })
         .collect()
+}
+
+#[cfg(target_os = "freebsd")]
+fn read_disks() -> (u64, u64, u64, u64) {
+    glove_config::sys::disk_counters()
+}
+#[cfg(not(target_os = "freebsd"))]
+fn read_disks() -> (u64, u64, u64, u64) {
+    disk_counters(&std::fs::read_to_string("/proc/diskstats").unwrap_or_default())
+}
+#[cfg(target_os = "freebsd")]
+fn read_net() -> (u64, u64) {
+    glove_config::sys::net_counters()
+}
+#[cfg(not(target_os = "freebsd"))]
+fn read_net() -> (u64, u64) {
+    net_counters(&std::fs::read_to_string("/proc/net/dev").unwrap_or_default())
+}
+
+/// Each process: (pid, ppid, name, uid, CPU ticks, memory in KB, threads).
+#[cfg(target_os = "freebsd")]
+fn read_procs() -> Vec<(i32, i32, String, u32, u64, u64, u64)> {
+    glove_config::sys::processes().into_iter().map(|p| (p.pid, p.ppid, p.name, p.uid, p.ticks, p.rss_kb, p.threads)).collect()
+}
+
+/// Each process: (pid, ppid, name, uid, CPU ticks, memory in KB, threads).
+#[cfg(not(target_os = "freebsd"))]
+fn read_procs() -> Vec<(i32, i32, String, u32, u64, u64, u64)> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) else { continue };
+        let Ok(stat) = std::fs::read_to_string(e.path().join("stat")) else { continue };
+        // O nome fica entre parênteses e pode conter espaços.
+        let (Some(a), Some(b)) = (stat.find('('), stat.rfind(')')) else { continue };
+        let name = stat[a + 1..b].to_string();
+        let rest: Vec<&str> = stat[b + 2..].split_whitespace().collect();
+        let ppid = rest.get(1).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+        let t = rest.get(11).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) + rest.get(12).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let rss_pages: u64 = rest.get(21).and_then(|v| v.parse().ok()).unwrap_or(0);
+        let threads: u64 = rest.get(17).and_then(|v| v.parse().ok()).unwrap_or(1);
+        // Dono da pasta do processo = usuário (sem ler outro arquivo).
+        let uid = {
+            use std::os::unix::fs::MetadataExt;
+            e.metadata().map(|m| m.uid()).unwrap_or(0)
+        };
+        out.push((pid, ppid, name, uid, t, rss_pages * 4, threads));
+    }
+    out
 }
 
 fn human_kb(kb: u64) -> String {
@@ -198,8 +267,8 @@ impl Monitor {
             tab: 0,
             cpu_prev: cpu_fields(),
             cpu_split: (0.0, 0.0, 1.0),
-            disk_prev: disk_counters(&std::fs::read_to_string("/proc/diskstats").unwrap_or_default()),
-            net_prev: net_counters(&std::fs::read_to_string("/proc/net/dev").unwrap_or_default()),
+            disk_prev: read_disks(),
+            net_prev: read_net(),
             stamp: std::time::Instant::now(),
             disk_rate: (0.0, 0.0, 0.0, 0.0),
             net_rate: (0.0, 0.0),
@@ -231,13 +300,13 @@ impl Monitor {
         // Disco e rede: diferença desde a última leitura, por segundo.
         let dt = self.stamp.elapsed().as_secs_f32().max(0.1);
         self.stamp = std::time::Instant::now();
-        let d = disk_counters(&std::fs::read_to_string("/proc/diskstats").unwrap_or_default());
+        let d = read_disks();
         let p = self.disk_prev;
         let rate = |a: u64, b: u64| a.saturating_sub(b) as f32 / dt;
         self.disk_rate = (rate(d.0, p.0), rate(d.1, p.1), rate(d.2, p.2), rate(d.3, p.3));
         self.disk_prev = d;
         self.disk_total = (d.0, d.1);
-        let n = net_counters(&std::fs::read_to_string("/proc/net/dev").unwrap_or_default());
+        let n = read_net();
         self.net_rate = (rate(n.0, self.net_prev.0), rate(n.1, self.net_prev.1));
         self.net_prev = n;
         self.net_total = n;
@@ -252,29 +321,14 @@ impl Monitor {
         let mut procs = Vec::new();
         let mut ticks = HashMap::new();
         let dtotal = total.saturating_sub(self.last_total).max(1) as f32;
-        for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
-            let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) else { continue };
-            let Ok(stat) = std::fs::read_to_string(e.path().join("stat")) else { continue };
-            // O nome fica entre parênteses e pode conter espaços.
-            let (Some(a), Some(b)) = (stat.find('('), stat.rfind(')')) else { continue };
-            let name = stat[a + 1..b].to_string();
-            let rest: Vec<&str> = stat[b + 2..].split_whitespace().collect();
-            let ppid = rest.get(1).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
-            let t = rest.get(11).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) + rest.get(12).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-            let rss_pages: u64 = rest.get(21).and_then(|v| v.parse().ok()).unwrap_or(0);
-            let threads: u64 = rest.get(17).and_then(|v| v.parse().ok()).unwrap_or(1);
+        for (pid, ppid, name, uid, t, mem_kb, threads) in read_procs() {
             let prev = self.last_ticks.get(&pid).copied().unwrap_or(t);
             // A fatia da máquina inteira (todos os núcleos = 100%), a mesma conta do
             // resumo embaixo: a soma dos processos bate com Usuário + Sistema.
             let cpu = if self.last_total == 0 { 0.0 } else { (t.saturating_sub(prev)) as f32 / dtotal * 100.0 };
             ticks.insert(pid, t);
-            // Dono da pasta do processo = usuário (sem ler outro arquivo).
-            let uid = {
-                use std::os::unix::fs::MetadataExt;
-                e.metadata().map(|m| m.uid()).unwrap_or(0)
-            };
             let user = self.users.get(&uid).cloned().unwrap_or_else(|| uid.to_string());
-            procs.push(Proc { pid, ppid, name, user, cpu, mem_kb: rss_pages * 4, threads });
+            procs.push(Proc { pid, ppid, name, user, cpu, mem_kb, threads });
         }
         self.procs = procs;
         self.last_ticks = ticks;

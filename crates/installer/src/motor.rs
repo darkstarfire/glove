@@ -22,7 +22,11 @@ use glove_config::tr;
 
 use crate::discos::{part_path, Disco};
 
+#[cfg(not(target_os = "freebsd"))]
 pub const ALVO: &str = "/mnt/glove";
+/// On the BSD live system the root is read-only (no /mnt/glove): the target goes in memory.
+#[cfg(target_os = "freebsd")]
+pub const ALVO: &str = "/var/run/glove-target";
 const IMAGEM: &str = "/run/live/medium/live/filesystem.squashfs";
 /// Tipo GPT da partição de boot do GRUB (BIOS).
 const BIOS_GRUB: &str = "21686148-6449-6E6F-744E-656564454649";
@@ -141,7 +145,28 @@ fn particoes(e: &Escolhas) -> (String, Option<String>, Vec<Acao>) {
     }
 }
 
+/// The installation plan of this system: ZFS on the BSD base, ext4 and GRUB on Linux.
 pub fn plano(e: &Escolhas) -> Vec<Passo> {
+    if cfg!(target_os = "freebsd") {
+        return crate::bsd::plano(e, &|p| std::path::Path::new(p).exists());
+    }
+    plano_linux(e)
+}
+
+/// The account's Glove preferences: the appearance in the whole system with its icons (Mide
+/// in the modern ones, Glove in the classic ones), the keyboard, no welcome assistant.
+pub fn user_config(e: &Escolhas) -> String {
+    let icones = glove_config::icones_da_aparencia(&e.tema);
+    format!(
+        "theme = \"{}\"\nwelcome_done = true\n\n[appearance]\nicon_theme = \"{icones}\"\nsystem_theme = true\n\n[dock]\nminimize_effect = \"{}\"\n\n[keyboard]\nlayout = \"{}\"\nvariant = \"{}\"\n",
+        e.tema,
+        glove_config::minimize_effect_of(&e.tema),
+        e.layout,
+        e.variante
+    )
+}
+
+pub fn plano_linux(e: &Escolhas) -> Vec<Passo> {
     let (raiz, esp, part) = particoes(e);
     let mut passos = vec![Passo { nome: tr!("Preparando o disco").into(), peso: 0.06, acoes: part }];
 
@@ -181,17 +206,7 @@ pub fn plano(e: &Escolhas) -> Vec<Passo> {
     cfg.push(rodar(&["mkdir", "-p", &format!("{ALVO}{home}/.config/glove")]));
     // A aparência em todo o sistema, com os ícones dela (Mide nas modernas, Glove nas
     // clássicas): as janelas, a abertura da sessão, o bloqueio e a saída.
-    let icones = glove_config::icones_da_aparencia(&e.tema);
-    cfg.push(escrever(
-        &format!("{home}/.config/glove/config.toml"),
-        format!(
-            "theme = \"{}\"\nwelcome_done = true\n\n[appearance]\nicon_theme = \"{icones}\"\nsystem_theme = true\n\n[dock]\nminimize_effect = \"{}\"\n\n[keyboard]\nlayout = \"{}\"\nvariant = \"{}\"\n",
-            e.tema,
-            glove_config::minimize_effect_of(&e.tema),
-            e.layout,
-            e.variante
-        ),
-    ));
+    cfg.push(escrever(&format!("{home}/.config/glove/config.toml"), user_config(e)));
     // The login screen in the same appearance and keyboard. The live image has no
     // configuration of its own for it, so `--system-theme` (below) had nothing to change
     // and the login screen stayed in the default look.
@@ -256,8 +271,7 @@ fn log(s: &Shared, l: &str) {
 }
 
 fn sou_root() -> bool {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata("/proc/self").is_ok_and(|m| m.uid() == 0)
+    unsafe { libc::geteuid() == 0 }
 }
 
 /// Monta o comando como root: direto, ou pelo sudo (sem senha no Glove ao vivo; com a senha, se dada).
@@ -314,8 +328,62 @@ fn executa(args: &[String], entrada: Option<&str>, senha: &Option<String>, s: &S
     }
 }
 
+/// The copy on the BSD base: tar lists each entry it writes; the progress is that count
+/// against the number of entries written when the image was made.
+fn copiar_bsd(senha: &Option<String>, s: &Shared, simular: bool) -> Result<(), String> {
+    let script = crate::bsd::script_copia();
+    if simular {
+        log(s, &format!("$ sh -c \"{script}\""));
+        return Ok(());
+    }
+    let total: f32 = std::fs::read_to_string(crate::bsd::CONTAGEM).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(150_000.0);
+    let args: Vec<String> = vec!["sh".into(), "-c".into(), script];
+    let mut c = comando(&args, senha);
+    c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("LC_ALL", "C");
+    let mut child = c.spawn().map_err(|e| e.to_string())?;
+    if let (Some(p), Some(mut i)) = (senha.as_ref().filter(|_| !sou_root()), child.stdin.take()) {
+        let _ = writeln!(i, "{p}");
+    }
+    let err = child.stderr.take();
+    let s2 = s.clone();
+    let h = std::thread::spawn(move || {
+        if let Some(e) = err {
+            for l in BufReader::new(e).lines().map_while(Result::ok) {
+                log(&s2, &l);
+            }
+        }
+    });
+    let mut n = 0f32;
+    let mut last = String::new();
+    if let Some(o) = child.stdout.take() {
+        for l in BufReader::new(o).split(b'\n').map_while(Result::ok) {
+            if l.starts_with(b"x ") {
+                n += 1.0;
+                if n as u32 % 512 == 0 {
+                    s.lock().unwrap().fracao = (n / total).min(0.99);
+                }
+            } else {
+                let l = String::from_utf8_lossy(&l).into_owned();
+                log(s, &l);
+                last = l;
+            }
+        }
+    }
+    let _ = h.join();
+    match child.wait() {
+        Ok(st) if st.success() => {
+            s.lock().unwrap().fracao = 1.0;
+            Ok(())
+        }
+        _ => Err(if last.is_empty() { tr!("A cópia do sistema falhou.").into() } else { format!("{}: {last}", tr!("A cópia do sistema falhou.")) }),
+    }
+}
+
 /// A cópia do sistema, com o andamento do unsquashfs ("12%").
 fn copiar(senha: &Option<String>, s: &Shared, simular: bool) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return copiar_bsd(senha, s, simular);
+    }
     if simular {
         log(s, &format!("$ unsquashfs -f -percentage -d {ALVO} {IMAGEM}"));
         for k in 0..=20 {
@@ -411,7 +479,13 @@ pub fn instalar(passos: Vec<Passo>, senha: Option<String>, simular: bool) -> Sha
             log(&st, &format!("ERRO: {e}"));
             // Tenta desmontar o que ficou montado.
             if !simular {
-                let _ = executa(&["umount".into(), "-R".into(), ALVO.into()], None, &senha, &st);
+                if cfg!(target_os = "freebsd") {
+                    for c in crate::bsd::desfazer() {
+                        let _ = executa(&c, None, &senha, &st);
+                    }
+                } else {
+                    let _ = executa(&["umount".into(), "-R".into(), ALVO.into()], None, &senha, &st);
+                }
             }
         }
         st.lock().unwrap().fim = Some(r);
@@ -426,7 +500,15 @@ pub fn sudo_sem_senha() -> bool {
 
 /// Estamos no Glove ao vivo (a imagem do sistema está no pendrive)?
 pub fn ao_vivo() -> bool {
-    std::path::Path::new(IMAGEM).exists()
+    std::path::Path::new(IMAGEM).exists() || (cfg!(target_os = "freebsd") && crate::bsd::ao_vivo())
+}
+
+/// Does this computer start by UEFI?
+pub fn uefi() -> bool {
+    if cfg!(target_os = "freebsd") {
+        return crate::bsd::uefi();
+    }
+    std::path::Path::new("/sys/firmware/efi").exists()
 }
 
 #[cfg(test)]

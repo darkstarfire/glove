@@ -1,0 +1,52 @@
+#!/bin/sh
+#
+# PROVIDE: glove_wifi
+# REQUIRE: netif devmatch
+# BEFORE: LOGIN
+# KEYWORD: nojail
+#
+# Glove OS: every Wi-Fi card found gets its wlan interface, with wpa_supplicant (the
+# networks are chosen in the menu bar and in Preferences > Network, through wpa_cli) and
+# an address by DHCP once it joins a network. The same image starts on any computer, so
+# this runs at every boot, after the network, and adds only what is missing to rc.conf.
+
+. /etc/rc.subr
+
+name="glove_wifi"
+desc="Wi-Fi interfaces of the cards found"
+start_cmd="glove_wifi_start"
+stop_cmd=":"
+
+glove_wifi_start()
+{
+	local devs dev n i v
+
+	# The drivers load on their own (devmatch); a card may take a moment to show up.
+	i=0
+	while [ $i -lt 10 ]; do
+		devs=$(sysctl -n net.wlan.devices 2>/dev/null)
+		[ -n "$devs" ] && break
+		pciconf -l 2>/dev/null | grep -q 'class=0x0280' || break
+		sleep 0.5
+		i=$((i + 1))
+	done
+	[ -n "$devs" ] || return 0
+	if [ ! -f /etc/wpa_supplicant.conf ]; then
+		printf 'ctrl_interface=/var/run/wpa_supplicant\nctrl_interface_group=wheel\nupdate_config=1\n' > /etc/wpa_supplicant.conf
+		chmod 600 /etc/wpa_supplicant.conf
+	fi
+	n=0
+	for dev in $devs; do
+		eval v=\${wlans_${dev}}
+		if [ -z "$v" ]; then
+			sysrc -q "wlans_${dev}=wlan${n}" >/dev/null
+			sysrc -q "ifconfig_wlan${n}=WPA DHCP" >/dev/null
+			# A new process reads rc.conf again: the interface comes up now.
+			service netif start "wlan${n}" >/dev/null 2>&1
+		fi
+		n=$((n + 1))
+	done
+}
+
+load_rc_config $name
+run_rc_command "$1"

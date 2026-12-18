@@ -1,17 +1,26 @@
-# Glove OS BSD (preview)
-Besides the usual Glove OS, every version brings a preview of Glove OS on a BSD base: the live image glove-os-bsd-X.Y.Z-amd64.iso, on the same downloads page. It opens Glove straight from the USB stick or the DVD, without installing anything and without touching the computer's disks.
+# Glove OS BSD
+Besides the usual Glove OS, every version brings Glove OS on a BSD base: the image glove-os-bsd-X.Y.Z-amd64.iso, on the same downloads page. It opens Glove straight from the USB stick or the DVD, without touching the disks, and installs the system on the computer whenever you want.
 ## Write and start
 - Write the image to a USB stick the same way as Glove OS: with Disks (Startup Disk…) or with the dd command.
 - If the image comes in parts (.part00, .part01…), join them first with: cat glove-os-bsd-X.Y.Z-amd64.iso.part* > glove-os-bsd-X.Y.Z-amd64.iso
 - It starts by UEFI and by BIOS. From power on until Glove shows up, the screen shows only the glove on black, and the glove comes back when shutting down.
+## Install on the computer
+- The installer opens on its own when the live system starts and stays in Quick Search (Install Glove OS). The steps are the same as for the usual Glove OS: language and keyboard, time zone, disk, your account and the appearance.
+- The disk can be used whole or shared with another system (in the free space or in a chosen partition). Next to another system, the computer must start by UEFI and have an EFI partition.
+- The system is installed on ZFS, the BSD's own disk format: everything compressed and checked against errors, with the system apart from the personal folders. Booting uses the system's own loader, with no GRUB.
+- After installing, the Glove login screen opens at every start. Your account is an administrator: what asks for permission uses your password.
 ## Graphics cards
 - The driver is chosen on its own at every start: NVIDIA (GTX 900 and later, with NVIDIA's own 580 driver and full acceleration), Intel and AMD.
 - With no card recognized (in a virtual machine, for example), the glove stays on the screen and Glove does not open. The text consoles are still there with Ctrl+Alt+F2.
+## Network
+- The wired network connects on its own.
+- Wi-Fi shows in the menu bar and in Preferences > Network, with the networks nearby, the password and the saved networks. The image brings the firmware of the Wi-Fi cards the system drives (Intel, Realtek, MediaTek and Qualcomm).
 ## The live system
 - The live account is glove, with the password live, and logs in on its own. The shell is zsh.
 - Everything that changes (files, settings) stays in memory and is gone when shutting down.
-- To keep the image small, the system goes compressed and the development tools (compiler, headers, Python, manuals) are left out, to install later only what you need (with sudo pkg install package-name, once the system is installed on the disk: on the live system, the system is read-only)
+- To keep the image small, the system goes compressed and the development tools (compiler, headers, Python, manuals) are left out, to install later only what you need with sudo pkg install package-name, on the installed system (on the live system, the system is read-only).
+- About This Computer, System Information and Activity Monitor show the processor, the memory, the cards, the disks and the processes, read from the system itself.
 - Screen recording uses the processor (the BSD base has no compression on the NVIDIA card): it records fast and compresses after stopping.
 ## Good to know
-- It is a preview: there is no installer to the disk yet, and wireless networks, sound and some Preferences panes do not work yet as on the usual Glove OS.
+- Sound, Bluetooth, Disks and some Preferences panes do not work yet as on the usual Glove OS: they come in the next versions.
 - The copyright notices and the licenses of the base system are in /COPYRIGHT and in /usr/local/share/doc/glove/BSD-NOTICES.

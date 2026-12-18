@@ -25,7 +25,7 @@ die() { printf 'build-image: %s\n' "$*" >&2; exit 1; }
 [ "$(uname -s)" = FreeBSD ] || die "this runs on FreeBSD"
 [ "$(id -u)" = 0 ] || die "run as root"
 [ -n "$VERSION" ] || die "no version in $SRC/Cargo.toml"
-for b in glove glove-apps glove-portal glove-chooser glove-art; do
+for b in glove glove-apps glove-portal glove-chooser glove-art glove-greetd; do
     [ -x "$B/$b" ] || die "missing $B/$b (cargo build --release)"
 done
 
@@ -107,6 +107,8 @@ say "Glove $VERSION"
 bin=$R/usr/local/bin
 share=$R/usr/local/share
 install -m 755 "$B/glove" "$B/glove-apps" "$B/glove-portal" "$B/glove-chooser" "$bin/"
+# The login service (as root, from rc.d/glove_login).
+install -m 755 "$B/glove-greetd" "$R/usr/local/sbin/"
 for a in $(sed -n 's/^ *"\(glove-[a-z]*\)" => .*/\1/p' "$SRC/crates/apps/src/main.rs" | sort); do
     ln -sf glove-apps "$bin/$a"
 done
@@ -122,9 +124,43 @@ install -m 644 "$SRC/README.md" "$SRC/LICENSE" "$share/doc/glove/"
 printf 'Glove OS is built on a BSD operating system. Its copyright and license notices are\nin /COPYRIGHT; those of each package, in /usr/local/share/licenses.\n' > "$share/doc/glove/BSD-NOTICES"
 # Unlocking the screen checks the password only.
 printf '# Glove screen unlock\nauth\t\trequired\tpam_unix.so\t\tno_warn try_first_pass\naccount\t\trequired\tpam_unix.so\n' > "$R/etc/pam.d/glove"
+# The login screen (glove-greetd): the password, and the account must be usable.
+printf '# Glove login screen\nauth\t\trequired\tpam_unix.so\t\tno_warn try_first_pass\naccount\t\trequired\tpam_nologin.so\naccount\t\trequired\tpam_unix.so\n' > "$R/etc/pam.d/glove-login"
+# The installer opens on its own in the live session and stays in Quick Search (the
+# installer removes both from the installed system).
+mkdir -p "$R/etc/xdg/autostart" "$share/applications"
+printf '[Desktop Entry]\nType=Application\nName=Instalar o Glove OS\nName[en]=Install Glove OS\nExec=glove-installer\nOnlyShowIn=Glove;\n' > "$R/etc/xdg/autostart/glove-installer.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Instalar o Glove OS\nName[en]=Install Glove OS\nExec=glove-installer\nIcon=drive-harddisk\nCategories=System;\n' > "$share/applications/glove-installer.desktop"
 chroot "$R" /usr/local/bin/glib-compile-schemas /usr/local/share/glib-2.0/schemas
 chroot "$R" /usr/local/bin/fc-cache -s >/dev/null 2>&1 || true
 [ -x "$R/usr/local/bin/gtk-update-icon-cache" ] && chroot "$R" /usr/local/bin/gtk-update-icon-cache -q /usr/local/share/icons/Glove || true
+
+say "Mide icons"
+# The modern icon theme, the same commit and the same install.sh as the glove-mide-icons
+# package of the Debian base (glove-setup-tool.sh).
+mide_repo=$(sed -n 's/^mide_icons_repo="\(.*\)"/\1/p' "$SRC/glove-setup-tool.sh")
+mide_commit=$(sed -n 's/^mide_icons_commit=\(.*\)/\1/p' "$SRC/glove-setup-tool.sh")
+[ -n "$mide_repo" ] && [ -n "$mide_commit" ] || die "no mide-icons commit in glove-setup-tool.sh"
+rm -rf "$W/mide"
+git init -q "$W/mide"
+git -C "$W/mide" fetch -q --depth 1 "$mide_repo" "$mide_commit"
+git -C "$W/mide" checkout -q FETCH_HEAD
+# install.sh is written for GNU tools (sed -i without a suffix, cp -r keeping the links):
+# the GNU ones (gsed, coreutils) go first in its PATH, under their plain names.
+mkdir -p "$W/gnu"
+for g in /usr/local/bin/gsed $(pkg info -l coreutils | grep -o '/usr/local/bin/g[a-z0-9]*$'); do
+    [ -x "$g" ] && ln -sf "$g" "$W/gnu/$(basename "$g" | cut -c2-)"
+done
+(cd "$W/mide" && PATH="$W/gnu:$PATH" bash ./install.sh -n mide -d "$share/icons" >/dev/null) || die "mide-icons install.sh failed"
+for d in mide mide-light mide-dark; do [ -f "$share/icons/$d/index.theme" ] || die "no $d icon theme"; done
+for v in mide:Mide mide-light:"Mide Claro" mide-dark:"Mide Escuro"; do
+    dir=${v%%:*}
+    sed -i '' "s/^Name=.*/Name=${v#*:}/; s/^Comment=.*/Comment=Modern icons from the Mide project (a WhiteSur fork)/" "$share/icons/$dir/index.theme"
+    chroot "$R" /usr/local/bin/gtk-update-icon-cache -q "/usr/local/share/icons/$dir" || true
+done
+mkdir -p "$share/doc/glove-mide-icons"
+cp "$W/mide/COPYING" "$W/mide/AUTHORS" "$share/doc/glove-mide-icons/"
+rm -rf "$W/mide"
 
 say "Glove OS"
 cp -R "$BSD/root/" "$R/"
@@ -164,12 +200,20 @@ chmod 440 "$R/usr/local/etc/sudoers.d/glove-live"
 # No welcome assistant and no password when the screen comes back (nobody knows the
 # password of the live account, "live").
 printf 'welcome_done = true\n\n[energy]\nrequire_password = false\n' > "$R/home/glove/.config/glove/config.toml"
+printf 'LANG=pt_BR.UTF-8\n' > "$R/home/glove/.config/glove/environment.conf"
 chown -R 1000:1000 "$R/home/glove"
+# The account of the login screen: it reaches the graphics cards (video) and may turn the
+# computer off (operator), and nothing else.
+pw -R "$R" useradd greeter -u 950 -c "Glove login screen" -d /var/cache/glove-greeter -s /usr/sbin/nologin -G video,operator
+mkdir -p "$R/var/cache/glove-greeter"
+chown 950:950 "$R/var/cache/glove-greeter"
 
 release_dev
 rm -f "$R/etc/resolv.conf"
 
 say "Compressed /usr"
+# How many entries the installer copies (its progress bar).
+find "$R" -xdev | wc -l | tr -d ' ' > "$R/etc/glove/live-files"
 # Almost all of the system is under /usr (and the graphics drivers, moved there: they load
 # only after it is mounted). It goes into one compressed image, /usr.uzip, which
 # /etc/rc.d/glove_usr mounts right after the root; the disc keeps uncompressed only what

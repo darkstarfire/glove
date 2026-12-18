@@ -2557,6 +2557,25 @@ Laboratório: uma VM FreeBSD 15.2 (ZFS) em qemu/KVM, sem sudo, em `~/.cache/glov
   pacotes nvidia-driver-580 (o 620 deixou a Pascal de fora) (0.15.155).
 - [ ] 42.7 Hardware: Intel e AMD (drm-kmod) e NVIDIA (nvidia-drm), Wi-Fi, suspender.
 - [ ] 42.8 Instalador gráfico próprio (ZFS + loader.efi), boot com a cara do Glove, repositório pkg do Glove.
+- [x] 42.8b Primeira experiência de verdade (0.15.160), pedida em 17/12/2026 ("o mínimo é a mesma experiência
+  do Debian"): o glove-installer instala no FreeBSD (crates/installer/src/bsd.rs) em ZFS (pool glove,
+  zstd, glove/ROOT/default como ambiente de boot, home, tmp e var separados), disco inteiro (GPT: EFI,
+  freebsd-boot para BIOS, swap de 4 GB, ZFS) ou ao lado de outro sistema (espaço livre ou partição), com o
+  loader.efi do próprio sistema no ESP e a entrada "Glove OS" no firmware; a cópia sai do sistema ao vivo
+  por nullfs + tar, com o andamento contado pelos arquivos; conta de administrador (wheel + sudoers) com zsh;
+  `glove-installer --unattended ARQUIVO [--dry-run]` faz o mesmo sem janela (testes e muitas máquinas). Discos
+  lidos do kern.geom.conftxt. Tela de login: glove-greetd (crates/greetd), o loginwindow do Glove, que fala o
+  protocolo do greetd (não há pacote greetd no FreeBSD), com PAM do sistema, sessão com setlogin/initgroups
+  e XDG_RUNTIME_DIR, entrada automática uma vez por partida no sistema ao vivo (rc.d/glove_login no lugar do
+  glove_session). Rede: glove_config::rede ganha o lado FreeBSD (ifconfig + wpa_cli, mesma API do nmcli),
+  rc.d/glove_wifi cria o wlan0 da placa e a imagem traz o wifi-firmware-kmod. Hardware: glove_config::sys
+  (sysctl, kenv/smbios, kinfo_proc, getifaddrs, pciconf, geom, usbconfig, sndstat) para Sobre Este
+  Computador, Informações do Sistema, Monitor de Atividade (processos), Painel e menus. Desligar e
+  reiniciar por shutdown, repouso por acpiconf (glove_config::power_command). Ícones Mide na imagem.
+- [ ] 42.8c Repositório pkg do Glove publicado pelo CI e a Atualização com pkg (e o sistema base por
+  freebsd-update/pkgbase); Drivers, Codecs e Ferramentas e a Central de Apps com pkg.
+- [ ] 42.8d Preferências que faltam no BSD: Som (mixer do OSS), Data e Hora (tzsetup, ntpd), Contas (pw),
+  Serviços (service/sysrc), Discos (geom), Bluetooth, bateria, brilho; fotos das contas na tela de login.
 - [x] 42.8a Boot com a cara do Glove (0.15.157): sem menu, sem marca e sem texto do carregador (loader.env no ESP
   com texto preto no preto e modo gráfico desde a primeira linha; sem comentários: um "#" faz o carregador pular o
   arquivo), a luva no meio da tela do kernel até a sessão e ao desligar (splash PNG de 32 bits: o vt só desenha

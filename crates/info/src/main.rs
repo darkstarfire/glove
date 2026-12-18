@@ -9,6 +9,7 @@ use glove_ui::{paint::draw::*, run, App, Menu, MenuItem, Rect, Ui, WindowOptions
 
 const SECTIONS: [&str; 8] = ["Hardware", "Memória", "Gráficos", "Armazenamento", "Rede", "USB", "Áudio", "Software"];
 
+#[cfg_attr(target_os = "freebsd", allow(dead_code))]
 fn read(p: &str) -> String {
     std::fs::read_to_string(p).map(|s| s.trim().to_string()).unwrap_or_default()
 }
@@ -21,7 +22,71 @@ fn gb(kb: u64) -> String {
     format!("{:.1} GB", kb as f64 / 1024.0 / 1024.0).replace('.', glove_config::virgula())
 }
 
+/// (rótulo, valor) de cada seção; linhas com rótulo vazio são títulos. On the BSD base
+/// the same facts come from sysctl, kenv and the system's tools (glove_config::sys).
+#[cfg(target_os = "freebsd")]
+pub fn section(i: usize) -> Vec<(String, String)> {
+    use glove_config::sys;
+    let kv = |k: &str, v: String| (k.to_string(), if v.is_empty() { "—".into() } else { v });
+    let dmi = |f: &str| sys::dmi(f).unwrap_or_default();
+    match i {
+        0 => {
+            let mhz = sys::cpu_max_khz().map(|k| format!("{:.2} GHz", k as f64 / 1e6).replace('.', glove_config::virgula())).unwrap_or_default();
+            vec![
+                kv(tr!("Modelo"), format!("{} {}", dmi("sys_vendor"), dmi("product_name")).trim().to_string()),
+                kv(tr!("Processador"), sys::cpu_model().unwrap_or_default()),
+                kv(tr!("Velocidade máxima"), mhz),
+                kv(tr!("Núcleos"), sys::cpu_cores().map(|n| n.to_string()).unwrap_or_default()),
+                kv(tr!("Processadores lógicos"), sys::cpu_logical().to_string()),
+                kv("Firmware", format!("{} {}", dmi("bios_vendor"), dmi("bios_version")).trim().to_string()),
+                kv(tr!("Número de série"), dmi("product_serial")),
+            ]
+        }
+        1 => {
+            let m = sys::memory();
+            vec![kv("Total", gb(m.total)), kv(tr!("Disponível"), gb(m.available)), kv(tr!("Em cache"), gb(m.cached)), kv("Swap", tr!("{} ({} livres)", gb(m.swap_total), gb(m.swap_free)))]
+        }
+        2 => {
+            let db = sys::pci_database();
+            sys::displays()
+                .into_iter()
+                .map(|(v, d)| {
+                    let (vn, dn) = sys::pci_name(&db, &v, &d);
+                    kv("Placa", format!("{vn} {dn}").trim().to_string())
+                })
+                .collect()
+        }
+        3 => sys::disks().into_iter().map(|(name, bytes, descr)| kv(&name, format!("{:.0} GB {descr}", bytes as f64 / 1e9).trim().to_string())).collect(),
+        4 => {
+            let mut v = Vec::new();
+            for n in sys::interfaces() {
+                v.push((String::new(), n.name.clone()));
+                v.push(kv("Estado", if n.up { "conectado".into() } else { "desconectado".into() }));
+                v.push(kv(tr!("Endereço IP"), n.ipv4));
+                v.push(kv(tr!("Endereço MAC"), n.mac));
+            }
+            v
+        }
+        5 => sys::usb_devices().into_iter().map(|n| kv(tr!("Aparelho"), n)).collect(),
+        6 => sys::sound_cards().into_iter().map(|n| kv(tr!("Placa de som"), n)).collect(),
+        _ => {
+            // The BSD origin, said plainly (as Darwin under the Mac).
+            let base = format!("{} {}", cmd("uname", &["-s"]).trim(), cmd("uname", &["-r"]).trim());
+            let up = sys::uptime_secs();
+            vec![
+                kv(tr!("Sistema"), format!("Glove OS {}", env!("CARGO_PKG_VERSION"))),
+                kv(tr!("Sistema base"), base),
+                kv("Kernel", format!("{} ({})", cmd("uname", &["-r"]).trim(), cmd("uname", &["-i"]).trim())),
+                kv(tr!("Nome do computador"), glove_config::host_name()),
+                kv("Usuário", std::env::var("USER").unwrap_or_default()),
+                kv("Ligado há", tr!("{} h {} min", up / 3600, up / 60 % 60)),
+            ]
+        }
+    }
+}
+
 /// (rótulo, valor) de cada seção; linhas com rótulo vazio são títulos.
+#[cfg(not(target_os = "freebsd"))]
 pub fn section(i: usize) -> Vec<(String, String)> {
     let kv = |k: &str, v: String| (k.to_string(), if v.is_empty() { "—".into() } else { v });
     match i {

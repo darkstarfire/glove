@@ -5,6 +5,7 @@
 //! Só instala de verdade no Glove ao vivo. Em qualquer outro sistema abre apenas
 //! com `--dry-run`, que percorre tudo e mostra os comandos sem executar nenhum.
 
+mod bsd;
 mod discos;
 mod motor;
 
@@ -176,7 +177,7 @@ impl Instalador {
             pedir_admin: false,
             janela_admin: None,
             texto_admin: String::new(),
-            uefi: std::path::Path::new("/sys/firmware/efi").exists(),
+            uefi: motor::uefi(),
             discos_app: None,
         }
     }
@@ -390,6 +391,10 @@ impl Instalador {
                         ui.label_ex(&tr!("Tudo o que está em {} será apagado.", d.nome), 12.5, true, rgba(190, 30, 30, 255));
                     }
                     // Preparar o disco antes (diminuir o Windows, apagar partições velhas…).
+                    // Disks speaks udisks2, which the BSD base does not have.
+                    if cfg!(target_os = "freebsd") {
+                        return;
+                    }
                     ui.space(10.0);
                     ui.horizontal(|ui| {
                         ui.set_active(self.discos_app.is_none());
@@ -596,7 +601,7 @@ impl Instalador {
             Some("seguir") if self.pagina == RESUMO => self.comecar(),
             Some("seguir") => self.pagina += 1,
             Some("reiniciar") => {
-                let _ = std::process::Command::new("systemctl").arg("reboot").spawn();
+                let _ = glove_config::power_command("reboot").spawn();
             }
             Some("fechar") => ui.close = true,
             _ => {}
@@ -696,8 +701,95 @@ impl App for SoAoVivo {
     }
 }
 
+/// The choices of an installation without the window, one `key = value` per line
+/// (disk, mode: whole | free | partition:N, user, name, password, host, timezone,
+/// language, layout, variant, theme).
+fn escolhas_de(texto: &str, discos: &[discos::Disco], uefi: bool) -> Result<Escolhas, String> {
+    let get = |k: &str| texto.lines().filter_map(|l| l.split_once('=')).find(|(a, _)| a.trim() == k).map(|(_, v)| v.trim().to_string());
+    let need = |k: &str| get(k).filter(|v| !v.is_empty()).ok_or_else(|| format!("missing {k}"));
+    let path = need("disk")?;
+    let disco = discos.iter().find(|d| d.path == path).cloned().ok_or_else(|| format!("no disk {path}"))?;
+    let modo = match get("mode").as_deref().unwrap_or("whole") {
+        "whole" => Modo::Inteiro,
+        "free" => Modo::Livre,
+        m => Modo::Particao(m.strip_prefix("partition:").and_then(|n| n.parse().ok()).ok_or_else(|| format!("bad mode {m}"))?),
+    };
+    let usuario = need("user")?;
+    if !usuario_valido(&usuario) {
+        return Err(format!("bad user {usuario}"));
+    }
+    let computador = get("host").unwrap_or_else(|| "glove".into());
+    if !computador_valido(&computador) {
+        return Err(format!("bad host {computador}"));
+    }
+    Ok(Escolhas {
+        idioma: get("language").unwrap_or_else(|| "pt_BR.UTF-8".into()),
+        layout: get("layout").unwrap_or_else(|| "br".into()),
+        variante: get("variant").unwrap_or_default(),
+        fuso: get("timezone").unwrap_or_else(|| "America/Sao_Paulo".into()),
+        disco,
+        modo,
+        nome: get("name").unwrap_or_else(|| usuario.clone()),
+        senha: need("password")?,
+        usuario,
+        computador,
+        uefi,
+        tema: get("theme").unwrap_or_else(|| "modern".into()),
+    })
+}
+
+/// `glove-installer --unattended FILE`: the same installation as the window, without it
+/// (for testing and for installing many computers), with the progress on the terminal.
+fn sem_janela(arquivo: &str, simular: bool) -> i32 {
+    let texto = match std::fs::read_to_string(arquivo) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("glove-installer: {arquivo}: {e}");
+            return 2;
+        }
+    };
+    let discos: Vec<discos::Disco> = discos::listar().into_iter().filter(|d| !d.ao_vivo).collect();
+    let e = match escolhas_de(&texto, &discos, motor::uefi()) {
+        Ok(e) => e,
+        Err(m) => {
+            eprintln!("glove-installer: {m}");
+            return 2;
+        }
+    };
+    let estado = motor::instalar(motor::plano(&e), None, simular);
+    let mut lidos = 0;
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let a = estado.lock().unwrap();
+        for l in &a.registro[lidos.min(a.registro.len())..] {
+            println!("{l}");
+        }
+        lidos = a.registro.len();
+        if let Some(fim) = &a.fim {
+            return match fim {
+                Ok(()) => {
+                    println!("glove-installer: done");
+                    0
+                }
+                Err(m) => {
+                    eprintln!("glove-installer: {m}");
+                    1
+                }
+            };
+        }
+    }
+}
+
 pub fn main() {
     let simular = std::env::args().any(|a| a == "--dry-run");
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--unattended") {
+        let Some(f) = args.get(i + 1) else {
+            eprintln!("usage: glove-installer --unattended FILE [--dry-run]");
+            std::process::exit(2);
+        };
+        std::process::exit(sem_janela(f, simular));
+    }
     if !simular && !motor::ao_vivo() {
         let opts = WindowOptions { title: tr!("Instalar o Glove OS").into(), app_id: "glove.Installer".into(), size: (460, 160), fixed: true, min_size: None };
         let _ = run(opts, SoAoVivo);

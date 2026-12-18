@@ -315,18 +315,36 @@ fn program_chain(pid: u32) -> Vec<std::path::PathBuf> {
         if p <= 1 || p == me {
             break;
         }
-        let Ok(exe) = std::fs::read_link(format!("/proc/{p}/exe")) else { break };
+        let Some(exe) = process_exe(p) else { break };
         if !may_be_the_app(&exe) {
             break;
         }
         out.push(exe);
-        let Some(parent) = std::fs::read_to_string(format!("/proc/{p}/stat")).ok().and_then(|s| parent_pid(&s)) else { break };
+        let Some(parent) = process_parent(p) else { break };
         p = parent;
     }
     out
 }
 
+#[cfg(target_os = "freebsd")]
+fn process_exe(pid: u32) -> Option<std::path::PathBuf> {
+    glove_config::sys::process_path(pid as i32)
+}
+#[cfg(not(target_os = "freebsd"))]
+fn process_exe(pid: u32) -> Option<std::path::PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+#[cfg(target_os = "freebsd")]
+fn process_parent(pid: u32) -> Option<u32> {
+    glove_config::sys::process_parent(pid as i32).and_then(|p| u32::try_from(p).ok())
+}
+#[cfg(not(target_os = "freebsd"))]
+fn process_parent(pid: u32) -> Option<u32> {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|s| parent_pid(&s))
+}
+
 /// The parent in a /proc/PID/stat line (the name in parentheses may hold spaces and ")").
+#[cfg_attr(target_os = "freebsd", allow(dead_code))]
 fn parent_pid(stat: &str) -> Option<u32> {
     stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
 }

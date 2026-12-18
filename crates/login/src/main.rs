@@ -327,7 +327,7 @@ impl App for Login {
                 if self.fake {
                     eprintln!("glove-login (--fake): systemctl {verb}");
                 } else {
-                    spawn_reaped(std::process::Command::new("systemctl").arg(verb));
+                    spawn_reaped(&mut glove_config::power_command(verb));
                 }
             }
         }
@@ -435,7 +435,7 @@ pub fn main() {
     }
     let users = users::list();
     let photos = users.iter().map(|u| u.photo.as_ref().and_then(|p| glove_ui::paint::image::decode(p).ok())).collect();
-    let host = std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()).unwrap_or_default();
+    let host = glove_config::host_name();
     let session: Vec<String> = std::env::var("GLOVE_SESSION").unwrap_or_else(|_| "glove-session".into()).split_whitespace().map(str::to_string).collect();
     let sessions = sessoes::list(&session);
     let session_idx = sessoes::last().and_then(|(id, x11)| sessions.iter().position(|s| s.id == id && s.x11 == x11)).unwrap_or(0);

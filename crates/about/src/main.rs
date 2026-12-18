@@ -22,7 +22,7 @@ impl Kind {
     /// Pelo tipo de gabinete do SMBIOS (/sys/class/dmi/id/chassis_type); sem ele, um
     /// aparelho com bateria é notebook.
     fn detect() -> Self {
-        let chassis = std::fs::read_to_string("/sys/class/dmi/id/chassis_type").ok().and_then(|s| s.trim().parse::<u32>().ok());
+        let chassis = dmi_raw("chassis_type").and_then(|s| s.trim().parse::<u32>().ok());
         match chassis {
             Some(c) => Self::from_chassis(c),
             None if has_battery() => Self::Notebook,
@@ -60,12 +60,26 @@ impl Kind {
     }
 }
 
+#[cfg(target_os = "freebsd")]
+fn has_battery() -> bool {
+    glove_config::sys::has_battery()
+}
+
+#[cfg(not(target_os = "freebsd"))]
 fn has_battery() -> bool {
     std::fs::read_dir("/sys/class/power_supply").map(|d| d.flatten().any(|e| std::fs::read_to_string(e.path().join("type")).is_ok_and(|t| t.trim() == "Battery"))).unwrap_or(false)
 }
 
+/// An SMBIOS field (/sys/class/dmi/id on Linux, kenv smbios.* on the BSD base).
+fn dmi_raw(field: &str) -> Option<String> {
+    #[cfg(target_os = "freebsd")]
+    return glove_config::sys::dmi(field);
+    #[cfg(not(target_os = "freebsd"))]
+    return std::fs::read_to_string(format!("/sys/class/dmi/id/{field}")).ok();
+}
+
 fn dmi(field: &str) -> Option<String> {
-    let v = std::fs::read_to_string(format!("/sys/class/dmi/id/{field}")).ok()?;
+    let v = dmi_raw(field)?;
     let v = v.trim();
     // Valores de fábrica que não dizem nada.
     let vazio = ["", "To Be Filled By O.E.M.", "To be filled by O.E.M.", "Default string", "System Product Name", "System manufacturer", "Not Applicable", "None", "Type1ProductConfigId", "O.E.M."];
@@ -99,6 +113,20 @@ fn vendor_name() -> Option<String> {
 }
 
 /// As placas de vídeo pelo banco de dados do PCI ("Intel UHD Graphics").
+#[cfg(target_os = "freebsd")]
+fn graphics() -> String {
+    let ids = glove_config::sys::pci_database();
+    let mut out: Vec<String> = Vec::new();
+    for (v, d) in glove_config::sys::displays() {
+        let name = gpu_name(&ids, &v, &d);
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    if out.is_empty() { "—".into() } else { out.join(", ") }
+}
+
+#[cfg(not(target_os = "freebsd"))]
 fn graphics() -> String {
     let ids = std::fs::read_to_string("/usr/share/misc/pci.ids").or_else(|_| std::fs::read_to_string("/usr/share/hwdata/pci.ids")).unwrap_or_default();
     let mut out: Vec<String> = Vec::new();
@@ -237,6 +265,12 @@ fn sibling(name: &str) -> std::path::PathBuf {
 }
 
 /// Memória instalada em MiB: blocos de memória online (perto do valor da placa) ou MemTotal.
+#[cfg(target_os = "freebsd")]
+fn memory_mib() -> Option<u64> {
+    Some(glove_config::sys::memory().total / 1024).filter(|m| *m > 0)
+}
+
+#[cfg(not(target_os = "freebsd"))]
 fn memory_mib() -> Option<u64> {
     let dir = std::path::Path::new("/sys/devices/system/memory");
     let block = std::fs::read_to_string(dir.join("block_size_bytes")).ok().and_then(|s| u64::from_str_radix(s.trim(), 16).ok());
@@ -296,6 +330,16 @@ fn format_freq(khz: u64) -> String {
     if tenths % 10 == 0 { format!("{} GHz", tenths / 10) } else { format!("{}{}{} GHz", tenths / 10, glove_config::virgula(), tenths % 10) }
 }
 
+#[cfg(target_os = "freebsd")]
+fn processor() -> String {
+    let name = glove_config::sys::cpu_model().map(|n| clean_cpu_name(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| std::env::consts::ARCH.to_string());
+    match glove_config::sys::cpu_max_khz().filter(|k| *k > 0) {
+        Some(k) => format!("{} {name}", format_freq(k)),
+        None => name,
+    }
+}
+
+#[cfg(not(target_os = "freebsd"))]
 fn processor() -> String {
     let info = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
     let field = |key: &str| info.lines().find(|l| l.split(':').next().map(str::trim) == Some(key)).and_then(|l| l.splitn(2, ':').nth(1)).map(|v| v.trim().to_string());

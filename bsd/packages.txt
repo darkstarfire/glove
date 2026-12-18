@@ -10,6 +10,10 @@ egl-wayland
 mesa-libs
 mesa-dri
 
+# Wi-Fi: the firmware of every card the system drives (Intel, Realtek, MediaTek,
+# Qualcomm), as the Debian image brings all of linux-firmware.
+wifi-firmware-kmod
+
 # Session: seat, input, D-Bus, notifications, X11 apps.
 seatd
 dbus

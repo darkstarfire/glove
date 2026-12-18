@@ -1,0 +1,9 @@
+# Glove OS (live only; the installer removes this file): the root is read-only; /etc,
+# /var, /root and /home are copies in memory (/conf/base, see rc.initdiskless), /tmp is
+# new in memory.
+root_rw_mount="NO"
+varmfs="NO"
+tmpmfs="YES"
+tmpsize="4g"
+entropy_boot_file="NO"
+entropy_file="NO"

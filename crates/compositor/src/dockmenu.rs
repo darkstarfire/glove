@@ -164,6 +164,9 @@ impl Glove {
 
 /// Linha de comando de um processo (para abrir de novo o app fixado).
 pub(crate) fn command_of_pid(pid: u32) -> Option<String> {
+    #[cfg(target_os = "freebsd")]
+    let raw = glove_config::sys::process_args(pid as i32)?;
+    #[cfg(not(target_os = "freebsd"))]
     let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
     let parts: Vec<String> = raw
         .split(|b| *b == 0)

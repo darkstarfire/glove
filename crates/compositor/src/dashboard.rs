@@ -454,8 +454,7 @@ impl Glove {
         self.dashboard.tz_city = default_city();
         let has = |k: WidgetKind| self.dashboard.widgets.iter().any(|w| w.kind == k);
         if has(WidgetKind::Monitor) {
-            if let Ok(t) = std::fs::read_to_string("/proc/stat") {
-                let v: Vec<u64> = t.lines().next().unwrap_or("").split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+            if let Some(v) = cpu_fields() {
                 let total: u64 = v.iter().sum();
                 let idle = v.get(3).copied().unwrap_or(0) + v.get(4).copied().unwrap_or(0);
                 if let Some((pt, pi)) = self.dashboard.cpu_prev {
@@ -466,9 +465,7 @@ impl Glove {
                 }
                 self.dashboard.cpu_prev = Some((total, idle));
             }
-            if let Ok(t) = std::fs::read_to_string("/proc/meminfo") {
-                let get = |k: &str| t.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
-                let (total, avail) = (get("MemTotal:"), get("MemAvailable:"));
+            if let Some((total, avail)) = memory_kb() {
                 if total > 0.0 {
                     let used = total - avail;
                     // Vírgula decimal em português, ponto nos outros idiomas.
@@ -962,5 +959,28 @@ mod tests {
         assert!(!empty.join("dashboard.toml").exists());
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&empty);
+    }
+}
+
+/// The CPU times in the layout of /proc/stat (kern.cp_time on the BSD base).
+fn cpu_fields() -> Option<Vec<u64>> {
+    #[cfg(target_os = "freebsd")]
+    return Some(glove_config::sys::cpu_fields()).filter(|v| !v.is_empty());
+    #[cfg(not(target_os = "freebsd"))]
+    return std::fs::read_to_string("/proc/stat").ok().map(|t| t.lines().next().unwrap_or("").split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect());
+}
+
+/// (total, available) memory in KB.
+fn memory_kb() -> Option<(f64, f64)> {
+    #[cfg(target_os = "freebsd")]
+    {
+        let m = glove_config::sys::memory();
+        return Some((m.total as f64, m.available as f64));
+    }
+    #[cfg(not(target_os = "freebsd"))]
+    {
+        let t = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let get = |k: &str| t.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+        Some((get("MemTotal:"), get("MemAvailable:")))
     }
 }

@@ -171,7 +171,7 @@ impl Glove {
         if !e.acted {
             e.acted = true;
             let cmd = if kind == EndKind::Restart { "reboot" } else { "poweroff" };
-            let ok = std::process::Command::new("systemctl").arg(cmd).status().map(|s| s.success()).unwrap_or(false);
+            let ok = glove_config::power_command(cmd).status().map(|s| s.success()).unwrap_or(false);
             if !ok {
                 tracing::warn!("systemctl {cmd} falhou");
                 self.ending = None;
