@@ -14,9 +14,10 @@ VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$SRC/Cargo.toml" | head -1)
 IMG=FreeBSD-$REL-amd64-BASIC-CLOUDINIT-zfs.qcow2
 URL=https://download.freebsd.org/releases/VM-IMAGES/$REL/amd64/Latest
 PORT=${GLOVE_BSD_SSH_PORT:-2223}
-# Build dependencies of Glove (the image's own packages come in build-image.sh).
+# Build dependencies of Glove (the image's own packages come in build-image.sh); a font
+# too: glove-art draws the icon theme with the system's fonts.
 BUILD_PKGS="rust pkgconf gmake cmake rsync wayland wayland-protocols libinput libxkbcommon mesa-libs libdrm
-seatd libudev-devd dbus fontconfig poppler-glib glib basu libX11 libXcursor libXrandr libXi libxcb"
+seatd libudev-devd dbus fontconfig dejavu poppler-glib glib basu libX11 libXcursor libXrandr libXi libxcb"
 
 say() { printf '\n== %s\n' "$*"; }
 cd "$W"
