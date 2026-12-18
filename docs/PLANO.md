@@ -2629,3 +2629,46 @@ Laboratório: uma VM FreeBSD 15.2 (ZFS) em qemu/KVM, sem sudo, em `~/.cache/glov
   com a imagem oficial no executor do GitHub (iso-bsd.yml), publicando na mesma release. Falta conferir a sessão no
   hardware (GTX 1080 do usuário).
 - Em aberto: o Glove OS BSD substitui o Linux como base ou os dois convivem; o nome final.
+
+## Fase 43 — Bluetooth LE próprio no Glove OS BSD (pedido de 18/12/2026)
+
+O Bluetooth do FreeBSD só faz o clássico (BR/EDR): fones, caixas de som e mouses e teclados antigos funcionam
+(42.8d), mas mouses e teclados só LE — como os Logitech Pebble do usuário — não pareiam. Nenhum BSD livre tem
+o perfil HID sobre GATT (HOGP); no Linux quem faz é o BlueZ, que depende do kernel Linux. A falta é de software,
+não do adaptador nem do kernel: o kernel do FreeBSD já fala com o adaptador USB (ubt) e deixa um programa mandar
+comandos HCI (o `hccontrol` tem comandos `le_*` para procurar e conectar). Então o LE vira um serviço do Glove em
+Rust, sem kernel próprio (que tiraria as correções do `freebsd-update`) — o começo de uma pilha Bluetooth do
+Glove, no caminho do Darwin, que mais adiante pode assumir também o clássico.
+
+Aparelhos de teste: o mouse e o teclado Pebble do usuário (conferir os modelos: M350/M350s e K380s). No dia a dia
+eles ficam no receptor Logi Bolt (USB comum, já funciona no BSD); os testes usam outro canal do Easy-Switch,
+pareado direto pelo Bluetooth LE do Glove. A VM do laboratório não alcança o adaptador do computador do usuário:
+a lógica é testada por testes automáticos (vetores da especificação e trocas gravadas) e cada etapa termina com
+um teste do usuário no hardware.
+
+- [ ] 43.1 Levantamento no FreeBSD 15.2: o que o ng_hci e o ng_l2cap já fazem no LE (procura, conexão, eventos
+  LE Meta, canais fixos ATT 0x0004 e SMP 0x0006 por socket L2CAP) e se o adaptador pode ser dividido com a pilha
+  clássica. Decisão registrada aqui: usar os sockets do kernel, ou o serviço assumir o HCI do adaptador por um
+  socket netgraph no nó ubt (pilha inteira em espaço de usuário, como o BTstack e o NimBLE). Teste do usuário:
+  `hccontrol le_*` acha o Pebble em modo de pareamento (canal livre, botão do canal apertado por 3 s até piscar).
+- [ ] 43.2 Serviço `glove-bluetoothd` (Rust, rc.d `glove_bluetoothd`, root): transporte HCI, procura LE com
+  nome, aparência (teclado 0x03C1, mouse 0x03C2) e força do sinal; o painel Bluetooth das Preferências mostra os
+  aparelhos LE junto com os clássicos. Teste do usuário: o mouse e o teclado aparecem na lista com nome e ícone.
+- [ ] 43.3 Conexão LE e cliente ATT/GATT: MTU, descoberta de serviços e características (HID 0x1812, Bateria
+  0x180F, Informações do Aparelho 0x180A), leitura, escrita e notificações.
+- [ ] 43.4 Pareamento (SMP): LE Secure Connections (ECDH P-256, AES-CMAC, funções f4/f5/f6/g2) e o legado como
+  reserva; "Just Works" para o mouse e a senha de 6 dígitos para o teclado (mostrada numa folha do Glove para
+  digitar no próprio teclado); as chaves (LTK, IRK) guardadas em /var/db/glove/bluetooth (root, 0600), a
+  reconexão criptografada e os endereços privados resolvidos pelo IRK. Testes automáticos com os vetores da
+  especificação (Core, vol. 3, parte H, apêndice D) e da RFC 4493. Teste do usuário: parear o mouse e o teclado.
+- [ ] 43.5 Perfil HID sobre GATT (HOGP): o mapa de relatórios (Report Map), as notificações dos relatórios de
+  entrada e os de saída (luzes do teclado), traduzidos para evdev pelo /dev/uinput (o caminho do `bthidd -u`, que
+  o libinput da sessão já lê); o modo boot como reserva; a bateria no painel e na barra de menus. Teste do
+  usuário: mover, clicar, rolar (com a roda e o botão do meio), digitar com acentos e teclas de mídia, Caps Lock.
+- [ ] 43.6 No dia a dia: reconexão sozinha quando o aparelho acorda ou o computador volta do repouso (lista de
+  aceitos e conexão por anúncio), esquecer pelo painel, o clássico (hcsecd, bthidd, virtual_oss) e o LE no mesmo
+  adaptador, e o Bolt continuando a funcionar no outro canal. Teste do usuário: reiniciar, repouso, desligar e
+  ligar o mouse, trocar de canal e voltar.
+- [ ] 43.7 Ajuda (pt e en: "Glove OS BSD" e Bluetooth), traduções e versão.
+- [ ] 43.8 Depois: o `glove-bluetoothd` assume também o clássico (pareamento com SSP, áudio A2DP/AVRCP e HID
+  clássico), e o Glove deixa de depender das peças do FreeBSD para o Bluetooth.
