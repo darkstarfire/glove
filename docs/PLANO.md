@@ -2572,8 +2572,17 @@ Laboratório: uma VM FreeBSD 15.2 (ZFS) em qemu/KVM, sem sudo, em `~/.cache/glov
   (sysctl, kenv/smbios, kinfo_proc, getifaddrs, pciconf, geom, usbconfig, sndstat) para Sobre Este
   Computador, Informações do Sistema, Monitor de Atividade (processos), Painel e menus. Desligar e
   reiniciar por shutdown, repouso por acpiconf (glove_config::power_command). Ícones Mide na imagem.
-- [ ] 42.8c Repositório pkg do Glove publicado pelo CI e a Atualização com pkg (e o sistema base por
-  freebsd-update/pkgbase); Drivers, Codecs e Ferramentas e a Central de Apps com pkg.
+- [x] 42.8c Pacotes e atualizações (0.15.161): o Glove entra na imagem como pacotes do sistema (glove e
+  glove-mide-icons, de bsd/make-packages.sh, com as dependências marcadas em bsd/packages.txt e os serviços
+  rc.d e o PAM dentro do pacote); a VM do CI assina o repositório pkg com o segredo PKG_SIGNING_KEY (chave pública
+  em bsd/keys/glove-pkg.pub) e o fluxo da ISO BSD publica o site de novo com a pasta bsd/ (ci/repositorio-bsd.sh, a
+  partir da lista arquivos-site.txt que ci/repositorios.sh deixa; este mantém a bsd/ no ar). O Glove.conf só entra no
+  pacote quando o repositório é publicado: um repositório ligado e fora do ar faz o pkg parar em tudo. Atualização
+  de Software: busca sem senha (pkg com INSTALL_AS_USER numa pasta do usuário e freebsd-update -d), lista única
+  (Glove, pacotes e "FreeBSD 15.2-RELEASE-pN"), Aplicar = pkg upgrade + freebsd-update install. Drivers, Codecs e
+  Ferramentas pelo pkg (o compilador e os cabeçalhos do sistema base voltam do base.txz conferido pelo MANIFEST,
+  depois o freebsd-update), Central de Apps pelo pkg (busca, instalar, remover, abrir, atualizações).
+  Pendente: o usuário criar o segredo PKG_SIGNING_KEY (sem ele o CI não publica o repositório).
 - [ ] 42.8d Preferências que faltam no BSD: Som (mixer do OSS), Data e Hora (tzsetup, ntpd), Contas (pw),
   Serviços (service/sysrc), Discos (geom), Bluetooth, bateria, brilho; fotos das contas na tela de login.
 - [x] 42.8a Boot com a cara do Glove (0.15.157): sem menu, sem marca e sem texto do carregador (loader.env no ESP

@@ -1,6 +1,7 @@
-//! What the system is: the family (Debian, Ubuntu and the ones made from them), whether it
-//! has the APT, whether it is the live session of the USB stick, Secure Boot, and the
-//! packages installed. Everything read under a root that the tests replace.
+//! What the system is: the family (Debian, Ubuntu and the ones made from them, or the BSD
+//! base of Glove OS), whether it has the APT (or pkg), whether it is the live session of the
+//! USB stick, Secure Boot, and the packages installed. Everything read under a root that the
+//! tests replace.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,8 @@ pub enum Family {
     Debian,
     /// Ubuntu and the ones made from it (Mint, Pop!_OS…).
     Ubuntu,
+    /// The BSD base of Glove OS (FreeBSD), with pkg.
+    FreeBsd,
     /// Not made from Debian: the extras do not apply.
     Other,
 }
@@ -25,7 +28,9 @@ pub fn family(os_release: &str) -> Family {
     };
     let (id, like) = (field("ID"), field("ID_LIKE"));
     let words: Vec<&str> = std::iter::once(id.as_str()).chain(like.split_whitespace()).collect();
-    if words.contains(&"ubuntu") {
+    if words.contains(&"freebsd") {
+        Family::FreeBsd
+    } else if words.contains(&"ubuntu") {
         Family::Ubuntu
     } else if words.contains(&"debian") {
         Family::Debian
@@ -34,9 +39,10 @@ pub fn family(os_release: &str) -> Family {
     }
 }
 
-/// The live session of the USB stick (live-boot).
+/// The live session of the USB stick (live-boot; on the BSD base, the compressed /usr of
+/// the disc and the system in memory).
 pub fn is_live(root: &Path, cmdline: &str) -> bool {
-    root.join("run/live/medium").exists() || cmdline.split_whitespace().any(|w| w == "boot=live")
+    root.join("run/live/medium").exists() || cmdline.split_whitespace().any(|w| w == "boot=live") || (root.join("usr.uzip").exists() && root.join("etc/diskless").exists())
 }
 
 /// Secure Boot on: the `SecureBoot-…` EFI variable has 1 in its fifth byte (the first
@@ -64,6 +70,8 @@ pub fn parse_installed(text: &str) -> HashSet<String> {
 pub struct SystemInfo {
     pub family: Family,
     pub apt: bool,
+    /// pkg, of the BSD base.
+    pub pkg: bool,
     pub live: bool,
     pub secure_boot: bool,
     pub installed: HashSet<String>,
@@ -79,11 +87,18 @@ impl SystemInfo {
         let cmdline = std::fs::read_to_string(root.join("proc/cmdline")).unwrap_or_default();
         let on_path = |name: &str| ["usr/bin", "bin", "usr/sbin", "sbin"].iter().any(|d| root.join(d).join(name).exists());
         let apt = on_path("apt-get");
+        let pkg = on_path("pkg") && family(&os) == Family::FreeBsd;
         let installed = if apt && root == Path::new("/") {
             std::process::Command::new("dpkg-query")
                 .args(["-W", "-f", "${Package}\t${db:Status-Status}\n"])
                 .output()
                 .map(|o| parse_installed(&String::from_utf8_lossy(&o.stdout)))
+                .unwrap_or_default()
+        } else if pkg && root == Path::new("/") {
+            std::process::Command::new("pkg")
+                .args(["query", "%n"])
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
                 .unwrap_or_default()
         } else {
             HashSet::new()
@@ -91,6 +106,7 @@ impl SystemInfo {
         Self {
             family: family(&os),
             apt,
+            pkg,
             live: is_live(root, &cmdline),
             secure_boot: secure_boot(root),
             installed,

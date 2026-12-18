@@ -57,9 +57,20 @@ impl Hardware {
                 }
             }
         }
+        let mut cpu = cpu_vendor(&std::fs::read_to_string(root.join("proc/cpuinfo")).unwrap_or_default());
+        // The BSD base has no /sys nor /proc: the cards by pciconf, the processor by its name.
+        if cfg!(target_os = "freebsd") && root == Path::new("/") {
+            if devices.is_empty() {
+                let out = std::process::Command::new("pciconf").arg("-l").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+                devices = parse_pciconf(&out);
+            }
+            if cpu.is_empty() {
+                let out = std::process::Command::new("sysctl").args(["-n", "hw.model"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+                cpu = cpu_vendor_from_model(&out);
+            }
+        }
         devices.sort_by_key(|d| (d.vendor, d.device, d.class));
-        let cpuinfo = std::fs::read_to_string(root.join("proc/cpuinfo")).unwrap_or_default();
-        Self { devices, cpu_vendor: cpu_vendor(&cpuinfo) }
+        Self { devices, cpu_vendor: cpu }
     }
 
     pub fn video(&self, vendor: u16) -> bool {
@@ -73,6 +84,29 @@ impl Hardware {
     /// A Broadcom wireless card of the `wl` driver.
     pub fn broadcom_wl(&self) -> bool {
         self.devices.iter().any(|d| d.is_wireless() && d.vendor == BROADCOM && WL_CHIPS.contains(&d.device))
+    }
+}
+
+/// The cards in `pciconf -l` ("vgapci0@pci0:1:0:0:\tclass=0x030000 rev=0xa1 hdr=0x00
+/// vendor=0x10de device=0x1b80 …").
+pub fn parse_pciconf(text: &str) -> Vec<Device> {
+    text.lines()
+        .filter_map(|l| {
+            let field = |k: &str| l.split_whitespace().find_map(|w| w.strip_prefix(k)).and_then(hex);
+            Some(Device { vendor: field("vendor=")? as u16, device: field("device=")? as u16, class: field("class=")? })
+        })
+        .collect()
+}
+
+/// The maker by the name of the processor ("Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz").
+pub fn cpu_vendor_from_model(model: &str) -> String {
+    let m = model.to_lowercase();
+    if m.contains("intel") {
+        "GenuineIntel".into()
+    } else if m.contains("amd") {
+        "AuthenticAMD".into()
+    } else {
+        String::new()
     }
 }
 
@@ -122,6 +156,19 @@ pub mod tests {
         assert!(h.broadcom_wl());
         assert_eq!(h.cpu_vendor, "GenuineIntel");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_cards_of_the_bsd_base() {
+        let out = "vgapci0@pci0:1:0:0:\tclass=0x030000 rev=0xa1 hdr=0x00 vendor=0x10de device=0x1b80 subvendor=0x1458 subdevice=0x3702\n\
+                   iwlwifi0@pci0:3:0:0:\tclass=0x028000 rev=0x1a hdr=0x00 vendor=0x8086 device=0x2723 subvendor=0x8086 subdevice=0x0084\n\
+                   none3@pci0:0:31:4:\tclass=0x0c0500 rev=0x00 hdr=0x00 vendor=0x8086 device=0xa323\n";
+        let h = Hardware { devices: parse_pciconf(out), cpu_vendor: cpu_vendor_from_model("Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz") };
+        assert_eq!(h.devices.len(), 3);
+        assert!(h.video(NVIDIA) && h.wireless(&[INTEL]) && !h.video(AMD));
+        assert_eq!(h.cpu_vendor, "GenuineIntel");
+        assert_eq!(cpu_vendor_from_model("AMD Ryzen 7 5800X 8-Core Processor"), "AuthenticAMD");
+        assert_eq!(cpu_vendor_from_model("QEMU Virtual CPU"), "");
     }
 
     #[test]

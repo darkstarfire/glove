@@ -755,7 +755,8 @@ extern "C" fn conversation(n: c_int, msgs: *mut *const PamMessage, resp: *mut *m
 
 /// Serviço do PAM: o do Glove, se instalado (data/pam.d/glove), ou o de login.
 fn pam_service() -> &'static CStr {
-    if std::path::Path::new("/etc/pam.d/glove").exists() { c"glove" } else { c"login" }
+    // On the BSD base the package puts it in /usr/local/etc/pam.d (OpenPAM reads it too).
+    if ["/etc/pam.d/glove", "/usr/local/etc/pam.d/glove"].iter().any(|p| std::path::Path::new(p).exists()) { c"glove" } else { c"login" }
 }
 
 /// Confere usuário e senha. A senha é apagada da memória no fim.

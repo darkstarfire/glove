@@ -1,4 +1,6 @@
-# Packages of the Glove OS BSD live image (pkg names; one per line).
+# Packages of the Glove OS BSD live image (pkg names; one per line). A second word
+# "glove" makes it a dependency of the glove package (bsd/make-packages.sh): what Glove
+# itself needs to run; the rest is of the system (drivers, firmware, the browser).
 
 # Graphics: KMS for Intel and AMD, the NVIDIA driver (580: Maxwell, Pascal, Volta and
 # later; the 620 dropped Pascal) with its KMS, GBM, EGL, Vulkan and nvidia-smi.
@@ -7,43 +9,46 @@ gpu-firmware-kmod
 nvidia-driver-580
 nvidia-drm-612-kmod-580
 egl-wayland
-mesa-libs
-mesa-dri
+mesa-libs               glove
+mesa-dri                glove
 
 # Wi-Fi: the firmware of every card the system drives (Intel, Realtek, MediaTek,
 # Qualcomm), as the Debian image brings all of linux-firmware.
 wifi-firmware-kmod
 
 # Session: seat, input, D-Bus, notifications, X11 apps.
-seatd
-dbus
-libinput
-libudev-devd
-libxkbcommon
-xkeyboard-config
-xwayland
-libnotify
-glib
-libdrm
-basu
+seatd                   glove
+dbus                    glove
+libinput                glove
+libudev-devd            glove
+libxkbcommon            glove
+xkeyboard-config        glove
+xwayland                glove
+libnotify               glove
+glib                    glove
+libdrm                  glove
+basu                    glove
 
-# What the Glove apps use: PDFs, recording and video, fonts, icons, certificates.
-poppler-glib
-ffmpeg
-fontconfig
-dejavu
+# What the Glove apps use: PDFs, recording and video, fonts, icons, certificates, and
+# curl (the update search) and gtk-update-icon-cache (the icon caches).
+poppler-glib            glove
+ffmpeg                  glove
+fontconfig              glove
+dejavu                  glove
 noto-basic
 noto-emoji
-hicolor-icon-theme
-adwaita-icon-theme
-shared-mime-info
-desktop-file-utils
-xdg-utils
-ca_root_nss
+hicolor-icon-theme      glove
+adwaita-icon-theme      glove
+shared-mime-info        glove
+desktop-file-utils      glove
+xdg-utils               glove
+ca_root_nss             glove
+curl                    glove
+gtk-update-icon-cache   glove
 
 # The default browser.
 firefox
 
 # The default shell (as on the Mac) and administration as the live user.
-zsh
-sudo
+zsh                     glove
+sudo                    glove

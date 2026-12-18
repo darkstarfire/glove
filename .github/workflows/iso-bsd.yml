@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 concurrency:
   group: iso-bsd-${{ github.ref }}
@@ -22,6 +24,8 @@ jobs:
   iso-bsd:
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    environment:
+      name: github-pages
     steps:
       - name: Liberar espaço em disco
         run: |
@@ -45,8 +49,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm || true
           ls -l /dev/kvm || echo "::warning::Sem KVM: a máquina virtual vai ser lenta."
 
+      # Com o segredo PKG_SIGNING_KEY (a chave RSA do repositório pkg; a pública está em
+      # bsd/keys/glove-pkg.pub), também o repositório pkg do Glove, assinado lá dentro.
       - name: Montar a ISO (dentro da máquina virtual)
-        run: bash bsd/vm/run.sh "$RUNNER_TEMP/bsd-vm" saida
+        env:
+          PKG_SIGNING_KEY: ${{ secrets.PKG_SIGNING_KEY }}
+        run: bash bsd/vm/run.sh "$RUNNER_TEMP/bsd-vm" saida repo-bsd
 
       - name: Preparar os arquivos
         run: |
@@ -76,3 +84,37 @@ jobs:
         run: |
           sh ci/release.sh "$GITHUB_REF_NAME"
           gh release upload "$GITHUB_REF_NAME" saida/* --clobber
+
+      # O repositório pkg no GitHub Pages: o site que está no ar, com a pasta bsd/ desta
+      # versão (a ISO do Debian publica o resto antes; ci/repositorios.sh mantém a bsd/).
+      - name: Montar o site com o repositório pkg
+        id: site
+        if: startsWith(github.ref, 'refs/tags/') && hashFiles('repo-bsd/meta.conf') != ''
+        run: |
+          set +e
+          sh ci/repositorio-bsd.sh repo-bsd site
+          rc=$?
+          if [ $rc = 0 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; elif [ $rc != 2 ]; then exit $rc; fi
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.site.outputs.ok == 'true'
+        with:
+          path: site
+
+      - name: Esperar o artefato ficar visível
+        if: steps.site.outputs.ok == 'true'
+        run: sleep 30
+
+      - name: Publicar no GitHub Pages
+        id: deploy1
+        if: steps.site.outputs.ok == 'true'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Esperar antes de tentar de novo
+        if: steps.site.outputs.ok == 'true' && steps.deploy1.outcome == 'failure'
+        run: sleep 90
+
+      - name: Publicar no GitHub Pages (de novo)
+        if: steps.site.outputs.ok == 'true' && steps.deploy1.outcome == 'failure'
+        uses: actions/deploy-pages@v4

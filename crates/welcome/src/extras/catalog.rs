@@ -38,6 +38,19 @@ pub enum Screen {
 /// and without the services (the glove-os package alone), the driver fails to suspend.
 pub const NVIDIA_MODESET: &str = "printf 'options nvidia-drm modeset=1 fbdev=1\\noptions nvidia-current-drm modeset=1 fbdev=1\\n' > /etc/modprobe.d/glove-nvidia.conf && printf 'options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\\noptions nvidia-current NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\\n' > /etc/modprobe.d/glove-nvidia-suspend.conf && { systemctl enable nvidia-suspend.service nvidia-hibernate.service nvidia-resume.service || true; } && update-initramfs -u";
 
+/// Glove OS BSD: the compiler (Clang), the headers and the libraries of the base system,
+/// left out of the image, from the official set of this release (base.txz, checked by its
+/// MANIFEST), without touching what is there; then freebsd-update brings them to the fixes
+/// of the system.
+pub const BSD_BASE_DEV: &str = "r=$(freebsd-version -u | sed 's/-p[0-9]*$//') && a=$(uname -m) && d=/var/tmp/glove-base-dev && mkdir -p $d && \
+fetch -q -o $d/MANIFEST https://download.freebsd.org/releases/$a/$r/MANIFEST && \
+fetch -o $d/base.txz https://download.freebsd.org/releases/$a/$r/base.txz && \
+[ \"$(sha256 -q $d/base.txz)\" = \"$(awk '$1 == \"base.txz\" { print $2 }' $d/MANIFEST)\" ] && \
+tar -xpkf $d/base.txz -C / './usr/include' './usr/lib/clang' './usr/lib/*.a' './usr/lib/libprivatellvm*' './usr/lib/libprivateclang*' './usr/lib/libprivatelld*' \
+'./usr/bin/cc' './usr/bin/c++' './usr/bin/cpp' './usr/bin/clang*' './usr/bin/ld' './usr/bin/ld.lld' './usr/bin/llvm-*' './usr/bin/ar' './usr/bin/nm' './usr/bin/ranlib' \
+'./usr/bin/strip' './usr/bin/objcopy' './usr/bin/objdump' './usr/bin/readelf' './usr/bin/size' './usr/bin/addr2line' './usr/bin/c++filt' './usr/bin/gcov' && \
+rm -rf $d && { freebsd-update --not-running-from-cron fetch install || true; } && cc --version >/dev/null";
+
 impl Id {
     pub const ALL: [Id; 15] = [
         Id::Repos,
@@ -89,6 +102,12 @@ impl Id {
     /// One sentence on what it installs.
     pub fn about(self, family: Family) -> &'static str {
         match (self, family) {
+            (Id::Nvidia, Family::FreeBsd) => tr!("Driver 580 da própria NVIDIA, para placas GeForce GTX 900 ou mais novas, carregado sozinho na partida."),
+            (Id::Codecs, Family::FreeBsd) => tr!("Os plugins do GStreamer, para tocar MP3, AAC, H.264, HEVC e outros formatos nos apps que usam o GStreamer (os do Glove e o Firefox usam o FFmpeg, que já vem)."),
+            (Id::Build, Family::FreeBsd) => tr!("O compilador (Clang), os cabeçalhos e as bibliotecas do sistema base, gmake, cmake, ninja, meson, pkgconf, gdb, Git e Git LFS."),
+            (Id::Php, Family::FreeBsd) => tr!("PHP 8.4 de linha de comando com Composer."),
+            (Id::Java, Family::FreeBsd) => tr!("O OpenJDK 21 com Maven."),
+            (Id::Ruby, Family::FreeBsd) => tr!("Ruby com gems e o Bundler."),
             (Id::Repos, Family::Ubuntu) => tr!("Liga as partes universe, restricted e multiverse do Ubuntu."),
             (Id::Repos, _) => tr!("Liga as partes contrib, non-free e non-free-firmware do Debian, de onde vêm os drivers e firmwares abaixo."),
             (Id::Nvidia, Family::Ubuntu) => tr!("O driver indicado pelo Ubuntu para a sua placa (ubuntu-drivers)."),
@@ -113,6 +132,9 @@ impl Id {
     pub fn packages(self, sys: &SystemInfo) -> Vec<&'static str> {
         let deb = sys.family == Family::Debian;
         let hw = &sys.hardware;
+        if sys.family == Family::FreeBsd {
+            return self.bsd_packages(sys);
+        }
         match self {
             Id::Repos => vec![],
             // GBM and EGL Wayland: Glove draws the screen through them (without them, the
@@ -181,9 +203,42 @@ impl Id {
         }
     }
 
+    /// The packages of the BSD base (pkg). The firmwares of the video and Wi-Fi cards
+    /// already come with the system (gpu-firmware-kmod and wifi-firmware-kmod).
+    fn bsd_packages(self, sys: &SystemInfo) -> Vec<&'static str> {
+        match self {
+            Id::Repos | Id::AmdGraphics | Id::Wireless | Id::AllFirmware => vec![],
+            Id::Nvidia => vec!["nvidia-driver-580", "nvidia-drm-612-kmod-580"],
+            Id::Microcode => match sys.hardware.cpu_vendor.as_str() {
+                "GenuineIntel" => vec!["cpu-microcode-intel"],
+                "AuthenticAMD" => vec!["cpu-microcode-amd"],
+                _ => vec![],
+            },
+            Id::Codecs => vec!["gstreamer1-plugins-good", "gstreamer1-plugins-bad", "gstreamer1-plugins-ugly", "gstreamer1-libav", "ffmpeg"],
+            Id::Build => vec!["gmake", "cmake", "ninja", "meson", "pkgconf", "gdb", "git", "git-lfs", "curl"],
+            Id::GloveRust => vec![
+                "rustup-init", "wayland", "wayland-protocols", "libinput", "libxkbcommon", "mesa-libs", "libdrm", "seatd", "libudev-devd", "poppler-glib", "basu", "glib",
+                "fontconfig", "dejavu", "libX11", "libXcursor", "libXrandr", "libXi", "libxcb",
+            ],
+            Id::Python => vec!["python3", "py312-pip", "py312-virtualenv", "py312-pipx"],
+            Id::Node => vec!["node", "npm"],
+            Id::Php => vec!["php84", "php84-composer"],
+            Id::Java => vec!["openjdk21", "maven"],
+            Id::Go => vec!["go"],
+            Id::Ruby => vec!["ruby", "ruby34-gems", "rubygem-bundler"],
+        }
+    }
+
     /// Run as administrator after the packages (Ubuntu's driver tool).
     pub fn after(self, sys: &SystemInfo) -> Option<&'static str> {
         match (self, sys.family) {
+            (Id::Build, Family::FreeBsd) => Some(BSD_BASE_DEV),
+            // The microcode loads with the kernel (the loader reads it from /boot/firmware).
+            (Id::Microcode, Family::FreeBsd) => match sys.hardware.cpu_vendor.as_str() {
+                "GenuineIntel" => Some("sysrc -f /boot/loader.conf cpu_microcode_load=YES cpu_microcode_name=/boot/firmware/intel-ucode.bin"),
+                "AuthenticAMD" => Some("sysrc -f /boot/loader.conf cpu_microcode_load=YES cpu_microcode_name=/boot/firmware/amd-ucode.bin"),
+                _ => None,
+            },
             (Id::Nvidia, Family::Ubuntu) => Some("ubuntu-drivers install"),
             // Debian loads nvidia-drm without the control of the screen (modeset), and a
             // Wayland session such as Glove's then starts on a black screen ("Error loading
@@ -199,7 +254,7 @@ impl Id {
             Family::Debian => matches!(self, Id::Nvidia | Id::AmdGraphics | Id::Wireless | Id::Microcode | Id::AllFirmware),
             // universe/multiverse: the codecs, pipx, composer…
             Family::Ubuntu => !matches!(self, Id::Repos | Id::Nvidia | Id::Build),
-            Family::Other => false,
+            Family::FreeBsd | Family::Other => false,
         }
     }
 
@@ -212,6 +267,14 @@ impl Id {
     pub fn shown(self, sys: &SystemInfo) -> bool {
         let deb = sys.family == Family::Debian;
         let hw = &sys.hardware;
+        if sys.family == Family::FreeBsd {
+            return match self {
+                Id::Repos | Id::AmdGraphics | Id::Wireless | Id::AllFirmware => false,
+                Id::Nvidia => hw.video(NVIDIA),
+                Id::Microcode => !self.packages(sys).is_empty(),
+                _ => true,
+            };
+        }
         match self {
             Id::Nvidia => hw.video(NVIDIA),
             // Ubuntu brings the firmwares and the microcode in linux-firmware.
@@ -229,6 +292,8 @@ impl Id {
             Id::Repos => super::sources::already_on(&sys.sources, sys.family),
             Id::Nvidia if sys.family == Family::Ubuntu => sys.installed.iter().any(|p| p.starts_with("nvidia-driver-")),
             Id::GloveRust => rust_ready && self.packages(sys).iter().all(|p| sys.installed.contains(*p)),
+            // On the BSD base, also the compiler and the headers of the base system.
+            Id::Build if sys.family == Family::FreeBsd => std::path::Path::new("/usr/include/stdio.h").exists() && self.packages(sys).iter().all(|p| sys.installed.contains(*p)),
             _ => {
                 let p = self.packages(sys);
                 !p.is_empty() && p.iter().all(|p| sys.installed.contains(*p))
@@ -252,7 +317,7 @@ pub mod tests {
         let d = fake_root(&format!("cat-{family:?}-{}", devs.len()), devs, cpu);
         let hardware = Hardware::read(&d);
         let _ = std::fs::remove_dir_all(&d);
-        SystemInfo { family, apt: true, live: false, secure_boot: false, installed: HashSet::new(), hardware, sources: vec![] }
+        SystemInfo { family, apt: family != Family::FreeBsd, pkg: family == Family::FreeBsd, live: false, secure_boot: false, installed: HashSet::new(), hardware, sources: vec![] }
     }
 
     #[test]
@@ -291,6 +356,22 @@ pub mod tests {
         assert!(!Id::Wireless.shown(&s) && !Id::Microcode.shown(&s) && !Id::AllFirmware.shown(&s));
         assert!(Id::Codecs.needs_repos(Family::Ubuntu));
         assert!(!Id::Codecs.needs_repos(Family::Debian));
+    }
+
+    #[test]
+    fn the_bsd_base_takes_its_packages_from_pkg() {
+        let s = sys(Family::FreeBsd, &[(NVIDIA, 0x1b80, 0x030000), (INTEL, 0x2723, 0x028000)], "GenuineIntel");
+        // The firmwares come with the system; there are no parts of the repository to turn on.
+        assert!(!Id::Repos.shown(&s) && !Id::Wireless.shown(&s) && !Id::AmdGraphics.shown(&s) && !Id::AllFirmware.shown(&s));
+        assert!(Id::Nvidia.shown(&s) && Id::Microcode.shown(&s) && Id::Build.shown(&s));
+        assert_eq!(Id::Nvidia.packages(&s), vec!["nvidia-driver-580", "nvidia-drm-612-kmod-580"]);
+        assert_eq!(Id::Microcode.packages(&s), vec!["cpu-microcode-intel"]);
+        assert!(Id::Microcode.after(&s).unwrap().contains("intel-ucode.bin"));
+        assert_eq!(Id::Build.after(&s), Some(BSD_BASE_DEV));
+        assert!(BSD_BASE_DEV.contains("base.txz") && BSD_BASE_DEV.contains("sha256 -q") && BSD_BASE_DEV.contains("tar -xpkf"));
+        assert!(Id::ALL.iter().all(|i| !i.needs_repos(Family::FreeBsd)));
+        assert!(Id::LANGUAGES.iter().all(|i| !i.packages(&s).is_empty()));
+        assert!(Id::Python.packages(&s).contains(&"py312-pip") && Id::GloveRust.packages(&s).contains(&"rustup-init"));
     }
 
     #[test]

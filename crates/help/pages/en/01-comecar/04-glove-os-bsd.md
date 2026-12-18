@@ -15,10 +15,14 @@ Besides the usual Glove OS, every version brings Glove OS on a BSD base: the ima
 ## Network
 - The wired network connects on its own.
 - Wi-Fi shows in the menu bar and in Preferences > Network, with the networks nearby, the password and the saved networks. The image brings the firmware of the Wi-Fi cards the system drives (Intel, Realtek, MediaTek and Qualcomm).
+## Updates and programs
+- Preferences > Software Update searches everything in one list, without asking for the password: Glove (from Glove's own repository), the packages (from pkg, the package manager of BSD) and the fixes of the base system (from freebsd-update). Apply Updates installs it all with your password.
+- Drivers, Codecs and Tools (in the same pane) installs through pkg the compiler and the headers of the base system, Git, Python, Node.js, PHP, Java, Go, Ruby, Rust, the GStreamer codecs and the processor microcode. The compiler comes back from the official set of the base system, checked by its signature, and gets the fixes right after.
+- App Center searches and installs the programs of pkg (more than 30 thousand FreeBSD packages).
 ## The live system
 - The live account is glove, with the password live, and logs in on its own. The shell is zsh.
 - Everything that changes (files, settings) stays in memory and is gone when shutting down.
-- To keep the image small, the system goes compressed and the development tools (compiler, headers, Python, manuals) are left out, to install later only what you need with sudo pkg install package-name, on the installed system (on the live system, the system is read-only).
+- To keep the image small, the system goes compressed and the development tools (compiler, headers, Python, manuals) are left out, to install later only what you need, in Drivers, Codecs and Tools or with sudo pkg install package-name, on the installed system (on the live system, the system is read-only).
 - About This Computer, System Information and Activity Monitor show the processor, the memory, the cards, the disks and the processes, read from the system itself.
 - Screen recording uses the processor (the BSD base has no compression on the NVIDIA card): it records fast and compresses after stopping.
 ## Good to know

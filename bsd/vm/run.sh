@@ -1,8 +1,10 @@
 #!/bin/bash
 # Glove OS BSD on a Linux host (the CI): starts the official FreeBSD cloud image in qemu
 # (KVM when /dev/kvm is there), builds Glove inside it, then the live image
-# (bsd/build-image.sh), and copies the ISO and its SHA-256 out.
-#   bsd/vm/run.sh WORK_DIR OUT_DIR
+# (bsd/build-image.sh), and copies the ISO, its SHA-256 and the packages of Glove out.
+#   bsd/vm/run.sh WORK_DIR OUT_DIR [REPO_DIR]
+# REPO_DIR: the pkg repository of Glove (the packages, signed inside the VM with the RSA
+# key in PKG_SIGNING_KEY; without the key, no repository).
 # Needs: qemu-system-x86, qemu-utils, genisoimage, xz, curl, openssh-client.
 set -euo pipefail
 
@@ -10,6 +12,9 @@ REL=${GLOVE_BSD_RELEASE:-15.2-RELEASE}
 W=$(mkdir -p "${1:?work dir}" && cd "$1" && pwd)
 OUT=$(mkdir -p "${2:?out dir}" && cd "$2" && pwd)
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
+REPO=${3:-}
+# The maintainer in the packages: the author of the version (as in the Debian packages).
+MAINTAINER=$(git -C "$SRC" log -1 --format=%ae 2>/dev/null || echo glove@localhost)
 VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$SRC/Cargo.toml" | head -1)
 IMG=FreeBSD-$REL-amd64-BASIC-CLOUDINIT-zfs.qcow2
 URL=https://download.freebsd.org/releases/VM-IMAGES/$REL/amd64/Latest
@@ -88,9 +93,35 @@ tar -C "$SRC" --exclude=./target --exclude=./ui/target --exclude=./.git --exclud
 vm 'cd /build/glove && cargo build --release 2>&1 | tail -5'
 
 say "Live image"
-vm "cd /build/glove && sh bsd/build-image.sh /build/glove-os-bsd-$VERSION-amd64.iso"
+# The glove package brings the repository of Glove only when it is published (signed).
+with_repo=""
+[ -n "$REPO" ] && [ -n "${PKG_SIGNING_KEY:-}" ] && with_repo=1
+vm "cd /build/glove && GLOVE_MAINTAINER='$MAINTAINER' GLOVE_PKG_REPO='$with_repo' sh bsd/build-image.sh /build/glove-os-bsd-$VERSION-amd64.iso"
 for f in "glove-os-bsd-$VERSION-amd64.iso" "glove-os-bsd-$VERSION-amd64.iso.sha256"; do
     vm "cat /build/$f" > "$OUT/$f"
 done
 (cd "$OUT" && sha256sum -c "glove-os-bsd-$VERSION-amd64.iso.sha256")
+# The packages of Glove (the same ones in the image), for installing by hand.
+vm 'tar -C /var/tmp/glove-bsd-image/packages -cf - .' | tar -C "$OUT" -xf -
+
+if [ -n "$REPO" ]; then
+    if [ -z "${PKG_SIGNING_KEY:-}" ]; then
+        echo "::warning::No PKG_SIGNING_KEY: the pkg repository of Glove is not made."
+    else
+        say "Repository"
+        # The key goes in through ssh's input, never on the command line, and is gone
+        # right after signing.
+        printf '%s\n' "$PKG_SIGNING_KEY" | vm 'umask 077; cat > /root/glove-pkg.key'
+        vm 'rm -rf /build/repo && mkdir -p /build/repo/All && cp /var/tmp/glove-bsd-image/packages/*.pkg /build/repo/All/ &&
+            pkg repo /build/repo rsa:/root/glove-pkg.key; rc=$?; rm -f /root/glove-pkg.key; exit $rc'
+        rm -rf "$REPO" && mkdir -p "$REPO"
+        vm 'tar -C /build/repo -cf - .' | tar -C "$REPO" -xf -
+        # It must verify with the public key that goes in the glove package.
+        vm 'set -e; rm -rf /tmp/rc; mkdir -p /tmp/rc/repos /tmp/rc/db
+            printf "Glove: { url: \"file:///build/repo\", signature_type: \"pubkey\", pubkey: \"/build/glove/bsd/keys/glove-pkg.pub\", enabled: yes }\n" > /tmp/rc/repos/Glove.conf
+            pkg -o REPOS_DIR=/tmp/rc/repos -o PKG_DBDIR=/tmp/rc/db update -f -r Glove
+            pkg -o REPOS_DIR=/tmp/rc/repos -o PKG_DBDIR=/tmp/rc/db rquery -r Glove "%n %v"'
+        ls -lR "$REPO"
+    fi
+fi
 ls -lh "$OUT"

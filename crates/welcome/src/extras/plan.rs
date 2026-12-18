@@ -15,6 +15,9 @@ pub enum Part {
     Update,
     Install,
     After,
+    /// The BSD base: what the packages need of the base system (its compiler and headers,
+    /// the microcode in the loader).
+    System,
     Rust,
 }
 
@@ -25,12 +28,13 @@ impl Part {
             Part::Update => "update",
             Part::Install => "install",
             Part::After => "after",
+            Part::System => "system",
             Part::Rust => "rust",
         }
     }
 
     pub fn from_key(k: &str) -> Option<Part> {
-        [Part::Sources, Part::Update, Part::Install, Part::After, Part::Rust].into_iter().find(|p| p.key() == k)
+        [Part::Sources, Part::Update, Part::Install, Part::After, Part::System, Part::Rust].into_iter().find(|p| p.key() == k)
     }
 
     pub fn label(self) -> &'static str {
@@ -39,6 +43,7 @@ impl Part {
             Part::Update => tr!("Atualizar a lista de pacotes"),
             Part::Install => tr!("Instalar os pacotes"),
             Part::After => tr!("Instalar o driver de vídeo indicado"),
+            Part::System => tr!("Completar o sistema base"),
             Part::Rust => tr!("Preparar o Rust na sua conta"),
         }
     }
@@ -89,9 +94,14 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
         }
     }
     let after: Vec<&str> = Id::ALL.iter().filter(|i| chosen.contains(i)).filter_map(|i| i.after(sys)).collect();
-    let mut s = String::from(
-        "#!/bin/bash\n# Written by glove-welcome (Drivers, Codecs and Tools); run once as administrator.\nset -u\nexport DEBIAN_FRONTEND=noninteractive\npart() { printf 'GLOVE-PART %s %s\\n' \"$1\" \"$2\"; }\n",
-    );
+    let bsd = sys.family == super::system::Family::FreeBsd;
+    let mut s = if bsd {
+        String::from("#!/bin/sh\n# Written by glove-welcome (Drivers, Codecs and Tools); run once as administrator.\nset -u\nexport ASSUME_ALWAYS_YES=yes\npart() { printf 'GLOVE-PART %s %s\\n' \"$1\" \"$2\"; }\n")
+    } else {
+        String::from(
+            "#!/bin/bash\n# Written by glove-welcome (Drivers, Codecs and Tools); run once as administrator.\nset -u\nexport DEBIAN_FRONTEND=noninteractive\npart() { printf 'GLOVE-PART %s %s\\n' \"$1\" \"$2\"; }\n",
+        )
+    };
     if !plan.sources.is_empty() {
         plan.parts.push(Part::Sources);
         s.push_str("part sources start\nok=1\n");
@@ -109,19 +119,21 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
     }
     if !plan.sources.is_empty() || !plan.packages.is_empty() {
         plan.parts.push(Part::Update);
-        s.push_str(&check(Part::Update, "apt-get update"));
+        s.push_str(&check(Part::Update, if bsd { "pkg update" } else { "apt-get update" }));
     }
     if !plan.packages.is_empty() {
         plan.parts.push(Part::Install);
-        let cmd = format!(
-            "apt-get -y -o APT::Status-Fd=1 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install {}",
-            plan.packages.join(" ")
-        );
+        let cmd = if bsd {
+            format!("pkg install -y {}", plan.packages.join(" "))
+        } else {
+            format!("apt-get -y -o APT::Status-Fd=1 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install {}", plan.packages.join(" "))
+        };
         s.push_str(&check(Part::Install, &cmd));
     }
     if !after.is_empty() {
-        plan.parts.push(Part::After);
-        s.push_str(&check(Part::After, &after.join(" && ")));
+        let part = if bsd { Part::System } else { Part::After };
+        plan.parts.push(part);
+        s.push_str(&check(part, &after.join(" && ")));
     }
     if plan.parts.is_empty() {
         s.clear();
@@ -129,7 +141,12 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
     if chosen.contains(&Id::GloveRust) {
         plan.parts.push(Part::Rust);
         let w = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        plan.user = vec![w(&["rustup", "default", "stable"]), w(&["rustup", "component", "add", "rustfmt", "clippy", "rust-analyzer"])];
+        plan.user = if bsd {
+            // rustup-init puts rustup and the toolchain in ~/.cargo (and it in the PATH of the shells).
+            vec![w(&["rustup-init", "-y", "--default-toolchain", "stable", "-c", "rustfmt", "-c", "clippy", "-c", "rust-analyzer"])]
+        } else {
+            vec![w(&["rustup", "default", "stable"]), w(&["rustup", "component", "add", "rustfmt", "clippy", "rust-analyzer"])]
+        };
     }
     plan.script = s;
     plan
@@ -223,5 +240,24 @@ mod tests {
         assert_eq!(marker("GLOVE-PART install fail"), Some((Part::Install, "fail")));
         assert_eq!(marker("Reading package lists..."), None);
         assert_eq!(quote("a'b"), "'a'\\''b'");
+    }
+
+    /// The BSD base: one sh script with pkg (no bash there), the base system completed
+    /// after the packages, and the Rust of rustup-init.
+    #[test]
+    fn the_bsd_base_script() {
+        let s = sys(Family::FreeBsd, &[(NVIDIA, 0x1b80, 0x030000)], "GenuineIntel");
+        let all: Vec<Id> = Id::ALL.iter().copied().filter(|i| i.shown(&s)).collect();
+        let p = build(&all, &s);
+        assert_eq!(p.parts, vec![Part::Update, Part::Install, Part::System, Part::Rust]);
+        assert!(p.script.starts_with("#!/bin/sh\n") && !p.script.contains("apt-get") && !p.script.contains("DEBIAN_FRONTEND"));
+        assert!(p.script.contains("if pkg update; then") && p.script.contains("pkg install -y nvidia-driver-580 "));
+        assert!(p.script.contains("base.txz") && p.script.contains("intel-ucode.bin"));
+        assert_eq!(p.user, vec![vec!["rustup-init", "-y", "--default-toolchain", "stable", "-c", "rustfmt", "-c", "clippy", "-c", "rust-analyzer"]]);
+        let f = std::env::temp_dir().join(format!("glove-extras-bsd-{}.sh", std::process::id()));
+        std::fs::write(&f, &p.script).unwrap();
+        let o = std::process::Command::new("sh").arg("-n").arg(&f).output().unwrap();
+        let _ = std::fs::remove_file(&f);
+        assert!(o.status.success(), "sh -n: {}\n{}", String::from_utf8_lossy(&o.stderr), p.script);
     }
 }

@@ -15,10 +15,14 @@ Além do Glove OS de sempre, cada versão traz o Glove OS com base BSD: a imagem
 ## Rede
 - A rede a cabo conecta sozinha.
 - O Wi-Fi aparece no menu da barra e em Preferências > Rede, com as redes por perto, a senha e as redes guardadas. A imagem traz o firmware das placas Wi-Fi que o sistema reconhece (Intel, Realtek, MediaTek e Qualcomm).
+## Atualizações e programas
+- Preferências > Atualização de Software busca tudo numa lista só, sem pedir senha: o Glove (pelo repositório do próprio Glove), os pacotes (pelo pkg, o gerenciador de pacotes do BSD) e as correções do sistema base (pelo freebsd-update). Aplicar Atualizações instala tudo com a sua senha.
+- Drivers, Codecs e Ferramentas (no mesmo painel) instala pelo pkg o compilador e os cabeçalhos do sistema base, Git, Python, Node.js, PHP, Java, Go, Ruby, Rust, os codecs do GStreamer e o microcódigo do processador. O compilador volta do conjunto oficial do sistema base, conferido pela assinatura dele, e recebe as correções logo em seguida.
+- A Central de Apps procura e instala os programas do pkg (mais de 30 mil pacotes do FreeBSD).
 ## O sistema ao vivo
 - A conta ao vivo é glove, com a senha live, e entra sozinha. O shell é o zsh.
 - Tudo o que muda (arquivos, ajustes) fica na memória e some ao desligar.
-- Para a imagem ser pequena, o sistema vai comprimido e as ferramentas de desenvolvimento (compilador, cabeçalhos, Python, manuais) ficam de fora, para instalar depois só o que precisar com sudo pkg install nome-do-pacote, no sistema instalado (no sistema ao vivo, o sistema é só de leitura).
+- Para a imagem ser pequena, o sistema vai comprimido e as ferramentas de desenvolvimento (compilador, cabeçalhos, Python, manuais) ficam de fora, para instalar depois só o que precisar, em Drivers, Codecs e Ferramentas ou com sudo pkg install nome-do-pacote, no sistema instalado (no sistema ao vivo, o sistema é só de leitura).
 - Sobre Este Computador, Informações do Sistema e o Monitor de Atividade mostram o processador, a memória, as placas, os discos e os processos, lidos do próprio sistema.
 - A gravação de tela usa o processador (a base BSD não tem a compressão da placa da NVIDIA): grava rápido e comprime depois de parar.
 ## Bom saber

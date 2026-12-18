@@ -7,6 +7,8 @@
 //! - Arch: o repositório do pacman (pacote assinado; a chave entra no chaveiro dele);
 //! - Slackware: não há repositório; o pacote da versão vem da release e é conferido
 //!   pelo `SHA256SUMS` dela;
+//! - Glove OS BSD: o repositório pkg (`/usr/local/etc/pkg/repos/Glove.conf`, assinado com
+//!   a chave que vem no pacote glove);
 //! - instalado pelo código: o painel diz como atualizar.
 //!
 //!   glove-prefs --check-updates   fica de fundo na sessão: confere de tempos
@@ -28,6 +30,9 @@ const KEYRING: &str = "/usr/share/keyrings/glove-os-repositorio.gpg";
 pub const CHAVE: &str = "5F1980D7EC30400DC3DA51AC1909D833C5219461";
 const CHAVE_ARQUIVO: &str = "/usr/share/glove/glove-os-repositorio.asc";
 const REPO_DNF: &str = "/etc/yum.repos.d/glove.repo";
+/// O repositório pkg do Glove OS BSD e a chave dele (que vem no pacote glove).
+pub const REPO_PKG: &str = "/usr/local/etc/pkg/repos/Glove.conf";
+const CHAVE_PKG: &str = "/usr/local/share/glove/glove-pkg.pub";
 const PACMAN_CONF: &str = "/etc/pacman.conf";
 /// Os arquivos de cada versão (o pacote do Slackware vem daqui).
 const RELEASES: &str = "https://github.com/fabioaacarneiro/glove/releases/download";
@@ -44,6 +49,8 @@ pub enum Pacote {
     Dnf,
     Pacman,
     Slackware,
+    /// O pkg do Glove OS BSD.
+    Pkg,
     /// Instalado pelo código (`glove-setup-tool.sh install`), ou de um jeito que não se conhece.
     Nenhum,
 }
@@ -57,6 +64,9 @@ fn consulta(cmd: &str, args: &[&str]) -> Option<String> {
 pub fn pacote() -> Pacote {
     static P: std::sync::OnceLock<Pacote> = std::sync::OnceLock::new();
     *P.get_or_init(|| {
+        if cfg!(target_os = "freebsd") {
+            return if consulta("pkg", &["query", "%v", "glove"]).is_some_and(|v| !v.is_empty()) { Pacote::Pkg } else { Pacote::Nenhum };
+        }
         if consulta("dpkg-query", &["-W", "-f=${Status}", "glove"]).is_some_and(|s| dpkg_instalado(&s)) {
             Pacote::Apt
         } else if consulta("rpm", &["-q", "glove"]).is_some() {
@@ -141,6 +151,7 @@ pub fn instalada() -> String {
         Pacote::Dnf => consulta("rpm", &["-q", "--qf", "%{VERSION}", "glove"]),
         Pacote::Pacman => consulta("pacman", &["-Q", "glove"]).and_then(|s| versao_pacman(&s)),
         Pacote::Slackware => slackware_instalada(),
+        Pacote::Pkg => consulta("pkg", &["query", "%v", "glove"]),
         Pacote::Nenhum => None,
     };
     v.filter(|v| !v.is_empty()).unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
@@ -169,6 +180,7 @@ pub fn configurado() -> bool {
         Pacote::Dnf => std::path::Path::new(REPO_DNF).exists(),
         Pacote::Pacman => std::fs::read_to_string(PACMAN_CONF).is_ok_and(|t| t.lines().any(|l| l.trim() == "[glove]")),
         Pacote::Slackware => true,
+        Pacote::Pkg => std::path::Path::new(REPO_PKG).exists(),
         Pacote::Nenhum => false,
     }
 }
@@ -179,6 +191,7 @@ pub fn comando_repositorio() -> Vec<String> {
     let script = match pacote() {
         Pacote::Dnf => script_repo_dnf(&repo),
         Pacote::Pacman => script_repo_pacman(&repo),
+        Pacote::Pkg => script_repo_pkg(&repo),
         _ => format!("curl -fsSL {repo}/glove-os-repositorio.gpg -o {KEYRING} && printf 'Types: deb\\nURIs: {repo}\\nSuites: glove\\nComponents: main\\nSigned-By: {KEYRING}\\n' > {SOURCES}"),
     };
     vec!["sh".into(), "-c".into(), script]
@@ -201,6 +214,16 @@ pub fn script_repo_pacman(repo: &str) -> String {
         "set -e\nchave={CHAVE_ARQUIVO}\nif [ ! -f \"$chave\" ]; then chave=$(mktemp); curl -fsSL {repo}/glove-os-repositorio.asc -o \"$chave\"; fi\n\
          pacman-key --add \"$chave\"\npacman-key --lsign-key {CHAVE}\n\
          grep -q '^\\[glove\\]' {PACMAN_CONF} || printf '\\n[glove]\\nServer = {repo}/arch\\n' >> {PACMAN_CONF}\n"
+    )
+}
+
+/// Glove OS BSD: o repositório pkg, só se ele está no ar (um repositório ligado e fora do
+/// ar faz o pkg parar em tudo, até nas instalações).
+pub fn script_repo_pkg(repo: &str) -> String {
+    format!(
+        "set -e\nfetch -q -o /dev/null {repo}/bsd/FreeBSD:15:amd64/meta.conf\nmkdir -p {dir}\n\
+         printf 'Glove: {{\\n  url: \"{repo}/bsd/${{ABI}}\",\\n  signature_type: \"pubkey\",\\n  pubkey: \"{CHAVE_PKG}\",\\n  enabled: yes,\\n  priority: 10\\n}}\\n' > {REPO_PKG}\n",
+        dir = "/usr/local/etc/pkg/repos"
     )
 }
 
@@ -234,7 +257,8 @@ pub fn script_atualizar(p: Pacote, v: &str, repo: &str) -> Option<String> {
              baixar {RELEASES}/v{v}/$j $j\ngrep \" $j\\$\" SHA256SUMS | sha256sum -c -\n/sbin/upgradepkg --install-new $j\nfi\n\
              cd /\nrm -rf \"$d\"\n"
         )),
-        Pacote::Apt | Pacote::Nenhum => None,
+        // pkg: the Glove comes with everything else (`pkg upgrade`).
+        Pacote::Apt | Pacote::Pkg | Pacote::Nenhum => None,
     }
 }
 
@@ -260,10 +284,33 @@ fn move_old_notified(dir: &std::path::Path) {
     glove_config::move_stored(&dir.join("sistema-avisado"), &dir.join(SYSTEM_NOTIFIED));
 }
 
+/// Glove OS BSD: o que há para atualizar, buscado agora e sem senha. O pkg baixa os
+/// catálogos numa pasta do usuário (~/.cache/glove/pkg, com uma cópia do que está
+/// instalado; INSTALL_AS_USER deixa o pkg usar uma pasta que não é do root) e diz o que o
+/// `pkg upgrade` faria; o freebsd-update confere o sistema base do mesmo jeito, numa pasta
+/// de trabalho própria. Uma linha por pacote ("nome versão-nova") e, havendo correção do
+/// sistema base, "FreeBSD versão-nova".
+pub const PKG_CHECK: &str = r#"D="${XDG_CACHE_HOME:-$HOME/.cache}/glove/pkg"
+mkdir -p "$D/db" "$D/cache" "$D/base"
+cp -p /var/db/pkg/local.sqlite "$D/db/local.sqlite" 2>/dev/null
+export INSTALL_AS_USER=1
+P="pkg -o PKG_DBDIR=$D/db -o PKG_CACHEDIR=$D/cache"
+timeout 120 $P update -q >/dev/null 2>&1
+$P upgrade -n -U 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]:]*\): [^ ]* -> \([^ ]*\).*$/\1 \2/p'
+timeout 300 freebsd-update -d "$D/base" --not-running-from-cron fetch 2>/dev/null | awk '/updating to/ { if ($NF ~ /-p[0-9]+:$/) v = $NF; else getline v; sub(/:$/, "", v); print "FreeBSD " v; exit }'"#;
+
 /// Os pacotes do sistema com versão nova, pela lista que o apt já tem (sem rede e sem
 /// senha: o próprio sistema a renova, pelo apt-daily do Debian, que o glove-os liga).
 /// O Glove e o glove-os ficam de fora: eles têm o aviso deles, com as novidades.
+/// No Glove OS BSD, a consulta do pkg e do freebsd-update (PKG_CHECK), sem o Glove.
 pub fn sistema_pendentes() -> Vec<String> {
+    if pacote() == Pacote::Pkg {
+        let Ok(o) = Command::new("sh").args(["-c", PKG_CHECK]).output() else { return Vec::new() };
+        let mut v: Vec<String> = String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.split_whitespace().next()).filter(|n| !crate::outros::is_glove_package(n)).map(String::from).collect();
+        v.sort();
+        v.dedup();
+        return v;
+    }
     let Ok(o) = Command::new("apt").args(["list", "--upgradable"]).env("LC_ALL", "C").output() else { return Vec::new() };
     pendentes_de(&String::from_utf8_lossy(&o.stdout))
 }
@@ -408,6 +455,36 @@ mod tests {
         assert!(r.contains("repo_gpgcheck=1") && r.contains("baseurl=https://fabioaacarneiro.github.io/glove/fedora") && r.contains("> /etc/yum.repos.d/glove.repo"), "{r}");
         let r = script_repo_pacman(REPO);
         assert!(r.contains(&format!("pacman-key --lsign-key {CHAVE}")) && r.contains("Server = https://fabioaacarneiro.github.io/glove/arch"), "{r}");
+    }
+
+    /// Glove OS BSD: the pkg repository only when it answers, with the key of the package,
+    /// and the check without password; valid shell, both.
+    #[test]
+    fn the_pkg_of_the_bsd_base() {
+        assert_eq!(script_atualizar(Pacote::Pkg, "0.15.161", REPO), None);
+        let r = script_repo_pkg(REPO);
+        assert!(r.starts_with("set -e\nfetch -q -o /dev/null https://fabioaacarneiro.github.io/glove/bsd/FreeBSD:15:amd64/meta.conf\n"), "{r}");
+        assert!(r.contains("url: \"https://fabioaacarneiro.github.io/glove/bsd/${ABI}\"") && r.contains("pubkey: \"/usr/local/share/glove/glove-pkg.pub\"") && r.ends_with("> /usr/local/etc/pkg/repos/Glove.conf\n"), "{r}");
+        assert!(PKG_CHECK.contains("INSTALL_AS_USER=1") && PKG_CHECK.contains("upgrade -n -U") && PKG_CHECK.contains("freebsd-update -d"));
+        if std::path::Path::new("/bin/sh").exists() {
+            for sc in [r.as_str(), PKG_CHECK] {
+                let ok = std::process::Command::new("/bin/sh").args(["-n", "-c", sc]).status().map(|s| s.success()).unwrap_or(true);
+                assert!(ok, "{sc}");
+            }
+            // What the check prints, from the outputs of pkg and freebsd-update.
+            let pkg = "Installed packages to be UPGRADED:\n\tfirefox: 140.0,2 -> 141.0,2 [FreeBSD-ports]\n\tglove: 0.15.160 -> 0.15.161\n";
+            let base = "The following files will be updated as part of updating to\n15.2-RELEASE-p1:\n/bin/sh\n";
+            let sed = PKG_CHECK.lines().find(|l| l.contains("upgrade -n -U")).unwrap().split_once("| ").unwrap().1;
+            let awk = PKG_CHECK.lines().find(|l| l.contains("freebsd-update -d")).unwrap().split_once("| ").unwrap().1;
+            let run = |cmd: &str, input: &str| {
+                let mut c = std::process::Command::new("/bin/sh").args(["-c", cmd]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+                use std::io::Write;
+                c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+                String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap()
+            };
+            assert_eq!(run(sed, pkg), "firefox 141.0,2\nglove 0.15.161\n");
+            assert_eq!(run(awk.trim_end_matches("\"#"), base), "FreeBSD 15.2-RELEASE-p1\n");
+        }
     }
 
     /// A impressão digital fixada é a da chave que vai no pacote e no repositório.

@@ -35,7 +35,9 @@ fn real(plan: &Plan, password: Option<String>, tx: &Sender<Event>) -> Result<(),
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
         let file = dir.join(format!("glove-extras-{}.sh", std::process::id()));
         write_private(&file, &plan.script).map_err(|e| e.to_string())?;
-        let rx = run_stream(vec!["/bin/bash".into(), file.to_string_lossy().into_owned()], password);
+        // The script says its shell (sh on the BSD base, where bash is not part of the system).
+        let shell = if plan.script.starts_with("#!/bin/sh\n") { "/bin/sh" } else { "/bin/bash" };
+        let rx = run_stream(vec![shell.into(), file.to_string_lossy().into_owned()], password);
         let mut result = Err(String::new());
         for step in rx {
             match step {

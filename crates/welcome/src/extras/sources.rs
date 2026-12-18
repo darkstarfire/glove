@@ -12,7 +12,7 @@ pub fn wanted(family: Family) -> &'static [&'static str] {
     match family {
         Family::Debian => &["contrib", "non-free", "non-free-firmware"],
         Family::Ubuntu => &["universe", "restricted", "multiverse"],
-        Family::Other => &[],
+        Family::FreeBsd | Family::Other => &[],
     }
 }
 
@@ -22,7 +22,7 @@ fn official(uri: &str, family: Family) -> bool {
     match family {
         Family::Debian => host == "debian.org" || host.ends_with(".debian.org"),
         Family::Ubuntu => host.ends_with("archive.ubuntu.com") || host == "security.ubuntu.com" || host == "ports.ubuntu.com",
-        Family::Other => false,
+        Family::FreeBsd | Family::Other => false,
     }
 }
 

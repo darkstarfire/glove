@@ -23,6 +23,11 @@ const BAR_H: f32 = 44.0;
 const INFO_H: f32 = 92.0;
 const FLATHUB: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
 
+/// The BSD base of Glove OS: its packages come from pkg (no apt nor Flatpak there).
+fn bsd() -> bool {
+    cfg!(target_os = "freebsd") && fontes::has("pkg")
+}
+
 #[derive(Clone)]
 enum Acao {
     Instalar(Pacote),
@@ -37,6 +42,7 @@ impl Acao {
         use fontes::passo;
         match self {
             Acao::Instalar(p) if p.origem == Origem::Apt => vec![passo(&["apt-get", "install", "-y", &p.id], true)],
+            Acao::Instalar(p) if p.origem == Origem::Pkg => vec![passo(&["pkg", "install", "-y", &p.id], true)],
             Acao::Instalar(p) => {
                 let remoto = if p.remoto.is_empty() { "flathub" } else { p.remoto.as_str() };
                 let mut v = Vec::new();
@@ -47,11 +53,15 @@ impl Acao {
                 v
             }
             Acao::Remover(p) if p.origem == Origem::Apt => vec![passo(&["apt-get", "remove", "-y", &p.id], true)],
+            Acao::Remover(p) if p.origem == Origem::Pkg => vec![passo(&["pkg", "delete", "-y", &p.id], true)],
             Acao::Remover(p) => vec![passo(&["flatpak", "uninstall", "-y", "--noninteractive", &p.id], false)],
             Acao::AtualizarTudo => {
                 let mut v = Vec::new();
                 if fontes::has("apt-get") {
                     v.push(passo(&["apt-get", "upgrade", "--with-new-pkgs", "-y"], true));
+                }
+                if bsd() {
+                    v.push(passo(&["pkg", "upgrade", "-y"], true));
                 }
                 if fontes::has("flatpak") {
                     v.push(passo(&["flatpak", "update", "-y", "--noninteractive"], false));
@@ -61,6 +71,8 @@ impl Acao {
             Acao::Procurar => {
                 if fontes::has("apt-get") {
                     vec![passo(&["apt-get", "update"], true)]
+                } else if bsd() {
+                    vec![passo(&["pkg", "update"], true)]
                 } else {
                     Vec::new()
                 }
@@ -124,10 +136,13 @@ impl Central {
                     if fontes::has("apt-cache") {
                         v.extend(fontes::apt_search(&q, &fontes::apt_installed()));
                     }
+                    if bsd() {
+                        v.extend(fontes::pkg_search(&q, &fontes::pkg_installed()));
+                    }
                     v
                 }
                 1 => {
-                    let mut v = fontes::apt_apps();
+                    let mut v = if bsd() { fontes::pkg_apps() } else { fontes::apt_apps() };
                     if fontes::has("flatpak") {
                         v.extend(fontes::flatpak_installed());
                     }
@@ -158,6 +173,12 @@ impl Central {
         match p.origem {
             Origem::Flatpak => {
                 spawn_reaped(std::process::Command::new("flatpak").args(["run", &p.id]));
+            }
+            Origem::Pkg => {
+                if let Some(e) = fontes::pkg_exec(&p.id) {
+                    let clean: String = e.split_whitespace().filter(|w| !w.starts_with('%')).collect::<Vec<_>>().join(" ");
+                    spawn_reaped(std::process::Command::new("sh").arg("-c").arg(clean));
+                }
             }
             Origem::Apt => {
                 // O primeiro .desktop do pacote, pelo Exec dele.
@@ -220,6 +241,7 @@ impl Central {
                 ui.fonts.draw(ui.c, &n, 16.0, y + 26.0, 14.0, true, ink);
                 let origem = match p.origem {
                     Origem::Apt => tr!("Pacote do sistema (apt)").to_string(),
+                    Origem::Pkg => tr!("Pacote do sistema (pkg)").to_string(),
                     Origem::Flatpak => tr!("Flatpak ({})", if p.remoto.is_empty() { "flathub" } else { &p.remoto }),
                 };
                 let sub = if p.versao.is_empty() { format!("{} — {}", p.id, origem) } else { format!("{} {} — {}", p.id, p.versao, origem) };
@@ -249,7 +271,7 @@ impl Central {
             }
             None => {
                 let t = match self.aba {
-                    0 if !fontes::has("apt-cache") && !fontes::has("flatpak") => tr!("Nem o apt nem o Flatpak estão instalados neste sistema."),
+                    0 if !fontes::has("apt-cache") && !fontes::has("flatpak") && !bsd() => tr!("Nem o apt nem o Flatpak estão instalados neste sistema."),
                     0 => tr!("Digite o nome de um app e pressione Enter."),
                     1 => tr!("Escolha um app para abrir ou remover."),
                     _ if self.lista.is_empty() && self.carregando.is_none() => tr!("Tudo em dia."),
@@ -381,8 +403,8 @@ impl App for Central {
             .lista
             .iter()
             .map(|p| TableRow {
-                cells: vec![p.nome.clone(), match p.origem { Origem::Apt => "apt".into(), Origem::Flatpak => "Flatpak".into() }, p.versao.clone(), if p.instalado && self.aba == 0 { tr!("Instalado").into() } else { p.resumo.clone() }],
-                icon: Some(match p.origem { Origem::Flatpak => Icon::from_name(&p.id), Origem::Apt => Icon::from_name(&p.id) }),
+                cells: vec![p.nome.clone(), match p.origem { Origem::Apt => "apt".into(), Origem::Flatpak => "Flatpak".into(), Origem::Pkg => "pkg".into() }, p.versao.clone(), if p.instalado && self.aba == 0 { tr!("Instalado").into() } else { p.resumo.clone() }],
+                icon: Some(Icon::from_name(&p.id)),
                 depth: 0,
                 children: None,
                 tint: None,

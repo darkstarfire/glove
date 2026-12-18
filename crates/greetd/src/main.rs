@@ -218,9 +218,10 @@ pub fn libpam() -> *mut c_void {
     std::ptr::null_mut()
 }
 
-/// The PAM service: Glove's own login one, if installed, or the system's login.
+/// The PAM service: Glove's own login one, if installed (the package puts it in
+/// /usr/local/etc/pam.d on the BSD base, which OpenPAM also reads), or the system's login.
 fn pam_service() -> &'static CStr {
-    if Path::new("/etc/pam.d/glove-login").exists() { c"glove-login" } else { c"login" }
+    if ["/etc/pam.d/glove-login", "/usr/local/etc/pam.d/glove-login"].iter().any(|p| Path::new(p).exists()) { c"glove-login" } else { c"login" }
 }
 
 fn pam_check(user: &str, password: &str) -> bool {

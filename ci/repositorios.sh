@@ -90,6 +90,11 @@ else
     manter arch
 fi
 
+# --- pkg (Glove OS BSD) ------------------------------------------------------------------
+# Feito e publicado pelo fluxo da ISO do Glove OS BSD (ci/repositorio-bsd.sh), que termina
+# depois deste: aqui fica o que já está no ar.
+manter bsd
+
 # --- o que há de novo e a página -------------------------------------------------------
 # (Lido pelo painel Atualização de Software do Glove.)
 notas=$(git log -1 --format=%B | grep -v '^Co-Authored-By:' || true)
@@ -112,6 +117,12 @@ sudo dnf install glove</pre>
 sudo pacman-key --lsign-key $impressao
 printf '\\n[glove]\\nServer = $url/arch\\n' | sudo tee -a /etc/pacman.conf
 sudo pacman -Sy glove</pre>
+<h2>FreeBSD (pkg)</h2>
+<p>O Glove OS BSD já vem com o repositório (o pacote glove o traz). Num FreeBSD 15:</p>
+<pre>sudo mkdir -p /usr/local/etc/pkg/repos /usr/local/share/glove
+sudo fetch -o /usr/local/share/glove/glove-pkg.pub $url/glove-pkg.pub
+printf 'Glove: { url: "$url/bsd/\${ABI}", signature_type: "pubkey", pubkey: "/usr/local/share/glove/glove-pkg.pub", enabled: yes }\n' | sudo tee /usr/local/etc/pkg/repos/Glove.conf
+sudo pkg update && sudo pkg install glove</pre>
 <h2>A Jangada (o navegador)</h2>
 <p>Vem pelo mesmo repositório: <code>sudo apt install jangada</code>, <code>sudo dnf install jangada</code>
 ou <code>sudo pacman -S jangada</code> (o motor, o WebKitGTK, vem da distribuição). No Slackware
@@ -120,4 +131,8 @@ da Jangada</a> e na do Glove (com o motor junto), e a Atualização de Software 
 atualiza junto; no Slackware 15.0, na
 <a href="https://github.com/fabioaacarneiro/jangada/releases/tag/v1.15.1">1.15.1</a>.</p>
 EOF2
+cp bsd/keys/glove-pkg.pub "$r/"
+# A lista do site inteiro: o fluxo do Glove OS BSD publica o site de novo com o repositório
+# pkg dele, a partir desta lista.
+(cd "$r" && find . -type f ! -name arquivos-site.txt | sed 's|^\./||' | sort > arquivos-site.txt)
 find "$r" -type f | sort

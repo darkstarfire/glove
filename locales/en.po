@@ -1617,8 +1617,8 @@ msgstr "Formats"
 msgid "Sistema: {}"
 msgstr "System: {}"
 
-msgid "Não achei o gerenciador de pacotes deste sistema (apt, pacman, dnf ou zypper)."
-msgstr "Couldn’t find this system’s package manager (apt, pacman, dnf or zypper)."
+msgid "Não achei o gerenciador de pacotes deste sistema (apt, pacman, dnf, zypper ou pkg)."
+msgstr "Couldn’t find this system’s package manager (apt, pacman, dnf, zypper or pkg)."
 
 msgid "Verificar Agora"
 msgstr "Check Now"
@@ -7555,8 +7555,8 @@ msgstr "Drivers, Codecs and Tools…"
 msgid "Esta conta não pode instalar programas: peça a quem administra o computador."
 msgstr "This account cannot install software: ask the person who manages this computer."
 
-msgid "Estas opções são para sistemas Debian e Ubuntu, que usam o APT; este sistema não usa."
-msgstr "These options are for Debian and Ubuntu systems, which use APT; this system does not."
+msgid "Estas opções são para o Glove OS e para sistemas Debian e Ubuntu, que usam o APT; este sistema não usa."
+msgstr "These options are for Glove OS and for Debian and Ubuntu systems, which use APT; this system does not."
 
 msgid "Ferramentas de compilação, Git e SSH"
 msgstr "Build tools, Git and SSH"
@@ -7686,3 +7686,27 @@ msgstr "Compressing the screen recording…"
 
 msgid "O arquivo fica pronto em instantes; você será avisado."
 msgstr "The file will be ready shortly; you will be notified."
+
+msgid "Completar o sistema base"
+msgstr "Complete the base system"
+
+msgid "Driver 580 da própria NVIDIA, para placas GeForce GTX 900 ou mais novas, carregado sozinho na partida."
+msgstr "NVIDIA’s own 580 driver, for GeForce GTX 900 cards or newer, loaded on its own at startup."
+
+msgid "O OpenJDK 21 com Maven."
+msgstr "OpenJDK 21 with Maven."
+
+msgid "O compilador (Clang), os cabeçalhos e as bibliotecas do sistema base, gmake, cmake, ninja, meson, pkgconf, gdb, Git e Git LFS."
+msgstr "The compiler (Clang), the headers and the libraries of the base system, gmake, cmake, ninja, meson, pkgconf, gdb, Git and Git LFS."
+
+msgid "Os plugins do GStreamer, para tocar MP3, AAC, H.264, HEVC e outros formatos nos apps que usam o GStreamer (os do Glove e o Firefox usam o FFmpeg, que já vem)."
+msgstr "The GStreamer plugins, to play MP3, AAC, H.264, HEVC and other formats in the apps that use GStreamer (Glove’s apps and Firefox use FFmpeg, which is already there)."
+
+msgid "PHP 8.4 de linha de comando com Composer."
+msgstr "Command-line PHP 8.4 with Composer."
+
+msgid "Ruby com gems e o Bundler."
+msgstr "Ruby with gems and Bundler."
+
+msgid "Pacote do sistema (pkg)"
+msgstr "System package (pkg)"

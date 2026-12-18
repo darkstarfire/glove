@@ -1,4 +1,5 @@
-//! De onde vêm os apps: o apt (pacotes do sistema) e o Flatpak (Flathub).
+//! De onde vêm os apps: o apt (pacotes do sistema) e o Flatpak (Flathub); no Glove OS
+//! BSD, o pkg (os pacotes do sistema base e dos ports).
 //! Tudo pelas ferramentas de linha de comando, em threads; a janela só lê.
 
 use std::collections::{HashMap, HashSet};
@@ -11,6 +12,8 @@ use std::sync::{Arc, Mutex};
 pub enum Origem {
     Apt,
     Flatpak,
+    /// O pkg do Glove OS BSD.
+    Pkg,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,6 +89,99 @@ pub fn flatpak_search(q: &str, installed: &HashSet<String>) -> Vec<Pacote> {
         .collect()
 }
 
+/// O pkg do Glove OS BSD, como usuário: os catálogos numa pasta do usuário (com uma cópia do
+/// que está instalado), renovados no máximo a cada hora; INSTALL_AS_USER deixa o pkg usar
+/// uma pasta que não é do root. Os argumentos vão depois dos de sempre.
+fn pkg_user(args: &[&str]) -> String {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    let d = std::env::var_os("XDG_CACHE_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".cache")).join("glove/pkg");
+    let db = d.join("db");
+    let _ = std::fs::create_dir_all(&db);
+    let _ = std::fs::create_dir_all(d.join("cache"));
+    let _ = std::fs::copy("/var/db/pkg/local.sqlite", db.join("local.sqlite"));
+    let o = |k: &str, p: &Path| format!("{k}={}", p.display());
+    let base = [o("PKG_DBDIR", &db), o("PKG_CACHEDIR", &d.join("cache"))];
+    let stamp = d.join("updated");
+    let fresh = std::fs::metadata(&stamp).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() < 3600));
+    let run = |extra: &[&str]| {
+        let mut c = Command::new("pkg");
+        for b in &base {
+            c.args(["-o", b]);
+        }
+        c.args(extra).env("INSTALL_AS_USER", "1").env("LC_ALL", "C").stderr(Stdio::null()).output().map(|o| (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned())).unwrap_or_default()
+    };
+    if !fresh && run(&["update", "-q"]).0 {
+        let _ = std::fs::write(&stamp, "");
+    }
+    run(args).1
+}
+
+/// Pacotes do pkg já instalados.
+pub fn pkg_installed() -> HashSet<String> {
+    output(&["pkg", "query", "%n"]).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+}
+
+/// A busca no pkg: o nome com o que foi digitado (em minúsculas, como os nomes dos pacotes).
+pub fn pkg_search(q: &str, installed: &HashSet<String>) -> Vec<Pacote> {
+    let q: String = q.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric() || "-_+.".contains(*c)).collect();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let mut v: Vec<Pacote> = pkg_user(&["rquery", "-U", "-e", &format!("%n ~ *{q}*"), "%n\t%v\t%c"])
+        .lines()
+        .filter_map(|l| {
+            let c: Vec<&str> = l.split('\t').collect();
+            (c.len() == 3).then(|| Pacote { origem: Origem::Pkg, id: c[0].into(), nome: c[0].into(), resumo: c[2].into(), versao: c[1].into(), instalado: installed.contains(c[0]), remoto: String::new() })
+        })
+        .collect();
+    v.sort_by(|a, b| a.id.cmp(&b.id));
+    v.dedup_by(|a, b| a.id == b.id);
+    let peso = |p: &Pacote| {
+        let n = p.id.as_str();
+        let lixo = n.starts_with("lib") || n.starts_with("p5-") || n.starts_with("py3") || n.starts_with("rubygem-") || n.ends_with("-doc");
+        (lixo, !n.starts_with(&q), n.len())
+    };
+    v.sort_by_key(|p| peso(p));
+    v.truncate(150);
+    v
+}
+
+/// Apps com janela instalados pelo pkg: os donos dos `.desktop` de /usr/local.
+pub fn pkg_apps() -> Vec<Pacote> {
+    let Ok(rd) = std::fs::read_dir("/usr/local/share/applications") else { return Vec::new() };
+    let mut seen = HashSet::new();
+    let mut v = Vec::new();
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.extension().is_none_or(|x| x != "desktop") {
+            continue;
+        }
+        let t = std::fs::read_to_string(&p).unwrap_or_default();
+        if t.lines().any(|l| l.trim() == "NoDisplay=true") {
+            continue;
+        }
+        let pkg = output(&["pkg", "which", "-q", &p.to_string_lossy()]).trim().to_string();
+        // "nome-versão": o nome é tudo antes do último hífen.
+        let Some((name, _)) = pkg.rsplit_once('-') else { continue };
+        if !seen.insert(name.to_string()) {
+            continue;
+        }
+        let get = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)).unwrap_or("").to_string();
+        let nome = get("Name=");
+        v.push(Pacote { origem: Origem::Pkg, id: name.into(), nome: if nome.is_empty() { name.into() } else { nome }, resumo: get("Comment="), versao: String::new(), instalado: true, remoto: String::new() });
+    }
+    v
+}
+
+/// O primeiro .desktop de um pacote do pkg, pelo Exec dele.
+pub fn pkg_exec(id: &str) -> Option<String> {
+    output(&["pkg", "info", "-l", id])
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("/usr/local/share/applications/") && l.ends_with(".desktop"))
+        .find_map(|f| std::fs::read_to_string(f).ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("Exec=").map(String::from))))
+}
+
 /// Há algum remoto do Flatpak configurado (Flathub)?
 pub fn flatpak_remotes() -> bool {
     !output(&["flatpak", "remotes", "--columns=name"]).trim().is_empty()
@@ -138,6 +234,15 @@ pub fn updates() -> Vec<Pacote> {
                 let versao = rest.split_whitespace().nth(1).unwrap_or("").to_string();
                 v.push(Pacote { origem: Origem::Apt, id: id.into(), nome: id.into(), resumo: String::new(), versao, instalado: true, remoto: String::new() });
             }
+        }
+    }
+    if has("pkg") && cfg!(target_os = "freebsd") {
+        // "\tnome: 1.0 -> 1.1 [repositório]", do que o `pkg upgrade` faria.
+        for l in pkg_user(&["upgrade", "-n", "-U"]).lines() {
+            let Some((id, rest)) = l.trim().split_once(": ") else { continue };
+            let Some((_, nova)) = rest.split_once(" -> ") else { continue };
+            let versao = nova.split_whitespace().next().unwrap_or("").to_string();
+            v.push(Pacote { origem: Origem::Pkg, id: id.into(), nome: id.into(), resumo: String::new(), versao, instalado: true, remoto: String::new() });
         }
     }
     if has("flatpak") {

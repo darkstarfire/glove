@@ -69,8 +69,8 @@ impl Extras {
     pub fn notice(&self) -> Option<&'static str> {
         if self.sys.live {
             Some(tr!("Disponível depois de instalar o Glove OS. Na sessão do pendrive nada é instalado no computador."))
-        } else if !self.sys.apt || self.sys.family == Family::Other {
-            Some(tr!("Estas opções são para sistemas Debian e Ubuntu, que usam o APT; este sistema não usa."))
+        } else if !(self.sys.apt || self.sys.pkg) || self.sys.family == Family::Other {
+            Some(tr!("Estas opções são para o Glove OS e para sistemas Debian e Ubuntu, que usam o APT; este sistema não usa."))
         } else {
             None
         }

@@ -32,6 +32,9 @@ fn package_manager() -> Option<(&'static str, &'static str)> {
 /// senha): None no apt, que tem o comando próprio (com o andamento).
 fn upgrade_all() -> Option<&'static str> {
     match package_manager()?.0 {
+        // Glove OS BSD: the packages (the Glove's with them) and the base system; the
+        // freebsd-update of the base runs only when there is a fix for it.
+        c if c == crate::atualizar::PKG_CHECK => Some(PKG_UPGRADE),
         "checkupdates" => Some("pacman -Syu --noconfirm"),
         c if c.starts_with("dnf") => Some("dnf -y upgrade --refresh"),
         c if c.starts_with("zypper") => Some("zypper -n update"),
@@ -52,7 +55,16 @@ O="-o Dir::State::Lists=$D/lists -o Dir::Cache=$D/cache -o Debug::NoLocking=1 -o
 timeout 120 apt-get update -qq $O >/dev/null 2>&1
 apt list --upgradable $O 2>/dev/null"#;
 
+/// Glove OS BSD: everything the check found, as administrator. The base system is fixed
+/// with freebsd-update (from the release sets); its "install" asks nothing when run without
+/// a terminal.
+const PKG_UPGRADE: &str = "env ASSUME_ALWAYS_YES=yes pkg upgrade -y && \
+if freebsd-update --not-running-from-cron fetch | grep -q 'updating to'; then freebsd-update --not-running-from-cron install; fi";
+
 fn find_package_manager() -> Option<(&'static str, &'static str)> {
+    if cfg!(target_os = "freebsd") {
+        return has("pkg").then_some((crate::atualizar::PKG_CHECK, "sudo pkg upgrade && sudo freebsd-update fetch install"));
+    }
     if has("apt") {
         Some((APT_CHECK, "sudo apt update && sudo apt full-upgrade"))
     } else if has("checkupdates") {
@@ -168,10 +180,13 @@ impl Atualizacao {
         });
     }
 
-    /// The new Glove, when the repository has one newer than the installed version.
+    /// The new Glove, when the repository has one newer than the installed version. With
+    /// pkg, only once its package is there too (the BSD packages come out a while after the
+    /// news of the version).
     fn glove_nova(&self) -> Option<&crate::atualizar::Nova> {
         let inst = self.inst.as_ref().map(|i| i.0.as_str()).unwrap_or("");
-        self.glove.as_ref().and_then(|r| r.as_ref().ok()).filter(|n| crate::atualizar::mais_nova(&n.versao, inst))
+        let pkg_ok = crate::atualizar::pacote() != crate::atualizar::Pacote::Pkg || self.list.as_ref().is_some_and(|l| l.iter().any(|p| p.split_whitespace().next() == Some("glove")));
+        self.glove.as_ref().and_then(|r| r.as_ref().ok()).filter(|n| pkg_ok && crate::atualizar::mais_nova(&n.versao, inst))
     }
 
     /// O comando da operação. `versao`: a versão nova do Glove, quando há uma (fora do
@@ -317,7 +332,7 @@ impl Atualizacao {
         }
         ui.space(10.0);
         let Some(_) = package_manager() else {
-            ui.small(tr!("Não achei o gerenciador de pacotes deste sistema (apt, pacman, dnf ou zypper)."));
+            ui.small(tr!("Não achei o gerenciador de pacotes deste sistema (apt, pacman, dnf, zypper ou pkg)."));
             return;
         };
         let apt = package_manager().is_some_and(|p| p.0 == APT_CHECK);
@@ -353,7 +368,7 @@ impl Atualizacao {
         if glove.is_some() && a::pacote() == a::Pacote::Nenhum {
             ui.space(4.0);
             ui.paragraph(tr!("O Glove foi instalado pelo código neste computador. Para atualizar, na pasta do código: git pull e ./glove-setup-tool.sh instalar"));
-        } else if glove.is_some() && apt && !configurado {
+        } else if (glove.is_some() && apt || a::pacote() == a::Pacote::Pkg) && !configurado {
             ui.space(4.0);
             ui.small(tr!("Este sistema ainda não recebe as atualizações do Glove pelo gerenciador de pacotes."));
             ui.set_active(!busy);
