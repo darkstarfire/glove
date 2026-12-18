@@ -29,4 +29,4 @@
 
 ## 5. Finish
 
-- [ ] 5.1 PLANO (Phase 42), version, publish, archive the change.
+- [x] 5.1 PLANO (Phase 42), version, publish, archive the change.
