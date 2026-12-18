@@ -211,6 +211,7 @@ impl Glove {
         };
         self.gravacao_iniciando = true;
         self.dirty = true;
+        self.camera_refresh();
 
         let (tx, rx) = channel::<Pronta>();
         let _ = self.loop_handle.insert_source(rx, |ev, _, data: &mut CalloopData| {
@@ -325,6 +326,7 @@ impl Glove {
     pub fn parar_gravacao(&mut self) {
         let Some(g) = self.gravacao.take() else { return };
         self.dirty = true;
+        self.camera_refresh();
         let (soma, pior, n, enviados) = g.custo;
         tracing::info!(
             "gravação: {n} tiques, {enviados} quadros enviados, captura média {:.2} ms, pior {:.2} ms",

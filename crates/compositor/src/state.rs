@@ -133,6 +133,8 @@ pub struct Glove {
     pub region_gravar: bool,
     /// Gravação de tela em andamento (ver gravar.rs).
     pub gravacao: Option<crate::gravar::Gravacao>,
+    /// The camera bubble of the screen recording (see camera.rs).
+    pub camera: crate::camera::Bolha,
     /// O ffmpeg está subindo (a gravação ainda não começou).
     pub gravacao_iniciando: bool,
     /// Áudio escolhido no painel: (do sistema, microfone); sem ele, o dos ajustes guardados.
@@ -378,6 +380,7 @@ impl Glove {
             region_pending: None,
             region_gravar: false,
             gravacao_audio: None,
+            camera: Default::default(),
             gravacao_trechos: Vec::new(),
             gravacao_qualidade: Default::default(),
             gravacao_inicio: None,

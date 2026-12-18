@@ -46,13 +46,22 @@ uniform float radius;
 // 0 = só os de baixo; 1 = os quatro (janela sem barra de título, como os alertas);
 // 2 = só os de cima (janela sem barra no tema clássico, como a Jangada).
 uniform float top;
+// The part of the texture drawn (x, y, width, height, in texture coordinates): a cut
+// texture (the camera bubble) maps back to the element's own corners.
+uniform vec4 crop;
+// 1 = mirrored inside the cut (the camera bubble).
+uniform float mirror;
 
 void main() {
-    vec4 color = texture2D(tex, v_coords);
+    vec2 tc = v_coords;
+    if (mirror > 0.5) {
+        tc.x = 2.0 * crop.x + crop.z - v_coords.x;
+    }
+    vec4 color = texture2D(tex, tc);
 #if defined(NO_ALPHA)
     color = vec4(color.rgb, 1.0);
 #endif
-    vec2 p = v_coords * size;
+    vec2 p = (v_coords - crop.xy) / crop.zw * size;
     float k = 1.0;
     float by = win.y + win.w - radius;
     float ty = win.y + radius;
@@ -81,7 +90,7 @@ void main() {
 "#;
 
 pub fn compile(renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
-    let names = [UniformName::new("win", UniformType::_4f), UniformName::new("size", UniformType::_2f), UniformName::new("radius", UniformType::_1f), UniformName::new("top", UniformType::_1f)];
+    let names = [UniformName::new("win", UniformType::_4f), UniformName::new("size", UniformType::_2f), UniformName::new("radius", UniformType::_1f), UniformName::new("top", UniformType::_1f), UniformName::new("crop", UniformType::_4f), UniformName::new("mirror", UniformType::_1f)];
     match renderer.compile_custom_texture_shader(SHADER, &names) {
         Ok(p) => Some(p),
         Err(e) => {
@@ -110,6 +119,8 @@ pub struct Rounded<E = WaylandSurfaceRenderElement<GlesRenderer>> {
     win: Rectangle<i32, Physical>,
     radius: f64,
     cantos: Cantos,
+    crop: [f32; 4],
+    mirror: bool,
 }
 
 impl<E: Element> Rounded<E> {
@@ -127,7 +138,14 @@ impl<E: Element> Rounded<E> {
         if !(inside || contains) || !corners.iter().any(|c| c.overlaps(g)) {
             return Err(inner);
         }
-        Ok(Self { inner, program: program.clone(), win, radius, cantos })
+        Ok(Self { inner, program: program.clone(), win, radius, cantos, crop: [0.0, 0.0, 1.0, 1.0], mirror: false })
+    }
+
+    /// A whole picture with rounded corners (the camera bubble): `crop` is the part of the
+    /// texture drawn (x, y, width, height, from 0 to 1), mirrored inside it if `mirror`.
+    /// Always drawn by the program, also with square corners (for the mirror).
+    pub fn picture(inner: E, program: &GlesTexProgram, win: Rectangle<i32, Physical>, scale: f64, raio: f64, crop: [f32; 4], mirror: bool) -> Self {
+        Self { inner, program: program.clone(), win, radius: (raio * scale).round(), cantos: Cantos::Todos, crop, mirror }
     }
 
     /// Os quadrados dos cantos, relativos à superfície.
@@ -202,6 +220,8 @@ impl<E: Element + RenderElement<GlesRenderer>> RenderElement<GlesRenderer> for R
                     Cantos::Todos => 1.0,
                     Cantos::Cima => 2.0,
                 }),
+                Uniform::new("crop", self.crop),
+                Uniform::new("mirror", if self.mirror { 1.0f32 } else { 0.0 }),
             ],
         );
         let r = RenderElement::<GlesRenderer>::draw(&self.inner, frame, src, dst, damage, opaque_regions);

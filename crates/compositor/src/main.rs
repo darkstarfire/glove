@@ -15,6 +15,7 @@ mod ending;
 mod expose;
 mod avisos;
 mod bandeja;
+mod camera;
 mod cantos;
 mod clipboard;
 mod clipstore;
@@ -335,6 +336,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             TimeoutAction::ToDuration(Duration::from_millis(250))
         })?;
     }
+    camera::watch(&event_loop.handle());
+    state.camera_settings_changed();
     state.apply_keyboard();
     // The clipboard history kept between sessions, for who chose that.
     if !state.greeter {

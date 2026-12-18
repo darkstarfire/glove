@@ -2729,5 +2729,10 @@ câmera dentro da gravação de tela; (5) compartilhar a tela no Firefox e no OB
   no `glove-portal` pelo PipeWire, com a janela "o que compartilhar" (tela, janela); Firefox (Meet), OBS e Discord.
 - [ ] 44.4 Câmera: V4L2 (listar câmeras, resoluções, fps; MJPEG/YUYV decodificados na placa), "Nova gravação de
   vídeo" com prévia ao vivo, e a bolha da câmera na gravação de tela, composta pela placa.
+  - [x] (0.15.167, a pedido; OpenSpec `screen-recording-camera`) A bolha: câmeras por `VIDIOC_QUERYCAP`; seção
+    Câmera no painel (Largura, Altura, Cantos de vivos a redonda, Espelhar, qual câmera); bolha ao vivo enquanto o
+    painel está aberto e durante a gravação, arrastada com o mouse para qualquer monitor e guardada; desenhada pela
+    placa (textura + programa dos cantos com recorte e espelho). Falta: decodificar o MJPEG na placa (hoje o ffmpeg
+    decodifica, nice 10, fora do quadro), escolher resolução/fps, "Nova gravação de vídeo".
 - [ ] 44.5 O resto: pausar e continuar, contagem regressiva, limite de tempo, destacar cliques, escolher microfone e
   saída com medidor, trilhas separadas, miniatura no aviso e cortar o início e o fim sem recodificar.

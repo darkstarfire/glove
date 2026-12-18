@@ -10,6 +10,15 @@ A Gravação de tela faz um vídeo do que acontece na tela: a tela inteira, uma 
 - Em Qualidade, escolha Alta, Média ou Pequena: quanto menor, menor o arquivo. A escala é a mesma em qualquer placa.
 - Em Quadros, escolha 30 ou 60 por segundo. 60 deixa movimentos e jogos mais lisos e o arquivo maior.
 - Desmarque Mostrar o ponteiro para o mouse não aparecer no vídeo.
+## Câmera
+- Marque Mostrar a câmera para aparecer na gravação: a imagem da webcam surge numa bolha por cima da tela assim que você marca, e fica lá enquanto o painel está aberto e durante a gravação. Ela entra no vídeo e some da tela quando a gravação para.
+- Clique na bolha e arraste para colocá-la onde quiser, em qualquer monitor. O lugar fica guardado para as próximas gravações.
+- Em Largura e Altura, escolha o tamanho da bolha (de 120 a 800 pontos). Em Cantos, vá de Vivos (cantos retos) até Redonda. Com a mesma largura e altura e os cantos em Redonda, a bolha fica um círculo; com larguras diferentes, uma pílula.
+- A imagem da câmera preenche a bolha sem deformar: o que sobra dos lados (ou em cima e embaixo) é cortado.
+- Espelhar mostra você como num espelho. Desmarque para a imagem sair como a câmera vê (textos aparecem do jeito certo).
+- Com mais de uma câmera, escolha qual em Câmera. Sem câmera, o painel avisa e a gravação sai sem a bolha.
+- A câmera só fica ligada enquanto a bolha aparece: fechar o painel sem gravar, ou parar a gravação, desliga a câmera em até um segundo.
+## Começar
 - Clique em Gravar (ou aperte Enter). O painel fecha, para não aparecer no vídeo, e a gravação começa. Na área e na janela, você escolhe na tela antes: arraste a área ou clique na janela.
 - Enquanto grava, a barra de menus mostra uma bolinha e o tempo. Clique nela e escolha Parar Gravação.
 - O vídeo vai para a pasta Vídeos ▸ Gravações de tela, e um aviso aparece quando ele está salvo.
@@ -21,7 +30,7 @@ A Gravação de tela faz um vídeo do que acontece na tela: a tela inteira, uma 
 - Esc ou Ctrl+W: fechar o painel sem gravar.
 ## Ajustes
 - Os três atalhos podem ser mudados em Preferências ▸ Teclado ▸ Atalhos de Teclado: “Gravação de tela: abrir ou parar”, “Gravar a tela” e “Gravar uma área”.
-- O painel lembra tudo o que você escolheu (o quê, o áudio, o codificador, o formato, a qualidade, os quadros e o ponteiro), e os atalhos que gravam sem o painel usam as mesmas escolhas.
+- O painel lembra tudo o que você escolheu (o quê, o áudio, o codificador, o formato, a qualidade, os quadros, o ponteiro e a câmera), e os atalhos que gravam sem o painel usam as mesmas escolhas.
 ## Bom saber
 - A gravação usa o programa ffmpeg do sistema. No Automático, a placa de vídeo grava primeiro: NVENC nas placas NVIDIA com o driver da NVIDIA (o nouveau não tem), VA-API nas placas Intel e AMD. Para a NVIDIA, instale o driver em Drivers, Codecs e Ferramentas.
 - Na primeira vez, o Glove testa o que a placa grava ("Verificando a placa de vídeo…") e guarda o resultado; o teste só se repete quando o ffmpeg, o driver ou a placa mudam.

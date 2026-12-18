@@ -7867,3 +7867,36 @@ msgstr "most compatible"
 
 msgid "o menor, players novos"
 msgstr "smallest, newer players"
+
+msgid "A câmera aparece na tela enquanto este painel está aberto e durante a gravação. Arraste-a para onde quiser."
+msgstr "The camera shows on the screen while this panel is open and during the recording. Drag it wherever you like."
+
+msgid "Altura:"
+msgstr "Height:"
+
+msgid "Cantos:"
+msgstr "Corners:"
+
+msgid "Câmera"
+msgstr "Camera"
+
+msgid "Câmera:"
+msgstr "Camera:"
+
+msgid "Espelhar"
+msgstr "Mirror"
+
+msgid "Largura:"
+msgstr "Width:"
+
+msgid "Mostrar a câmera"
+msgstr "Show the camera"
+
+msgid "Nenhuma câmera encontrada neste computador."
+msgstr "No camera found on this computer."
+
+msgid "Redonda"
+msgstr "Round"
+
+msgid "Vivos"
+msgstr "Square"

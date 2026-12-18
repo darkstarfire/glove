@@ -1038,6 +1038,7 @@ impl Glove {
     }
 
     pub(crate) fn update_hover(&mut self, pos: Point<f64, Logical>) {
+        self.camera_motion(pos);
         if self.shot_thumb.is_some() {
             self.shot_thumb_motion(pos);
         }
@@ -1393,6 +1394,13 @@ impl Glove {
         }
         if state == ButtonState::Released && std::mem::take(&mut self.swallow_wake_release) {
             return;
+        }
+        // The camera bubble of the screen recording: dragged anywhere.
+        if button == BTN_LEFT && !self.locked() && (state == ButtonState::Released || !self.camera_dragging()) {
+            let pos = self.pointer_pos;
+            if self.camera_button(state == ButtonState::Pressed, pos) {
+                return;
+            }
         }
         // The thumbnail of a screenshot: a click opens it to draw; a drag carries it.
         if button == BTN_LEFT && !self.locked() && self.shot_thumb.is_some() {

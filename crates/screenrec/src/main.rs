@@ -1,26 +1,34 @@
 //! Gravar a tela (⇧⌘5): o painel escolhe o quê (tela inteira, uma área ou uma janela),
 //! o áudio (do sistema e/ou do microfone) e como o vídeo sai (codificador, formato,
-//! qualidade, quadros por segundo, ponteiro). As escolhas ficam guardadas e valem
-//! também para os atalhos que gravam sem o painel. Ao gravar, a janela fecha e o Glove
-//! começa; a área ou a janela é escolhida na tela, como na captura.
+//! qualidade, quadros por segundo, ponteiro) e a câmera: a bolha da webcam por cima da
+//! tela, com largura, altura e cantos (de vivos a redonda), que aparece enquanto o painel
+//! está aberto para ser arrastada ao lugar certo. As escolhas ficam guardadas (a cada
+//! mudança: o Glove mostra a bolha na hora) e valem também para os atalhos que gravam
+//! sem o painel. Ao gravar, a janela fecha e o Glove começa; a área ou a janela é
+//! escolhida na tela, como na captura.
 
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
 use glove_config::tr;
-use glove_recorder::{best_hardware, formats_available, EncoderChoice, Format, Hardware, Quality, RecordingSettings};
+use glove_recorder::{best_hardware, cameras, formats_available, Camera, EncoderChoice, Format, Hardware, Quality, RecordingSettings, CAMERA_MAX, CAMERA_MIN};
 use glove_ui::{
     paint::{draw::*, icons::{self, Icon}, theme},
     run, App, Menu, MenuItem, Rect, Ui, WindowOptions,
 };
 
-const LARGURA: f32 = 440.0;
+const LARGURA: f32 = 800.0;
 const ALTURA: f32 = 446.0;
 /// The labels' column.
 const ROTULO: f32 = 130.0;
+/// Where the camera's column starts.
+const COLUNA2: f32 = 452.0;
 
 struct Painel {
     s: RecordingSettings,
+    /// What is on disk: a change is saved at once (the Glove shows the bubble as it is).
+    salvo: RecordingSettings,
+    cameras: Vec<Camera>,
     /// The cards and what they record; `None` while the first test runs.
     hw: Option<Hardware>,
     chegando: Option<Receiver<Hardware>>,
@@ -28,18 +36,22 @@ struct Painel {
 
 impl Painel {
     fn novo() -> Self {
-        let s = RecordingSettings::load();
+        let mut s = RecordingSettings::load();
+        // Saved as the panel opens: the Glove looks at it and shows the camera bubble.
+        s.save_keeping_camera_place();
+        let salvo = s.clone();
+        let cameras = cameras();
         // The kept tests come at once; the first time (or after an update), they run in a
         // thread and the panel says it is checking the card.
         match glove_recorder::hardware_cached() {
-            Some(hw) => Painel { s, hw: Some(hw), chegando: None },
+            Some(hw) => Painel { s, salvo, cameras, hw: Some(hw), chegando: None },
             None => {
                 let (tx, rx) = channel();
                 std::thread::spawn(move || {
                     let hw = glove_recorder::hardware().unwrap_or_default();
                     let _ = tx.send(hw);
                 });
-                Painel { s, hw: None, chegando: Some(rx) }
+                Painel { s, salvo, cameras, hw: None, chegando: Some(rx) }
             }
         }
     }
@@ -69,7 +81,7 @@ impl Painel {
         if !self.formatos().contains(&self.s.format) {
             self.s.format = Format::H264;
         }
-        self.s.save();
+        self.s.save_keeping_camera_place();
         ui.request_recording(self.s.what as usize, self.s.system_audio, self.s.microphone);
         ui.close = true;
     }
@@ -86,6 +98,67 @@ fn escolha<T: PartialEq + Copy>(ui: &mut Ui, rotulo: &str, valor: &mut T, valore
             }
         }
     });
+}
+
+/// A slider of whole numbers with its value on the right.
+fn deslizador(ui: &mut Ui, rotulo: &str, valor: &mut u32, min: u32, max: u32, texto: &str) {
+    ui.horizontal(|ui| {
+        ui.label_right(rotulo, 70.0);
+        let mut v = *valor as f32;
+        if ui.slider(&mut v, min as f32, max as f32, 170.0) {
+            *valor = v.round() as u32;
+        }
+        ui.small(texto);
+    });
+}
+
+impl Painel {
+    /// The camera's column: the bubble over the screen, its size and its corners.
+    fn coluna_camera(&mut self, ui: &mut Ui) {
+        let forte = if theme::dark() { rgba(232, 232, 236, 255) } else { rgba(20, 20, 20, 255) };
+        let s = &mut self.s;
+        let cams = &self.cameras;
+        ui.area(Rect::new(COLUNA2, 100.0, LARGURA - COLUNA2 - 20.0, ALTURA - 150.0), |ui| {
+            ui.label_ex(tr!("Câmera"), 13.0, true, forte);
+            ui.space(6.0);
+            ui.checkbox(&mut s.camera, tr!("Mostrar a câmera"));
+            ui.space(4.0);
+            if cams.is_empty() {
+                ui.small(tr!("Nenhuma câmera encontrada neste computador."));
+                return;
+            }
+            if cams.len() > 1 {
+                let nomes: Vec<String> = cams.iter().map(|c| c.name.clone()).collect();
+                let mut i = cams.iter().position(|c| c.device.as_os_str() == s.camera_device.as_str()).unwrap_or(0);
+                ui.horizontal(|ui| {
+                    ui.label_right(tr!("Câmera:"), 70.0);
+                    if ui.popup(&mut i, &nomes, 220.0) {
+                        s.camera_device = cams[i].device.display().to_string();
+                    }
+                });
+            } else {
+                ui.small(&cams[0].name);
+            }
+            ui.space(8.0);
+            let (w, h) = (s.camera_width, s.camera_height);
+            deslizador(ui, tr!("Largura:"), &mut s.camera_width, CAMERA_MIN, CAMERA_MAX, &format!("{w} pt"));
+            ui.space(2.0);
+            deslizador(ui, tr!("Altura:"), &mut s.camera_height, CAMERA_MIN, CAMERA_MAX, &format!("{h} pt"));
+            ui.space(2.0);
+            let cantos = match s.camera_corners {
+                0 => tr!("Vivos").to_string(),
+                100 => tr!("Redonda").to_string(),
+                c => format!("{c}%"),
+            };
+            deslizador(ui, tr!("Cantos:"), &mut s.camera_corners, 0, 100, &cantos);
+            ui.space(6.0);
+            ui.indent(78.0, |ui| {
+                ui.checkbox(&mut s.camera_mirror, tr!("Espelhar"));
+            });
+            ui.space(8.0);
+            ui.small_wrapped(tr!("A câmera aparece na tela enquanto este painel está aberto e durante a gravação. Arraste-a para onde quiser."));
+        });
+    }
 }
 
 impl App for Painel {
@@ -130,7 +203,7 @@ impl App for Painel {
         let formatos = self.formatos();
         let quem = self.quem_grava();
         let s = &mut self.s;
-        ui.area(Rect::new(16.0, 100.0, w - 32.0, ALTURA - 150.0), |ui| {
+        ui.area(Rect::new(16.0, 100.0, COLUNA2 - 40.0, ALTURA - 150.0), |ui| {
             let mut what = s.what as usize;
             ui.horizontal(|ui| {
                 ui.label_right(tr!("O quê:"), ROTULO);
@@ -177,6 +250,12 @@ impl App for Painel {
                 ui.checkbox(&mut s.cursor, tr!("Mostrar o ponteiro"));
             });
         });
+
+        self.coluna_camera(ui);
+        if self.s != self.salvo {
+            self.s.save_keeping_camera_place();
+            self.salvo = self.s.clone();
+        }
 
         let mut cancelar = false;
         let mut gravar = false;

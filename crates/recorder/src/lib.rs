@@ -13,15 +13,17 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
+pub mod camera;
 pub mod gpu;
 mod sessao;
 mod settings;
+pub use camera::{cameras, Camera};
 pub use gpu::{hardware, hardware_cached, Gpu, Hardware, HwEncoder};
 pub use sessao::{
     espaco_livre, iniciar, iniciar_software, juntar, montar_args, pasta_padrao, registrar_saida, ActiveRecording,
     Encerramento, RecordingRequest, MIN_LIVRE_GRAVANDO,
 };
-pub use settings::RecordingSettings;
+pub use settings::{RecordingSettings, CAMERA_MAX, CAMERA_MIN};
 
 /// How the video is encoded. Sets the input arguments and the filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

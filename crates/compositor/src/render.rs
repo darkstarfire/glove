@@ -517,6 +517,7 @@ impl Glove {
         if cursor && area.to_f64().contains(self.pointer_pos) {
             self.cursor_elements_at(renderer, sc, origin, &mut out);
         }
+        self.camera_elements(renderer, sc, origin, area, &mut out);
         if cursor {
             if let Some((p, t)) = self.shot_thumb_place(area) {
                 out.extend(mem(renderer, p, t, sc));
@@ -775,7 +776,7 @@ impl Glove {
     }
 
     /// O programa dos cantos arredondados (compilado na primeira vez).
-    fn rounder(&self, renderer: &mut GlesRenderer, want: bool) -> Option<smithay::backend::renderer::gles::GlesTexProgram> {
+    pub(crate) fn rounder(&self, renderer: &mut GlesRenderer, want: bool) -> Option<smithay::backend::renderer::gles::GlesTexProgram> {
         if !want {
             return None;
         }
@@ -901,6 +902,11 @@ impl Glove {
         if cursor {
             self.cursor_elements(renderer, sc, &mut out);
             key_osd(renderer, &mut out);
+        }
+        // The camera bubble of the screen recording: over everything but the mouse, in the
+        // pictures of the screen too (it is in the video).
+        self.camera_elements(renderer, sc, Point::from((0, 0)), self.primary_area(), &mut out);
+        if cursor {
             // The thumbnail of the last screenshot (in the corner, or under the mouse); not
             // in pictures of the screen.
             if let Some(area) = self.primary().and_then(|o| self.space.output_geometry(o)) {
