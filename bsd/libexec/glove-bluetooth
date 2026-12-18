@@ -1,0 +1,290 @@
+#!/bin/sh
+#
+# glove-bluetooth: the Bluetooth of Glove OS on FreeBSD, for the Bluetooth pane of
+# Preferences. Runs as root through sudo (sudoers.d/glove-bluetooth lets the
+# administrators, group wheel, run it without a password, as Bluetooth asks for none on
+# the Mac). Only the commands below, with checked addresses.
+#
+#   status                 the adapter, whether it is on and the devices (see below)
+#   on | off               starts or stops the Bluetooth stack (and hcsecd, sdpd)
+#   scan                   looks for devices nearby (about 10 s)
+#   pair ADDR              pairs (PIN 0000, as most devices accept) and sets it up:
+#                          mouse and keyboard through bthidd (evdev, seen by the
+#                          session), headphones and speakers through virtual_oss
+#   connect | disconnect ADDR
+#   forget ADDR            unpairs and forgets the device
+#
+# FreeBSD has its own Bluetooth stack (netgraph: ng_hci, ng_l2cap), not BlueZ: pairing is
+# the classic one, by PIN (hcsecd); Bluetooth LE devices are not supported by it.
+#
+# status prints one line per fact:
+#   adapter ubt0 | adapter none
+#   powered yes | powered no
+#   name LOCAL-NAME
+#   device ADDR|paired|found  yes|no (connected)  CLASS  NAME   (fields split by "|")
+
+set -u
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
+export PATH LC_ALL=C
+
+HCSECD=/etc/bluetooth/hcsecd.conf
+BTHIDD=/etc/bluetooth/bthidd.conf
+KEYS=/var/db/hcsecd.keys
+FOUND=/var/run/glove-bt-found
+AUDIO=/var/run/glove-bt-audio
+# Tests only (sudo clears the environment): the files in another folder.
+if [ -n "${GLOVE_BT_TEST_DIR:-}" ]; then
+	HCSECD=$GLOVE_BT_TEST_DIR/hcsecd.conf BTHIDD=$GLOVE_BT_TEST_DIR/bthidd.conf
+	KEYS=$GLOVE_BT_TEST_DIR/keys FOUND=$GLOVE_BT_TEST_DIR/found AUDIO=$GLOVE_BT_TEST_DIR/audio
+fi
+
+die() { echo "$*" >&2; exit 1; }
+
+# A Bluetooth address, in lower case; anything else stops here.
+addr() {
+	a=$(echo "${1:-}" | tr 'A-F' 'a-f')
+	echo "$a" | grep -Eqx '([0-9a-f]{2}:){5}[0-9a-f]{2}' || die "invalid Bluetooth address: ${1:-}"
+	echo "$a"
+}
+
+# The first USB Bluetooth adapter (ubtN), or nothing.
+adapter() {
+	sysctl -N dev.ubt 2>/dev/null | sed -n 's/^dev\.ubt\.\([0-9][0-9]*\)\..*/ubt\1/p' | sort -u | head -1
+}
+
+need_adapter() {
+	A=$(adapter)
+	[ -n "$A" ] || die "no Bluetooth adapter"
+	H=${A}hci
+}
+
+hcc() { hccontrol -n "$H" "$@"; }
+
+# Major device class of a class of device printed by hccontrol ("24:04:04" -> 4).
+major() {
+	c=$(echo "${1:-00:00:00}" | tr -d ':')
+	echo $(( (0x$c >> 8) & 31 ))
+}
+
+# The paired devices of hcsecd.conf written by Glove: "addr|class|name".
+paired() {
+	[ -f "$HCSECD" ] || return 0
+	awk '
+		/^# glove class / { cls = $4 }
+		/^[ \t]*bdaddr[ \t]/ { a = $2; sub(/;$/, "", a) }
+		/^[ \t]*name[ \t]/ { n = $0; sub(/^[ \t]*name[ \t]*"/, "", n); sub(/";[ \t]*$/, "", n) }
+		/^}/ { if (a != "" && cls != "") print tolower(a) "|" cls "|" n; a = ""; n = ""; cls = "" }
+	' "$HCSECD"
+}
+
+# Open ACL links: "addr handle".
+links() {
+	hcc read_connection_list 2>/dev/null | awk 'NR > 1 && $3 == "ACL" { print tolower($1), $2 }'
+}
+
+audio_running() {
+	[ -f "$AUDIO.pid" ] && pgrep -F "$AUDIO.pid" >/dev/null 2>&1 && [ "$(cat "$AUDIO.addr" 2>/dev/null)" = "$1" ]
+}
+
+status() {
+	A=$(adapter)
+	if [ -z "$A" ]; then
+		echo "adapter none"
+		return 0
+	fi
+	H=${A}hci
+	echo "adapter $A"
+	if ! n=$(hcc read_local_name 2>/dev/null); then
+		echo "powered no"
+		return 0
+	fi
+	echo "powered yes"
+	echo "name $(echo "$n" | sed -n 's/^Local name: //p')"
+	l=$(links)
+	seen=""
+	for d in $(paired | tr ' ' '\001'); do
+		d=$(echo "$d" | tr '\001' ' ')
+		a=${d%%|*}; rest=${d#*|}; cls=${rest%%|*}; name=${rest#*|}
+		c=no
+		echo "$l" | grep -q "^$a " && c=yes
+		audio_running "$a" && c=yes
+		echo "device $a|paired|$c|$cls|$name"
+		seen="$seen $a"
+	done
+	[ -f "$FOUND" ] || return 0
+	while IFS='|' read -r a cls name; do
+		case " $seen " in *" $a "*) continue ;; esac
+		echo "device $a|found|no|$cls|$name"
+	done < "$FOUND"
+}
+
+on() {
+	need_adapter
+	sysrc -q hcsecd_enable=YES sdpd_enable=YES >/dev/null
+	service bluetooth stop "$A" >/dev/null 2>&1
+	service bluetooth start "$A" >/dev/null || die "the Bluetooth adapter did not start"
+	service hcsecd restart >/dev/null 2>&1 || service hcsecd start >/dev/null
+	service sdpd restart >/dev/null 2>&1 || service sdpd start >/dev/null
+	hcc write_scan_enable 3 >/dev/null 2>&1
+	if [ -s "$BTHIDD" ]; then service bthidd restart >/dev/null 2>&1; fi
+	return 0
+}
+
+off() {
+	need_adapter
+	audio_stop
+	service bthidd onestop >/dev/null 2>&1
+	service bluetooth stop "$A" >/dev/null 2>&1
+	return 0
+}
+
+scan() {
+	need_adapter
+	out=$(hcc inquiry 0x9e8b33 8 16 2>&1) || die "the search did not work: $(echo "$out" | tail -1)"
+	: > "$FOUND.new"
+	echo "$out" | awk '
+		/BD_ADDR:/ { a = tolower($2) }
+		/Class:/ { if (a != "") print a, $2; a = "" }
+	' | sort -u | while read -r a cls; do
+		name=$(hcc remote_name_request "$a" 2>/dev/null | sed -n 's/^Name: //p' | tr -d '|"')
+		echo "$a|$cls|${name:-}" >> "$FOUND.new"
+	done
+	mv "$FOUND.new" "$FOUND"
+}
+
+# The class and the name found by scan (or what pair was given).
+found_info() {
+	[ -f "$FOUND" ] && grep "^$1|" "$FOUND" | head -1
+}
+
+hid_setup() {
+	kldload -n evdev uinput vkbd 2>/dev/null
+	if ! grep -qi "bdaddr[[:space:]]*$1" "$BTHIDD" 2>/dev/null; then
+		q=$(bthidcontrol -a "$1" query 2>&1) || die "the device did not answer as a mouse or keyboard: $(echo "$q" | tail -1)"
+		echo "$q" >> "$BTHIDD"
+	fi
+	sysrc -q bthidd_enable=YES bthidd_flags="-u" >/dev/null
+	service bthidd restart >/dev/null 2>&1 || service bthidd start >/dev/null
+}
+
+audio_stop() {
+	if [ -f "$AUDIO.pid" ]; then
+		pkill -F "$AUDIO.pid" >/dev/null 2>&1
+		rm -f "$AUDIO.pid" "$AUDIO.addr"
+	fi
+}
+
+# The sound of the system goes to the headphones: virtual_oss takes /dev/dsp, where the
+# programs play by default, and sends it to the device (A2DP).
+audio_start() {
+	audio_stop
+	kldload -n cuse 2>/dev/null
+	echo "$1" > "$AUDIO.addr"
+	daemon -p "$AUDIO.pid" -o /var/log/glove-bt-audio.log \
+	    virtual_oss -C 2 -c 2 -r 48000 -b 16 -s 4ms -R /dev/null -P "/dev/bluetooth/$1" -d dsp
+	sleep 2
+	pgrep -F "$AUDIO.pid" >/dev/null 2>&1 || { rm -f "$AUDIO.addr"; die "the headphones did not take the sound: $(tail -1 /var/log/glove-bt-audio.log 2>/dev/null)"; }
+}
+
+# Waits for the link key of addr (hcsecd writes it when the pairing ends).
+wait_key() {
+	i=0
+	while [ $i -lt 25 ]; do
+		grep -qi "$1" "$KEYS" 2>/dev/null && return 0
+		sleep 1
+		i=$((i + 1))
+	done
+	return 1
+}
+
+pair() {
+	need_adapter
+	a=$(addr "${1:-}")
+	info=$(found_info "$a")
+	cls=$(echo "$info" | cut -d'|' -f2)
+	name=$(echo "$info" | cut -d'|' -f3- | tr -d '"')
+	[ -n "$name" ] || name=$a
+	if ! paired | grep -q "^$a|"; then
+		mkdir -p /etc/bluetooth
+		printf '\n# glove class %s\ndevice {\n\tbdaddr\t%s;\n\tname\t"%s";\n\tkey\tnokey;\n\tpin\t"0000";\n}\n' "${cls:-00:00:00}" "$a" "$name" >> "$HCSECD"
+	fi
+	service hcsecd restart >/dev/null 2>&1 || service hcsecd start >/dev/null
+	# Authentication on: the link made now asks for the pairing.
+	hcc write_authentication_enable 1 >/dev/null 2>&1
+	hcc create_connection "$a" >/dev/null 2>&1
+	ok=0
+	wait_key "$a" && ok=1
+	hcc write_authentication_enable 0 >/dev/null 2>&1
+	if [ $ok = 0 ]; then
+		forget_entries "$a"
+		die "the device did not pair (is it in pairing mode?)"
+	fi
+	case $(major "$cls") in
+	5) hid_setup "$a" ;;
+	4) audio_start "$a" ;;
+	esac
+	return 0
+}
+
+connect() {
+	need_adapter
+	a=$(addr "${1:-}")
+	cls=$(paired | grep "^$a|" | cut -d'|' -f2)
+	case $(major "$cls") in
+	5) hid_setup "$a" ;;
+	4) audio_start "$a" ;;
+	*) hcc create_connection "$a" >/dev/null || die "the device did not connect" ;;
+	esac
+}
+
+disconnect() {
+	need_adapter
+	a=$(addr "${1:-}")
+	audio_running "$a" && audio_stop
+	h=$(links | awk -v a="$a" '$1 == a { print $2 }')
+	[ -n "$h" ] && hcc disconnect "$h" 19 >/dev/null 2>&1
+	return 0
+}
+
+# Takes addr out of hcsecd.conf, bthidd.conf and the keys.
+forget_entries() {
+	for f in "$HCSECD" "$BTHIDD"; do
+		[ -f "$f" ] || continue
+		awk -v a="$1" '
+			function flush() { if (blk != "" && !hit) printf "%s", blk; blk = ""; hit = 0 }
+			/^# glove class / { flush(); pend = $0 "\n"; next }
+			/^device[ \t]*\{/ { flush(); inb = 1; blk = pend $0 "\n"; pend = ""; next }
+			inb { blk = blk $0 "\n"; if (tolower($0) ~ "bdaddr[ \t]+" a) hit = 1; if ($0 ~ /^}/) { inb = 0; flush() }; next }
+			{ if (pend != "") { printf "%s", pend; pend = "" } print }
+			END { flush(); if (pend != "") printf "%s", pend }
+		' "$f" > "$f.new" && mv "$f.new" "$f"
+	done
+	[ -f "$KEYS" ] && grep -vi "$1" "$KEYS" > "$KEYS.new" && mv "$KEYS.new" "$KEYS" && chmod 600 "$KEYS"
+	return 0
+}
+
+forget() {
+	need_adapter
+	a=$(addr "${1:-}")
+	disconnect "$a"
+	forget_entries "$a"
+	hcc delete_stored_link_key "$a" >/dev/null 2>&1
+	service hcsecd restart >/dev/null 2>&1
+	[ -s "$BTHIDD" ] && service bthidd restart >/dev/null 2>&1
+	return 0
+}
+
+case "${1:-}" in
+status) status ;;
+test-paired) paired ;;
+test-forget) forget_entries "$(addr "${2:-}")" ;;
+test-major) major "${2:-}" ;;
+on) on ;;
+off) off ;;
+scan) scan ;;
+pair) pair "${2:-}" ;;
+connect) connect "${2:-}" ;;
+disconnect) disconnect "${2:-}" ;;
+forget) forget "${2:-}" ;;
+*) die "usage: glove-bluetooth status|on|off|scan|pair ADDR|connect ADDR|disconnect ADDR|forget ADDR" ;;
+esac

@@ -1,0 +1,4 @@
+# Glove OS: the Bluetooth pane of Preferences, for administrators (group wheel), without
+# a password (as Bluetooth asks for none on the Mac). Only this program, which checks
+# what it is given.
+%wheel ALL=(root) NOPASSWD: /usr/local/libexec/glove-bluetooth

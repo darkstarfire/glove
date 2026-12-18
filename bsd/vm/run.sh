@@ -12,7 +12,8 @@ REL=${GLOVE_BSD_RELEASE:-15.2-RELEASE}
 W=$(mkdir -p "${1:?work dir}" && cd "$1" && pwd)
 OUT=$(mkdir -p "${2:?out dir}" && cd "$2" && pwd)
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
-REPO=${3:-}
+# Absolute: the script works from WORK_DIR (cd below).
+REPO=${3:+$(mkdir -p "$3" && cd "$3" && pwd)}
 # The maintainer in the packages: the author of the version (as in the Debian packages).
 MAINTAINER=$(git -C "$SRC" log -1 --format=%ae 2>/dev/null || echo glove@localhost)
 VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$SRC/Cargo.toml" | head -1)

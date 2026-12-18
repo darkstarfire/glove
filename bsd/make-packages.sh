@@ -62,6 +62,10 @@ done
 # The login service runs as root (rc.d/glove_login).
 install -m 755 "$B/glove-greetd" "$P/sbin/"
 install -m 555 "$BSD"/rc.d/glove_* "$P/etc/rc.d/"
+# The Bluetooth of Preferences: the helper that runs as root and the sudo rule for it.
+mkdir -p "$P/libexec" "$P/etc/sudoers.d"
+install -m 555 "$BSD/libexec/glove-bluetooth" "$P/libexec/"
+install -m 440 "$BSD/sudoers.d/glove-bluetooth" "$P/etc/sudoers.d/"
 # Unlocking the screen and the login screen check the password (OpenPAM reads
 # /usr/local/etc/pam.d too); the login screen also wants the account usable.
 printf '# Glove screen unlock\nauth\t\trequired\tpam_unix.so\t\tno_warn try_first_pass\naccount\t\trequired\tpam_unix.so\n' > "$P/etc/pam.d/glove"

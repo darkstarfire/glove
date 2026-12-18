@@ -1,5 +1,7 @@
 //! Painel Bluetooth: ligar o rádio, aparelhos pareados (conectar, desconectar,
-//! esquecer) e procurar novos, pelo `bluetoothctl`.
+//! esquecer) e procurar novos, pelo `bluetoothctl`. No FreeBSD (pilha própria, sem
+//! BlueZ), pelo `glove-bluetooth`, que roda como root pelo sudo (sem senha para os
+//! administradores) com o hccontrol, hcsecd, bthidd e virtual_oss do sistema.
 
 use glove_config::tr;
 use std::process::Command;
@@ -54,6 +56,61 @@ fn run(args: &[&str]) -> Result<(), String> {
     Err(text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or(tr!("o Bluetooth recusou")).trim().to_string())
 }
 
+/// FreeBSD: the helper of the glove package (bsd/libexec/glove-bluetooth).
+const BSD_HELPER: &str = "/usr/local/libexec/glove-bluetooth";
+
+/// Runs the helper through `sudo -n` (the sudoers rule of the package lets the
+/// administrators run it without a password). Ok(stdout) or the last line of the error.
+fn bsd_helper(args: &[&str], limit: Duration) -> Result<String, String> {
+    let out = glove_config::comando::output_within(Command::new("sudo").arg("-n").arg(BSD_HELPER).args(args), limit).ok_or_else(|| tr!("o Bluetooth não respondeu").to_string())?;
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+    }
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    if err.contains("password is required") || err.contains("not allowed") || err.contains("may not run sudo") {
+        return Err(tr!("só uma conta de administrador pode usar o Bluetooth.").into());
+    }
+    Err(err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or(tr!("o Bluetooth recusou")).trim().to_string())
+}
+
+/// The `status` of the helper → a reading of the pane.
+pub fn parse_bsd_status(text: &str) -> FotoBt {
+    let mut powered = None;
+    let mut name = String::new();
+    let mut devices = Vec::new();
+    for l in text.lines() {
+        let (k, v) = l.split_once(' ').unwrap_or((l, ""));
+        match k {
+            "adapter" if v == "none" => return FotoBt::SemAdaptador,
+            "powered" => powered = Some(v == "yes"),
+            "name" => name = v.to_string(),
+            "device" => {
+                let f: Vec<&str> = v.splitn(5, '|').collect();
+                if f.len() == 5 {
+                    let shown = if f[4].trim().is_empty() || f[4] == f[0] { tr!("Aparelho sem nome").to_string() } else { f[4].to_string() };
+                    devices.push(Device { mac: f[0].to_uppercase(), name: shown, paired: f[1] == "paired", connected: f[2] == "yes" });
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(powered) = powered else { return FotoBt::Mudo };
+    devices.sort_by_key(|d| (!d.paired, !d.connected, d.name.to_lowercase()));
+    FotoBt::Pronto { powered, name, devices }
+}
+
+fn ler_bsd() -> FotoBt {
+    match bsd_helper(&["status"], Duration::from_secs(5)) {
+        Ok(t) => parse_bsd_status(&t),
+        Err(_) => FotoBt::Mudo,
+    }
+}
+
+/// One action of the pane on FreeBSD (on, off, scan, pair, connect, disconnect, forget).
+fn run_bsd(args: &[&str]) -> Result<(), String> {
+    bsd_helper(args, Duration::from_secs(90)).map(|_| ())
+}
+
 /// What one reading of the Bluetooth brings (the `bluetoothctl` of the pane, done apart
 /// from the window: `ler`).
 #[derive(Clone, Debug, PartialEq)]
@@ -70,6 +127,9 @@ pub enum FotoBt {
 /// Reads the adapter and the devices (sorted: paired first). Only reads:
 /// `Bluetooth::aplicar` puts it in the pane.
 pub fn ler() -> FotoBt {
+    if cfg!(target_os = "freebsd") {
+        return ler_bsd();
+    }
     if !has_adapter() {
         return FotoBt::SemAdaptador;
     }
@@ -208,12 +268,6 @@ impl Bluetooth {
         if self.busy.is_some() {
             ui.wake_after(Duration::from_millis(250));
         }
-        if cfg!(target_os = "freebsd") {
-            // FreeBSD has no BlueZ: its own stack (hccontrol, hcsecd, bthidd) pairs
-            // in another way and is not driven by this pane yet.
-            ui.small_wrapped(tr!("No Glove OS BSD, este painel ainda não controla o Bluetooth: o FreeBSD tem uma pilha de Bluetooth própria, diferente da do Linux, que ainda vai ser ligada aqui."));
-            return;
-        }
         if !self.loaded {
             // The first reading has not arrived yet.
             if self.lendo.is_none() {
@@ -223,8 +277,12 @@ impl Bluetooth {
             return;
         }
         let Some(powered) = self.powered else {
-            ui.small(if self.silent {
+            ui.small(if self.silent && cfg!(target_os = "freebsd") {
+                tr!("O Bluetooth não respondeu (só uma conta de administrador pode usar o Bluetooth).")
+            } else if self.silent {
                 tr!("O Bluetooth não respondeu. Confira se o serviço de Bluetooth (bluetoothd) está rodando.")
+            } else if cfg!(target_os = "freebsd") {
+                tr!("Nenhum adaptador Bluetooth USB encontrado.")
             } else {
                 tr!("Nenhum adaptador Bluetooth encontrado (ou o bluetoothctl não está instalado).")
             });
@@ -235,7 +293,7 @@ impl Bluetooth {
             ui.set_active(self.busy.is_none());
             if ui.checkbox(&mut on, tr!("Bluetooth ligado")) {
                 let arg = if on { "on" } else { "off" };
-                self.start(if on { tr!("Ligando…").into() } else { tr!("Desligando…").into() }, if on { tr!("Bluetooth ligado.").into() } else { tr!("Bluetooth desligado.").into() }, move || run(&["power", arg]));
+                self.start(if on { tr!("Ligando…").into() } else { tr!("Desligando…").into() }, if on { tr!("Bluetooth ligado.").into() } else { tr!("Bluetooth desligado.").into() }, move || if cfg!(target_os = "freebsd") { run_bsd(&[arg]) } else { run(&["power", arg]) });
             }
             ui.set_active(true);
         });
@@ -294,25 +352,28 @@ impl Bluetooth {
             ui.set_active(true);
         });
         if scan {
-            self.start(tr!("Procurando aparelhos (10 s)…").into(), tr!("Busca concluída.").into(), || run(&["--timeout", "10", "scan", "on"]));
+            self.start(tr!("Procurando aparelhos (10 s)…").into(), tr!("Busca concluída.").into(), || if cfg!(target_os = "freebsd") { run_bsd(&["scan"]) } else { run(&["--timeout", "10", "scan", "on"]) });
         }
         if let (true, Some(d)) = (connect, dev.clone()) {
             let mac = d.mac.clone();
             if d.connected {
-                self.start(tr!("Desconectando “{}”…", d.name), "Desconectado.".into(), move || run(&["disconnect", &mac]));
+                self.start(tr!("Desconectando “{}”…", d.name), "Desconectado.".into(), move || if cfg!(target_os = "freebsd") { run_bsd(&["disconnect", &mac]) } else { run(&["disconnect", &mac]) });
             } else if !d.paired {
                 self.start(tr!("Pareando “{}”…", d.name), "Pareado e conectado.".into(), move || {
+                    if cfg!(target_os = "freebsd") {
+                        return run_bsd(&["pair", &mac]);
+                    }
                     run(&["--timeout", "20", "pair", &mac])?;
                     let _ = run(&["trust", &mac]);
                     run(&["--timeout", "15", "connect", &mac])
                 });
             } else {
-                self.start(tr!("Conectando “{}”…", d.name), "Conectado.".into(), move || run(&["--timeout", "15", "connect", &mac]));
+                self.start(tr!("Conectando “{}”…", d.name), "Conectado.".into(), move || if cfg!(target_os = "freebsd") { run_bsd(&["connect", &mac]) } else { run(&["--timeout", "15", "connect", &mac]) });
             }
         }
         if let (true, Some(d)) = (forget, dev) {
             let mac = d.mac.clone();
-            self.start(tr!("Esquecendo “{}”…", d.name), "Aparelho esquecido.".into(), move || run(&["remove", &mac]));
+            self.start(tr!("Esquecendo “{}”…", d.name), "Aparelho esquecido.".into(), move || if cfg!(target_os = "freebsd") { run_bsd(&["forget", &mac]) } else { run(&["remove", &mac]) });
         }
         ui.space(4.0);
         if let Some(b) = &self.busy {
@@ -397,5 +458,17 @@ mod tests {
     fn le_aparelhos() {
         let d = super::parse_devices("Device D4:17:61:7C:FE:8C POCO X7 Pro\nDevice F4:3D:26:FC:5D:B1 GD108BT5.0\nlixo\n");
         assert_eq!(d, [("D4:17:61:7C:FE:8C".to_string(), "POCO X7 Pro".to_string()), ("F4:3D:26:FC:5D:B1".to_string(), "GD108BT5.0".to_string())]);
+    }
+
+    #[test]
+    fn le_o_status_do_freebsd() {
+        assert_eq!(parse_bsd_status("adapter none\n"), FotoBt::SemAdaptador);
+        assert_eq!(parse_bsd_status("adapter ubt0\npowered no\n"), FotoBt::Pronto { powered: false, name: String::new(), devices: vec![] });
+        assert_eq!(parse_bsd_status(""), FotoBt::Mudo);
+        let f = parse_bsd_status("adapter ubt0\npowered yes\nname glove-pc\ndevice aa:bb:cc:dd:ee:03|found|no|00:25:80|\ndevice aa:bb:cc:dd:ee:01|paired|yes|24:04:04|JBL | Tune\n");
+        let FotoBt::Pronto { powered, name, devices } = f else { panic!() };
+        assert!(powered && name == "glove-pc");
+        assert_eq!(devices[0], Device { mac: "AA:BB:CC:DD:EE:01".into(), name: "JBL | Tune".into(), paired: true, connected: true });
+        assert!(!devices[1].paired && devices[1].name == tr!("Aparelho sem nome"));
     }
 }

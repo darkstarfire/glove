@@ -2592,8 +2592,12 @@ Laboratório: uma VM FreeBSD 15.2 (ZFS) em qemu/KVM, sem sudo, em `~/.cache/glov
   root lê do /dev/efi), bateria pelas sysctl do ACPI, brilho pelo backlight(8) (o glove_gpu dá /dev/backlight ao
   grupo video), Fala com speech-dispatcher e espeak-ng na imagem. Conferido na VM do laboratório (Xvfb): Som (volume
   e mudo chegam ao mixer), Data e Hora, Contas, Compartilhamento, Serviços, Segurança; tzsetup, date, ntpd e o
-  firewall rodados como root. Falta: o painel Bluetooth (o FreeBSD não tem BlueZ: hccontrol/hcsecd/bthidd e
-  virtual_oss para áudio), o Utilitário de Disco (UDisks; no BSD, geom/gpart) e a montagem automática de pendrives
+  firewall rodados como root. Bluetooth (0.15.163): bsd/libexec/glove-bluetooth (status, on/off,
+  scan, pair, connect, disconnect, forget) como root pelo sudo sem senha para o grupo wheel (só ele: sudoers.d no
+  pacote), com o hccontrol (inquiry, create_connection), hcsecd (PIN 0000, blocos marcados "# glove class" no
+  hcsecd.conf), bthidd -u (evdev/uinput para o libinput) e virtual_oss -d dsp para fones (A2DP); conferido na VM sem
+  adaptador (sudo, recusa de endereço, arquivos) — falta conferir com aparelho de verdade (o adaptador do PC do
+  usuário). Falta também: o Utilitário de Disco (UDisks; no BSD, geom/gpart) e a montagem automática de pendrives
   (autofs/devd); conferir no hardware o brilho, a bateria e o Disco de Inicialização por UEFI.
 - [x] 42.8a Boot com a cara do Glove (0.15.157): sem menu, sem marca e sem texto do carregador (loader.env no ESP
   com texto preto no preto e modo gráfico desde a primeira linha; sem comentários: um "#" faz o carregador pular o

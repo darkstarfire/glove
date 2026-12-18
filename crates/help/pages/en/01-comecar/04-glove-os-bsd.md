@@ -29,6 +29,7 @@ Besides the usual Glove OS, every version brings Glove OS on a BSD base: the ima
 - Startup Disk: the boot options of the firmware (UEFI), read at every boot; Restart in It and Always Use ask for the password.
 - Energy Saver: the battery comes from the system's ACPI; the screen brightness changes with the keys and the menu (FreeBSD's backlight).
 - Speech: the voices of speech-dispatcher with eSpeak NG.
+- Bluetooth: turns the USB adapter on and off, looks for devices nearby, pairs, connects, disconnects and forgets, with no password on administrator accounts. Mice and keyboards work in the session (through bthidd); headphones and speakers play the sound of the system (through virtual_oss). Pairing is the classic one, by PIN (0000, which most devices accept): put the device in pairing mode before Pair. Bluetooth LE only devices (some new mice and keyboards) do not work on FreeBSD yet.
 ## The live system
 - The live account is glove, with the password live, and logs in on its own. The shell is zsh.
 - Everything that changes (files, settings) stays in memory and is gone when shutting down.
@@ -36,5 +37,5 @@ Besides the usual Glove OS, every version brings Glove OS on a BSD base: the ima
 - About This Computer, System Information and Activity Monitor show the processor, the memory, the cards, the disks and the processes, read from the system itself.
 - Screen recording uses the processor (the BSD base has no compression on the NVIDIA card): it records fast and compresses after stopping.
 ## Good to know
-- Not working yet as on the usual Glove OS, coming in the next versions: the Bluetooth pane (FreeBSD has its own Bluetooth stack, different from the Linux one), Disk Utility and automatic mounting of USB drives.
+- Not working yet as on the usual Glove OS, coming in the next versions: Disk Utility and automatic mounting of USB drives.
 - The copyright notices and the licenses of the base system are in /COPYRIGHT and in /usr/local/share/doc/glove/BSD-NOTICES.

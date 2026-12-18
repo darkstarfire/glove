@@ -29,6 +29,7 @@ Além do Glove OS de sempre, cada versão traz o Glove OS com base BSD: a imagem
 - Disco de Inicialização: as opções de partida do firmware (UEFI), lidas a cada partida; Reiniciar Nele e Usar Sempre pedem a senha.
 - Economizador de Energia: a bateria vem do ACPI do sistema; o brilho da tela muda pelas teclas e pelo menu (backlight do FreeBSD).
 - Fala: as vozes do speech-dispatcher com o eSpeak NG.
+- Bluetooth: liga e desliga o adaptador USB, procura aparelhos por perto, pareia, conecta, desconecta e esquece, sem pedir senha nas contas de administrador. Mouses e teclados passam a funcionar na sessão (pelo bthidd); fones e caixas de som passam a tocar o som do sistema (pelo virtual_oss). O pareamento é o clássico, por PIN (0000, que a maioria dos aparelhos aceita): deixe o aparelho em modo de pareamento antes de Parear. Aparelhos só Bluetooth LE (alguns mouses e teclados novos) ainda não funcionam no FreeBSD.
 ## O sistema ao vivo
 - A conta ao vivo é glove, com a senha live, e entra sozinha. O shell é o zsh.
 - Tudo o que muda (arquivos, ajustes) fica na memória e some ao desligar.
@@ -36,5 +37,5 @@ Além do Glove OS de sempre, cada versão traz o Glove OS com base BSD: a imagem
 - Sobre Este Computador, Informações do Sistema e o Monitor de Atividade mostram o processador, a memória, as placas, os discos e os processos, lidos do próprio sistema.
 - A gravação de tela usa o processador (a base BSD não tem a compressão da placa da NVIDIA): grava rápido e comprime depois de parar.
 ## Bom saber
-- Ainda não funcionam como no Glove OS de sempre, e chegam nas próximas versões: o painel Bluetooth (o FreeBSD tem uma pilha de Bluetooth própria, diferente da do Linux), o Utilitário de Disco e a montagem automática de pendrives.
+- Ainda não funcionam como no Glove OS de sempre, e chegam nas próximas versões: o Utilitário de Disco e a montagem automática de pendrives.
 - Os avisos de direitos autorais e as licenças do sistema base ficam em /COPYRIGHT e em /usr/local/share/doc/glove/BSD-NOTICES.

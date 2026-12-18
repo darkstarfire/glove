@@ -7735,8 +7735,6 @@ msgstr "could not copy the picture: {}"
 msgid "Usar esta imagem na tela de login."
 msgstr "Use this picture on the login screen."
 
-msgid "No Glove OS BSD, este painel ainda não controla o Bluetooth: o FreeBSD tem uma pilha de Bluetooth própria, diferente da do Linux, que ainda vai ser ligada aqui."
-msgstr "On Glove OS BSD this pane does not control Bluetooth yet: FreeBSD has its own Bluetooth stack, different from the Linux one, which is still to be wired in here."
 
 msgid "Mudar o compartilhamento deste computador."
 msgstr "Change the sharing of this computer."
@@ -7746,3 +7744,12 @@ msgstr "use letters and numbers in the computer name."
 
 msgid "O botão de ligar e a tampa seguem o sistema (ACPI); fechar a tampa apaga a tela."
 msgstr "The power button and the lid follow the system (ACPI); closing the lid turns off the screen."
+
+msgid "só uma conta de administrador pode usar o Bluetooth."
+msgstr "only an administrator account can use Bluetooth."
+
+msgid "O Bluetooth não respondeu (só uma conta de administrador pode usar o Bluetooth)."
+msgstr "Bluetooth did not respond (only an administrator account can use Bluetooth)."
+
+msgid "Nenhum adaptador Bluetooth USB encontrado."
+msgstr "No USB Bluetooth adapter found."
