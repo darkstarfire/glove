@@ -2701,3 +2701,32 @@ um teste do usuário no hardware.
 - [ ] 43.7 Ajuda (pt e en: "Glove OS BSD" e Bluetooth), traduções e versão.
 - [ ] 43.8 Depois: o `glove-bluetoothd` assume também o clássico (pareamento com SSP, áudio A2DP/AVRCP e HID
   clássico), e o Glove deixa de depender das peças do FreeBSD para o Bluetooth.
+
+## Fase 44 — Gravação de tela madura (pedido de 18/12/2026)
+
+Auditoria de 18/12/2026: a gravação nunca usava a placa (o libx264 vinha primeiro na lista e o ffmpeg do Debian
+sempre o tem), o quadro faz a volta placa → memória → pipe → ffmpeg → placa, o painel não tem opções nem lembra
+as escolhas, "Uma janela" grava a região da tela, uma queda do codificador da placa deixa dois arquivos, não há
+câmera e — o mais grave para trabalho e jogos — outros apps (Firefox no Meet/Teams, Discord, OBS) não conseguem
+capturar a tela do Glove: o compositor não oferece o protocolo de captura e o portal não atende o ScreenCast.
+
+"Maduro" é: (1) usa a placa sozinho em NVIDIA, AMD e Intel e cai para o processador sem perder a gravação;
+(2) o quadro vai direto da placa ao codificador, com o desktop abaixo de 16,7 ms por quadro gravando; (3) o painel
+tem as opções (codec, qualidade, fps, cursor, áudio) e lembra; a janela é gravada de verdade; (4) câmera sozinha e
+câmera dentro da gravação de tela; (5) compartilhar a tela no Firefox e no OBS funciona; (6) testado na GTX 1080
+(NVENC), em Intel e em AMD: 1 h sem perder a sincronia do som, 1080p60 e 4K, CPU e GPU medidos; (7) Ajuda pt+en.
+
+- [ ] 44.1 Escolha do codificador e opções (OpenSpec `screen-recording-encoders`): conhecer as placas (fabricante
+  e driver), sondar o que cada uma codifica (H.264, HEVC, AV1) com o resultado guardado, placa primeiro e
+  processador como reserva, qualidade única (Alta/Média/Pequena) traduzida para cada codificador, NV12 direto ao
+  NVENC; painel com codificador, formato, qualidade, 30/60 fps e cursor, lembrando tudo; queda da placa no meio
+  vira um arquivo só no fim; aviso de pouco espaço em disco; Ajuda corrigida.
+- [ ] 44.2 Quadro direto da placa ao codificador: o motor usa a libavcodec no processo e recebe a textura por
+  dmabuf (VA-API) ou pela interoperação do NVENC; o pipe ao `ffmpeg` fica de reserva. Janela gravada de verdade
+  (a superfície dela, mesmo coberta ou movida) e escolha de monitor / todos os monitores.
+- [ ] 44.3 Captura para outros apps: protocolo de captura no compositor (`ext-image-copy-capture`) e o ScreenCast
+  no `glove-portal` pelo PipeWire, com a janela "o que compartilhar" (tela, janela); Firefox (Meet), OBS e Discord.
+- [ ] 44.4 Câmera: V4L2 (listar câmeras, resoluções, fps; MJPEG/YUYV decodificados na placa), "Nova gravação de
+  vídeo" com prévia ao vivo, e a bolha da câmera na gravação de tela, composta pela placa.
+- [ ] 44.5 O resto: pausar e continuar, contagem regressiva, limite de tempo, destacar cliques, escolher microfone e
+  saída com medidor, trilhas separadas, miniatura no aviso e cortar o início e o fim sem recodificar.
