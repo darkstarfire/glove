@@ -15,7 +15,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use glove_config::tr;
-use glove_recorder::{ActiveRecording, Encerramento, RecordingRequest};
+use glove_recorder::{ActiveRecording, EncoderChoice, Encerramento, Format, Quality, RecordingRequest, RecordingSettings};
 use smithay::{
     backend::renderer::gles::GlesRenderer,
     reexports::calloop::{
@@ -27,18 +27,38 @@ use smithay::{
 
 use crate::{render::{grab_area, read_grab, RecordingCanvas}, shell::window_info, state::Glove, CalloopData};
 
-/// Quadros por segundo. Com a tela parada, o `glove-recorder` repete o último quadro.
-const FPS: u32 = 30;
-const INTERVALO: Duration = Duration::from_millis(1000 / FPS as u64);
 /// De quanto em quanto tempo a barra é redesenhada e a queda do ffmpeg é checada.
 const TIQUE: Duration = Duration::from_millis(500);
+/// Every how many ticks the free disk space is checked (5 s).
+const TIQUES_DISCO: u32 = 10;
+
+/// The choices of a recording (from the saved settings and the panel), kept so the
+/// processor's continuation after a card failure records the same way.
+#[derive(Clone, Copy)]
+pub(crate) struct Opcoes {
+    audio: (bool, bool),
+    /// Quadros por segundo (30 ou 60). Com a tela parada, o `glove-recorder` repete o último quadro.
+    fps: u32,
+    cursor: bool,
+    encoder: EncoderChoice,
+    format: Format,
+    quality: Quality,
+}
+
+impl Opcoes {
+    fn intervalo(&self) -> Duration {
+        // A little under the period: a frame of the screen that comes a bit early is not
+        // left for the next tick.
+        Duration::from_micros(1_000_000 / self.fps.max(1) as u64).saturating_sub(Duration::from_micros(1500))
+    }
+}
 
 /// (x, y, largura, altura) em pixels físicos. Width a multiple of 4, height even (NV12).
 type Recorte = (usize, usize, usize, usize);
 
 /// Resultado de subir o ffmpeg: a gravação, o recorte, a área lógica e se é uma
 /// retomada (depois de queda do hardware).
-type Pronta = Result<(ActiveRecording, Recorte, Rectangle<i32, Logical>, bool, Fonte), String>;
+type Pronta = Result<(ActiveRecording, Recorte, Rectangle<i32, Logical>, bool, Fonte, Opcoes), String>;
 
 /// The screen recorded: None = the main one; Some((area, scale)) = another monitor (its
 /// logical area and scale).
@@ -60,6 +80,9 @@ pub struct Gravacao {
     /// Time spent on the frames in the compositor (sum, worst, ticks, frames sent): it goes
     /// to the log when the recording stops.
     custo: (Duration, Duration, u32, u32),
+    opcoes: Opcoes,
+    /// Ticks since the start, for the disk check.
+    tiques: u32,
 }
 
 impl Glove {
@@ -123,7 +146,7 @@ impl Glove {
 
     /// O painel pediu a gravação: `modo` 0 = tela inteira, 1 = área, 2 = janela.
     pub fn pedido_gravacao(&mut self, modo: usize, sistema: bool, microfone: bool) {
-        self.gravacao_audio = (sistema, microfone);
+        self.gravacao_audio = Some((sistema, microfone));
         match modo {
             0 => self.gravar_tela(),
             1 => self.gravar_area(false),
@@ -134,12 +157,21 @@ impl Glove {
     /// Começa a gravar `alvo` (lógico). Não bloqueia: o ffmpeg sobe numa thread e o
     /// resultado volta pelo loop.
     pub fn iniciar_gravacao(&mut self, alvo: Rectangle<i32, Logical>) {
-        self.comecar(alvo, false, false);
+        let s = RecordingSettings::load();
+        let opcoes = Opcoes {
+            audio: self.gravacao_audio.take().unwrap_or((s.system_audio, s.microphone)),
+            fps: s.fps,
+            cursor: s.cursor,
+            encoder: s.encoder,
+            format: s.format,
+            quality: s.quality,
+        };
+        self.comecar(alvo, opcoes, false, false);
     }
 
     /// Sobe a gravação. `software` força o encoder de software; `retomada` marca que
     /// é a continuação de uma gravação cujo encoder caiu (para avisar o usuário).
-    fn comecar(&mut self, alvo: Rectangle<i32, Logical>, software: bool, retomada: bool) {
+    fn comecar(&mut self, alvo: Rectangle<i32, Logical>, opcoes: Opcoes, software: bool, retomada: bool) {
         if self.locked() || self.gravacao.is_some() || self.gravacao_iniciando {
             return;
         }
@@ -164,15 +196,18 @@ impl Glove {
             return;
         }
 
-        let (sistema, microfone) = self.gravacao_audio;
+        let (sistema, microfone) = opcoes.audio;
         let pedido = RecordingRequest {
             largura: w as u32,
             altura: h as u32,
-            fps: FPS,
+            fps: opcoes.fps,
             pasta_saida: glove_recorder::pasta_padrao(),
             audio_sistema: sistema,
             microfone,
             nv12: true,
+            encoder: opcoes.encoder,
+            format: opcoes.format,
+            quality: opcoes.quality,
         };
         self.gravacao_iniciando = true;
         self.dirty = true;
@@ -185,7 +220,7 @@ impl Glove {
         });
         std::thread::spawn(move || {
             let subiu = if software { glove_recorder::iniciar_software(&pedido) } else { glove_recorder::iniciar(&pedido) };
-            let resultado = subiu.map(|rec| (rec, (x0, y0, w, h), alvo, retomada, fonte));
+            let resultado = subiu.map(|rec| (rec, (x0, y0, w, h), alvo, retomada, fonte, opcoes));
             let _ = tx.send(resultado);
         });
     }
@@ -193,19 +228,27 @@ impl Glove {
     fn gravacao_chegou(&mut self, r: Pronta) {
         self.gravacao_iniciando = false;
         match r {
-            Ok((rec, recorte, alvo, retomada, fonte)) => {
-                tracing::info!("gravação em {}", rec.caminho.display());
+            Ok((rec, recorte, alvo, retomada, fonte, opcoes)) => {
+                tracing::info!("gravação em {} ({}, {} fps)", rec.caminho.display(), rec.encoder_label(), opcoes.fps);
                 if retomada {
-                    notificar_gravacao(rec.caminho.clone(), &tr!("A gravação continua por software em um novo arquivo"), "");
+                    notificar(&tr!("A placa de vídeo parou de gravar"), &tr!("A gravação continua pelo processador e vira um arquivo só quando você parar."));
                 }
                 let agora = Instant::now();
-                self.gravacao = Some(Gravacao { rec, recorte, alvo, ultimo: agora, inicio: agora, tela: RecordingCanvas::default(), fonte, custo: Default::default() });
+                // The continuation keeps the start: the time in the menu bar goes on.
+                let inicio = self.gravacao_inicio.take().filter(|_| retomada).unwrap_or(agora);
+                self.gravacao = Some(Gravacao { rec, recorte, alvo, ultimo: agora, inicio, tela: RecordingCanvas::default(), fonte, custo: Default::default(), opcoes, tiques: 0 });
                 self.dirty = true;
                 self.agendar_tique();
             }
             Err(e) => {
                 tracing::warn!("gravação não começou: {e}");
                 notificar(&tr!("Não foi possível gravar a tela"), &e);
+                // A continuation that did not start: what the card recorded is still saved.
+                let trechos = std::mem::take(&mut self.gravacao_trechos);
+                if !trechos.is_empty() {
+                    let q = self.gravacao_qualidade;
+                    std::thread::spawn(move || avisar_fim(fechar_trechos(trechos, None, q), true));
+                }
             }
         }
     }
@@ -220,6 +263,16 @@ impl Glove {
             let st = &mut data.state;
             if let Some(motivo) = st.gravacao.as_mut().and_then(|g| g.rec.viva()) {
                 st.gravacao_caiu(motivo);
+            }
+            let disco_cheio = st.gravacao.as_mut().is_some_and(|g| {
+                g.tiques += 1;
+                g.tiques % TIQUES_DISCO == 0
+                    && g.rec.caminho.parent().and_then(glove_recorder::espaco_livre).is_some_and(|l| l < glove_recorder::MIN_LIVRE_GRAVANDO)
+            });
+            if disco_cheio {
+                tracing::warn!("gravação: o disco está quase cheio; parando");
+                notificar(&tr!("A gravação parou: o disco está quase cheio"), &tr!("O que foi gravado foi salvo."));
+                st.parar_gravacao();
             }
             if st.gravacao.is_none() {
                 st.gravacao_tique = false;
@@ -237,14 +290,20 @@ impl Glove {
         self.dirty = true;
         tracing::warn!("gravação interrompida: {motivo}");
         let retomar = g.rec.e_hardware();
-        let alvo = g.alvo;
-        std::thread::spawn(move || {
-            let fim = g.rec.parar();
-            avisar_fim(fim, true);
-        });
+        let (alvo, opcoes) = (g.alvo, g.opcoes);
         if retomar {
-            // Não há como saber se o hardware volta; a continuação é por software.
-            self.comecar(alvo, true, true);
+            // Não há como saber se a placa volta: a continuação é pelo processador, e os
+            // trechos viram um arquivo só ao parar.
+            self.gravacao_trechos.push(std::thread::spawn(move || g.rec.parar_trecho()));
+            self.gravacao_qualidade = opcoes.quality;
+            self.gravacao_inicio = Some(g.inicio);
+            self.comecar(alvo, opcoes, true, true);
+        } else {
+            let trechos = std::mem::take(&mut self.gravacao_trechos);
+            std::thread::spawn(move || {
+                let fim = if trechos.is_empty() { g.rec.parar() } else { fechar_trechos(trechos, Some(g.rec), opcoes.quality) };
+                avisar_fim(fim, true);
+            });
         }
     }
 
@@ -274,29 +333,41 @@ impl Glove {
         );
         // Recorded fast on the processor: the real compression runs now, at the lowest
         // priority, and the file is ready only when it ends.
-        if g.rec.compresses_after() {
+        let trechos = std::mem::take(&mut self.gravacao_trechos);
+        if g.rec.compresses_after() || !trechos.is_empty() {
             notificar(
                 &tr!("Comprimindo a gravação de tela…"),
                 &tr!("O arquivo fica pronto em instantes; você será avisado."),
             );
         }
+        let q = g.opcoes.quality;
         std::thread::spawn(move || {
-            let fim = g.rec.parar();
+            let fim = if trechos.is_empty() { g.rec.parar() } else { fechar_trechos(trechos, Some(g.rec), q) };
             avisar_fim(fim, false);
         });
     }
 }
 
+/// Waits for the parts stopped after a card failure, stops the last one (if any) and
+/// joins them all into one file.
+fn fechar_trechos(trechos: Vec<std::thread::JoinHandle<Encerramento>>, ultimo: Option<ActiveRecording>, q: Quality) -> Encerramento {
+    let mut partes: Vec<Encerramento> = trechos.into_iter().filter_map(|t| t.join().ok()).collect();
+    if let Some(r) = ultimo {
+        partes.push(r.parar_trecho());
+    }
+    glove_recorder::juntar(partes, q)
+}
+
 /// Chamado depois de cada quadro renderizado: envia a tela, já recortada, à gravação.
 pub fn quadro(state: &mut Glove, renderer: &mut GlesRenderer) {
     let Some(g) = state.gravacao.as_mut() else { return };
-    if g.ultimo.elapsed() < INTERVALO {
+    if g.ultimo.elapsed() < g.opcoes.intervalo() {
         return;
     }
     g.ultimo = Instant::now();
     let t0 = g.ultimo;
     let mut enviado = false;
-    let (recorte, fonte) = (g.recorte, g.fonte);
+    let (recorte, fonte, cursor) = (g.recorte, g.fonte, g.opcoes.cursor);
     let mut tela = std::mem::take(&mut g.tela);
     // The frame read from the card started on the last tick: by now it is there.
     if let Some(m) = tela.pending.take() {
@@ -308,7 +379,7 @@ pub fn quadro(state: &mut Glove, renderer: &mut GlesRenderer) {
         }
     }
     // Com o mouse, como no Mac.
-    if let Err(e) = grab_area(state, renderer, &mut tela, recorte, fonte) {
+    if let Err(e) = grab_area(state, renderer, &mut tela, recorte, fonte, cursor) {
         tracing::warn!("gravação: quadro falhou: {e}");
     }
     if let Some(g) = state.gravacao.as_mut() {
@@ -331,7 +402,7 @@ fn avisar_fim(fim: Encerramento, interrompida: bool) {
     match fim.erro {
         None => {
             tracing::info!("gravação salva em {}", fim.caminho.display());
-            notificar_gravacao(fim.caminho, &tr!("Gravação de tela salva"), "");
+            notificar_gravacao(fim.caminho, &tr!("Gravação de tela salva"), fim.nota.as_deref().unwrap_or(""));
         }
         Some(motivo) => {
             tracing::warn!("gravação interrompida, trecho salvo em {}: {motivo}", fim.caminho.display());

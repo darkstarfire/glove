@@ -13,3 +13,5 @@ path = "src/lib.rs"
 [dependencies]
 glove-config = { path = "../../ui/crates/config" }
 libc = "0.2.191"
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.1.8"

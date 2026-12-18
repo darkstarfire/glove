@@ -6,7 +6,7 @@
 //! fragmentado ou mkv), `parar` sempre devolve o caminho e o motivo, e o chamador
 //! decide se avisa, se retoma por software etc.
 
-use crate::{build_config, detect_encoders, find_render_node, EncoderConfig, VideoBackend};
+use crate::{choose, gpu, software_validated, EncoderChoice, EncoderConfig, Format, Quality, VideoBackend};
 use glove_config::tr;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -51,6 +51,33 @@ pub struct RecordingRequest {
     /// The frames come as NV12 (converted by the card: a plane of luma, then the chroma
     /// pairs at half size), not RGBA: no conversion left for the encoder to do.
     pub nv12: bool,
+    /// Who encodes, the format and the quality the user chose.
+    pub encoder: EncoderChoice,
+    pub format: Format,
+    pub quality: Quality,
+}
+
+/// The free space a recording needs to start (1 GiB) and under which it stops (300 MiB).
+pub const MIN_LIVRE_INICIO: u64 = 1 << 30;
+pub const MIN_LIVRE_GRAVANDO: u64 = 300 << 20;
+
+/// Free bytes for the user in the file system of `dir`.
+pub fn espaco_livre(dir: &Path) -> Option<u64> {
+    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a valid C string and a zeroed struct for the kernel to fill.
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    Some(st.f_bavail as u64 * st.f_frsize as u64)
+}
+
+/// Refuses to start with less than `min` free in `dir`.
+fn conferir_espaco(dir: &Path, min: u64) -> Result<(), String> {
+    match espaco_livre(dir) {
+        Some(livre) if livre < min => Err(tr!("Não há espaço suficiente no disco para gravar: é preciso pelo menos 1 GB livre.").to_string()),
+        _ => Ok(()),
+    }
 }
 
 /// Gravação em andamento: o processo `ffmpeg` e a thread que alimenta seu `stdin`.
@@ -95,6 +122,9 @@ fn status_de(child: &mut Child) -> std::io::Result<Option<ExitStatus>> {
 pub struct Encerramento {
     pub caminho: PathBuf,
     pub erro: Option<String>,
+    /// Something the user should know about a recording that went well (it was joined
+    /// after the card failed).
+    pub nota: Option<String>,
 }
 
 /// Argumentos do `ffmpeg`: vídeo RGBA pelo `pipe:0`, áudio do PulseAudio/PipeWire
@@ -136,6 +166,10 @@ pub fn montar_args(cfg: &EncoderConfig, req: &RecordingRequest, saida: &Path) ->
         ),
     }
 
+    // The output at the chosen rate: without it FFmpeg takes the raw input's default
+    // (25 fps) and drops the frames over it (a 60 fps recording came out at 25).
+    push_all(&mut a, &["-fps_mode", "cfr", "-r"]);
+    a.push(req.fps.max(1).to_string());
     a.push("-c:v".into());
     a.push(cfg.video_codec.into());
     a.extend(cfg.video_args.iter().cloned());
@@ -164,63 +198,32 @@ fn push_all(a: &mut Vec<String>, itens: &[&str]) {
     a.extend(itens.iter().map(|s| s.to_string()));
 }
 
-/// Inicia a gravação com o melhor encoder disponível. Se um encoder de hardware
-/// falhar ao iniciar, registra o erro e tenta de novo com o melhor de software.
+/// Starts the recording with the encoder the choices ask for: the card first (see
+/// `choose`). If the card's encoder fails to start, the processor records.
 pub fn iniciar(req: &RecordingRequest) -> Result<ActiveRecording, String> {
-    let encoders = detect_encoders()?;
-    let cfg = escolhe_validado(encoders.clone(), find_render_node().as_deref())?;
+    preparar_pasta(req)?;
+    let hw = gpu::hardware()?;
+    let cfg = choose(&hw, req.encoder, req.format, req.quality)?;
     match tenta(&cfg, req) {
         Err(erro) if cfg.backend != VideoBackend::Software => {
             eprintln!("[recorder] encoder {} falhou: {erro}", cfg.video_codec);
-            let sw = escolhe_validado(encoders.sem_hardware(), None)?;
-            tenta(&sw, req)
+            tenta(&software_validated(hw.encoders, req.quality)?, req)
         }
         resultado => resultado,
     }
 }
 
-/// Inicia direto com o melhor encoder de software. Usado para retomar a gravação
-/// quando o encoder de hardware cai no meio.
+/// Starts directly with the processor's encoder: the recording goes on that way when
+/// the card's encoder stops in the middle.
 pub fn iniciar_software(req: &RecordingRequest) -> Result<ActiveRecording, String> {
-    let encoders = detect_encoders()?;
-    let cfg = escolhe_validado(encoders.sem_hardware(), None)?;
-    tenta(&cfg, req)
+    preparar_pasta(req)?;
+    let hw = gpu::hardware()?;
+    tenta(&software_validated(hw.encoders, req.quality)?, req)
 }
 
-/// Escolhe o melhor encoder que de fato funciona nesta máquina. Cada candidato é
-/// testado com uma codificação real; o que falha sai da lista e a escolha recomeça.
-/// Estar listado pelo `ffmpeg -encoders` não quer dizer que a GPU consegue codificar.
-fn escolhe_validado(mut encoders: crate::Encoders, render: Option<&Path>) -> Result<EncoderConfig, String> {
-    loop {
-        let cfg = build_config(&encoders, render)?;
-        if sonda(&cfg) {
-            return Ok(cfg);
-        }
-        eprintln!("[recorder] encoder {} não funciona nesta máquina, tentando outro", cfg.video_codec);
-        encoders = encoders.sem_codec(cfg.video_codec);
-    }
-}
-
-/// Codifica alguns quadros de verdade com a configuração. `true` se o encoder abre e
-/// termina sem erro.
-fn sonda(cfg: &EncoderConfig) -> bool {
-    let mut a: Vec<String> = Vec::new();
-    push_all(&mut a, &["-hide_banner", "-loglevel", "error", "-y"]);
-    a.extend(cfg.pre_input_args.iter().cloned());
-    push_all(&mut a, &["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "320x240", "-r", "10", "-i", "/dev/zero", "-frames:v", "10", "-c:v"]);
-    a.push(cfg.video_codec.into());
-    a.extend(cfg.video_args.iter().cloned());
-    if let Some(pf) = cfg.pixel_format {
-        push_all(&mut a, &["-pix_fmt", pf]);
-    }
-    push_all(&mut a, &["-f", "null", "-"]);
-    Command::new("ffmpeg")
-        .args(&a)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+fn preparar_pasta(req: &RecordingRequest) -> Result<(), String> {
+    fs::create_dir_all(&req.pasta_saida).map_err(|e| format!("{}: {e}", tr!("Não foi possível criar a pasta de gravações")))?;
+    conferir_espaco(&req.pasta_saida, MIN_LIVRE_INICIO)
 }
 
 fn tenta(cfg: &EncoderConfig, req: &RecordingRequest) -> Result<ActiveRecording, String> {
@@ -485,7 +488,7 @@ impl ActiveRecording {
         let caminho = self.caminho.clone();
         if self.child.is_none() {
             self.frames.take();
-            return Encerramento { caminho, erro: Some(tr!("A gravação já foi encerrada.").to_string()) };
+            return Encerramento { caminho, erro: Some(tr!("A gravação já foi encerrada.").to_string()), nota: None };
         }
         let erro = self.finalizar();
         // Um arquivo vazio não serve a ninguém: isso também é um erro a mostrar.
@@ -499,13 +502,101 @@ impl ActiveRecording {
                 sem_fragmentos(&caminho);
             }
         }
-        Encerramento { caminho, erro }
+        Encerramento { caminho, erro, nota: None }
     }
 
     /// Whether `parar` compresses the file after the recording (the processor's encoder,
     /// which records fast): stopping then takes a while, and whoever stops can say so.
     pub fn compresses_after(&self) -> bool {
         !self.config.finish_args.is_empty() && self.caminho.extension().is_some_and(|e| e == "mp4")
+    }
+
+    /// Stops a part of a recording that will be joined (`juntar`): the file is closed as
+    /// recorded, with no compression (the joining encodes it again).
+    pub fn parar_trecho(mut self) -> Encerramento {
+        let caminho = self.caminho.clone();
+        let erro = if self.child.is_some() { self.finalizar() } else { None };
+        self.frames.take();
+        Encerramento { caminho, erro, nota: None }
+    }
+
+    /// Who encodes this recording, for the log and the user ("Intel (VA-API)").
+    pub fn encoder_label(&self) -> &str {
+        &self.config.label
+    }
+}
+
+/// Whether the file has a sound stream (by `ffprobe`).
+fn tem_audio(p: &Path) -> bool {
+    Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0"])
+        .arg(p)
+        .output()
+        .is_ok_and(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+}
+
+/// Joins the parts of a recording whose card failed in the middle (the first recorded by
+/// the card, the rest by the processor) into one MP4 in the name of the first, encoded by
+/// the processor at `quality`, at the lowest priority; the parts are removed. If joining
+/// fails, the parts stay and the error says so.
+pub fn juntar(partes: Vec<Encerramento>, quality: Quality) -> Encerramento {
+    let primeiro = partes.first().map(|p| p.caminho.clone()).unwrap_or_default();
+    let uteis: Vec<PathBuf> =
+        partes.iter().map(|p| p.caminho.clone()).filter(|c| fs::metadata(c).is_ok_and(|m| m.len() > 0)).collect();
+    if uteis.is_empty() {
+        let erro = partes.iter().rev().find_map(|p| p.erro.clone()).unwrap_or_else(|| tr!("O arquivo da gravação ficou vazio.").to_string());
+        return Encerramento { caminho: primeiro, erro: Some(erro), nota: None };
+    }
+    let destino = primeiro.with_extension("mp4");
+    let audio = uteis.iter().all(|p| tem_audio(p));
+    let n = uteis.len();
+    let mut filtro = String::new();
+    for i in 0..n {
+        filtro.push_str(&format!("[{i}:v]"));
+        if audio {
+            filtro.push_str(&format!("[{i}:a]"));
+        }
+    }
+    filtro.push_str(&format!("concat=n={n}:v=1:a={}[v]", audio as u8));
+    if audio {
+        filtro.push_str("[a]");
+    }
+    let mut cmd = Command::new("ffmpeg");
+    // SAFETY: only setpriority, async-signal-safe, between fork and exec.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+            Ok(())
+        });
+    }
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y"]);
+    for p in &uteis {
+        cmd.arg("-i").arg(p);
+    }
+    cmd.args(["-filter_complex", &filtro, "-map", "[v]"]);
+    if audio {
+        cmd.args(["-map", "[a]", "-c:a", "aac", "-b:a", "160k"]);
+    }
+    let crf = match quality {
+        Quality::High => "20",
+        Quality::Medium => "23",
+        Quality::Small => "28",
+    };
+    cmd.args(["-c:v", "libx264", "-preset", "medium", "-crf", crf, "-pix_fmt", "yuv420p", "-movflags", "+faststart"]);
+    if !reescrever(&destino, cmd, "juntar os trechos de") {
+        return Encerramento {
+            caminho: primeiro,
+            erro: Some(tr!("Não deu para juntar os trechos da gravação: eles ficaram separados na mesma pasta.").to_string()),
+            nota: None,
+        };
+    }
+    for p in partes.iter().map(|p| &p.caminho).filter(|c| **c != destino) {
+        let _ = fs::remove_file(p);
+    }
+    Encerramento {
+        caminho: destino,
+        erro: None,
+        nota: Some(tr!("A placa de vídeo falhou no meio; a gravação continuou pelo processador.").to_string()),
     }
 }
 
@@ -626,6 +717,9 @@ mod testes {
             audio_sistema: false,
             microfone: false,
             nv12: false,
+            encoder: EncoderChoice::Auto,
+            format: Format::H264,
+            quality: Quality::High,
         }
     }
 
@@ -639,6 +733,7 @@ mod testes {
             video_args: vec!["-q:v".into(), "5".into()],
             file_extension: "mp4",
             finish_args: vec![],
+            label: String::new(),
         }
     }
 
@@ -671,6 +766,16 @@ mod testes {
     }
 
     #[test]
+    fn the_file_has_the_chosen_frame_rate() {
+        let mut r = pedido(PathBuf::from("/tmp"));
+        r.fps = 60;
+        let a = montar_args(&cfg(None), &r, Path::new("/tmp/x.mp4"));
+        let i = a.iter().position(|x| x == "-c:v").unwrap();
+        assert!(a[..i].windows(2).any(|w| w == ["-r", "60"]), "{a:?}");
+        assert!(a[..i].windows(2).any(|w| w == ["-fps_mode", "cfr"]), "{a:?}");
+    }
+
+    #[test]
     fn mp4_e_fragmentado_para_sobreviver_a_queda() {
         let a = montar_args(&cfg(None), &pedido(PathBuf::from("/tmp")), Path::new("/tmp/x.mp4"));
         assert!(a.contains(&"+frag_keyframe+empty_moov+default_base_moof".to_string()));
@@ -697,12 +802,145 @@ mod testes {
         assert!(p.ends_with(tr!("Gravações de tela")), "{}", p.display());
     }
 
-    /// Um encoder que a máquina não consegue abrir não pode ser escolhido, mesmo listado.
+    /// The bench of the screen recording (task 1 of `screen-recording-encoders`): 10 s of
+    /// 1920×1080 NV12 frames that change, at 30 fps, through each encoder named in
+    /// `GLOVE_RECORDER_BENCH` (e.g. `libx264,h264_vaapi`). Reports the ffmpeg's processor
+    /// time and the file's duration. Run alone:
+    /// `GLOVE_RECORDER_BENCH=libx264,h264_vaapi cargo test --release -p glove-recorder bench_ -- --ignored --nocapture --test-threads=1`
     #[test]
-    fn encoder_que_nao_abre_e_recusado_pela_sonda() {
+    #[ignore]
+    fn bench_encoders() {
+        let Ok(list) = std::env::var("GLOVE_RECORDER_BENCH") else { return };
+        let fps: u64 = std::env::var("GLOVE_RECORDER_BENCH_FPS").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
+        let (w, h) = (1920usize, 1080usize);
+        // 30 frames: a gradient with a bright block that moves, like a window dragged.
+        let quadros: Vec<Vec<u8>> = (0..30)
+            .map(|k| {
+                let mut f = vec![0u8; w * h * 3 / 2];
+                for y in 0..h {
+                    for x in 0..w {
+                        let dentro = (x / 8).abs_diff(k * 20) < 30 && (y / 8).abs_diff(40 + k) < 20;
+                        f[y * w + x] = if dentro { 235 } else { ((x + y) / 12) as u8 };
+                    }
+                }
+                for (i, b) in f[w * h..].iter_mut().enumerate() {
+                    *b = 128u8.wrapping_add(((i / w) as u8) / 4);
+                }
+                f
+            })
+            .collect();
+        let hw = crate::gpu::hardware().expect("ffmpeg");
+        let dir = std::env::temp_dir().join(format!("glove-recorder-bench-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for codec in list.split(',') {
+            let cfg = if codec.starts_with("lib") {
+                crate::software_config(&hw.encoders, Quality::High).unwrap()
+            } else {
+                let Some(e) = hw.working.iter().find(|e| e.codec == codec) else {
+                    eprintln!("bench: {codec} não funciona nesta máquina");
+                    continue;
+                };
+                crate::hardware_config(e, Quality::High, &hw.encoders)
+            };
+            let mut r = pedido(dir.clone());
+            (r.largura, r.altura, r.nv12, r.fps) = (w as u32, h as u32, true, fps as u32);
+            let caminho = dir.join(format!("{codec}.mp4"));
+            let antes = cpu_filhos();
+            let rec = inicia(&cfg, &r, caminho.clone()).expect("o ffmpeg deve iniciar");
+            let t0 = Instant::now();
+            let mut n = 0usize;
+            let mut aceitos = 0usize;
+            while t0.elapsed() < Duration::from_secs(10) {
+                aceitos += rec.enviar(quadros[n % quadros.len()].clone()) as usize;
+                n += 1;
+                let proximo = t0 + Duration::from_millis(1000 * n as u64 / fps);
+                if let Some(d) = proximo.checked_duration_since(Instant::now()) {
+                    thread::sleep(d);
+                }
+            }
+            let gravado = t0.elapsed().as_secs_f64() + JANELA_INICIO.as_secs_f64();
+            let fim = rec.parar_trecho();
+            let cpu = cpu_filhos() - antes;
+            let dur = duracao(&fim.caminho).unwrap_or(0.0);
+            let n_quadros = Command::new("ffprobe")
+                .args(["-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"])
+                .arg(&fim.caminho)
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            let mb = fs::metadata(&fim.caminho).map(|m| m.len()).unwrap_or(0) as f64 / 1e6;
+            eprintln!(
+                "bench {codec:>12} ({}): CPU do ffmpeg {cpu:.2} s em 10 s; quadros {aceitos}/{n} enviados, {n_quadros} no arquivo ({fps} fps); duração {dur:.2} s (gravado {gravado:.2} s); {mb:.1} MB; erro {:?}",
+                cfg.label, fim.erro
+            );
+        }
+        if std::env::var_os("GLOVE_RECORDER_BENCH_KEEP").is_none() {
+            let _ = fs::remove_dir_all(&dir);
+        } else {
+            eprintln!("bench: arquivos em {}", dir.display());
+        }
+    }
+
+    /// Processor time (user + system, s) of the children already reaped.
+    fn cpu_filhos() -> f64 {
+        let mut u: libc::rusage = unsafe { std::mem::zeroed() };
+        unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, &mut u) };
+        let t = |v: libc::timeval| v.tv_sec as f64 + v.tv_usec as f64 / 1e6;
+        t(u.ru_utime) + t(u.ru_stime)
+    }
+
+    /// With no encoder of the processor that works, there is nothing to record with.
+    #[test]
+    fn sem_encoder_que_funcione_da_erro() {
         let mut enc = crate::Encoders::default();
         enc.video.insert("encoder_inexistente".to_string());
-        assert!(escolhe_validado(enc, None).is_err());
+        assert!(software_validated(enc, Quality::High).is_err());
+    }
+
+    #[test]
+    fn sem_espaco_nao_comeca() {
+        let dir = std::env::temp_dir();
+        assert!(espaco_livre(&dir).is_some_and(|l| l > 0));
+        assert!(conferir_espaco(&dir, u64::MAX).is_err());
+        assert!(conferir_espaco(&dir, 0).is_ok());
+    }
+
+    /// The card fails in the middle: the part it recorded and the processor's part
+    /// become one MP4 with both durations, in the first part's name, and the parts go.
+    #[test]
+    fn the_parts_become_one_file() {
+        if !ffmpeg_tem_aac() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("glove-recorder-juntar-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut partes = Vec::new();
+        for (nome, seg) in [("a.mp4", 2), ("b.mp4", 1)] {
+            let caminho = dir.join(nome);
+            let rec = inicia_com_args(&cfg(Some("aac")), &args_com_audio_infinito(&caminho), caminho.clone()).expect("o ffmpeg deve iniciar");
+            let fim = Instant::now() + Duration::from_secs(seg);
+            let mut i = 0u8;
+            while Instant::now() < fim {
+                let mut q = vec![128u8; 64 * 48 * 4];
+                q[0] = i;
+                i = i.wrapping_add(1);
+                rec.enviar(q);
+                thread::sleep(Duration::from_millis(100));
+            }
+            partes.push(rec.parar_trecho());
+        }
+        let total: f64 = partes.iter().filter_map(|p| duracao(&p.caminho)).sum();
+        let fim = juntar(partes, Quality::Medium);
+        let dur = duracao(&fim.caminho);
+        let sobrou: Vec<_> = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fim.erro.is_none(), "{:?}", fim.erro);
+        assert!(fim.nota.is_some());
+        assert_eq!(fim.caminho.file_name().unwrap(), "a.mp4");
+        assert_eq!(sobrou.len(), 1, "{sobrou:?}");
+        if let Some(d) = dur {
+            assert!((d - total).abs() < 0.6, "joined {d} s, parts {total} s");
+        }
     }
 
     #[test]

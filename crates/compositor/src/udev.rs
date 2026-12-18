@@ -1035,7 +1035,7 @@ pub fn render_drm(data: &mut CalloopData) {
             state.build_elements(renderer, true)
         } else {
             let geo = state.space.output_geometry(&head.output).unwrap_or_default();
-            state.build_extra_elements(renderer, geo, head.output.current_scale().fractional_scale())
+            state.build_extra_elements(renderer, geo, head.output.current_scale().fractional_scale(), true)
         };
         if let Some(g) = drop_empty(&mut elements, head.output.current_scale().fractional_scale()) {
             static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

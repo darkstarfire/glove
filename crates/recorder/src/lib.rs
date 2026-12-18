@@ -1,74 +1,169 @@
-//! Gravação de tela: escolha do encoder do FFmpeg.
+//! Screen recording: which FFmpeg encoder records, and with which arguments.
 //!
-//! Nenhum codec é fixo. `detect_best_ffmpeg_config` consulta o `ffmpeg` instalado
-//! (`ffmpeg -hide_banner -encoders`) e escolhe, pela ordem de preferência, um
-//! encoder de hardware disponível; se nenhum servir, usa um de software.
+//! The video card comes first: `gpu` finds the cards (vendor and driver), tests with a
+//! real encoding what each one records (H.264, HEVC, AV1) and keeps the result. `choose`
+//! takes the first hardware encoder that records the chosen format (NVENC, then VA-API,
+//! then Quick Sync) and falls back to the processor (x264). One quality scale (High,
+//! Medium, Small) becomes the right setting of each encoder.
 
 use glove_config::tr;
-use std::collections::HashSet;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
+pub mod gpu;
 mod sessao;
-pub use sessao::{ActiveRecording, Encerramento, RecordingRequest, iniciar, iniciar_software, montar_args, pasta_padrao, registrar_saida};
+mod settings;
+pub use gpu::{hardware, hardware_cached, Gpu, Hardware, HwEncoder};
+pub use sessao::{
+    espaco_livre, iniciar, iniciar_software, juntar, montar_args, pasta_padrao, registrar_saida, ActiveRecording,
+    Encerramento, RecordingRequest, MIN_LIVRE_GRAVANDO,
+};
+pub use settings::RecordingSettings;
 
-/// Como o vídeo é codificado. Define os argumentos de entrada e o filtro.
+/// How the video is encoded. Sets the input arguments and the filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VideoBackend {
-    Vaapi,
     Nvenc,
+    Vaapi,
     Qsv,
-    V4l2m2m,
     Software,
 }
 
-/// Configuração de codificação escolhida para uma gravação.
+impl VideoBackend {
+    /// The backend of an FFmpeg encoder, by its name.
+    pub fn of(codec: &str) -> VideoBackend {
+        if codec.ends_with("_nvenc") {
+            VideoBackend::Nvenc
+        } else if codec.ends_with("_vaapi") {
+            VideoBackend::Vaapi
+        } else if codec.ends_with("_qsv") {
+            VideoBackend::Qsv
+        } else {
+            VideoBackend::Software
+        }
+    }
+
+    /// The name the user sees.
+    pub fn name(self) -> &'static str {
+        match self {
+            VideoBackend::Nvenc => "NVENC",
+            VideoBackend::Vaapi => "VA-API",
+            VideoBackend::Qsv => "Quick Sync",
+            VideoBackend::Software => "x264",
+        }
+    }
+
+    /// Order of preference among the hardware encoders.
+    fn rank(self) -> u8 {
+        match self {
+            VideoBackend::Nvenc => 0,
+            VideoBackend::Vaapi => 1,
+            VideoBackend::Qsv => 2,
+            VideoBackend::Software => 3,
+        }
+    }
+}
+
+/// The video format of the recording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    #[default]
+    H264,
+    Hevc,
+    Av1,
+}
+
+impl Format {
+    pub const ALL: [Format; 3] = [Format::H264, Format::Hevc, Format::Av1];
+
+    /// The format of an FFmpeg encoder, by its name.
+    pub fn of(codec: &str) -> Option<Format> {
+        if codec.starts_with("h264") || codec == "libx264" {
+            Some(Format::H264)
+        } else if codec.starts_with("hevc") || codec == "libx265" {
+            Some(Format::Hevc)
+        } else if codec.starts_with("av1") {
+            Some(Format::Av1)
+        } else {
+            None
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Format::H264 => "H.264",
+            Format::Hevc => "HEVC",
+            Format::Av1 => "AV1",
+        }
+    }
+}
+
+/// The quality the user chose: the same scale for every encoder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Quality {
+    #[default]
+    High,
+    Medium,
+    Small,
+}
+
+impl Quality {
+    pub const ALL: [Quality; 3] = [Quality::High, Quality::Medium, Quality::Small];
+
+    fn pick<T: Copy>(self, v: [T; 3]) -> T {
+        v[self as usize]
+    }
+}
+
+/// Who encodes: the card when it can (Automático), the card only, or the processor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum EncoderChoice {
+    #[default]
+    Auto,
+    Gpu,
+    Cpu,
+}
+
+/// The encoding chosen for a recording.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EncoderConfig {
     pub backend: VideoBackend,
     pub video_codec: &'static str,
-    /// Nome do encoder de áudio (`-c:a`). `None` quando não há nenhum: grava-se sem som.
+    /// The audio encoder (`-c:a`). `None` when there is none: recorded without sound.
     pub audio_codec: Option<&'static str>,
-    /// `-pix_fmt` da saída. `None` quando o filtro (`hwupload`) já entrega o formato.
+    /// The output `-pix_fmt`. `None` when the filter (`hwupload`) or the encoder takes
+    /// the frames as they come.
     pub pixel_format: Option<&'static str>,
-    /// Argumentos antes de `-f rawvideo -i pipe:0` (ex.: `-vaapi_device`).
+    /// Arguments before `-f rawvideo -i pipe:0` (e.g. `-vaapi_device`).
     pub pre_input_args: Vec<String>,
-    /// Argumentos de vídeo: filtros, presets e qualidade. Vão depois do codec.
+    /// Video arguments: filters, presets and quality. They go after the codec.
     pub video_args: Vec<String>,
-    /// Extensão do arquivo, sem o ponto.
+    /// The file's extension, without the dot.
     pub file_extension: &'static str,
     /// The final compression, done after the recording stops (`-c:v …` and its
     /// arguments); empty when the recording is already written in its final form. The
     /// processor's encoder records with its fastest preset, so the desktop keeps its
     /// pace, and compresses for real afterwards at the lowest priority.
     pub finish_args: Vec<String>,
+    /// Who encodes, for the user: "Intel (VA-API)", "Processador".
+    pub label: String,
 }
 
-/// Encoders listados pelo `ffmpeg -encoders`, separados por tipo.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+/// The encoders listed by `ffmpeg -encoders`, by kind.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Encoders {
-    video: HashSet<String>,
-    audio: HashSet<String>,
+    pub video: BTreeSet<String>,
+    pub audio: BTreeSet<String>,
 }
 
 impl Encoders {
-    /// Mesma lista, sem os encoders de hardware. Usada no fallback.
-    pub fn sem_hardware(&self) -> Encoders {
-        let video = self
-            .video
-            .iter()
-            .filter(|c| {
-                !CANDIDATOS
-                    .iter()
-                    .any(|(nome, b)| nome == c && *b != VideoBackend::Software)
-            })
-            .cloned()
-            .collect();
-        Encoders { video, audio: self.audio.clone() }
-    }
-
-    /// Mesma lista, sem um codec de vídeo (quando a sonda mostra que ele não funciona).
+    /// The same list without one video codec (when the test shows it does not work).
     pub fn sem_codec(&self, codec: &str) -> Encoders {
         let mut e = self.clone();
         e.video.remove(codec);
@@ -76,62 +171,55 @@ impl Encoders {
     }
 }
 
-/// Vídeo, na ordem de preferência. O padrão é `libx264` (software, portátil).
-/// Se ele não estiver disponível, entram os demais: hardware, depois software.
-/// `mpeg4` é o fallback universal.
-const CANDIDATOS: [(&str, VideoBackend); 11] = [
-    ("libx264", VideoBackend::Software),
-    ("h264_vaapi", VideoBackend::Vaapi),
-    ("hevc_vaapi", VideoBackend::Vaapi),
-    ("h264_nvenc", VideoBackend::Nvenc),
-    ("hevc_nvenc", VideoBackend::Nvenc),
-    ("h264_qsv", VideoBackend::Qsv),
-    ("h264_v4l2m2m", VideoBackend::V4l2m2m),
-    ("libx265", VideoBackend::Software),
-    ("libvpx-vp9", VideoBackend::Software),
-    ("libaom-av1", VideoBackend::Software),
-    ("mpeg4", VideoBackend::Software),
+/// Every encoder the recorder knows (FFmpeg names), so a name read from the cache
+/// becomes a `&'static str`.
+const KNOWN: [&str; 13] = [
+    "h264_nvenc",
+    "hevc_nvenc",
+    "av1_nvenc",
+    "h264_vaapi",
+    "hevc_vaapi",
+    "av1_vaapi",
+    "h264_qsv",
+    "hevc_qsv",
+    "av1_qsv",
+    "libx264",
+    "libvpx-vp9",
+    "mpeg4",
+    "libx265",
 ];
 
-/// Consulta o `ffmpeg` local e monta a melhor configuração disponível.
-///
-/// Roda um processo filho, então deve ser chamada fora do loop de renderização.
-pub fn detect_best_ffmpeg_config() -> Result<EncoderConfig, String> {
-    let encoders = detect_encoders()?;
-    build_config(&encoders, find_render_node().as_deref())
+fn known(codec: &str) -> Option<&'static str> {
+    KNOWN.iter().copied().find(|k| *k == codec)
 }
 
-/// Lista os encoders do `ffmpeg` local (roda um processo filho).
-pub fn detect_encoders() -> Result<Encoders, String> {
-    let saida = Command::new("ffmpeg")
-        .args(["-hide_banner", "-encoders"])
-        .output()
-        .map_err(|e| {
-            if e.kind() == ErrorKind::NotFound {
-                tr!("O FFmpeg não foi encontrado. Instale-o (ex.: sudo apt install ffmpeg) e tente de novo.").to_string()
-            } else {
-                format!("{}: {e}", tr!("Não foi possível executar o FFmpeg"))
-            }
-        })?;
+/// The processor's encoders, in order: x264 records fast and compresses after; VP9 and
+/// MPEG-4 only on an FFmpeg without x264.
+const SOFTWARE: [&str; 3] = ["libx264", "libvpx-vp9", "mpeg4"];
 
+/// Lists the local `ffmpeg`'s encoders (runs a child process).
+pub fn detect_encoders() -> Result<Encoders, String> {
+    let saida = Command::new("ffmpeg").args(["-hide_banner", "-encoders"]).output().map_err(|e| {
+        if e.kind() == ErrorKind::NotFound {
+            tr!("O FFmpeg não foi encontrado. Instale-o (ex.: sudo apt install ffmpeg) e tente de novo.").to_string()
+        } else {
+            format!("{}: {e}", tr!("Não foi possível executar o FFmpeg"))
+        }
+    })?;
     if !saida.status.success() {
         return Err(tr!("O FFmpeg não conseguiu listar os encoders disponíveis.").to_string());
     }
-
-    let texto = String::from_utf8_lossy(&saida.stdout);
-    Ok(parse_encoders(&texto))
+    Ok(parse_encoders(&String::from_utf8_lossy(&saida.stdout)))
 }
 
-/// Lê a saída de `ffmpeg -encoders`. Cada linha de encoder começa com seis
-/// flags (`V` vídeo, `A` áudio, ...), seguidas do nome. Cabeçalho e legenda são ignorados.
+/// Reads `ffmpeg -encoders`. Each encoder line starts with six flags (`V` video, `A`
+/// audio, ...), then the name. The header and the legend are skipped.
 pub fn parse_encoders(saida: &str) -> Encoders {
     let mut encoders = Encoders::default();
     for linha in saida.lines() {
         let mut campos = linha.split_whitespace();
-        let (Some(flags), Some(nome)) = (campos.next(), campos.next()) else {
-            continue;
-        };
-        // A legenda tem o formato " V..... = Video": o nome é "=", não um encoder.
+        let (Some(flags), Some(nome)) = (campos.next(), campos.next()) else { continue };
+        // The legend reads " V..... = Video": the name is "=", not an encoder.
         if flags.len() != 6 || nome == "=" {
             continue;
         }
@@ -148,137 +236,155 @@ pub fn parse_encoders(saida: &str) -> Encoders {
     encoders
 }
 
-/// Primeiro nó de render da GPU (ex.: `/dev/dri/renderD128`), se existir.
-pub fn find_render_node() -> Option<PathBuf> {
-    let mut nodes: Vec<PathBuf> = std::fs::read_dir("/dev/dri")
-        .ok()?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("renderD"))
-        })
-        .collect();
-    nodes.sort();
-    nodes.into_iter().next()
+/// The formats this computer's cards record (H.264 always: the processor records it).
+pub fn formats_available(hw: &Hardware) -> Vec<Format> {
+    Format::ALL.into_iter().filter(|f| *f == Format::H264 || hw.working.iter().any(|e| e.format() == Some(*f))).collect()
 }
 
-/// Monta a configuração a partir dos encoders listados. Não toca no sistema,
-/// então pode ser testada com saídas simuladas.
-pub fn build_config(encoders: &Encoders, render: Option<&Path>) -> Result<EncoderConfig, String> {
-    let (video_codec, backend, device) = escolhe_video(encoders, render)?;
-    let (pre_input_args, video_args, pixel_format) = monta_video(video_codec, backend, device)?;
-    // Áudio correspondente ao vídeo: AAC para H.264/HEVC/MPEG-4; Opus para VP9/AV1.
-    // `libmp3lame` é o último recurso (o FFmpeg não tem um encoder chamado `mp3`).
-    let vp_av1 = matches!(video_codec, "libvpx-vp9" | "libaom-av1");
-    let audio_pref: [&'static str; 3] = if vp_av1 {
-        ["libopus", "aac", "libmp3lame"]
-    } else {
-        ["aac", "libopus", "libmp3lame"]
-    };
-    let audio_codec = audio_pref.into_iter().find(|c| encoders.audio.contains(*c));
-    // VP9/AV1 vão em MKV: o WebM não aceita AAC.
-    let file_extension = if vp_av1 { "mkv" } else { "mp4" };
-
-    Ok(EncoderConfig {
-        backend,
-        video_codec,
-        audio_codec,
-        pixel_format,
-        pre_input_args,
-        video_args,
-        file_extension,
-        finish_args: finishing(video_codec, backend),
-    })
+/// The hardware encoder that records `format`, the best first (NVENC, VA-API, Quick Sync).
+pub fn best_hardware(hw: &Hardware, format: Format) -> Option<&HwEncoder> {
+    hw.working
+        .iter()
+        .filter(|e| e.format() == Some(format) && known(&e.codec).is_some())
+        .min_by_key(|e| VideoBackend::of(&e.codec).rank())
 }
 
-/// Escolhe o primeiro candidato disponível, na ordem de `CANDIDATOS`.
-/// VAAPI só entra se houver um nó de render.
-fn escolhe_video<'a>(
-    encoders: &Encoders,
-    render: Option<&'a Path>,
-) -> Result<(&'static str, VideoBackend, Option<&'a Path>), String> {
-    for (codec, backend) in CANDIDATOS {
-        if !encoders.video.contains(codec) {
-            continue;
-        }
-        match backend {
-            // VAAPI sem nó de render não funciona: pula para o próximo candidato.
-            VideoBackend::Vaapi => {
-                if let Some(node) = render {
-                    return Ok((codec, backend, Some(node)));
-                }
-            }
-            _ => return Ok((codec, backend, None)),
+/// The encoding of a recording: the card first (unless the user chose the processor),
+/// in the chosen format or, if no card records it, in H.264; the processor otherwise.
+pub fn choose(hw: &Hardware, encoder: EncoderChoice, format: Format, quality: Quality) -> Result<EncoderConfig, String> {
+    if encoder != EncoderChoice::Cpu {
+        let e = best_hardware(hw, format).or_else(|| best_hardware(hw, Format::H264));
+        if let Some(e) = e {
+            return Ok(hardware_config(e, quality, &hw.encoders));
         }
     }
-    Err(tr!("Nenhum encoder de vídeo utilizável foi encontrado no FFmpeg instalado.").to_string())
+    software_config(&hw.encoders, quality)
 }
 
-/// The final compression of a recording made with `codec` (see `finish_args`): only
-/// x264 on the processor records fast and compresses afterwards; hardware encoders and
-/// the other codecs write the final file directly.
-fn finishing(codec: &str, backend: VideoBackend) -> Vec<String> {
-    match (backend, codec) {
-        (VideoBackend::Software, "libx264") => v(&["-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p"]),
-        _ => Vec::new(),
-    }
-}
-
-/// (antes da entrada, de vídeo, pix_fmt)
-type ArgsVideo = (Vec<String>, Vec<String>, Option<&'static str>);
-
-/// Argumentos específicos de cada encoder.
-fn monta_video(
-    codec: &'static str,
-    backend: VideoBackend,
-    device: Option<&Path>,
-) -> Result<ArgsVideo, String> {
-    let (pre, mut args, pix): ArgsVideo = match backend {
+/// The configuration of a hardware encoder that passed the test.
+pub fn hardware_config(e: &HwEncoder, quality: Quality, encoders: &Encoders) -> EncoderConfig {
+    let codec = known(&e.codec).unwrap_or("h264_vaapi");
+    let backend = VideoBackend::of(codec);
+    let av1 = Format::of(codec) == Some(Format::Av1);
+    let (pre, mut args, pix) = match backend {
+        VideoBackend::Nvenc => {
+            let cq = quality.pick(if av1 { [26, 30, 36] } else { [21, 25, 30] });
+            // NV12 as the card converted it: NVENC takes it with no conversion.
+            (vec![], v(&["-preset", "p4", "-rc", "vbr", "-cq", &cq.to_string(), "-b:v", "0"]), None)
+        }
         VideoBackend::Vaapi => {
-            let node = device.ok_or_else(|| tr!("VAAPI exige um nó de render da GPU.").to_string())?;
+            let qp = quality.pick(if av1 { [84, 100, 120] } else { [21, 25, 30] });
+            let node = e.device.as_ref().map(|d| d.display().to_string()).unwrap_or_else(|| "/dev/dri/renderD128".into());
+            (v(&["-vaapi_device", &node]), v(&["-vf", "format=nv12,hwupload", "-rc_mode", "CQP", "-qp", &qp.to_string()]), None)
+        }
+        _ => {
+            let q = quality.pick([21, 25, 30]);
             (
-                v(&["-vaapi_device", &node.display().to_string()]),
-                v(&["-vf", "format=nv12,hwupload", "-qp", "23"]),
+                v(&["-init_hw_device", "qsv=hw", "-filter_hw_device", "hw"]),
+                v(&["-vf", "format=nv12,hwupload=extra_hw_frames=64", "-preset", "veryfast", "-global_quality", &q.to_string()]),
                 None,
             )
         }
-        VideoBackend::Nvenc => (
-            vec![],
-            v(&["-preset", "p1", "-rc", "vbr", "-cq", "23", "-b:v", "0"]),
-            Some("yuv420p"),
-        ),
-        VideoBackend::Qsv => (
-            v(&["-init_hw_device", "qsv=hw", "-filter_hw_device", "hw"]),
-            v(&["-vf", "format=nv12,hwupload=extra_hw_frames=64", "-preset", "veryfast", "-global_quality", "23"]),
-            None,
-        ),
-        VideoBackend::V4l2m2m => (vec![], v(&["-b:v", "4M"]), Some("yuv420p")),
-        VideoBackend::Software => {
-            let (args, pix) = match codec {
-                // The fastest preset, at a higher quality: the real compression comes after
-                // the recording stops (`finishing`).
-                "libx264" => (v(&["-preset", "ultrafast", "-tune", "zerolatency", "-crf", "18"]), "yuv420p"),
-                "libx265" => (v(&["-preset", "ultrafast", "-crf", "28"]), "yuv420p"),
-                "libvpx-vp9" => (
-                    v(&["-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-crf", "32", "-b:v", "0"]),
-                    "yuv420p",
-                ),
-                "libaom-av1" => (
-                    v(&["-cpu-used", "8", "-row-mt", "1", "-crf", "35", "-b:v", "0"]),
-                    "yuv420p",
-                ),
-                _ => (v(&["-q:v", "5"]), "yuv420p"), // mpeg4
-            };
-            (vec![], args, Some(pix))
-        }
     };
-
-    // HEVC no MP4 precisa da tag hvc1 para tocar em Apple e em outros players.
-    if codec.contains("hevc") || codec == "libx265" {
+    if Format::of(codec) == Some(Format::Hevc) {
+        // HEVC in MP4 needs the hvc1 tag to play on Apple and other players.
         args.extend(v(&["-tag:v", "hvc1"]));
     }
-    Ok((pre, args, pix))
+    EncoderConfig {
+        backend,
+        video_codec: codec,
+        audio_codec: audio_for(codec, encoders),
+        pixel_format: pix,
+        pre_input_args: pre,
+        video_args: args,
+        file_extension: "mp4",
+        finish_args: Vec::new(),
+        label: format!("{} ({})", e.vendor, backend.name()),
+    }
+}
+
+/// The processor's encoding: the first of `SOFTWARE` that this FFmpeg has.
+pub fn software_config(encoders: &Encoders, quality: Quality) -> Result<EncoderConfig, String> {
+    let codec = SOFTWARE
+        .into_iter()
+        .find(|c| encoders.video.contains(*c))
+        .ok_or_else(|| tr!("Nenhum encoder de vídeo utilizável foi encontrado no FFmpeg instalado.").to_string())?;
+    let (args, finish) = match codec {
+        // The fastest preset, at a higher quality: the real compression comes after the
+        // recording stops, at the chosen quality.
+        "libx264" => (
+            v(&["-preset", "ultrafast", "-tune", "zerolatency", "-crf", "18"]),
+            v(&["-c:v", "libx264", "-preset", "medium", "-crf", &quality.pick([20, 23, 28]).to_string(), "-pix_fmt", "yuv420p"]),
+        ),
+        "libvpx-vp9" => (
+            v(&["-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-crf", &quality.pick([28, 32, 38]).to_string(), "-b:v", "0"]),
+            vec![],
+        ),
+        _ => (v(&["-q:v", &quality.pick([3, 5, 8]).to_string()]), vec![]),
+    };
+    let mkv = codec == "libvpx-vp9";
+    Ok(EncoderConfig {
+        backend: VideoBackend::Software,
+        video_codec: codec,
+        audio_codec: audio_for(codec, encoders),
+        pixel_format: Some("yuv420p"),
+        pre_input_args: vec![],
+        video_args: args,
+        // VP9 goes in MKV: WebM does not take AAC.
+        file_extension: if mkv { "mkv" } else { "mp4" },
+        finish_args: finish,
+        label: tr!("Processador").to_string(),
+    })
+}
+
+/// The audio that goes with the video: AAC for H.264/HEVC/AV1/MPEG-4, Opus for VP9.
+/// `libmp3lame` is the last resort (FFmpeg has no encoder named `mp3`).
+fn audio_for(codec: &str, encoders: &Encoders) -> Option<&'static str> {
+    let pref: [&'static str; 3] = if codec == "libvpx-vp9" { ["libopus", "aac", "libmp3lame"] } else { ["aac", "libopus", "libmp3lame"] };
+    pref.into_iter().find(|c| encoders.audio.contains(*c))
+}
+
+/// The arguments of a short real encoding of `cfg` (NV12 1280×720 from `/dev/zero`, ten
+/// frames, to nowhere): listed by FFmpeg does not mean the card encodes it.
+pub(crate) fn probe_args(cfg: &EncoderConfig) -> Vec<String> {
+    let mut a = v(&["-hide_banner", "-loglevel", "error", "-y"]);
+    a.extend(cfg.pre_input_args.iter().cloned());
+    a.extend(v(&["-f", "rawvideo", "-pix_fmt", "nv12", "-s", "1280x720", "-r", "30", "-i", "/dev/zero", "-frames:v", "10", "-c:v", cfg.video_codec]));
+    a.extend(cfg.video_args.iter().cloned());
+    if let Some(pf) = cfg.pixel_format {
+        a.extend(v(&["-pix_fmt", pf]));
+    }
+    a.extend(v(&["-f", "null", "-"]));
+    a
+}
+
+/// Whether `cfg` encodes on this machine (a real encoding, see `probe_args`).
+pub(crate) fn probe(cfg: &EncoderConfig) -> bool {
+    Command::new("ffmpeg")
+        .args(probe_args(cfg))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// The processor's encoding that really works here: each one that fails the test leaves
+/// the list and the choice starts again.
+pub(crate) fn software_validated(mut encoders: Encoders, quality: Quality) -> Result<EncoderConfig, String> {
+    loop {
+        let cfg = software_config(&encoders, quality)?;
+        if probe(&cfg) {
+            return Ok(cfg);
+        }
+        eprintln!("[recorder] o encoder {} não funciona nesta máquina, tentando outro", cfg.video_codec);
+        encoders = encoders.sem_codec(cfg.video_codec);
+    }
+}
+
+/// Whether a path is a render node of the card (`/dev/dri/renderD128`).
+pub fn is_render_node(p: &Path) -> bool {
+    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("renderD"))
 }
 
 fn v(itens: &[&str]) -> Vec<String> {
@@ -288,6 +394,7 @@ fn v(itens: &[&str]) -> Vec<String> {
 #[cfg(test)]
 mod testes {
     use super::*;
+    use std::path::PathBuf;
 
     const SAIDA: &str = "Encoders:
  V..... = Video
@@ -304,94 +411,103 @@ mod testes {
  A....D libopus              libopus Opus
 ";
 
-    fn enc(saida: &str) -> Encoders {
-        parse_encoders(saida)
+    fn hw(working: &[(&str, &str)]) -> Hardware {
+        Hardware {
+            gpus: vec![],
+            encoders: parse_encoders(SAIDA),
+            working: working
+                .iter()
+                .map(|(c, vendor)| HwEncoder {
+                    codec: c.to_string(),
+                    device: c.ends_with("_vaapi").then(|| PathBuf::from("/dev/dri/renderD128")),
+                    vendor: vendor.to_string(),
+                })
+                .collect(),
+        }
     }
 
     #[test]
     fn parse_ignora_cabecalho_e_legenda() {
-        let e = enc(SAIDA);
+        let e = parse_encoders(SAIDA);
         assert!(e.video.contains("libx264"));
         assert!(e.audio.contains("aac"));
         assert!(!e.video.contains("="));
-        assert!(!e.video.contains("Video"));
         assert!(!e.video.contains("Encoders:"));
     }
 
+    /// The bug of the audit: x264 came first and the card was never used.
     #[test]
-    fn libx264_com_aac_e_o_padrao() {
-        let c = build_config(&enc(SAIDA), None).unwrap();
-        assert_eq!(c.video_codec, "libx264");
-        assert_eq!(c.backend, VideoBackend::Software);
-        assert_eq!(c.audio_codec, Some("aac"));
-        assert_eq!(c.file_extension, "mp4");
-        assert_eq!(c.pixel_format, Some("yuv420p"));
+    fn the_card_records_before_the_processor() {
+        let c = choose(&hw(&[("h264_vaapi", "Intel")]), EncoderChoice::Auto, Format::H264, Quality::High).unwrap();
+        assert_eq!(c.backend, VideoBackend::Vaapi);
+        assert_eq!(c.label, "Intel (VA-API)");
+        assert!(c.finish_args.is_empty(), "the card writes the final file");
+        assert_eq!(c.pre_input_args, ["-vaapi_device", "/dev/dri/renderD128"]);
     }
 
     #[test]
-    fn x264_records_fast_and_compresses_after() {
-        let c = build_config(&enc(SAIDA), None).unwrap();
-        assert!(c.video_args.windows(2).any(|w| w[0] == "-preset" && w[1] == "ultrafast"));
-        assert!(c.finish_args.windows(2).any(|w| w[0] == "-preset" && w[1] == "medium"));
-        let nvenc = "V....D h264_nvenc  x\nA....D aac  x\n";
-        let c = build_config(&enc(nvenc), None).unwrap();
-        assert!(c.finish_args.is_empty(), "the hardware encoder writes the final file");
-    }
-
-    #[test]
-    fn sem_libx264_cai_para_hardware() {
-        let sem_x264 = "V....D h264_nvenc  x\nV....D libvpx-vp9  x\nA....D aac  x\n";
-        let c = build_config(&enc(sem_x264), None).unwrap();
+    fn nvenc_comes_before_vaapi_and_takes_nv12() {
+        let c = choose(&hw(&[("h264_vaapi", "Intel"), ("h264_nvenc", "NVIDIA")]), EncoderChoice::Auto, Format::H264, Quality::High).unwrap();
         assert_eq!(c.video_codec, "h264_nvenc");
-        assert_eq!(c.backend, VideoBackend::Nvenc);
+        assert_eq!(c.pixel_format, None, "no conversion on the processor");
+        assert!(c.video_args.windows(2).any(|w| w == ["-cq", "21"]));
     }
 
     #[test]
-    fn vp9_usa_opus_quando_disponivel() {
-        let so_vp9 = "V....D libvpx-vp9  x\nA....D libopus  x\nA....D aac  x\n";
-        let c = build_config(&enc(so_vp9), None).unwrap();
+    fn without_a_working_card_the_processor_records() {
+        let c = choose(&hw(&[]), EncoderChoice::Auto, Format::Hevc, Quality::Medium).unwrap();
+        assert_eq!(c.video_codec, "libx264");
+        assert_eq!(c.label, tr!("Processador"));
+        assert!(c.video_args.windows(2).any(|w| w == ["-preset", "ultrafast"]));
+        assert!(c.finish_args.windows(2).any(|w| w == ["-crf", "23"]));
+    }
+
+    #[test]
+    fn the_processor_when_chosen_and_h264_for_a_format_the_card_lacks() {
+        let h = hw(&[("h264_vaapi", "Intel"), ("hevc_vaapi", "Intel")]);
+        assert_eq!(choose(&h, EncoderChoice::Cpu, Format::Hevc, Quality::High).unwrap().video_codec, "libx264");
+        assert_eq!(choose(&h, EncoderChoice::Auto, Format::Av1, Quality::High).unwrap().video_codec, "h264_vaapi");
+        let c = choose(&h, EncoderChoice::Gpu, Format::Hevc, Quality::Small).unwrap();
+        assert_eq!(c.video_codec, "hevc_vaapi");
+        assert!(c.video_args.windows(2).any(|w| w == ["-tag:v", "hvc1"]));
+        assert!(c.video_args.windows(2).any(|w| w == ["-qp", "30"]));
+        assert_eq!(formats_available(&h), [Format::H264, Format::Hevc]);
+    }
+
+    #[test]
+    fn the_quality_scale_reaches_every_encoder() {
+        for (q, crf, cq) in [(Quality::High, "20", "21"), (Quality::Medium, "23", "25"), (Quality::Small, "28", "30")] {
+            let sw = choose(&hw(&[]), EncoderChoice::Auto, Format::H264, q).unwrap();
+            assert!(sw.finish_args.iter().any(|a| a == crf), "{q:?}");
+            let nv = choose(&hw(&[("hevc_nvenc", "NVIDIA")]), EncoderChoice::Auto, Format::Hevc, q).unwrap();
+            assert!(nv.video_args.iter().any(|a| a == cq), "{q:?}");
+        }
+    }
+
+    #[test]
+    fn vp9_goes_in_mkv_with_opus() {
+        let enc = parse_encoders("V....D libvpx-vp9  x\nA....D libopus  x\nA....D aac  x\n");
+        let c = software_config(&enc, Quality::High).unwrap();
         assert_eq!(c.audio_codec, Some("libopus"));
         assert_eq!(c.file_extension, "mkv");
     }
 
     #[test]
     fn mp3_usa_o_encoder_libmp3lame() {
-        let so_mp3 = "V....D libx264  x\nA....D libmp3lame  x\n";
-        let c = build_config(&enc(so_mp3), None).unwrap();
+        let c = software_config(&parse_encoders("V....D libx264  x\nA....D libmp3lame  x\n"), Quality::High).unwrap();
         assert_eq!(c.audio_codec, Some("libmp3lame"));
     }
 
     #[test]
-    fn vaapi_sem_render_node_e_pulado() {
-        let so_vaapi = "V....D h264_vaapi  x\nV....D libx264  x\n";
-        let c = build_config(&enc(so_vaapi), None).unwrap();
-        assert_eq!(c.video_codec, "libx264");
-        assert_eq!(c.backend, VideoBackend::Software);
-        assert_eq!(c.pixel_format, Some("yuv420p"));
-    }
-
-    #[test]
-    fn vaapi_monta_device_e_filtro_hwupload() {
-        let so_vaapi = "V....D h264_vaapi  x\n";
-        let node = Path::new("/dev/dri/renderD128");
-        let c = build_config(&enc(so_vaapi), Some(node)).unwrap();
-        assert_eq!(c.backend, VideoBackend::Vaapi);
-        assert_eq!(c.pre_input_args, vec!["-vaapi_device", "/dev/dri/renderD128"]);
-        assert!(c.video_args.contains(&"format=nv12,hwupload".to_string()));
-        assert_eq!(c.pixel_format, None);
-    }
-
-    #[test]
-    fn vp9_vai_para_mkv_e_sem_audio_quando_nao_ha_encoder() {
-        let so_vp9 = "V....D libvpx-vp9  x\n";
-        let c = build_config(&enc(so_vp9), None).unwrap();
-        assert_eq!(c.video_codec, "libvpx-vp9");
-        assert_eq!(c.file_extension, "mkv");
-        assert_eq!(c.audio_codec, None);
-    }
-
-    #[test]
     fn sem_encoder_de_video_da_erro() {
-        assert!(build_config(&enc("A....D aac  x\n"), None).is_err());
+        assert!(software_config(&parse_encoders("A....D aac  x\n"), Quality::High).is_err());
+    }
+
+    #[test]
+    fn the_probe_encodes_nv12_like_the_recording() {
+        let c = choose(&hw(&[("h264_vaapi", "Intel")]), EncoderChoice::Auto, Format::H264, Quality::High).unwrap();
+        let a = probe_args(&c);
+        assert!(a.windows(2).any(|w| w == ["-pix_fmt", "nv12"]));
+        assert!(a.windows(2).any(|w| w == ["-s", "1280x720"]));
     }
 }

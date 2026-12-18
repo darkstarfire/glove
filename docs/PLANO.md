@@ -2716,11 +2716,12 @@ tem as opções (codec, qualidade, fps, cursor, áudio) e lembra; a janela é gr
 câmera dentro da gravação de tela; (5) compartilhar a tela no Firefox e no OBS funciona; (6) testado na GTX 1080
 (NVENC), em Intel e em AMD: 1 h sem perder a sincronia do som, 1080p60 e 4K, CPU e GPU medidos; (7) Ajuda pt+en.
 
-- [ ] 44.1 Escolha do codificador e opções (OpenSpec `screen-recording-encoders`): conhecer as placas (fabricante
+- [x] 44.1 (0.15.166) Escolha do codificador e opções (OpenSpec `screen-recording-encoders`): conhecer as placas (fabricante
   e driver), sondar o que cada uma codifica (H.264, HEVC, AV1) com o resultado guardado, placa primeiro e
   processador como reserva, qualidade única (Alta/Média/Pequena) traduzida para cada codificador, NV12 direto ao
   NVENC; painel com codificador, formato, qualidade, 30/60 fps e cursor, lembrando tudo; queda da placa no meio
-  vira um arquivo só no fim; aviso de pouco espaço em disco; Ajuda corrigida.
+  vira um arquivo só no fim; aviso de pouco espaço em disco; Ajuda corrigida. Medido no Intel (VA-API): CPU do
+  ffmpeg 25–29% da do x264 em 1080p30/60; achado e corrigido que toda gravação saía a 25 fps. NVENC: teste do usuário.
 - [ ] 44.2 Quadro direto da placa ao codificador: o motor usa a libavcodec no processo e recebe a textura por
   dmabuf (VA-API) ou pela interoperação do NVENC; o pipe ao `ffmpeg` fica de reserva. Janela gravada de verdade
   (a superfície dela, mesmo coberta ou movida) e escolha de monitor / todos os monitores.

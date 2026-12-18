@@ -7795,3 +7795,75 @@ msgstr "UFS — FreeBSD (recommended for Glove OS BSD)"
 
 msgid "Este disco não tem o teste próprio."
 msgstr "This disk has no self-test of its own."
+
+msgid "30 por segundo"
+msgstr "30 per second"
+
+msgid "60 por segundo"
+msgstr "60 per second"
+
+msgid "A gravação continua pelo processador e vira um arquivo só quando você parar."
+msgstr "The recording goes on with the processor and becomes a single file when you stop."
+
+msgid "A gravação parou: o disco está quase cheio"
+msgstr "The recording stopped: the disk is almost full"
+
+msgid "A placa de vídeo falhou no meio; a gravação continuou pelo processador."
+msgstr "The video card failed partway; the recording went on with the processor."
+
+msgid "A placa de vídeo não grava neste computador: grava pelo processador."
+msgstr "The video card can't record on this computer: the processor records."
+
+msgid "A placa de vídeo parou de gravar"
+msgstr "The video card stopped recording"
+
+msgid "Alta"
+msgstr "High"
+
+msgid "Codificador:"
+msgstr "Encoder:"
+
+msgid "Grava pela placa de vídeo:"
+msgstr "Records with the video card:"
+
+msgid "Grava pelo processador."
+msgstr "Records with the processor."
+
+msgid "Mostrar o ponteiro"
+msgstr "Show the pointer"
+
+msgid "Média"
+msgstr "Medium"
+
+msgid "Não deu para juntar os trechos da gravação: eles ficaram separados na mesma pasta."
+msgstr "The parts of the recording couldn't be joined: they were kept separately in the same folder."
+
+msgid "Não há espaço suficiente no disco para gravar: é preciso pelo menos 1 GB livre."
+msgstr "There isn't enough disk space to record: at least 1 GB must be free."
+
+msgid "O que foi gravado foi salvo."
+msgstr "What was recorded has been saved."
+
+msgid "Pequena"
+msgstr "Small"
+
+msgid "Placa de vídeo"
+msgstr "Video card"
+
+msgid "Quadros:"
+msgstr "Frames:"
+
+msgid "Qualidade:"
+msgstr "Quality:"
+
+msgid "Verificando a placa de vídeo…"
+msgstr "Checking the video card…"
+
+msgid "arquivo menor"
+msgstr "smaller file"
+
+msgid "mais compatível"
+msgstr "most compatible"
+
+msgid "o menor, players novos"
+msgstr "smallest, newer players"

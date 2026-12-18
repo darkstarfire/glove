@@ -474,18 +474,19 @@ impl Glove {
         }
     }
 
-    pub fn build_extra_elements(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>, sc: f64) -> Vec<GloveElement> {
+    /// `cursor` = with the mouse (a recording can leave it out).
+    pub fn build_extra_elements(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>, sc: f64, cursor: bool) -> Vec<GloveElement> {
         // Changing the theme: the old picture of this screen over everything but the mouse.
         if let Some(f) = self.theme_fade_element(renderer, area) {
             let mut out = Vec::new();
-            if area.to_f64().contains(self.pointer_pos) {
+            if cursor && area.to_f64().contains(self.pointer_pos) {
                 self.cursor_elements_at(renderer, sc, area.loc, &mut out);
             }
             out.push(f);
             out.extend(self.build_area_elements(renderer, area, sc, false));
             return out;
         }
-        self.build_area_elements(renderer, area, sc, true)
+        self.build_area_elements(renderer, area, sc, cursor)
     }
 
     /// The picture of `area` taken when the theme changed, with the transparency of now.
@@ -2005,7 +2006,7 @@ pub fn after_frame(state: &mut Glove, renderer: &mut GlesRenderer, output: &smit
 fn extra_screenshot(state: &Glove, renderer: &mut GlesRenderer, path: &std::path::Path, area: Rectangle<i32, Logical>, sc: f64) -> Result<(), Box<dyn std::error::Error>> {
     let (w, h) = ((area.size.w as f64 * sc).round() as i32, (area.size.h as f64 * sc).round() as i32);
     let mut tex: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (w, h).into())?;
-    let elements = state.build_extra_elements(renderer, area, sc);
+    let elements = state.build_extra_elements(renderer, area, sc, true);
     let mut fb = renderer.bind(&mut tex)?;
     let mut dt = OutputDamageTracker::new((w, h), sc, Transform::Normal);
     dt.render_output(renderer, &mut fb, 0, &elements, [0.0, 0.0, 0.0, 1.0])?;
@@ -2064,7 +2065,7 @@ pub(crate) struct PendingFrame {
 /// 4 bytes a pixel and left the conversion to ffmpeg.
 /// `Ok(false)`: the rectangle does not fit the screen.
 /// `fonte`: another monitor (its area and scale) instead of the main screen.
-pub(crate) fn grab_area(state: &Glove, renderer: &mut GlesRenderer, canvas: &mut RecordingCanvas, (x, y, cw, ch): (usize, usize, usize, usize), fonte: crate::gravar::Fonte) -> Result<bool, Box<dyn std::error::Error>> {
+pub(crate) fn grab_area(state: &Glove, renderer: &mut GlesRenderer, canvas: &mut RecordingCanvas, (x, y, cw, ch): (usize, usize, usize, usize), fonte: crate::gravar::Fonte, cursor: bool) -> Result<bool, Box<dyn std::error::Error>> {
     let ((lw, lh), sc) = match fonte {
         Some((area, sc)) => ((area.size.w, area.size.h), sc),
         None => (state.output_size(), state.scale()),
@@ -2084,8 +2085,8 @@ pub(crate) fn grab_area(state: &Glove, renderer: &mut GlesRenderer, canvas: &mut
     let dt = canvas.damage.get_or_insert_with(|| OutputDamageTracker::new((w, h), sc, Transform::Normal));
     let Some(tex) = canvas.tex.as_mut() else { return Ok(false) };
     let elements = match fonte {
-        Some((area, sc)) => state.build_extra_elements(renderer, area, sc),
-        None => state.build_elements(renderer, true),
+        Some((area, sc)) => state.build_extra_elements(renderer, area, sc, cursor),
+        None => state.build_elements(renderer, cursor),
     };
     let crop = Rectangle::<i32, smithay::utils::Physical>::new((x as i32, y as i32).into(), (cw as i32, ch as i32).into());
     let changed = {

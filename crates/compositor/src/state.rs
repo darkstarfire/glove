@@ -135,8 +135,15 @@ pub struct Glove {
     pub gravacao: Option<crate::gravar::Gravacao>,
     /// O ffmpeg está subindo (a gravação ainda não começou).
     pub gravacao_iniciando: bool,
-    /// Áudio escolhido no painel: (do sistema, microfone).
-    pub gravacao_audio: (bool, bool),
+    /// Áudio escolhido no painel: (do sistema, microfone); sem ele, o dos ajustes guardados.
+    pub gravacao_audio: Option<(bool, bool)>,
+    /// Parts of the recording already stopped because the card's encoder failed: joined
+    /// into one file when the recording stops (see gravar.rs).
+    pub gravacao_trechos: Vec<std::thread::JoinHandle<glove_recorder::Encerramento>>,
+    /// The quality and the start of the recording whose card failed (for the joining and
+    /// the time in the menu bar of the continuation).
+    pub gravacao_qualidade: glove_recorder::Quality,
+    pub gravacao_inicio: Option<std::time::Instant>,
     /// Já há um tique de redesenho da barra agendado (ver gravar.rs).
     pub gravacao_tique: bool,
     /// A tela congelada durante a seleção.
@@ -370,7 +377,10 @@ impl Glove {
             region: None,
             region_pending: None,
             region_gravar: false,
-            gravacao_audio: (false, false),
+            gravacao_audio: None,
+            gravacao_trechos: Vec::new(),
+            gravacao_qualidade: Default::default(),
+            gravacao_inicio: None,
             gravacao_tique: false,
             gravacao: None,
             gravacao_iniciando: false,
