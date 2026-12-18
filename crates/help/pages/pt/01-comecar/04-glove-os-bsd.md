@@ -19,6 +19,16 @@ Além do Glove OS de sempre, cada versão traz o Glove OS com base BSD: a imagem
 - Preferências > Atualização de Software busca tudo numa lista só, sem pedir senha: o Glove (pelo repositório do próprio Glove), os pacotes (pelo pkg, o gerenciador de pacotes do BSD) e as correções do sistema base (pelo freebsd-update). Aplicar Atualizações instala tudo com a sua senha.
 - Drivers, Codecs e Ferramentas (no mesmo painel) instala pelo pkg o compilador e os cabeçalhos do sistema base, Git, Python, Node.js, PHP, Java, Go, Ruby, Rust, os codecs do GStreamer e o microcódigo do processador. O compilador volta do conjunto oficial do sistema base, conferido pela assinatura dele, e recebe as correções logo em seguida.
 - A Central de Apps procura e instala os programas do pkg (mais de 30 mil pacotes do FreeBSD).
+## Preferências
+- Som: as placas de som do sistema (OSS, o som do próprio FreeBSD) aparecem em Saída e Entrada; escolher uma faz dela a placa que toca e grava. O volume, o mudo e as teclas de volume funcionam sem senha.
+- Data e Hora: hora automática (pelo ntpd do sistema), data e hora à mão e o fuso horário (pelo tzsetup). Cada mudança pede a senha de administrador.
+- Contas: a senha muda pelo passwd, como sempre. O nome e a imagem pedem a senha de administrador: a imagem vai também para a tela de login (em /var/db/glove/faces).
+- Itens de Início > Serviços: os serviços do rc.d instalados (impressão, Bluetooth do sistema, SSH, Samba, servidores web, bancos de dados) ligam e desligam agora e nas próximas partidas.
+- Compartilhamento: o nome do computador (o hostname do rc.conf) e a Sessão Remota (SSH), arquivos (Samba) e impressoras, ligados pelo rc.d.
+- Segurança > Firewall: liga o ipfw do sistema com as regras de estação de trabalho (bloqueia o que chega de fora, deixa passar o que este computador abre). O SSH e o Samba ligados no Compartilhamento continuam acessíveis.
+- Disco de Inicialização: as opções de partida do firmware (UEFI), lidas a cada partida; Reiniciar Nele e Usar Sempre pedem a senha.
+- Economizador de Energia: a bateria vem do ACPI do sistema; o brilho da tela muda pelas teclas e pelo menu (backlight do FreeBSD).
+- Fala: as vozes do speech-dispatcher com o eSpeak NG.
 ## O sistema ao vivo
 - A conta ao vivo é glove, com a senha live, e entra sozinha. O shell é o zsh.
 - Tudo o que muda (arquivos, ajustes) fica na memória e some ao desligar.
@@ -26,5 +36,5 @@ Além do Glove OS de sempre, cada versão traz o Glove OS com base BSD: a imagem
 - Sobre Este Computador, Informações do Sistema e o Monitor de Atividade mostram o processador, a memória, as placas, os discos e os processos, lidos do próprio sistema.
 - A gravação de tela usa o processador (a base BSD não tem a compressão da placa da NVIDIA): grava rápido e comprime depois de parar.
 ## Bom saber
-- Som, Bluetooth, Discos e alguns painéis das Preferências ainda não funcionam como no Glove OS de sempre: eles chegam nas próximas versões.
+- Ainda não funcionam como no Glove OS de sempre, e chegam nas próximas versões: o painel Bluetooth (o FreeBSD tem uma pilha de Bluetooth própria, diferente da do Linux), o Utilitário de Disco e a montagem automática de pendrives.
 - Os avisos de direitos autorais e as licenças do sistema base ficam em /COPYRIGHT e em /usr/local/share/doc/glove/BSD-NOTICES.

@@ -468,7 +468,8 @@ pub fn parse_efiboot(text: &str) -> (String, Vec<BootEntry>) {
     let entries = text
         .lines()
         .filter_map(|l| {
-            let rest = l.strip_prefix("Boot")?;
+            // FreeBSD: "+Boot0009* Glove OS" (o "+" marca a atual) e " Boot0001* …".
+            let rest = l.trim_start().trim_start_matches('+').strip_prefix("Boot")?;
             let (num, after) = rest.split_at(rest.find(|c: char| !c.is_ascii_hexdigit())?);
             if num.len() != 4 {
                 return None;
@@ -480,6 +481,14 @@ pub fn parse_efiboot(text: &str) -> (String, Vec<BootEntry>) {
         .filter(|e| !e.name.contains("Setup") && !e.name.contains("Shell") && !e.name.is_empty())
         .collect();
     (current, entries)
+}
+
+/// FreeBSD: a saída do `efibootmgr` que o glove_login grava a cada partida.
+pub const EFIBOOT_LIST: &str = "/var/run/glove-efiboot";
+
+/// FreeBSD: o comando e, em seguida, a lista gravada de novo (o painel a relê).
+fn bsd_efiboot(cmd: &str) -> Vec<String> {
+    crate::superuser::sh(format!("{cmd} >/dev/null && efibootmgr > {EFIBOOT_LIST}"))
 }
 
 #[derive(Default)]
@@ -499,8 +508,15 @@ impl Inicializacao {
     pub fn ui(&mut self, ui: &mut Ui) {
         if !self.loaded {
             self.loaded = true;
-            if let Ok(o) = Command::new("efibootmgr").output() {
-                let (c, e) = parse_efiboot(&String::from_utf8_lossy(&o.stdout));
+            // FreeBSD: só o root lê o /dev/efi; o glove_login guarda a lista a cada partida
+            // (e depois de cada mudança feita aqui).
+            let text = if cfg!(target_os = "freebsd") {
+                std::fs::read_to_string(EFIBOOT_LIST).ok()
+            } else {
+                Command::new("efibootmgr").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            };
+            if let Some(text) = text {
+                let (c, e) = parse_efiboot(&text);
                 self.current = c;
                 self.entries = e;
                 self.sel = self.entries.iter().position(|e| e.num == self.current);
@@ -525,13 +541,15 @@ impl Inicializacao {
         });
         if let (true, Some(e)) = (once, chosen.clone()) {
             let what = tr!("Reiniciar o computador em “{}”.", e.name);
-            self.como_admin(vec!["efibootmgr".into(), "-n".into(), e.num.clone()], true, what);
+            let args = if cfg!(target_os = "freebsd") { bsd_efiboot(&format!("efibootmgr -n -b {}", e.num)) } else { vec!["efibootmgr".into(), "-n".into(), e.num.clone()] };
+            self.como_admin(args, true, what);
         }
         if let (true, Some(e)) = (always, chosen) {
             let rest: Vec<String> = self.entries.iter().filter(|x| x.num != e.num).map(|x| x.num.clone()).collect();
             let order = std::iter::once(e.num.clone()).chain(rest).collect::<Vec<_>>().join(",");
             let what = tr!("Iniciar sempre em “{}”.", e.name);
-            self.como_admin(vec!["efibootmgr".into(), "-o".into(), order], false, what);
+            let args = if cfg!(target_os = "freebsd") { bsd_efiboot(&format!("efibootmgr -o {order}")) } else { vec!["efibootmgr".into(), "-o".into(), order] };
+            self.como_admin(args, false, what);
         }
         // O efibootmgr terminou: a mensagem e, no "Reiniciar Nele", reinicia.
         if let Some((reboot, rx)) = &self.job {
@@ -759,6 +777,9 @@ mod tests {
 
     #[test]
     fn efiboot() {
+        let (c, e) = parse_efiboot("Boot to FW : false\nBootCurrent: 0009\nTimeout    : 0 seconds\nBootOrder  : 0009, 0001\n+Boot0009* Glove OS\n Boot0001* UEFI QEMU DVD-ROM QM00003 \n Boot0000* UiApp\n");
+        assert_eq!(c, "0009");
+        assert_eq!(e, vec![BootEntry { num: "0009".into(), name: "Glove OS".into() }, BootEntry { num: "0001".into(), name: "UEFI QEMU DVD-ROM QM00003".into() }, BootEntry { num: "0000".into(), name: "UiApp".into() }]);
         let (c, e) = parse_efiboot("BootCurrent: 0003\nTimeout: 2 seconds\nBootOrder: 0003,0001\nBoot0000* Enter Setup\tFvVol\nBoot0001* Internal eMMC\tPciRoot\nBoot0003* Ubuntu\tHD(1)\n");
         assert_eq!(c, "0003");
         assert_eq!(e, [BootEntry { num: "0001".into(), name: "Internal eMMC".into() }, BootEntry { num: "0003".into(), name: "Ubuntu".into() }]);

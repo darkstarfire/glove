@@ -1,5 +1,7 @@
 //! Painel Contas: usuários (AccountsService), nome, senha (pelo `passwd` num
 //! pseudoterminal), imagem e os Itens de Início. Cada um só muda a própria conta.
+//! No FreeBSD (sem AccountsService): as contas do /etc/passwd, o nome pelo `pw` e a
+//! imagem em `FACES` (que a tela de login lê), como administrador.
 
 use glove_config::tr;
 use std::collections::HashMap;
@@ -51,6 +53,24 @@ fn is_admin(login: &str, me: &str) -> bool {
         || Command::new("id").args(["-nG", login]).output().ok().is_some_and(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().any(|g| matches!(g, "sudo" | "wheel" | "admin")))
 }
 
+/// Where the login screen of FreeBSD finds the picture of each account (one PNG per
+/// login, written as administrator: the homes are closed to the greeter).
+pub const FACES: &str = glove_config::FACES_DIR;
+
+/// The picture of an account without AccountsService: the shared one, or ~/.face of
+/// the own account.
+fn bsd_icon(login: &str, me: bool) -> String {
+    let shared = format!("{FACES}/{login}");
+    if std::path::Path::new(&shared).exists() {
+        return shared;
+    }
+    let face = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".face");
+    if me && face.exists() {
+        return face.to_string_lossy().into_owned();
+    }
+    String::new()
+}
+
 /// Usuários do AccountsService; sem ele, os de /etc/passwd (UID 1000 ou mais).
 fn accounts() -> Vec<Account> {
     let me = std::env::var("USER").unwrap_or_default();
@@ -69,7 +89,7 @@ fn accounts() -> Vec<Account> {
             .filter_map(|l| {
                 let f: Vec<&str> = l.split(':').collect();
                 let uid: u32 = f.get(2)?.parse().ok()?;
-                ((1000..60000).contains(&uid)).then(|| Account { login: f[0].into(), real: f[4].split(',').next().unwrap_or("").into(), admin: is_admin(f[0], &me), me: f[0] == me, ..Default::default() })
+                ((1000..60000).contains(&uid)).then(|| Account { login: f[0].into(), real: f[4].split(',').next().unwrap_or("").into(), icon: bsd_icon(f[0], f[0] == me), admin: is_admin(f[0], &me), me: f[0] == me, ..Default::default() })
             })
             .collect(),
     };
@@ -170,6 +190,8 @@ pub struct Contas {
     busy: bool,
     done: Arc<Mutex<Option<Result<String, String>>>>,
     message: Option<(bool, String)>,
+    /// FreeBSD: a senha de administrador pedida (nome ou imagem).
+    ask: Option<crate::superuser::Ask>,
 }
 
 impl Contas {
@@ -187,7 +209,22 @@ impl Contas {
     }
 
     pub fn sheet_open(&self) -> bool {
-        self.pw.is_some() || self.file.is_some()
+        self.pw.is_some() || self.file.is_some() || self.ask.is_some()
+    }
+
+    /// Sem AccountsService (FreeBSD): o comando como administrador.
+    fn as_admin(&mut self, what: &str, args: Vec<String>, ok: String) {
+        use crate::superuser::{begin, Begin};
+        match begin(what, args, ok.clone()) {
+            Begin::Now(job) => self.start(ok, job),
+            Begin::Denied => self.message = Some((false, tr!("só uma conta de administrador pode mudar isso.").into())),
+            Begin::Ask(a) => self.ask = Some(a),
+        }
+    }
+
+    /// Sem o AccountsService: as contas vêm do /etc/passwd (`path` vazio).
+    fn bsd(u: &Account) -> bool {
+        u.path.is_empty()
     }
 
     fn start(&mut self, ok: String, job: impl FnOnce() -> Result<(), String> + Send + 'static) {
@@ -326,7 +363,10 @@ impl Contas {
             pw = ui.button(tr!("Mudar Senha…"));
             ui.set_active(true);
         });
-        if save {
+        if save && Self::bsd(u) {
+            let args = vec!["/usr/sbin/pw".into(), "usermod".into(), u.login.clone(), "-c".into(), self.name.trim().replace(':', " ")];
+            self.as_admin(tr!("Mudar o nome da conta."), args, tr!("Nome salvo.").into());
+        } else if save {
             let (path, name) = (u.path.clone(), self.name.trim().to_string());
             self.start(tr!("Nome salvo.").into(), move || {
                 let out = Command::new("busctl").args(["call", "org.freedesktop.Accounts", &path, "org.freedesktop.Accounts.User", "SetRealName", "s", &name]).output().map_err(|e| e.to_string())?;
@@ -384,6 +424,24 @@ impl Contas {
     }
 
     fn set_icon(&mut self, u: &Account, file: String) {
+        if Self::bsd(u) {
+            // ~/.face (a tela de bloqueio) e a cópia que a tela de login lê.
+            let face = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".face");
+            if std::path::Path::new(&file) != face {
+                if let Err(e) = std::fs::copy(&file, &face) {
+                    self.message = Some((false, tr!("não foi possível copiar a imagem: {}", e)));
+                    return;
+                }
+            }
+            let script = format!(
+                "mkdir -p {FACES} && install -m 644 -o root -g wheel {} {}",
+                crate::superuser::quote(&face.to_string_lossy()),
+                crate::superuser::quote(&format!("{FACES}/{}", u.login))
+            );
+            self.photos.clear();
+            self.as_admin(tr!("Usar esta imagem na tela de login."), crate::superuser::sh(script), tr!("Imagem trocada.").into());
+            return;
+        }
         let path = u.path.clone();
         self.start(tr!("Imagem trocada.").into(), move || {
             let out = Command::new("busctl").args(["call", "org.freedesktop.Accounts", &path, "org.freedesktop.Accounts.User", "SetIconFile", "s", &file]).output().map_err(|e| e.to_string())?;
@@ -393,6 +451,14 @@ impl Contas {
 
     /// Folhas: senha nova e escolha de imagem.
     pub fn sheets(&mut self, ui: &mut Ui) {
+        if let Some(mut a) = self.ask.take() {
+            match a.sheet(ui) {
+                None => self.ask = Some(a),
+                Some(None) => {}
+                Some(Some(job)) => self.start(a.ok, job),
+            }
+            return;
+        }
         if let Some(mut fb) = self.file.take() {
             match ui.file_sheet(&mut fb) {
                 Some(Choice::Picked(p)) => {

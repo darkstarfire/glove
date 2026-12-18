@@ -1,6 +1,7 @@
 //! Painel Data e Hora: calendário e relógio, hora automática (NTP), fuso
 //! horário e o relógio da barra de menu. Muda o sistema pelo `timedatectl`
-//! (o polkit pode pedir a senha de administrador).
+//! (o polkit pode pedir a senha de administrador); no FreeBSD, pelo `tzsetup`,
+//! `date` e o `ntpd` (`sysrc`, `service`), como administrador pelo `sudo`.
 
 use glove_config::tr;
 use std::process::Command;
@@ -26,6 +27,9 @@ pub struct DataHora {
     busy: bool,
     done: Arc<Mutex<Option<Result<String, String>>>>,
     message: Option<(bool, String)>,
+    /// FreeBSD: a senha de administrador pedida para um comando (o que foi pedido e a
+    /// mensagem de sucesso).
+    ask: Option<crate::superuser::Ask>,
 }
 
 /// Regiões do `timedatectl list-timezones`, com os nomes em português.
@@ -103,26 +107,105 @@ fn timedatectl(args: &[&str]) -> Result<(), String> {
     Err(msg)
 }
 
+fn linux_status() -> Option<(String, bool, bool)> {
+    let out = Command::new("timedatectl").args(["show", "-p", "Timezone", "-p", "NTP", "-p", "NTPSynchronized"]).output().ok()?;
+    out.status.success().then(|| {
+        let t = String::from_utf8_lossy(&out.stdout).into_owned();
+        let get = |k: &str| t.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).unwrap_or("").to_string();
+        (get("Timezone"), get("NTP") == "yes", get("NTPSynchronized") == "yes")
+    })
+}
+
+/// FreeBSD: o fuso de `/var/db/zoneinfo` (o `tzsetup` grava) ou do `/etc/localtime`,
+/// a hora automática pelo `ntpd` do sistema base.
+pub mod bsd {
+    use std::process::Command;
+    use std::time::Duration;
+
+    pub fn timezone() -> String {
+        if let Ok(z) = std::fs::read_to_string("/var/db/zoneinfo") {
+            if !z.trim().is_empty() {
+                return z.trim().to_string();
+            }
+        }
+        std::fs::read_link("/etc/localtime")
+            .ok()
+            .and_then(|p| p.to_string_lossy().split_once("/zoneinfo/").map(|(_, z)| z.to_string()))
+            .unwrap_or_else(|| "UTC".into())
+    }
+
+    /// `ntpq -pn`: sincronizado quando um servidor tem o "*" na frente.
+    pub fn synced(ntpq: &str) -> bool {
+        ntpq.lines().any(|l| l.starts_with('*'))
+    }
+
+    pub fn status() -> Option<(String, bool, bool)> {
+        let on = Command::new("sysrc").args(["-n", "ntpd_enable"]).output().ok().is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("yes"));
+        let sync = on && glove_config::comando::output_within(Command::new("ntpq").arg("-pn"), Duration::from_secs(2)).is_some_and(|o| synced(&String::from_utf8_lossy(&o.stdout)));
+        Some((timezone(), on, sync))
+    }
+
+    /// As zonas do `zone.tab` (terceira coluna) e as de "Etc".
+    pub fn parse_zone_tab(tab: &str) -> Vec<String> {
+        let mut v: Vec<String> = tab.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split('\t').nth(2)).map(String::from).collect();
+        v.extend(["Etc/UTC".to_string()]);
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    pub fn zones() -> Vec<String> {
+        parse_zone_tab(&std::fs::read_to_string("/usr/share/zoneinfo/zone.tab").unwrap_or_default())
+    }
+
+    pub fn set_ntp(on: bool) -> Vec<String> {
+        crate::superuser::sh(if on {
+            "sysrc ntpd_enable=YES ntpd_sync_on_start=YES >/dev/null && service ntpd restart".into()
+        } else {
+            "service ntpd onestop >/dev/null 2>&1; sysrc ntpd_enable=NO >/dev/null".into()
+        })
+    }
+
+    /// "aaaa-mm-dd hh:mm:ss" → `date aaaammddhhmm.ss`.
+    pub fn set_time(dt: &str) -> Vec<String> {
+        let d: String = dt.chars().filter(|c| c.is_ascii_digit()).collect();
+        vec!["/bin/date".into(), format!("{}.{}", &d[..12], &d[12..])]
+    }
+
+    pub fn set_timezone(zone: &str) -> Vec<String> {
+        vec!["/usr/sbin/tzsetup".into(), zone.into()]
+    }
+}
+
 impl DataHora {
     pub fn refresh(&mut self) {
-        let out = Command::new("timedatectl").args(["show", "-p", "Timezone", "-p", "NTP", "-p", "NTPSynchronized"]).output().ok();
-        self.status = out.filter(|o| o.status.success()).map(|o| {
-            let t = String::from_utf8_lossy(&o.stdout).into_owned();
-            let get = |k: &str| t.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).unwrap_or("").to_string();
-            (get("Timezone"), get("NTP") == "yes", get("NTPSynchronized") == "yes")
-        });
+        self.status = if cfg!(target_os = "freebsd") { bsd::status() } else { linux_status() };
         if self.zones.is_empty() {
-            self.zones = Command::new("timedatectl")
-                .arg("list-timezones")
-                .output()
-                .ok()
-                .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(String::from).collect())
-                .unwrap_or_default();
+            self.zones = if cfg!(target_os = "freebsd") {
+                bsd::zones()
+            } else {
+                Command::new("timedatectl").arg("list-timezones").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).lines().map(String::from).collect()).unwrap_or_default()
+            };
             // A região do fuso atual já vem escolhida.
             if let Some((tz, ..)) = &self.status {
                 let head = tz.split('/').next().unwrap_or("");
                 self.region = REGIONS.iter().position(|(r, _)| *r == head).unwrap_or(0);
             }
+        }
+    }
+
+    /// Muda o sistema: `timedatectl` (o polkit pede a senha, se precisar) ou, no
+    /// FreeBSD, o comando como administrador (pede a senha aqui, se o sudo pedir).
+    fn change(&mut self, ok: String, linux: Vec<String>, bsd: Vec<String>) {
+        if !cfg!(target_os = "freebsd") {
+            self.start(ok, move || timedatectl(&linux.iter().map(String::as_str).collect::<Vec<_>>()));
+            return;
+        }
+        use crate::superuser::{begin, Begin};
+        match begin(tr!("Mudar a data e a hora do sistema."), bsd, ok.clone()) {
+            Begin::Now(job) => self.start(ok, job),
+            Begin::Denied => self.message = Some((false, tr!("só uma conta de administrador pode mudar a data e a hora do sistema.").into())),
+            Begin::Ask(a) => self.ask = Some(a),
         }
     }
 
@@ -149,6 +232,13 @@ impl DataHora {
         if self.busy {
             ui.wake_after(Duration::from_millis(200));
         }
+        if let Some(mut a) = self.ask.take() {
+            match a.sheet(ui) {
+                None => self.ask = Some(a),
+                Some(None) => {}
+                Some(Some(job)) => self.start(a.ok, job),
+            }
+        }
         let mut save = false;
         let mut tab = self.tab;
         let shown = tab;
@@ -169,14 +259,15 @@ impl DataHora {
 
     fn date_tab(&mut self, ui: &mut Ui) {
         let Some((_, ntp, synced)) = self.status.clone() else {
-            ui.small(tr!("O timedatectl não respondeu."));
+            ui.small(if cfg!(target_os = "freebsd") { tr!("O relógio do sistema não respondeu.") } else { tr!("O timedatectl não respondeu.") });
             return;
         };
         let mut auto = ntp;
         ui.horizontal(|ui| {
             if ui.checkbox(&mut auto, tr!("Ajustar data e hora automaticamente (pela internet)")) && !self.busy {
                 let on = auto;
-                self.start(if on { tr!("Hora automática ligada.").into() } else { tr!("Hora automática desligada.").into() }, move || timedatectl(&["set-ntp", if on { "true" } else { "false" }]));
+                let ok = if on { tr!("Hora automática ligada.") } else { tr!("Hora automática desligada.") };
+                self.change(ok.into(), vec!["set-ntp".into(), (if on { "true" } else { "false" }).into()], bsd::set_ntp(on));
             }
         });
         if ntp {
@@ -253,7 +344,7 @@ impl DataHora {
                 if ui.button(tr!("Definir")) {
                     match parse_datetime(&self.date, &self.time) {
                         Some(dt) => {
-                            self.start(tr!("Data e hora definidas.").into(), move || timedatectl(&["set-time", &dt]));
+                            self.change(tr!("Data e hora definidas.").into(), vec!["set-time".into(), dt.clone()], bsd::set_time(&dt));
                             self.date.clear();
                         }
                         None => self.message = Some((false, tr!("use a data como 05/11/2026 e a hora como 14:30.").into())),
@@ -266,7 +357,7 @@ impl DataHora {
 
     fn zone_tab(&mut self, ui: &mut Ui) {
         let Some((tz, ..)) = self.status.clone() else {
-            ui.small(tr!("O timedatectl não respondeu."));
+            ui.small(if cfg!(target_os = "freebsd") { tr!("O relógio do sistema não respondeu.") } else { tr!("O timedatectl não respondeu.") });
             return;
         };
         // Diferença do UTC pelo próprio libc.
@@ -307,7 +398,7 @@ impl DataHora {
             if ui.default_button(tr!("Definir Fuso Horário")) {
                 if let Some(z) = chosen.clone() {
                     let ok = tr!("Fuso horário: {}.", city_name(&z));
-                    self.start(ok, move || timedatectl(&["set-timezone", &z]));
+                    self.change(ok, vec!["set-timezone".into(), z.clone()], bsd::set_timezone(&z));
                 }
             }
             ui.set_active(true);
@@ -366,5 +457,15 @@ mod tests {
         assert_eq!(super::parse_datetime("05/11/2026", "14:30").as_deref(), Some("2026-11-05 14:30:00"));
         assert_eq!(super::parse_datetime("31/02/2026", "14:30"), None);
         assert_eq!(super::parse_datetime("05/11/2026", "25:00"), None);
+    }
+
+    #[test]
+    fn bsd_commands() {
+        assert_eq!(super::bsd::set_time("2026-11-05 14:30:07"), vec!["/bin/date", "202611051430.07"]);
+        assert_eq!(super::bsd::set_timezone("America/Sao_Paulo"), vec!["/usr/sbin/tzsetup", "America/Sao_Paulo"]);
+        let z = super::bsd::parse_zone_tab("# c\nBR\t-2332-04637\tAmerica/Sao_Paulo\tBrazil (southeast)\nPT\t+3843-00908\tEurope/Lisbon\n");
+        assert_eq!(z, vec!["America/Sao_Paulo", "Etc/UTC", "Europe/Lisbon"]);
+        assert!(super::bsd::synced("     remote\n====\n*162.159.200.123 10.2.8.4 3 u\n"));
+        assert!(!super::bsd::synced(" 0.freebsd.pool. .POOL. 16 p\n"));
     }
 }

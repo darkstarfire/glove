@@ -19,6 +19,7 @@ mod padrao;
 mod rede;
 mod servicos;
 mod som;
+mod superuser;
 mod tema_sistema;
 
 use glove_config::{Config, OutputsInfo};
@@ -2314,16 +2315,22 @@ impl Prefs {
         ui.space(8.0);
         ui.heading("Firewall");
         ui.space(4.0);
-        let installed = std::path::Path::new("/usr/sbin/ufw").exists() || std::path::Path::new("/sbin/ufw").exists();
+        let bsd = cfg!(target_os = "freebsd");
+        let installed = bsd || std::path::Path::new("/usr/sbin/ufw").exists() || std::path::Path::new("/sbin/ufw").exists();
         if !installed {
             ui.small(tr!("O firewall (ufw) não está instalado. Para instalar: sudo apt install ufw"));
             return;
         }
-        let enabled = std::fs::read_to_string("/etc/ufw/ufw.conf").ok().is_some_and(|t| t.lines().any(|l| l.trim().eq_ignore_ascii_case("ENABLED=yes")));
+        // FreeBSD: o ipfw do sistema base, com as regras "workstation" do rc.firewall.
+        let enabled = if bsd {
+            std::process::Command::new("sysrc").args(["-n", "firewall_enable"]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("yes"))
+        } else {
+            std::fs::read_to_string("/etc/ufw/ufw.conf").ok().is_some_and(|t| t.lines().any(|l| l.trim().eq_ignore_ascii_case("ENABLED=yes")))
+        };
         ui.label(if enabled { tr!("Ligado: as conexões que chegam de fora são bloqueadas (as que você abre passam).") } else { tr!("Desligado: o computador aceita conexões de fora.") });
         ui.space(6.0);
         if ui.button(if enabled { tr!("Desligar o firewall") } else { tr!("Ligar o firewall") }) {
-            let args: Vec<String> = ["ufw", if enabled { "disable" } else { "enable" }].iter().map(|a| a.to_string()).collect();
+            let args: Vec<String> = if bsd { bsd_firewall(!enabled) } else { ["ufw", if enabled { "disable" } else { "enable" }].iter().map(|a| a.to_string()).collect() };
             self.fw_message = None;
             let sudo = admin::sudo_state();
             if sudo == admin::Sudo::Free {
@@ -2827,7 +2834,7 @@ impl Prefs {
                     });
                 }
                 ui.space(8.0);
-                ui.small(tr!("O botão de ligar e a tampa seguem o sistema (logind); fechar a tampa apaga a tela."));
+                ui.small(if cfg!(target_os = "freebsd") { tr!("O botão de ligar e a tampa seguem o sistema (ACPI); fechar a tampa apaga a tela.") } else { tr!("O botão de ligar e a tampa seguem o sistema (logind); fechar a tampa apaga a tela.") });
             }
         });
         self.energy_tab = tab;
@@ -2892,7 +2899,7 @@ impl Prefs {
             }
             n => {
                 let Some(snap) = self.audio.clone() else {
-                    ui.small(tr!("O PipeWire não respondeu (o comando pw-dump não está disponível)."));
+                    ui.small(if cfg!(target_os = "freebsd") { tr!("O som do sistema não respondeu (o comando mixer não encontrou nenhuma placa de som).") } else { tr!("O PipeWire não respondeu (o comando pw-dump não está disponível).") });
                     return;
                 };
                 let dir = if n == 1 { som::Direction::Output } else { som::Direction::Input };
@@ -3493,6 +3500,19 @@ pub fn main() {
     if let Err(e) = run(opts, Prefs::new()) {
         eprintln!("glove-prefs: {e}");
     }
+}
+
+/// FreeBSD: liga o ipfw com as regras "workstation" (bloqueia o que chega de fora e
+/// deixa passar o que este computador abre), abrindo o SSH e o Samba se estiverem
+/// ligados no Compartilhamento; ou desliga.
+fn bsd_firewall(on: bool) -> Vec<String> {
+    let script = if on {
+        "s=''; service sshd enabled && s=\"$s 22/tcp\"; service samba_server enabled 2>/dev/null && s=\"$s 139/tcp 445/tcp\"; \
+         sysrc firewall_enable=YES firewall_type=workstation firewall_quiet=YES firewall_logdeny=NO firewall_myservices=\"$s\" firewall_allowservices=any >/dev/null && service ipfw restart >/dev/null"
+    } else {
+        "service ipfw onestop >/dev/null 2>&1; sysrc firewall_enable=NO >/dev/null"
+    };
+    superuser::sh(script.to_string())
 }
 
 #[cfg(test)]

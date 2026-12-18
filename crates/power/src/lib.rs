@@ -6,6 +6,9 @@
 //!    bateria direto do EC como root;
 //! 3. o próprio EC do Chromebook (`/dev/cros_ec`), quando o usuário pode lê-lo.
 //!
+//! No FreeBSD, as sysctl `hw.acpi.battery.*` e `hw.acpi.acline` do ACPI (que qualquer
+//! usuário lê, sem abrir processo).
+//!
 //! Por que existe: em Chromebooks com firmware alternativo, o firmware diz ao Linux
 //! "bateria ausente" quando não reconhece o modelo da bateria (comum com baterias
 //! paralelas), embora o EC converse com ela normalmente.
@@ -118,9 +121,49 @@ pub fn read() -> Option<Battery> {
     if let Some(dir) = std::env::var_os("GLOVE_POWER_SUPPLY") {
         return from_kernel(Path::new(&dir));
     }
+    #[cfg(target_os = "freebsd")]
+    return from_acpi(sysctl_int("hw.acpi.battery.life")?, sysctl_int("hw.acpi.battery.state")?, sysctl_int("hw.acpi.battery.time").unwrap_or(-1), sysctl_int("hw.acpi.acline"));
+    #[allow(unreachable_code)]
     from_kernel(Path::new("/sys/class/power_supply"))
         .or_else(|| from_service(Path::new("/run/cros-ec-battery.json"), now()))
         .or_else(|| from_ec(Path::new("/dev/cros_ec")))
+}
+
+/// An integer sysctl (FreeBSD), without a process.
+#[cfg(target_os = "freebsd")]
+fn sysctl_int(name: &str) -> Option<i32> {
+    let name = std::ffi::CString::new(name).ok()?;
+    let mut v: libc::c_int = 0;
+    let mut len = std::mem::size_of::<libc::c_int>();
+    let r = unsafe { libc::sysctlbyname(name.as_ptr(), (&mut v as *mut libc::c_int).cast(), &mut len, std::ptr::null(), 0) };
+    (r == 0).then_some(v)
+}
+
+/// The battery of the FreeBSD ACPI: `life` (%), `state` (bits: 1 discharging,
+/// 2 charging, 4 critical; 7 = no battery), `time` (minutes left, -1 unknown) and
+/// `acline` (1 on the charger).
+pub fn from_acpi(life: i32, state: i32, time: i32, acline: Option<i32>) -> Option<Battery> {
+    if state == 7 || !(0..=100).contains(&life) {
+        return None;
+    }
+    let on_ac = acline == Some(1);
+    let st = if state & 2 != 0 {
+        State::Charging
+    } else if state & 1 != 0 {
+        State::Discharging
+    } else if on_ac && life >= 95 {
+        State::Full
+    } else if on_ac {
+        State::NotCharging
+    } else {
+        State::Unknown
+    };
+    let mut b = Battery::new(life as u8, st, Source::Kernel);
+    b.on_ac = on_ac || b.on_ac;
+    if st == State::Discharging && time > 0 {
+        b.time_to_empty_s = Some(time as u64 * 60);
+    }
+    Some(b)
 }
 
 fn now() -> f64 {
@@ -269,11 +312,17 @@ pub fn read_ec_memory(dev: &Path) -> std::io::Result<Vec<u8>> {
 
 /// O kernel já enxerga uma bateria (o caso normal): o serviço do EC não é preciso.
 pub fn kernel_has_battery() -> bool {
+    if cfg!(target_os = "freebsd") {
+        return read().is_some();
+    }
     from_kernel(Path::new("/sys/class/power_supply")).is_some()
 }
 
 /// Algum carregador ("Mains") do kernel: Some(ligado) ou None se não houver nenhum.
 pub fn ac_online() -> Option<bool> {
+    #[cfg(target_os = "freebsd")]
+    return sysctl_int("hw.acpi.acline").map(|v| v == 1);
+    #[allow(unreachable_code)]
     let mut found = None;
     for e in std::fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
         let p = e.path();
@@ -485,6 +534,17 @@ mod tests {
 
     fn close(a: Option<f64>, b: f64) -> bool {
         a.is_some_and(|a| (a - b).abs() < 0.01)
+    }
+
+    #[test]
+    fn acpi_do_freebsd() {
+        assert!(from_acpi(-1, 7, -1, Some(1)).is_none());
+        let b = from_acpi(64, 1, 95, Some(0)).unwrap();
+        assert_eq!((b.percent, b.state, b.on_ac, b.time_to_empty_s), (64, State::Discharging, false, Some(5700)));
+        let c = from_acpi(80, 2, -1, Some(1)).unwrap();
+        assert!(c.charging && c.on_ac && c.time_to_empty_s.is_none());
+        assert_eq!(from_acpi(100, 0, -1, Some(1)).unwrap().state, State::Full);
+        assert_eq!(from_acpi(85, 0, -1, Some(1)).unwrap().state, State::NotCharging);
     }
 
     #[test]

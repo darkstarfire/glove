@@ -1,5 +1,6 @@
 //! Painel Compartilhamento: nome do computador e os serviços instalados
-//! (sessão remota por SSH, arquivos pelo Samba), ligados pelo systemctl.
+//! (sessão remota por SSH, arquivos pelo Samba), ligados pelo systemctl. No
+//! FreeBSD: o `hostname` do rc.conf e os scripts do rc.d, como administrador.
 
 use glove_config::tr;
 use std::process::Command;
@@ -8,12 +9,39 @@ use std::time::Duration;
 
 use glove_ui::{paint::draw::*, Rect, Ui};
 
-/// (unidades do systemd possíveis, nome, o que faz).
-const SERVICES: [(&[&str], &str, &str); 3] = [
-    (&["ssh", "sshd"], "Sessão Remota", "Outros computadores entram neste pelo SSH."),
-    (&["smbd", "smb"], "Compartilhamento de Arquivos", "Pastas compartilhadas com Windows e outros (Samba)."),
-    (&["cups-browsed"], "Compartilhamento de Impressoras", "Outros computadores usam as impressoras deste."),
+/// (unidades do systemd possíveis, scripts do rc.d do FreeBSD, nome, o que faz).
+const SERVICES: [(&[&str], &[&str], &str, &str); 3] = [
+    (&["ssh", "sshd"], &["sshd"], "Sessão Remota", "Outros computadores entram neste pelo SSH."),
+    (&["smbd", "smb"], &["samba_server"], "Compartilhamento de Arquivos", "Pastas compartilhadas com Windows e outros (Samba)."),
+    (&["cups-browsed"], &["cups_browsed"], "Compartilhamento de Impressoras", "Outros computadores usam as impressoras deste."),
 ];
+
+/// FreeBSD: o script existe no rc.d.
+fn rc_installed(name: &str) -> bool {
+    ["/etc/rc.d", "/usr/local/etc/rc.d"].iter().any(|d| std::path::Path::new(d).join(name).exists())
+}
+
+fn rc_active(name: &str) -> bool {
+    Command::new("service").args([name, "onestatus"]).output().is_ok_and(|o| o.status.success())
+}
+
+/// "lo0: …\n\tinet 127.0.0.1 …\n…\tinet 192.168.0.7 netmask …" → o primeiro fora do lo0.
+pub fn ifconfig_ip(out: &str) -> Option<String> {
+    out.lines().filter_map(|l| l.trim().strip_prefix("inet ")).map(|r| r.split_whitespace().next().unwrap_or("")).find(|a| !a.starts_with("127.") && a.contains('.')).map(String::from)
+}
+
+/// Nome digitado → nome de rede: letras, números e hífen ("Mac do Fabio" → "Mac-do-Fabio").
+pub fn host_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    out.trim_end_matches('-').chars().take(63).collect()
+}
 
 #[derive(Clone, Debug, PartialEq)]
 struct Service {
@@ -33,6 +61,10 @@ fn active(unit: &str) -> bool {
 
 /// Endereço IPv4 da primeira interface conectada (para dizer como entrar).
 fn local_ip() -> Option<String> {
+    if cfg!(target_os = "freebsd") {
+        let out = Command::new("ifconfig").args(["-a", "inet"]).output().ok()?;
+        return ifconfig_ip(&String::from_utf8_lossy(&out.stdout));
+    }
     let out = Command::new("hostname").arg("-I").output().ok()?;
     String::from_utf8_lossy(&out.stdout).split_whitespace().find(|a| a.contains('.')).map(String::from)
 }
@@ -61,18 +93,39 @@ pub struct Compart {
     busy: bool,
     done: Arc<Mutex<Option<Result<String, String>>>>,
     message: Option<(bool, String)>,
+    /// FreeBSD: a senha de administrador pedida.
+    ask: Option<crate::superuser::Ask>,
 }
 
 impl Compart {
+    fn as_admin(&mut self, args: Vec<String>, ok: String) {
+        use crate::superuser::{begin, Begin};
+        match begin(tr!("Mudar o compartilhamento deste computador."), args, ok.clone()) {
+            Begin::Now(job) => self.start(ok, job),
+            Begin::Denied => self.message = Some((false, tr!("só uma conta de administrador pode mudar isso.").into())),
+            Begin::Ask(a) => self.ask = Some(a),
+        }
+    }
+
     pub fn refresh(&mut self) {
-        let get = |a: &str| Command::new("hostnamectl").arg(a).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-        self.host = get("--static");
-        self.pretty = get("--pretty");
-        self.edit = if self.pretty.is_empty() { self.host.clone() } else { self.pretty.clone() };
-        self.services = SERVICES
-            .iter()
-            .filter_map(|(units, name, about)| units.iter().find(|u| installed(u)).map(|u| Service { unit: u.to_string(), name: tr(name), about: tr(about), active: active(u) }))
-            .collect();
+        if cfg!(target_os = "freebsd") {
+            self.host = Command::new("hostname").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            self.pretty.clear();
+            self.edit = self.host.clone();
+            self.services = SERVICES
+                .iter()
+                .filter_map(|(_, rc, name, about)| rc.iter().find(|u| rc_installed(u)).map(|u| Service { unit: u.to_string(), name: tr(name), about: tr(about), active: rc_active(u) }))
+                .collect();
+        } else {
+            let get = |a: &str| Command::new("hostnamectl").arg(a).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            self.host = get("--static");
+            self.pretty = get("--pretty");
+            self.edit = if self.pretty.is_empty() { self.host.clone() } else { self.pretty.clone() };
+            self.services = SERVICES
+                .iter()
+                .filter_map(|(units, _, name, about)| units.iter().find(|u| installed(u)).map(|u| Service { unit: u.to_string(), name: tr(name), about: tr(about), active: active(u) }))
+                .collect();
+        }
         self.ip = local_ip();
         self.loaded = true;
     }
@@ -103,13 +156,29 @@ impl Compart {
         if self.busy {
             ui.wake_after(Duration::from_millis(200));
         }
+        if let Some(mut a) = self.ask.take() {
+            match a.sheet(ui) {
+                None => self.ask = Some(a),
+                Some(None) => {}
+                Some(Some(job)) => self.start(a.ok, job),
+            }
+        }
         const LW: f32 = 170.0;
         ui.form_row(tr!("Nome do computador"), LW, |ui| {
             ui.horizontal(|ui| {
                 ui.text_field(&mut self.edit, 220.0);
                 let changed = self.edit.trim() != if self.pretty.is_empty() { &self.host } else { &self.pretty } && !self.edit.trim().is_empty();
                 ui.set_active(changed && !self.busy);
-                if ui.button(tr!("Mudar")) {
+                let pressed = ui.button(tr!("Mudar"));
+                if pressed && cfg!(target_os = "freebsd") {
+                    let host = host_name(&self.edit);
+                    if host.is_empty() {
+                        self.message = Some((false, tr!("use letras e números no nome do computador.").into()));
+                    } else {
+                        let script = format!("sysrc hostname={} >/dev/null && hostname {}", crate::superuser::quote(&host), crate::superuser::quote(&host));
+                        self.as_admin(crate::superuser::sh(script), tr!("Nome do computador trocado.").into());
+                    }
+                } else if pressed {
                     let name = self.edit.trim().to_string();
                     self.start(tr!("Nome do computador trocado.").into(), move || run(&["hostnamectl", "set-hostname", "--pretty", &name]));
                 }
@@ -159,7 +228,12 @@ impl Compart {
             let s = self.services[k].clone();
             let (verb, ok) = if s.active { ("stop", tr!("{} desligado.", s.name)) } else { ("start", format!("{} ligado.", s.name)) };
             let unit = s.unit.clone();
-            self.start(ok, move || run(&["systemctl", verb, &unit]));
+            if cfg!(target_os = "freebsd") {
+                // Ligado ou desligado agora e nas próximas partidas.
+                self.as_admin(crate::servicos::rc_command(&[unit], !s.active), ok);
+            } else {
+                self.start(ok, move || run(&["systemctl", verb, &unit]));
+            }
         }
         ui.space(6.0);
         if self.busy {
@@ -171,5 +245,16 @@ impl Compart {
             let t = if ok { m } else { tr!("Não deu certo: {}", m) };
             ui.small(&t);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn freebsd() {
+        assert_eq!(super::host_name("Mac do Fábio!"), "Mac-do-F-bio");
+        assert_eq!(super::host_name("  glove-pc "), "glove-pc");
+        let o = "lo0: flags=8049<UP>\n\tinet 127.0.0.1 netmask 0xff000000\nem0: flags=8863<UP>\n\tinet 10.0.2.15 netmask 0xffffff00 broadcast 10.0.2.255\n";
+        assert_eq!(super::ifconfig_ip(o).as_deref(), Some("10.0.2.15"));
     }
 }

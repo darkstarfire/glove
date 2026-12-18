@@ -7710,3 +7710,39 @@ msgstr "Ruby with gems and Bundler."
 
 msgid "Pacote do sistema (pkg)"
 msgstr "System package (pkg)"
+
+msgid "O som do sistema não respondeu (o comando mixer não encontrou nenhuma placa de som)."
+msgstr "System sound did not respond (the mixer command found no sound card)."
+
+msgid "só uma conta de administrador pode mudar a data e a hora do sistema."
+msgstr "only an administrator account can change the system date and time."
+
+msgid "Mudar a data e a hora do sistema."
+msgstr "Change the system date and time."
+
+msgid "O relógio do sistema não respondeu."
+msgstr "The system clock did not respond."
+
+msgid "só uma conta de administrador pode mudar isso."
+msgstr "only an administrator account can change this."
+
+msgid "Mudar o nome da conta."
+msgstr "Change the account name."
+
+msgid "não foi possível copiar a imagem: {}"
+msgstr "could not copy the picture: {}"
+
+msgid "Usar esta imagem na tela de login."
+msgstr "Use this picture on the login screen."
+
+msgid "No Glove OS BSD, este painel ainda não controla o Bluetooth: o FreeBSD tem uma pilha de Bluetooth própria, diferente da do Linux, que ainda vai ser ligada aqui."
+msgstr "On Glove OS BSD this pane does not control Bluetooth yet: FreeBSD has its own Bluetooth stack, different from the Linux one, which is still to be wired in here."
+
+msgid "Mudar o compartilhamento deste computador."
+msgstr "Change the sharing of this computer."
+
+msgid "use letras e números no nome do computador."
+msgstr "use letters and numbers in the computer name."
+
+msgid "O botão de ligar e a tampa seguem o sistema (ACPI); fechar a tampa apaga a tela."
+msgstr "The power button and the lid follow the system (ACPI); closing the lid turns off the screen."

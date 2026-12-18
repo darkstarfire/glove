@@ -2583,8 +2583,18 @@ Laboratório: uma VM FreeBSD 15.2 (ZFS) em qemu/KVM, sem sudo, em `~/.cache/glov
   Ferramentas pelo pkg (o compilador e os cabeçalhos do sistema base voltam do base.txz conferido pelo MANIFEST,
   depois o freebsd-update), Central de Apps pelo pkg (busca, instalar, remover, abrir, atualizações).
   Pendente: o usuário criar o segredo PKG_SIGNING_KEY (sem ele o CI não publica o repositório).
-- [ ] 42.8d Preferências que faltam no BSD: Som (mixer do OSS), Data e Hora (tzsetup, ntpd), Contas (pw),
-  Serviços (service/sysrc), Discos (geom), Bluetooth, bateria, brilho; fotos das contas na tela de login.
+- [x] 42.8d Preferências no BSD (0.15.162): Som pelo OSS (`mixer`: placas por `pcmN`, a padrão pelo
+  hw.snd.default_unit que qualquer conta muda, volume e mudo sem senha, também nas teclas e na barra), Data e Hora
+  (tzsetup, date, ntpd por sysrc/service, como administrador), Contas (passwd; nome pelo `pw usermod`; imagem em
+  /var/db/glove/faces, que a tela de login e o bloqueio leem), Serviços e Compartilhamento pelos scripts do rc.d
+  (`service X enable|disable`, hostname pelo sysrc), Firewall pelo ipfw "workstation" (abre o SSH e o Samba ligados),
+  Disco de Inicialização pelo efibootmgr do FreeBSD (o glove_login grava a lista em /var/run/glove-efiboot, que só o
+  root lê do /dev/efi), bateria pelas sysctl do ACPI, brilho pelo backlight(8) (o glove_gpu dá /dev/backlight ao
+  grupo video), Fala com speech-dispatcher e espeak-ng na imagem. Conferido na VM do laboratório (Xvfb): Som (volume
+  e mudo chegam ao mixer), Data e Hora, Contas, Compartilhamento, Serviços, Segurança; tzsetup, date, ntpd e o
+  firewall rodados como root. Falta: o painel Bluetooth (o FreeBSD não tem BlueZ: hccontrol/hcsecd/bthidd e
+  virtual_oss para áudio), o Utilitário de Disco (UDisks; no BSD, geom/gpart) e a montagem automática de pendrives
+  (autofs/devd); conferir no hardware o brilho, a bateria e o Disco de Inicialização por UEFI.
 - [x] 42.8a Boot com a cara do Glove (0.15.157): sem menu, sem marca e sem texto do carregador (loader.env no ESP
   com texto preto no preto e modo gráfico desde a primeira linha; sem comentários: um "#" faz o carregador pular o
   arquivo), a luva no meio da tela do kernel até a sessão e ao desligar (splash PNG de 32 bits: o vt só desenha

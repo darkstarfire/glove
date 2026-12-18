@@ -1,7 +1,5 @@
 //! Sound devices: the outputs and inputs by port come from `glove_config::audio`
-//! (PipeWire); volume and mute go through `wpctl`.
-
-use std::process::Command;
+//! (PipeWire, or OSS on FreeBSD); volume and mute go through `wpctl` or `mixer`.
 
 pub use glove_config::audio::{Direction, Port, Snapshot};
 
@@ -24,27 +22,29 @@ pub fn select_async(port: Port, dir: Direction) -> std::sync::mpsc::Receiver<boo
     rx
 }
 
-/// Pedidos ao `wpctl`, feitos um de cada vez numa thread. Enquanto um roda, os
-/// volumes pedidos se acumulam e só o último vale: arrastar o slider não abre
-/// dezenas de processos nem fica para trás.
-fn worker() -> &'static std::sync::mpsc::Sender<Vec<String>> {
-    static TX: std::sync::OnceLock<std::sync::mpsc::Sender<Vec<String>>> = std::sync::OnceLock::new();
+use glove_config::audio::Change;
+
+/// Mudanças de volume, feitas uma de cada vez numa thread (`wpctl` com o PipeWire,
+/// `mixer` no FreeBSD). Enquanto uma roda, os volumes pedidos se acumulam e só o
+/// último vale: arrastar o slider não abre dezenas de processos nem fica para trás.
+fn worker() -> &'static std::sync::mpsc::Sender<(Direction, Change)> {
+    static TX: std::sync::OnceLock<std::sync::mpsc::Sender<(Direction, Change)>> = std::sync::OnceLock::new();
     TX.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+        let (tx, rx) = std::sync::mpsc::channel::<(Direction, Change)>();
         std::thread::spawn(move || {
             while let Ok(first) = rx.recv() {
                 let mut batch = vec![first];
                 batch.extend(rx.try_iter());
                 // Volumes: só o último de cada alvo.
-                let mut run: Vec<Vec<String>> = Vec::new();
-                for args in batch {
-                    if args.first().is_some_and(|a| a == "set-volume") {
-                        run.retain(|r| !(r.first() == args.first() && r.get(3) == args.get(3)));
+                let mut run: Vec<(Direction, Change)> = Vec::new();
+                for (dir, change) in batch {
+                    if matches!(change, Change::Volume(_)) {
+                        run.retain(|(d, c)| !(*d == dir && matches!(c, Change::Volume(_))));
                     }
-                    run.push(args);
+                    run.push((dir, change));
                 }
-                for args in run {
-                    let _ = Command::new("wpctl").args(&args).status();
+                for (dir, change) in run {
+                    let _ = glove_config::audio::change_command(dir, change).status();
                 }
             }
         });
@@ -52,15 +52,19 @@ fn worker() -> &'static std::sync::mpsc::Sender<Vec<String>> {
     })
 }
 
-fn wpctl(args: &[&str]) {
-    let _ = worker().send(args.iter().map(|a| a.to_string()).collect());
+fn direction(target: &str) -> Direction {
+    if target.contains("SOURCE") {
+        Direction::Input
+    } else {
+        Direction::Output
+    }
 }
 
 /// `target`: "@DEFAULT_AUDIO_SINK@" ou "@DEFAULT_AUDIO_SOURCE@".
 pub fn set_volume(target: &str, v: f32) {
-    wpctl(&["set-volume", "-l", "1.0", target, &format!("{:.3}", v.clamp(0.0, 1.0))]);
+    let _ = worker().send((direction(target), Change::Volume(v.clamp(0.0, 1.0))));
 }
 
 pub fn set_mute(target: &str, muted: bool) {
-    wpctl(&["set-mute", target, if muted { "1" } else { "0" }]);
+    let _ = worker().send((direction(target), Change::Mute(muted)));
 }

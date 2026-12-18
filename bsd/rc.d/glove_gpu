@@ -40,9 +40,15 @@ glove_gpu_start()
 	done
 	# A moment for the cards to come up before the session looks for them.
 	for i in 1 2 3 4 5 6 7 8 9 10; do
-		ls /dev/dri/card* >/dev/null 2>&1 && return 0
+		ls /dev/dri/card* >/dev/null 2>&1 && break
 		sleep 0.3
 	done
+	# The brightness of the screen for the accounts of the video group (the session
+	# changes it with backlight(8), without root).
+	for b in /dev/backlight/*; do
+		[ -e "$b" ] && chgrp video "$b" && chmod 660 "$b"
+	done
+	ls /dev/dri/card* >/dev/null 2>&1 && return 0
 	logger -t glove "no graphics card with KMS: the session cannot start"
 }
 

@@ -1,7 +1,8 @@
 //! Extras da barra de menu (volume, bateria, monitor), o controle de volume que
 //! desce do ícone, as teclas de volume e brilho e o aviso na tela (OSD).
 //!
-//! Volume pelo `wpctl` (PipeWire); brilho pelo logind (sem precisar de root);
+//! Volume pelo `wpctl` (PipeWire) ou pelo `mixer` (OSS, no FreeBSD); brilho pelo logind (sem precisar de root)
+//! ou pelo `backlight` do FreeBSD;
 //! bateria lida de /sys/class/power_supply. Tudo é relido uma vez por minuto
 //! (junto com o relógio) e na hora em que o Glove muda algo.
 
@@ -184,31 +185,33 @@ pub fn key_osd_alpha(t: Duration, from: f32) -> f32 {
 }
 /// 16 passos, como os quadradinhos do aviso.
 const STEP: f32 = 1.0 / 16.0;
-const SINK: &str = "@DEFAULT_AUDIO_SINK@";
 
 // ---------------------------------------------------------------------------
 // Leitura do sistema
 // ---------------------------------------------------------------------------
 
-/// "Volume: 0.71 [MUTED]" → (0.71, true).
-pub fn parse_wpctl(out: &str) -> Option<(f32, bool)> {
-    let rest = out.trim().strip_prefix("Volume:")?.trim();
-    let level: f32 = rest.split_whitespace().next()?.parse().ok()?;
-    Some((level.clamp(0.0, 1.5), rest.contains("[MUTED]")))
+pub(crate) fn read_volume() -> Option<(f32, bool)> {
+    // In another thread (`refresh_extras`, `read_volume_later`), with a limit all the same
+    // (`wpctl` with PipeWire, `mixer` on FreeBSD).
+    glove_config::audio::volume(glove_config::audio::Direction::Output).map(|(v, m)| (v.clamp(0.0, 1.5), m))
 }
 
-pub(crate) fn read_volume() -> Option<(f32, bool)> {
-    // In another thread (`refresh_extras`, `read_volume_later`), with a limit all the same.
-    let out = glove_config::comando::output_within(Command::new("wpctl").args(["get-volume", SINK]), Duration::from_secs(2))?;
-    parse_wpctl(&String::from_utf8_lossy(&out.stdout))
+/// Changes the volume or the mute of the default output without waiting.
+fn change_volume(change: glove_config::audio::Change) {
+    let _ = glove_config::audio::change_command(glove_config::audio::Direction::Output, change).spawn();
 }
 
 fn read_num(p: &Path) -> Option<f64> {
     std::fs::read_to_string(p).ok()?.trim().parse().ok()
 }
 
-/// Muda o brilho pelo logind (sem root).
+/// Muda o brilho pelo logind (sem root); no FreeBSD, pelo `backlight` (o glove_gpu
+/// deixa /dev/backlight/* com o grupo video, onde a conta está).
 pub(crate) fn set_backlight(name: &str, raw: u32) {
+    if cfg!(target_os = "freebsd") {
+        let _ = Command::new("backlight").args(["-f", &format!("/dev/backlight/{name}"), &raw.to_string()]).spawn();
+        return;
+    }
     let _ = Command::new("busctl")
         .args(["call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", name, &raw.to_string()])
         .spawn();
@@ -255,6 +258,13 @@ static KBD_BEFORE_OFF: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 
 /// Tela com luz de fundo ajustável: (nome, atual, máximo).
 pub(crate) fn backlight() -> Option<(String, u32, u32)> {
+    if cfg!(target_os = "freebsd") {
+        // FreeBSD: /dev/backlight/backlightN, em porcentagem (0 a 100).
+        let name = std::fs::read_dir("/dev/backlight").ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("backlight")).min()?;
+        let out = Command::new("backlight").args(["-f", &format!("/dev/backlight/{name}"), "-q"]).output().ok()?;
+        let cur: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+        return Some((name, cur.min(100), 100));
+    }
     let dir = std::fs::read_dir("/sys/class/backlight").ok()?.flatten().next()?.path();
     let name = dir.file_name()?.to_string_lossy().into_owned();
     Some((name, read_num(&dir.join("brightness"))? as u32, read_num(&dir.join("max_brightness"))? as u32))
@@ -739,9 +749,9 @@ impl Glove {
     pub fn set_volume(&mut self, level: f32, show_osd: bool) {
         let Some((_, muted)) = self.extras.volume else { return };
         let level = level.clamp(0.0, 1.0);
-        let _ = Command::new("wpctl").args(["set-volume", "-l", "1.0", SINK, &format!("{level:.3}")]).spawn();
+        change_volume(glove_config::audio::Change::Volume(level));
         let muted = if muted && level > 0.0 {
-            let _ = Command::new("wpctl").args(["set-mute", SINK, "0"]).spawn();
+            change_volume(glove_config::audio::Change::Mute(false));
             false
         } else {
             muted
@@ -759,7 +769,7 @@ impl Glove {
 
     pub fn toggle_mute(&mut self) {
         let Some((level, muted)) = self.extras.volume else { return };
-        let _ = Command::new("wpctl").args(["set-mute", SINK, if muted { "0" } else { "1" }]).spawn();
+        change_volume(glove_config::audio::Change::Mute(!muted));
         self.extras.volume = Some((level, !muted));
         self.dirty = true;
         self.show_osd(OsdKind::Volume, level, !muted);
@@ -1201,12 +1211,6 @@ impl Glove {
 mod tests {
     use super::*;
 
-    #[test]
-    fn wpctl() {
-        assert_eq!(parse_wpctl("Volume: 0.71 [MUTED]\n"), Some((0.71, true)));
-        assert_eq!(parse_wpctl("Volume: 0.40"), Some((0.40, false)));
-        assert_eq!(parse_wpctl("nada"), None);
-    }
 
     #[test]
     fn bateria() {

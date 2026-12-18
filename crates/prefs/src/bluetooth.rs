@@ -208,6 +208,12 @@ impl Bluetooth {
         if self.busy.is_some() {
             ui.wake_after(Duration::from_millis(250));
         }
+        if cfg!(target_os = "freebsd") {
+            // FreeBSD has no BlueZ: its own stack (hccontrol, hcsecd, bthidd) pairs
+            // in another way and is not driven by this pane yet.
+            ui.small_wrapped(tr!("No Glove OS BSD, este painel ainda não controla o Bluetooth: o FreeBSD tem uma pilha de Bluetooth própria, diferente da do Linux, que ainda vai ser ligada aqui."));
+            return;
+        }
         if !self.loaded {
             // The first reading has not arrived yet.
             if self.lendo.is_none() {

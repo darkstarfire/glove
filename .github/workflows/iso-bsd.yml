@@ -89,9 +89,11 @@ jobs:
       # versão (a ISO do Debian publica o resto antes; ci/repositorios.sh mantém a bsd/).
       - name: Montar o site com o repositório pkg
         id: site
-        if: startsWith(github.ref, 'refs/tags/') && hashFiles('repo-bsd/meta.conf') != ''
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
           set +e
+          # Sem a chave de assinatura não há repositório: nada a publicar.
+          if [ ! -f repo-bsd/meta.conf ]; then echo "Sem repositório pkg nesta montagem."; exit 0; fi
           sh ci/repositorio-bsd.sh repo-bsd site
           rc=$?
           if [ $rc = 0 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; elif [ $rc != 2 ]; then exit $rc; fi

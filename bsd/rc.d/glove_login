@@ -26,6 +26,11 @@ glove_login_start()
 	for t in /dev/ttyv[1-7]; do
 		[ -c "$t" ] && /usr/sbin/vidcontrol white black < "$t" > "$t" 2>/dev/null
 	done
+	# The boot options of the firmware, for Startup Disk in Preferences (only root
+	# reads /dev/efi; the pane writes the list again after each change).
+	if [ "$(sysctl -n machdep.bootmethod 2>/dev/null)" = "UEFI" ]; then
+		/usr/sbin/efibootmgr > /var/run/glove-efiboot 2>/dev/null || rm -f /var/run/glove-efiboot
+	fi
 	/usr/sbin/daemon -r -P "$pidfile" -f \
 	    /usr/bin/env -i PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin \
 	    LANG="$glove_login_lang" \

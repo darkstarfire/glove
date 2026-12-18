@@ -69,10 +69,11 @@ impl Lock {
     }
 }
 
-/// The photo of the user: the one of the accounts (AccountsService), or ~/.face.
+/// The photo of the user: the one of the accounts (AccountsService, or the shared
+/// folder of FreeBSD), or ~/.face.
 pub(crate) fn user_photo(login: &str) -> Option<glove_paint::Pixmap> {
     let face = std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".face"));
-    [Some(std::path::PathBuf::from("/var/lib/AccountsService/icons").join(login)), face].into_iter().flatten().find_map(|p| glove_paint::image::decode(&p).ok())
+    [Some(std::path::PathBuf::from("/var/lib/AccountsService/icons").join(login)), Some(std::path::Path::new(glove_config::FACES_DIR).join(login)), face].into_iter().flatten().find_map(|p| glove_paint::image::decode(&p).ok())
 }
 
 /// Hands ~/.face to AccountsService when it has no photo for the user, or an older one.
@@ -80,6 +81,10 @@ pub(crate) fn user_photo(login: &str) -> Option<glove_paint::Pixmap> {
 /// (the home is usually closed to others): without this, the lock screen shows the photo
 /// and the login screen does not.
 pub(crate) fn share_photo() {
+    // FreeBSD: no AccountsService; the Accounts pane writes the shared copy.
+    if cfg!(target_os = "freebsd") {
+        return;
+    }
     let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else { return };
     let face = home.join(".face");
     let Ok(fm) = std::fs::metadata(&face) else { return };

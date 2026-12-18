@@ -46,6 +46,10 @@ ca_root_nss             glove
 curl                    glove
 gtk-update-icon-cache   glove
 
+# Speech (Preferences > Speech, reading aloud): spd-say and its voice.
+speech-dispatcher       glove
+espeak-ng               glove
+
 # The default browser.
 firefox
 
