@@ -29,9 +29,8 @@ use smithay::{
     },
     reexports::calloop::{
         channel::{channel, Event},
-        generic::Generic,
         timer::{TimeoutAction, Timer},
-        Interest, Mode, PostAction, RegistrationToken,
+        RegistrationToken,
     },
     utils::{Logical, Physical, Point, Rectangle, Transform},
 };
@@ -149,8 +148,25 @@ fn ler(device: String, quadro: Arc<Mutex<Quadro>>, pid: Arc<Mutex<Option<u32>>>,
     }
 }
 
+/// Without inotify (FreeBSD): looks at the file's date every half second.
+#[cfg(not(target_os = "linux"))]
+pub fn watch(handle: &smithay::reexports::calloop::LoopHandle<'static, CalloopData>) {
+    let path = glove_config::dir().join("screen-recording.toml");
+    let mtime = move || std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let mut last = mtime();
+    let _ = handle.insert_source(Timer::from_duration(Duration::from_millis(500)), move |_, _, data| {
+        let now = mtime();
+        if now != last {
+            last = now;
+            data.state.camera_settings_changed();
+        }
+        TimeoutAction::ToDuration(Duration::from_millis(500))
+    });
+}
+
 /// Watches the settings' folder: a change of `screen-recording.toml` (the panel saves
 /// each choice) updates the bubble.
+#[cfg(target_os = "linux")]
 pub fn watch(handle: &smithay::reexports::calloop::LoopHandle<'static, CalloopData>) {
     use std::os::fd::FromRawFd;
     let dir = glove_config::dir();
@@ -167,7 +183,7 @@ pub fn watch(handle: &smithay::reexports::calloop::LoopHandle<'static, CalloopDa
         return;
     }
     let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
-    let _ = handle.insert_source(Generic::new(fd, Interest::READ, Mode::Level), |_, fd, data| {
+    let _ = handle.insert_source(smithay::reexports::calloop::generic::Generic::new(fd, smithay::reexports::calloop::Interest::READ, smithay::reexports::calloop::Mode::Level), |_, fd, data| {
         use std::os::fd::AsRawFd;
         let mut buf = [0u8; 4096];
         let mut hit = false;
@@ -181,7 +197,7 @@ pub fn watch(handle: &smithay::reexports::calloop::LoopHandle<'static, CalloopDa
         if hit {
             data.state.camera_settings_changed();
         }
-        Ok(PostAction::Continue)
+        Ok(smithay::reexports::calloop::PostAction::Continue)
     });
 }
 
