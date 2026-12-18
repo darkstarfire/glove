@@ -2523,7 +2523,34 @@ Referência de produto: Tinycast (macOS). Código próprio; quatro etapas, cada 
 - [x] 41.32 (0.15.152) O Editor de Texto retoma a disposição do ponto que mudou. Num documento simples (uma seção de uma coluna, sem tabelas, notas nem imagens flutuantes) cada parágrafo guarda onde o fluxo estava ao começar (folha, altura, coluna mais longa): quando digitar acrescenta ou tira uma linha, a disposição recomeça desse parágrafo (ou do primeiro dos que vão juntos com ele), faz a tela na hora e para assim que a página volta a ficar como estava; se não voltar, segue uns 3 ms por quadro nos quadros seguintes (o que está mais abaixo fica onde estava até lá). A diagramação de fundo de um documento grande (aberto ou colado) também só recoloca do primeiro parágrafo que diagramou, a cada fatia (antes, a disposição inteira a cada 250 ms), as fatias passam de 12 para 8 ms e as duas passadas de um quadro não fazem mais uma fatia cada; a procura do primeiro parágrafo ainda estimado e dos que estão na tela não percorre mais o documento todo. Testes: digitar, apagar e mudar de lugar ao acaso (páginas e janela, com e sem tempo sobrando em cada quadro, telas grandes e pequenas) e colar um livro digitando no meio enquanto ele é diagramado terminam bit a bit iguais a uma disposição feita do zero. Medido com 3,6 milhões de palavras (80 mil parágrafos): digitando sem parar, pior quadro de 99 para 20 ms (média 4,4 ms); disposição inteira, 34 ms, que agora só acontece quando o documento muda de verdade (largura, estilos, parágrafos novos).
 - [x] 41.33 (0.15.153, glove-ui 0.2.168) Preferências ▸ Busca Rápida tremia ao trocar de aba: a caixa de abas tinha a altura do conteúdo da aba mostrada, e a janela encolhia e crescia de volta (586→590 px numa aba ainda não medida). Agora a caixa guarda a altura da aba mais alta já vista (vale para todas as caixas de abas); cada aba guarda só quanto passou da altura pedida, então a sobra de uma janela aumentada não fica. Teste `a_tab_box_keeps_one_height`; conferido na sessão oculta: 655 px nas seis abas.
 
-## Fase 42 — Glove OS BSD (pedido de 17/12/2026; começado)
+## Fase 42 — Glove OS BSD (pedido de 17/12/2026; congelada em 18/12/2026 na 0.15.165)
+
+> **Decisão de 18/12/2026: o Debian é a base do Glove OS; o BSD fica congelado.** Depois de levar a ISO BSD até
+> perto da experiência do Debian (0.15.158–0.15.165), ficou claro o custo: no FreeBSD cada peça que o desktop
+> recebe pronta no Linux (logind, PipeWire, BlueZ com LE, udisks, portais, CUPS, VA-API) falta ou chega atrasada e
+> vira código próprio, e cada recurso novo do Glove teria de ser feito e testado duas vezes. Os ganhos do BSD
+> (controle total do sistema, base coerente, ZFS, licença, a origem do Mac) são para quem constrói, não para quem
+> usa; e jogos (Steam, Proton, anticheat) e apps comerciais nunca terão no FreeBSD o que têm no Linux. Comparado
+> também com Arch, Fedora e Gentoo: trocar de distro não paga o retrabalho hoje; se hardware novo ou jogos
+> pedirem, usar kernel e Mesa mais novos no próprio Debian (backports); se um dia trocar, o candidato é o Arch no
+> modelo do SteamOS (espelho próprio, só libera o que foi testado).
+>
+> Como fica congelado:
+> - A ISO BSD continua saindo em cada release pelo CI (`iso-bsd.yml`), do mesmo código, no estado da 0.15.165,
+>   sem recursos novos nem a meta de igualar o Debian. Se o CI do BSD quebrar por uma mudança no Linux, o
+>   conserto é pequeno (`cfg(target_os)`) ou o workflow é desligado — nunca segura uma versão do Debian.
+> - O código BSD fica no master (`cfg(target_os = "freebsd")`, `bsd/`, `crates/disks/src/geom.rs`,
+>   `crates/installer/src/bsd.rs`) e o laboratório em `~/.cache/glove-bsd-lab`, para retomar quando fizer sentido
+>   (mais gente no projeto, ou o caminho de um sistema próprio no modelo do Darwin).
+> - O que faltava para igualar o Debian, para quando retomar: impressão (CUPS, filtros, avahi); chaveiro
+>   (gnome-keyring aberto com a sessão); som na gravação de tela (OSS e retorno pelo virtual_oss); tampa do
+>   notebook (ACPI: repouso e bloqueio); Bluetooth na Central de Controle e na barra de menus (`controle.rs` ainda
+>   usa o `bluetoothctl`; usar o `glove-bluetooth`); Console lendo `/var/log/messages` e o `dmesg` no lugar do
+>   `journalctl`; compartilhar a tela no Firefox (portal e PipeWire); drivers VA-API (vídeo pela placa); conferir
+>   o `dbus-update-activation-environment` sem `--systemd` em `crates/compositor/src/state.rs`; o Bluetooth LE
+>   (Fase 43); e os testes no hardware do usuário (NVIDIA, Wi-Fi, instalador, pendrives, SMART, Bluetooth real).
+> - A Ajuda "Glove OS BSD" diz que a gravação de tela no BSD comprime depois por falta do NVENC; no Debian a
+>   gravação também usa o processador (libx264 vem primeiro em `crates/recorder`) — corrigir o texto se retomar.
 
 Em vez de reescrever init, boot, dispositivos, pacotes e ferramentas (Fase 30, Glove System), usar o que o
 FreeBSD entrega como um sistema só — loader.efi (sem GRUB, menu em Lua com a cara do Glove), rc.d, devd, pkg
@@ -2630,7 +2657,9 @@ Laboratório: uma VM FreeBSD 15.2 (ZFS) em qemu/KVM, sem sudo, em `~/.cache/glov
   hardware (GTX 1080 do usuário).
 - Em aberto: o Glove OS BSD substitui o Linux como base ou os dois convivem; o nome final.
 
-## Fase 43 — Bluetooth LE próprio no Glove OS BSD (pedido de 18/12/2026)
+## Fase 43 — Bluetooth LE próprio no Glove OS BSD (pedido de 18/12/2026; arquivada com o BSD congelado)
+
+> Arquivada em 18/12/2026 junto com a Fase 42: fica escrita para quando o BSD for retomado.
 
 O Bluetooth do FreeBSD só faz o clássico (BR/EDR): fones, caixas de som e mouses e teclados antigos funcionam
 (42.8d), mas mouses e teclados só LE — como os Logitech Pebble do usuário — não pareiam. Nenhum BSD livre tem
