@@ -72,12 +72,34 @@ say "Trimming"
 # that came with the image formats (libjxl -> openexr -> Imath -> numpy, boost, gcc) and,
 # of LLVM, all but the shared library the graphics drivers (Mesa) load.
 env ASSUME_ALWAYS_YES=yes pkg -c "$R" delete -fy py312-numpy openblas gcc14 binutils boost-libs py312-boost-libs >/dev/null 2>&1 || true
+# Python and Perl only came for scripts and development tools (glib's code generators,
+# libinput's measuring tools, LLVM's utilities): nothing in the session loads them.
+env ASSUME_ALWAYS_YES=yes pkg -c "$R" delete -fy python312 'py312-*' perl5 >/dev/null 2>&1 || true
+rm -f "$R"/usr/local/lib/libPyImath*
 for l in "$R"/usr/local/llvm[0-9]*; do
     [ -d "$l" ] || continue
     rm -rf "$l/bin" "$l/include" "$l/share" "$l/libexec" "$l/lib/clang" "$l/lib/cmake"
+    # Of the libraries, only LLVM itself (clang, MLIR and lldb are for compiling and debugging).
+    find "$l/lib" -mindepth 1 -maxdepth 1 ! -name 'libLLVM*' -exec rm -rf {} +
 done
-rm -rf "$R/usr/local/include" "$R/usr/local/lib32" "$R/usr/local/share/doc" "$R/usr/local/share/gtk-doc" "$R/usr/local/share/examples"
+rm -rf "$R/usr/local/include" "$R/usr/local/lib32" "$R/usr/local/share/doc" "$R/usr/local/share/gtk-doc" "$R/usr/local/share/examples" \
+    "$R/usr/local/share/man" "$R/usr/local/share/info" "$R/usr/local/share/gir-1.0" "$R/usr/local/share/aclocal"
 find "$R/usr/local" -name '*.a' -type f -delete
+# Translations: Portuguese and English, the languages of Glove.
+for d in "$R"/usr/local/share/locale/*/; do
+    case $(basename "$d") in pt | pt_* | en | en_*) ;; *) rm -rf "$d" ;; esac
+done
+# The base system's compiler, debugger and binary tools, its headers, static libraries and
+# manuals (the Tools screen installs what is needed to develop).
+rm -rf "$R/usr/include" "$R/usr/lib/clang" "$R/usr/share/man" "$R/usr/share/openssl/man" "$R/usr/share/examples" "$R/usr/share/doc"
+rm -f "$R"/usr/lib/*.a "$R"/usr/lib/libprivatellvm.* "$R"/usr/lib/libprivateclang.* "$R"/usr/lib/libprivatelldb.* "$R"/usr/lib/libprivatelld.*
+for t in addr2line ar c++ c++filt cc clang clang++ clang-cpp clang-scan-deps cpp gcov ld ld.lld lldb lldb-server \
+    llvm-addr2line llvm-ar llvm-cov llvm-cxxfilt llvm-nm llvm-objcopy llvm-objdump llvm-profdata llvm-ranlib \
+    llvm-readelf llvm-readobj llvm-size llvm-strings llvm-strip llvm-symbolizer nm objcopy objdump ranlib readelf size strip; do
+    rm -f "$R/usr/bin/$t"
+done
+# The package catalogue is downloaded again by the first "pkg install".
+rm -rf "$R/var/db/pkg/repos"
 du -sh "$R"
 kldxref "$R/boot/kernel" "$R/boot/modules"
 
@@ -146,6 +168,22 @@ chown -R 1000:1000 "$R/home/glove"
 
 release_dev
 rm -f "$R/etc/resolv.conf"
+
+say "Compressed /usr"
+# Almost all of the system is under /usr (and the graphics drivers, moved there: they load
+# only after it is mounted). It goes into one compressed image, /usr.uzip, which
+# /etc/rc.d/glove_usr mounts right after the root; the disc keeps uncompressed only what
+# starts the system (loader, kernel, /bin, /sbin, /lib, /etc).
+mkdir -p "$R/usr/local/boot"
+mv "$R/boot/modules" "$R/usr/local/boot/modules"
+ln -s ../usr/local/boot/modules "$R/boot/modules"
+makefs -t ffs -B little -o version=2 -o minfree=0 -o label=GLOVE_USR "$W/usr.ufs" "$R/usr"
+rm -f "$R/usr.uzip"
+mkuzip -A zstd -C 19 -d -s 131072 -j "$(sysctl -n hw.ncpu)" -o "$R/usr.uzip" "$W/usr.ufs" >/dev/null
+rm -f "$W/usr.ufs"
+chflags -R noschg "$R/usr"
+find "$R/usr" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+printf '/usr: %s compressed\n' "$(du -h "$R/usr.uzip" | cut -f1)"
 
 say "Image"
 esp=$W/esp.img

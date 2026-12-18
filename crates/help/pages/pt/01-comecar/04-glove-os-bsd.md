@@ -10,6 +10,7 @@ Além do Glove OS de sempre, cada versão traz uma prévia do Glove OS com base 
 ## O sistema ao vivo
 - A conta ao vivo é glove, com a senha live, e entra sozinha. O shell é o zsh.
 - Tudo o que muda (arquivos, ajustes) fica na memória e some ao desligar.
+- Para a imagem ser pequena, o sistema vai comprimido e as ferramentas de desenvolvimento (compilador, cabeçalhos, Python, manuais) ficam de fora, para instalar depois só o que precisar (com sudo pkg install nome-do-pacote, quando o sistema estiver instalado no disco: no sistema ao vivo, o sistema é só de leitura)
 - A gravação de tela usa o processador (a base BSD não tem a compressão da placa da NVIDIA): grava rápido e comprime depois de parar.
 ## Bom saber
 - É uma prévia: ainda não há instalador para o disco, e redes sem fio, som e alguns painéis das Preferências ainda não funcionam como no Glove OS de sempre.

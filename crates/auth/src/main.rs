@@ -83,8 +83,7 @@ impl Agent {
         let me = unsafe { libc::getuid() };
         let uid = if uids.contains(&me) { me } else { *uids.first().ok_or_else(|| zbus::fdo::Error::Failed("ninguém pode autenticar".into()))? };
         let (user, real) = user_names(uid).ok_or_else(|| zbus::fdo::Error::Failed(format!("conta {uid} desconhecida")))?;
-        let exe = std::env::current_exe().map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
-        let child = Command::new(exe)
+        let child = Command::new(window_exe())
             .arg0("glove-auth")
             .arg("--ask")
             .env("GLOVE_AUTH_MESSAGE", &message)
@@ -116,6 +115,48 @@ impl Agent {
             let _ = c.kill();
             let _ = c.wait();
         }
+    }
+}
+
+/// The program that opens the password window. The agent runs for the whole session, and
+/// an update replaces its executable meanwhile: the path of the running one then reads
+/// "/usr/bin/glove-apps (deleted)" and cannot be started, and every request failed as if the
+/// password had been refused. So the window is the glove-auth installed next to it (the
+/// updated one), or, without one, the running program itself (/proc/self/exe on Linux
+/// still opens a replaced executable).
+fn window_exe() -> std::path::PathBuf {
+    let exe = std::env::current_exe().unwrap_or_else(|_| "glove-auth".into());
+    pick_window_exe(&exe, |p| p.exists())
+}
+
+fn pick_window_exe(exe: &std::path::Path, exists: impl Fn(&std::path::Path) -> bool) -> std::path::PathBuf {
+    if let Some(next) = exe.parent().map(|d| d.join("glove-auth")).filter(|p| exists(p)) {
+        return next;
+    }
+    if exists(exe) {
+        return exe.to_path_buf();
+    }
+    let proc_self = std::path::Path::new("/proc/self/exe");
+    if exists(proc_self) {
+        return proc_self.to_path_buf();
+    }
+    "glove-auth".into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pick_window_exe;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn an_update_does_not_break_the_password_window() {
+        // Replaced by an update: the installed glove-auth next to it.
+        let gone = Path::new("/usr/bin/glove-apps (deleted)");
+        assert_eq!(pick_window_exe(gone, |p| p == Path::new("/usr/bin/glove-auth")), PathBuf::from("/usr/bin/glove-auth"));
+        // Neither: the running program through /proc.
+        assert_eq!(pick_window_exe(gone, |p| p == Path::new("/proc/self/exe")), PathBuf::from("/proc/self/exe"));
+        // Nothing at all: by name, from the PATH.
+        assert_eq!(pick_window_exe(gone, |_| false), PathBuf::from("glove-auth"));
     }
 }
 

@@ -1,0 +1,39 @@
+#!/bin/sh
+#
+# PROVIDE: glove_usr
+# REQUIRE: root
+# BEFORE: mountcritlocal
+# KEYWORD: nojail
+#
+# Glove OS: mounts /usr from the compressed image on the disc, /usr.uzip (zstd), right
+# after the root. Nothing before this point uses /usr (the base system supports /usr on
+# another disk), and rc.d/mdconfig skips vnode disks on a read-only root, hence this.
+
+. /etc/rc.subr
+
+name="glove_usr"
+desc="Compressed /usr of the live image"
+start_cmd="glove_usr_start"
+stop_cmd=":"
+
+glove_usr_start()
+{
+	local md i
+
+	[ -f /usr.uzip ] || return 0
+	[ -d /usr/bin ] && return 0
+	kldstat -q -m g_uzip || kldload -n geom_uzip || return 1
+	md=$(mdconfig -a -t vnode -o readonly -f /usr.uzip) || {
+		warn "/usr.uzip: no memory disk"
+		return 1
+	}
+	i=0
+	while [ ! -c "/dev/$md.uzip" ] && [ $i -lt 50 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	mount -t ufs -o ro "/dev/$md.uzip" /usr || warn "/usr.uzip: not mounted"
+}
+
+load_rc_config $name
+run_rc_command "$1"

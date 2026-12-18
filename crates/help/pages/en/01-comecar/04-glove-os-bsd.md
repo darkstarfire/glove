@@ -10,6 +10,7 @@ Besides the usual Glove OS, every version brings a preview of Glove OS on a BSD 
 ## The live system
 - The live account is glove, with the password live, and logs in on its own. The shell is zsh.
 - Everything that changes (files, settings) stays in memory and is gone when shutting down.
+- To keep the image small, the system goes compressed and the development tools (compiler, headers, Python, manuals) are left out, to install later only what you need (with sudo pkg install package-name, once the system is installed on the disk: on the live system, the system is read-only)
 - Screen recording uses the processor (the BSD base has no compression on the NVIDIA card): it records fast and compresses after stopping.
 ## Good to know
 - It is a preview: there is no installer to the disk yet, and wireless networks, sound and some Preferences panes do not work yet as on the usual Glove OS.
