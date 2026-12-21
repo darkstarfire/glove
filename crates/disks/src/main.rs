@@ -1028,8 +1028,19 @@ impl Disks {
             return;
         };
         self.header(ui, Rect::new(r.x, r.y, r.w, 70.0), di);
-        ui.fonts.draw(ui.c, tr!("Volumes"), r.x + 20.0, r.y + 92.0, 12.0, true, rgba(40, 40, 46, 255));
-        let mut y = r.y + 100.0;
+        let busy = self.job.is_some();
+        // O que vale para o disco inteiro: uma fileira só, logo embaixo do cabeçalho.
+        let mut disk = vec![Act::new("fdisk", tr!("Formatar Disco…"), self.can_overwrite() && !busy), Act::new("boot", tr!("Disco Inicializável…"), self.can_overwrite() && !busy)];
+        if self.can_eject() {
+            disk.push(Act::new("eject", tr!("Ejetar"), !busy));
+        }
+        let mut y = r.y + 84.0;
+        let mut hit = button_rows(ui, Rect::new(r.x + 18.0, y, r.w - 36.0, 0.0), &[disk]).1;
+        y += 36.0;
+        ui.c.hline(r.x + 20.0, y, r.w - 40.0, rgba(200, 200, 206, 255));
+        y += 22.0;
+        ui.fonts.draw(ui.c, tr!("Volumes"), r.x + 20.0, y, 12.0, true, rgba(40, 40, 46, 255));
+        y += 8.0;
         let layout = self.model.layout(di);
         if let Some(p) = self.map_row(ui, Rect::new(r.x + 20.0, y, r.w - 40.0, MAP_H), &layout, self.model.blocks[di].size) {
             self.pick = Some(p);
@@ -1044,105 +1055,130 @@ impl Disks {
             }
             y += MAP_H * 0.7 + 6.0;
         }
-        // Ações do volume escolhido.
-        let picked = self.picked_block().map(|bi| self.model.blocks[bi].clone());
-        let mounted = picked.as_ref().is_some_and(|b| b.mounted().is_some());
-        let can_mount = picked.as_ref().is_some_and(|b| b.has_fs() && b.mounted().is_none());
-        let busy = self.job.is_some();
-        let (mut mount, mut unmount, mut open, mut eject, mut chk) = (false, false, false, false, false);
-        ui.area(Rect::new(r.x + 18.0, y + 4.0, r.w - 36.0, 26.0), |ui| {
-            ui.horizontal(|ui| {
-                ui.set_active(can_mount && !busy);
-                mount = ui.button(tr!("Montar"));
-                ui.set_active(mounted && !busy);
-                unmount = ui.button(tr!("Desmontar"));
-                ui.set_active(mounted);
-                open = ui.button(tr!("Abrir"));
-                ui.set_active(self.can_change_volume().is_some() && !busy && picked.as_ref().is_some_and(|b| b.has_fs()));
-                chk = ui.button(tr!("Verificar"));
-                ui.set_active(true);
-            });
-        });
-        let (mut boot, mut fdisk) = (false, false);
-        ui.area(Rect::new(r.x + r.w - 410.0, r.y + 76.0, 394.0, 26.0), |ui| {
-            ui.horizontal(|ui| {
-                ui.set_active(self.can_overwrite() && !busy);
-                fdisk = ui.button(tr!("Formatar Disco…"));
-                boot = ui.button(tr!("Disco Inicializável…"));
-                ui.set_active(self.can_eject() && !busy);
-                eject = ui.button(tr!("Ejetar"));
-                ui.set_active(true);
-            });
-        });
-        if boot {
-            self.ask_image();
+        // Embaixo do mapa, só o que serve para o pedaço escolhido: primeiro o uso do
+        // volume, depois o que muda a partição.
+        let (groups, hint) = self.volume_actions(busy);
+        let h = if groups.is_empty() {
+            if let Some(t) = hint {
+                let t = ui.fonts.ellipsize(&t, 11.0, false, r.w - 44.0);
+                ui.fonts.draw(ui.c, &t, r.x + 22.0, y + 18.0, 11.0, false, rgba(100, 100, 106, 255));
+            }
+            26.0
+        } else {
+            let (h, k) = button_rows(ui, Rect::new(r.x + 18.0, y + 2.0, r.w - 36.0, 0.0), &groups);
+            hit = hit.or(k);
+            h
+        };
+        y += h + 14.0;
+        ui.c.hline(r.x + 20.0, y, r.w - 40.0, rgba(200, 200, 206, 255));
+        self.volume_info(ui, Rect::new(r.x, y + 4.0, r.w, r.h - (y - r.y) - 4.0));
+        match hit {
+            Some("fdisk") => self.open_format_disk(),
+            Some("boot") => self.ask_image(),
+            Some("eject") => self.eject(),
+            Some("mount") => self.mount(),
+            Some("unmount") => self.unmount(),
+            Some("open") => self.open(),
+            Some("check") => self.check(),
+            Some("new") => self.open_new_part(),
+            Some("paste") => self.open_paste(),
+            Some("format") => self.open_format(),
+            Some("resize") => self.open_resize(),
+            Some("edit") => self.open_edit(),
+            Some("delete") => self.delete_confirm = self.picked_block().map(|i| self.model.blocks[i].path.clone()),
+            _ => {}
         }
-        if fdisk {
-            self.open_format_disk();
-        }
-        // Segunda fileira: o que dá para fazer com o pedaço escolhido.
-        let free = matches!(self.pick, Some(Pick::Free(_)));
-        let changeable = self.can_change_volume().is_some();
-        let is_part = picked.as_ref().is_some_and(|b| b.part.as_ref().is_some_and(|p| !p.container));
-        let (mut newp, mut fmt, mut edit, mut resize, mut del, mut paste) = (false, false, false, false, false, false);
-        ui.area(Rect::new(r.x + 18.0, y + 34.0, r.w - 36.0, 26.0), |ui| {
-            ui.horizontal(|ui| {
-                if free {
-                    ui.set_active(!busy);
-                    newp = ui.button(tr!("Criar Partição…"));
-                    ui.set_active(!busy && self.can_paste());
-                    paste = ui.button(tr!("Colar Partição…"));
-                } else {
-                    ui.set_active(changeable && !busy);
-                    fmt = ui.button(tr!("Formatar…"));
-                    ui.set_active(is_part && changeable && !busy);
-                    resize = ui.button(tr!("Redimensionar…"));
-                    ui.set_active(is_part && !busy && picked.as_ref().is_some_and(|b| !self.model.block(&b.path).is_some_and(|i| self.is_system_volume(i))));
-                    edit = ui.button(tr!("Editar…"));
-                    ui.set_active(is_part && changeable && !busy);
-                    del = ui.button(tr!("Apagar"));
+    }
 
+    /// Os botões do pedaço escolhido no mapa, em grupos; sem botões, uma dica.
+    fn volume_actions(&self, busy: bool) -> (Vec<Vec<Act>>, Option<String>) {
+        match self.pick.clone() {
+            None => (Vec::new(), None),
+            Some(Pick::Free(_)) => {
+                let mut g = vec![Act::new("new", tr!("Criar Partição…"), !busy)];
+                if self.clip.is_some() {
+                    g.push(Act::new("paste", tr!("Colar Partição…"), !busy && self.can_paste()));
+                }
+                (vec![g], None)
+            }
+            Some(Pick::Block(_)) => {
+                let Some(bi) = self.picked_block() else { return (Vec::new(), None) };
+                let b = &self.model.blocks[bi];
+                let changeable = self.can_change_volume().is_some() && !busy;
+                if b.part.as_ref().is_some_and(|p| p.container) {
+                    return (Vec::new(), Some(tr!("Partição estendida: escolha uma partição lógica ou um espaço livre na fileira de baixo.").into()));
+                }
+                let mut use_ = Vec::new();
+                if b.has_fs() {
+                    if b.mounted().is_some() {
+                        use_.push(Act::new("unmount", tr!("Desmontar"), !busy));
+                        use_.push(Act::new("open", tr!("Abrir"), true));
+                    } else {
+                        use_.push(Act::new("mount", tr!("Montar"), !busy));
+                    }
+                    use_.push(Act::new("check", tr!("Verificar"), changeable));
+                }
+                let mut groups = vec![use_];
+                if b.part.is_some() {
+                    // O volume de sistema não muda (nem o nome, para não quebrar a partida).
+                    let system = self.is_system_volume(bi);
+                    groups.push(vec![
+                        Act::new("format", tr!("Formatar…"), changeable),
+                        Act::new("resize", tr!("Redimensionar…"), changeable),
+                        Act::new("edit", tr!("Editar…"), !busy && !system),
+                        Act::new("delete", tr!("Apagar"), changeable),
+                    ]);
+                }
+                groups.retain(|g| !g.is_empty());
+                // O disco sem tabela é ele mesmo o volume: prepará-lo é o Formatar Disco.
+                let hint = (groups.is_empty() && b.part.is_none()).then(|| tr!("Este disco não tem partições. Use Formatar Disco… para prepará-lo.").to_string());
+                (groups, hint)
+            }
+        }
+    }
+}
+
+/// Um botão de uma fileira: o nome da ação, o texto e se está ativo.
+struct Act {
+    id: &'static str,
+    label: String,
+    active: bool,
+}
+
+impl Act {
+    fn new(id: &'static str, label: &str, active: bool) -> Act {
+        Act { id, label: label.into(), active }
+    }
+}
+
+/// Fileiras de botões alinhadas à esquerda, um grupo por fileira (o grupo só se parte se não
+/// couber na largura). Devolve a altura usada e o botão apertado.
+fn button_rows(ui: &mut Ui, r: Rect, groups: &[Vec<Act>]) -> (f32, Option<&'static str>) {
+    const H: f32 = 26.0;
+    let (mut x, mut y) = (r.x, r.y);
+    let mut hit = None;
+    for (gi, g) in groups.iter().enumerate() {
+        if gi > 0 {
+            x = r.x;
+            y += H + 6.0;
+        }
+        for a in g {
+            let w = (ui.text_width(&a.label, 13.0, false) + 32.0).max(70.0).ceil();
+            if x > r.x && x + w > r.x + r.w {
+                x = r.x;
+                y += H + 6.0;
+            }
+            ui.area(Rect::new(x, y, w + 2.0, H), |ui| {
+                ui.set_active(a.active);
+                if ui.button(&a.label) {
+                    hit = Some(a.id);
                 }
                 ui.set_active(true);
             });
-        });
-        if newp {
-            self.open_new_part();
-        }
-        if paste {
-            self.open_paste();
-        }
-        if fmt {
-            self.open_format();
-        }
-        if edit {
-            self.open_edit();
-        }
-        if resize {
-            self.open_resize();
-        }
-        if del {
-            self.delete_confirm = self.picked_block().map(|i| self.model.blocks[i].path.clone());
-        }
-        if chk {
-            self.check();
-        }
-        y += 74.0;
-        ui.c.hline(r.x + 20.0, y, r.w - 40.0, rgba(200, 200, 206, 255));
-        self.volume_info(ui, Rect::new(r.x, y + 4.0, r.w, r.h - (y - r.y) - 4.0));
-        if mount {
-            self.mount();
-        }
-        if unmount {
-            self.unmount();
-        }
-        if open {
-            self.open();
-        }
-        if eject {
-            self.eject();
+            x += w + 8.0;
         }
     }
+    (y + H - r.y, hit)
 }
 
 /// Formatar o disco inteiro: a tabela (ou nenhuma) e, com um formato, o volume do disco
@@ -1489,7 +1525,7 @@ pub fn main() {
             app.pick = Some(Pick::Block(sys.path.clone()));
         }
     }
-    let opts = WindowOptions { title: tr!("Discos").into(), app_id: "glove.Disks".into(), size: (760, 520), fixed: false, min_size: Some((620, 420)) };
+    let opts = WindowOptions { title: tr!("Discos").into(), app_id: "glove.Disks".into(), size: (780, 580), fixed: false, min_size: Some((640, 460)) };
     if let Err(e) = run(opts, app) {
         eprintln!("glove-disks: {e}");
     }
