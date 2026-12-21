@@ -8119,3 +8119,24 @@ msgstr "Open Video…"
 msgid "Arraste um vídeo para esta janela ou escolha abaixo."
 msgstr "Drag a video into this window or choose below."
 
+msgid "Com som"
+msgstr "Sound on"
+
+msgid "Legendas: não"
+msgstr "Subtitles: off"
+
+msgid "Legendas: sim"
+msgstr "Subtitles: on"
+
+msgid "Recentes"
+msgstr "Recent"
+
+msgid "Repetir: não"
+msgstr "Repeat: off"
+
+msgid "Repetir: sim"
+msgstr "Repeat: on"
+
+msgid "Volume: {}%"
+msgstr "Volume: {}%"
+

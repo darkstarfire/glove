@@ -89,6 +89,7 @@ pipewire-bin
 wireplumber
 xwayland
 mpv
+libmpv2
 ffmpeg
 poppler-utils
 libpoppler-glib8t64

@@ -1,15 +1,16 @@
 # Video
-Video plays movies and videos in a single window: the picture, with the controls on it, on a dark panel at its bottom: play and pause, back and forward, the time bar, the volume and full screen. Open it from Quick Search (Super+Space), from All Apps or by double-clicking a video in Files.
-## The panel on the picture
-- While the video plays, the panel shows when the mouse moves over it and fades out after a few seconds with the mouse still, or when the mouse leaves the video. With the mouse on it, it stays. Paused, it does not hide.
-- It follows the picture: its width changes with it, it goes along when dragged and it stays on it in full screen too.
-- Dragging the panel by an empty part drags the video.
-- The speaker turns Mute on and off; the slider beside it changes the volume.
+Video plays movies and videos in a single window, the IINA way: the picture fills the whole window, with the title bar and the controls panel on top of it (play and pause, back and forward, the time bar, the volume and full screen). Open it from Quick Search (Super+Space), from All Apps or by double-clicking a video in Files.
+## The window
+- When a video opens, the window takes its shape, at its size on the screen (at most 80% of the screen).
+- While the video plays, the title bar and the panel show when the mouse moves and fade out after a few seconds with the mouse still. With the mouse on them, they stay. Paused, they do not hide.
+- Double-clicking the picture enters and leaves full screen; Esc leaves it. Dragging the picture moves the window.
+- Scrolling over the picture changes the volume; scrolling sideways goes back and forward.
+- The volume, the jumps, the speed and Repeat show in a notice at the top corner, which goes away by itself.
+- The panel's speaker turns Mute on and off; the slider beside it changes the volume.
 - The full screen button shows the arrows pointing out; in full screen they point at each other, to go back to the size before.
 - At the end of the video, Play starts it again from the beginning.
-- The X in the panel's corner and the window's red button close Video.
-- With no video, the window is empty, with the “Open a video” panel in the middle: Open Video…, Open Address… or drag a video into the window. Stop (Ctrl+period) goes back to it.
-- The shortcuts work with the picture or the panel focused.
+- With no video, the window shows “Open a video” in the middle, with Open Video…, Open Address… and the recent videos. Stop (Ctrl+period) goes back to it.
+- Dragging a video into the window opens it; dragging a subtitle adds it to the open video.
 ## Opening a video
 - File ▸ Open… (Ctrl+O) chooses a file.
 - File ▸ Open Location… (Ctrl+L) opens a link or the path of a file.
@@ -56,4 +57,4 @@ The Video Preferences open from the menu with the app's name ▸ Preferences… 
 - Subtitles and audio: Load subtitles from the folder with a similar name; the preferred languages for subtitles and audio, as codes and in order (pt, en, es). Changes apply from the next video.
 - The volume is also remembered.
 ## Limits
-- Video needs the mpv program to be installed. Without it, the notice “Video needs mpv.” appears, with the way to install it.
+- Video uses mpv: its library (the libmpv2 package) puts the picture inside the window. Without the library it uses the mpv program, in a window of its own, with the controls panel pinned on it. Without either, the notice “Video needs mpv.” appears, with the way to install it.
