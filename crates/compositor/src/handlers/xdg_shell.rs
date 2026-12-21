@@ -143,7 +143,9 @@ impl XdgShellHandler for Glove {
                 .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == wl_surface))
                 .unwrap()
                 .clone();
-            let initial_window_location = self.space.element_location(&window).unwrap();
+            // Os controles do Vídeo presos na imagem: arrastá-los arrasta o vídeo.
+            let window = self.video_move_target(&window).unwrap_or(window);
+            let Some(initial_window_location) = self.space.element_location(&window) else { return };
 
             let min_y = glove_paint::theme::MENUBAR_H + deco_top(&window);
             let grab = MoveSurfaceGrab::new(start_data, window, initial_window_location, min_y);

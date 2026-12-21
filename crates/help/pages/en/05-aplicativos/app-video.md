@@ -1,5 +1,12 @@
 # Video
-Video plays movies and videos. The picture appears in one window and the Video panel controls it: play and pause, the time bar, the volume and full screen. Open it from Quick Search (Super+Space), from All Apps or by double-clicking a video in Files.
+Video plays movies and videos. The controls sit on the picture, on a dark panel at its bottom: play and pause, back and forward, the time bar, the volume and full screen. Open it from Quick Search (Super+Space), from All Apps or by double-clicking a video in Files.
+## The panel on the picture
+- The panel shows when the mouse moves over the video and hides after a few seconds with the mouse still, or when the mouse leaves the video. With the mouse on it, it stays.
+- It follows the picture: its width changes with it, it goes along when dragged and it stays on it in full screen too.
+- Dragging the panel by an empty part drags the video.
+- The speaker turns Mute on and off; the slider beside it changes the volume.
+- The X in the panel's corner closes the video and Video; closing the picture's window closes it too.
+- With no video open, the panel stands alone on the screen, and Open shows right away.
 ## Opening a video
 - File ▸ Open… (Ctrl+O) chooses a file.
 - File ▸ Open Location… (Ctrl+L) opens a link or the path of a file.
@@ -13,7 +20,7 @@ Video plays movies and videos. The picture appears in one window and the Video p
 - Controls ▸ Loop plays the video again when it ends.
 - ↑ and ↓ change the volume; M turns Mute on and off.
 ## Picture
-- Video ▸ Full Screen (Ctrl+F), or the Full Screen button on the panel, puts the picture in and out of full screen.
+- Video ▸ Full Screen (Ctrl+F), or the full screen button on the panel (the two arrows, on the right), puts the picture in and out of full screen.
 - Video ▸ Size: Half Size (Ctrl+0), Actual Size (Ctrl+1) and Double Size (Ctrl+2).
 - Video ▸ Aspect Ratio: Automatic, 16:9, 4:3, 2.35:1 or 1:1.
 - Video ▸ Capture Frame (Ctrl+Shift+S) saves the image of the moment in the Pictures folder.

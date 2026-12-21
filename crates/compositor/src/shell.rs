@@ -272,7 +272,8 @@ pub fn window_info(w: &Window) -> (String, String) {
     // App X11: o título e a "classe" (que faz as vezes do app_id).
     if let Some(x) = w.x11_surface() {
         let class = x.class();
-        let id = if class.is_empty() { x.instance() } else { class };
+        // A imagem do Vídeo pelo X11: o nome que o Vídeo deu ao mpv.
+        let id = if x.instance() == crate::videohud::SCREEN_ID || class.is_empty() { x.instance() } else { class };
         return (x.title(), canonical_app_id(id));
     }
     let Some(s) = window_surface(w) else { return Default::default() };
@@ -292,6 +293,8 @@ pub fn canonical_app_id(id: String) -> String {
         "firefox" | "firefox-esr" | "firefox_firefox" | "org.mozilla.firefox" | "netsurf" | "netsurf-gtk" | "netsurf-gtk3" => "glove.Browser".into(),
         // Each note of the Notes app has an app_id of its own (`glove.Notes.<n>`): one app.
         _ if note_number(&id).is_some() => NOTES_APP.into(),
+        // A imagem do Vídeo (o mpv que ele abre) é do Vídeo: o nome, o ícone e o Dock dele.
+        "glove.videoscreen" => crate::videohud::VIDEO_ID.into(),
         _ => id,
     }
 }
@@ -1140,7 +1143,7 @@ impl Glove {
 
     /// Põe por cima de `w` as janelas que têm `w` como dona (xdg `set_parent`), e as
     /// delas, na ordem em que estavam.
-    fn raise_children(&mut self, w: &Window) {
+    pub(crate) fn raise_children(&mut self, w: &Window) {
         let mut owners: Vec<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface> = w.toplevel().map(|t| t.wl_surface().clone()).into_iter().collect();
         // Poucos níveis (um alerta de um diálogo): o limite só evita uma volta sem fim.
         for _ in 0..4 {
@@ -1173,6 +1176,8 @@ impl Glove {
                 // dela: um clique na dona não os esconde atrás. O teclado fica com a
                 // clicada (uma janela com dona também pode ser uma janela solta de um app GTK).
                 self.raise_children(&w);
+                // O vídeo e os controles presos nele vêm juntos (os controles por cima).
+                self.raise_video_pair(&w);
                 // A note stays on the desk's layer, under the other windows, even with the keyboard.
                 self.sink_notes();
                 self.note_app_used(&w);
@@ -1262,7 +1267,7 @@ impl Glove {
                 self.chrome.peek_anim = Some((self.chrome.peek, to, std::time::Instant::now()));
             }
         }
-        let Some(w) = self.space.elements().last().filter(|w| is_fullscreen(w)).cloned() else { return };
+        let Some(w) = self.top_window().filter(is_fullscreen) else { return };
         let Some(geo) = self.space.element_geometry(&w) else { return };
         let center: Point<f64, Logical> = ((geo.loc.x + geo.size.w / 2) as f64, (geo.loc.y + geo.size.h / 2) as f64).into();
         let Some(out) = self.output_rect_at(center) else { return };
@@ -1303,7 +1308,13 @@ impl Glove {
 
     /// A janela de cima está em tela cheia (com ou sem a barra espiando).
     pub fn fullscreen_top(&self) -> bool {
-        self.space.elements().last().is_some_and(is_fullscreen) && self.expose.is_none()
+        self.top_window().is_some_and(|w| is_fullscreen(&w)) && self.expose.is_none()
+    }
+
+    /// A janela de cima da pilha (os controles do Vídeo presos na imagem não contam: eles
+    /// ficam por cima do vídeo em tela cheia sem tirar a tela cheia dele).
+    pub fn top_window(&self) -> Option<Window> {
+        self.space.elements().rev().find(|w| !self.is_video_hud(w)).cloned()
     }
 
     /// Entra ou sai da tela cheia (atalho, menu Janela ou pedido do app).
@@ -1578,6 +1589,10 @@ impl Glove {
     /// ela passou do fim da área útil: sobe o que for preciso (sem passar da barra de
     /// menu). Não mexe enquanto o usuário arrasta ou redimensiona, nem em tela cheia.
     pub fn keep_on_screen_after_resize(&mut self, w: &Window) {
+        // Os controles do Vídeo presos na imagem: quem os põe no lugar é o `videohud`.
+        if self.is_video_hud(w) {
+            return;
+        }
         let size = w.geometry().size;
         if size.w <= 0 || size.h <= 0 || w.user_data().get::<Placed>().is_none() {
             return;
@@ -1795,6 +1810,12 @@ impl Glove {
     /// Processo dono da janela em foco (para achar os menus dele).
     pub fn focused_pid(&self) -> Option<u32> {
         let w = self.focused_window()?;
+        // A imagem do Vídeo é do mpv: os menus são os do Vídeo, que o abriu.
+        if crate::videohud::raw_app_id(&w).as_deref() == Some(crate::videohud::SCREEN_ID) {
+            if let Some(p) = self.video_owner_pid(&w) {
+                return Some(p);
+            }
+        }
         // Apps X11: o processo do próprio app (o cliente Wayland é o Xwayland).
         if let Some(x) = w.x11_surface() {
             return x.pid();
@@ -2408,6 +2429,7 @@ impl Glove {
     pub fn prepare_chrome(&mut self) {
         // The notes stay under the other windows, whatever raised one of them.
         self.sink_notes();
+        self.pin_video_huds();
         let t0 = std::time::Instant::now();
         self.greeter_follow();
         let scale = self.scale();
@@ -2905,7 +2927,8 @@ impl Glove {
             if size.w <= 0 || size.h <= 0 {
                 continue;
             }
-            let active = focused.as_ref() == Some(w);
+            // A imagem do Vídeo continua ativa com o foco nos controles presos nela.
+            let active = focused.as_ref() == Some(w) || focused.as_ref().is_some_and(|f| self.video_partner(f).as_ref() == Some(w));
             let (pill, doc) = self.window_extras(w);
             let edited = self.window_pid(w).and_then(|pid| self.menu_clients.iter().rev().find(|c| c.pid == pid)).is_some_and(|c| c.edited);
             let st = TitleBarState {

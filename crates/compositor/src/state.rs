@@ -276,6 +276,10 @@ pub struct Glove {
     pub lid_hold: Option<zbus::zvariant::OwnedFd>,
     /// Where each note of the Notes app was left (read from its file the first time it is needed).
     pub note_places: Option<std::collections::HashMap<u32, crate::stickies::Place>>,
+    /// Os controles do Vídeo presos sobre a imagem do mpv (`videohud`).
+    pub video_pins: Vec<crate::videohud::Pin>,
+    /// O relógio que esconde os controles do Vídeo parados está ligado.
+    pub video_timer: bool,
     /// Os monitores precisam ser reorganizados (a tampa abriu ou fechou).
     pub reconfigure_outputs: bool,
     /// Depuração: capturar a imagem que um monitor extra mostraria (arquivo, área, escala).
@@ -455,6 +459,8 @@ impl Glove {
             lid_closed: false,
             lid_hold: None,
             note_places: None,
+            video_pins: Vec::new(),
+            video_timer: false,
             reconfigure_outputs: false,
             extra_shot: None,
         }

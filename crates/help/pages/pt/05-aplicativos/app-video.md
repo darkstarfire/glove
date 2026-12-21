@@ -1,5 +1,12 @@
 # Vídeo
-O Vídeo toca filmes e vídeos. A imagem aparece numa janela e o painel do Vídeo a controla: tocar e pausar, a barra do tempo, o volume e a tela cheia. Abra pela Busca Rápida (Super+espaço), por Todos os Apps ou com um clique duplo num vídeo no Arquivos.
+O Vídeo toca filmes e vídeos. Os controles ficam sobre a imagem, num painel escuro embaixo dela: tocar e pausar, voltar e avançar, a barra do tempo, o volume e a tela cheia. Abra pela Busca Rápida (Super+espaço), por Todos os Apps ou com um clique duplo num vídeo no Arquivos.
+## O painel sobre a imagem
+- O painel aparece quando o mouse mexe sobre o vídeo e some depois de alguns segundos com o mouse parado, ou quando o mouse sai do vídeo. Com o mouse em cima dele, ele fica.
+- Ele acompanha a imagem: muda de largura com ela, vai junto ao arrastar e fica sobre ela também em tela cheia.
+- Arrastar o painel por uma parte vazia arrasta o vídeo.
+- O alto-falante liga e desliga Sem Som; a régua ao lado muda o volume.
+- O X no canto do painel fecha o vídeo e o Vídeo; fechar a janela da imagem também fecha.
+- Sem vídeo aberto, o painel fica sozinho na tela, e o Abrir aparece logo de início.
 ## Abrir um vídeo
 - Arquivo ▸ Abrir… (Ctrl+O) escolhe um arquivo.
 - Arquivo ▸ Abrir Endereço… (Ctrl+L) abre um link ou o caminho de um arquivo.
@@ -13,7 +20,7 @@ O Vídeo toca filmes e vídeos. A imagem aparece numa janela e o painel do Víde
 - Controles ▸ Repetir toca o vídeo de novo ao terminar.
 - ↑ e ↓ mudam o volume; M liga e desliga Sem Som.
 ## Imagem
-- Vídeo ▸ Tela Cheia (Ctrl+F), ou o botão Tela Cheia do painel, põe e tira a imagem da tela cheia.
+- Vídeo ▸ Tela Cheia (Ctrl+F), ou o botão de tela cheia do painel (as duas setas, à direita), põe e tira a imagem da tela cheia.
 - Vídeo ▸ Tamanho: Metade do Tamanho (Ctrl+0), Tamanho Original (Ctrl+1) e Dobro do Tamanho (Ctrl+2).
 - Vídeo ▸ Proporção: Automática, 16:9, 4:3, 2,35:1 ou 1:1.
 - Vídeo ▸ Capturar Quadro (Ctrl+Shift+S) salva a imagem do momento na pasta Imagens.

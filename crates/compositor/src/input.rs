@@ -251,6 +251,14 @@ impl Glove {
         let mut it = line.split_whitespace();
         let t = self.start_time.elapsed().as_millis() as u32;
         match it.next() {
+            // As janelas (de baixo para cima): app_id, lugar, tamanho e processo, no log.
+            Some("windows") => {
+                for w in self.space.elements() {
+                    let (title, id) = crate::shell::window_info(w);
+                    tracing::info!("janela: {id} ({:?}) “{title}” em {:?} {:?} pid {:?} ssd {}", crate::videohud::raw_app_id(w), self.space.element_location(w), w.geometry().size, self.window_pid(w), crate::shell::is_ssd(w));
+                }
+                tracing::info!("vídeo: {} pares", self.video_pins.len());
+            }
             Some("shot") => {
                 if let Some(p) = it.next() {
                     self.screenshot_request = Some(p.into());
@@ -1290,6 +1298,7 @@ impl Glove {
             self.dirty = true;
         }
         self.pointer_pos = pos;
+        self.video_hud_motion(pos);
         // Escolhendo a área da captura: o mouse só desenha o retângulo.
         if self.region.is_some() {
             self.region_motion(pos);

@@ -49,6 +49,7 @@ mod state;
 mod switcher;
 mod telas;
 mod udev;
+mod videohud;
 mod winit;
 
 use std::time::Duration;

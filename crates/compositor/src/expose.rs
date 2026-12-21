@@ -242,7 +242,7 @@ impl Glove {
             .elements()
             .filter(|w| mode != ExposeMode::App || (focused_pid.is_some() && self.window_pid(w) == focused_pid))
             // The notes lie on the desk: they stay where they are, out of Exposé.
-            .filter(|w| crate::shell::note_id(w).is_none())
+            .filter(|w| crate::shell::note_id(w).is_none() && !self.is_video_hud(w))
             .cloned()
             .collect();
         // Com mais de uma mesa virtual, o Exposé abre mesmo sem janelas (para ir a outra).

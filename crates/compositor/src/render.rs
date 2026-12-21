@@ -760,6 +760,9 @@ impl Glove {
         let cheia = crate::shell::is_fullscreen(w);
         if cheia {
             None
+        } else if self.is_video_hud(w) {
+            // Os controles do Vídeo sobre a imagem: um painel com os quatro cantos redondos.
+            Some((crate::cantos::Cantos::Todos, 10.0))
         } else if bare && crate::shell::note_id(w).is_some() {
             // A note: a sheet with its four corners round, in every theme.
             Some((crate::cantos::Cantos::Todos, crate::stickies::NOTE_RADIUS))

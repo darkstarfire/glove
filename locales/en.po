@@ -8104,3 +8104,9 @@ msgstr "This disk has no partitions. Use Format Disk… to prepare it."
 msgid "Partição estendida: escolha uma partição lógica ou um espaço livre na fileira de baixo."
 msgstr "Extended partition: choose a logical partition or a free space in the row below."
 
+msgid "Abrir Endereço"
+msgstr "Open Address"
+
+msgid "Nenhum vídeo aberto — Arquivo > Abrir…"
+msgstr "No video open — File > Open…"
+
