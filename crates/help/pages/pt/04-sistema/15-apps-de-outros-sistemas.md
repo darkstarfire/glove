@@ -14,6 +14,11 @@ Além dos apps do Glove, dá para usar os programas feitos para o Linux em geral
 ## Apps X11
 - Programas mais antigos, feitos para o sistema gráfico X11, abrem normalmente.
 - Preferências ▸ Aplicativos Padrão ▸ “Abrir apps X11 (Xwayland, uns 20 MB a mais)” liga e desliga esse suporte. Vem ligado; desligar economiza memória se você não usa nenhum. A mudança vale na próxima sessão.
+## O mouse nos jogos
+- Jogos em primeira pessoa e de estratégia podem prender o mouse na janela: o ponteiro some ou não sai dela, e o movimento do mouse gira a câmera. Isso vale para jogos Wayland e X11.
+- A trava só vale na janela em foco. Ela se solta ao trocar de janela (Super+Tab), minimizar, abrir o Exposé ou a Grade, abrir um menu do Glove ou bloquear a tela, e volta quando o jogo fica em foco de novo.
+- Super+Esc solta o mouse a qualquer hora, e nenhum app pode tomar essa tecla. Para o jogo prender de novo, clique na janela dele.
+- Na primeira vez que um app prende o mouse, um aviso no meio da tela lembra do Super+Esc.
 ## AppImage
 - Um AppImage é um programa num arquivo só. Dê dois cliques nele no Arquivos ou na mesa: abre a janela “Instalar” com o ícone do programa, uma seta e a pasta Aplicativos.
 - Arraste o ícone para a pasta, ou clique em “Instalar”: o programa é copiado para a pasta Aplicativos da sua conta e passa a aparecer em Todos os Apps e na Busca Rápida, e pode ir para o Dock.

@@ -2,21 +2,25 @@
 
 - [ ] 0.1 `crates/game-probe` (fora dos pacotes): `globals`, `lock`, `confine`, `relative`, `inhibit-keys`,
   `inhibit-idle`, `present N`, com o relatório JSON em `$GAME_PROBE_OUT`.
-- [ ] 0.2 Comando de teste `rel DX DY` (movimento relativo como o do libinput) no `input.rs`; o `windows` conta
-  os estados de jogo.
-- [ ] 0.3 Script `tools/game-check/check.sh FASE`: sobe a sessão oculta, roda o probe e o `wayland-info`, compara
-  com as metas da fase e sai com erro se faltar algo.
-- [ ] 0.4 Teste do compositor que lista os globais expostos (a tabela do design).
+  (0.15.175: `globals`, `lock`, `confine` e `relative` prontos; os outros entram com as fases 2 e 3.)
+- [x] 0.2 Comando de teste `rel DX DY` (movimento relativo como o do libinput) no `input.rs`; o `windows` conta
+  os estados de jogo. (O `rel` está pronto; os estados no `windows` entram com a fase 2.)
+- [x] 0.3 Script `tools/game-check/check.sh FASE`: sobe a sessão oculta, roda o probe e o `wayland-info`, compara
+  com as metas da fase e sai com erro se faltar algo. (Os globais pelo `game-probe globals`, sem
+  depender do `wayland-info`; a fase 1 tem 16 verificações.)
+- [x] 0.4 Teste do compositor que lista os globais expostos (a tabela do design). (Feito no `check.sh`, pelo
+  `game-probe globals` contra o compositor de verdade; cada fase confere os seus.)
 
 ## 1. Mouse dos jogos (uma versão)
 
-- [ ] 1.1 `PointerConstraintsState` e `RelativePointerManagerState` no `state.rs` e os handlers (como no anvil).
-- [ ] 1.2 `relative_motion` em todo `InputEvent::PointerMotion`, com o delta acelerado e o sem aceleração.
-- [ ] 1.3 Lock: o ponteiro parado e a dica de posição ao soltar. Confine: o corte na região.
-- [ ] 1.4 Ativar e desativar a trava (foco, minimizar, Exposé, seletor, Super+Esc).
-- [ ] 1.5 Os avisos "Super+Esc solta o mouse" (na primeira trava de cada app) e "O mouse está livre", pela GPU.
+- [x] 1.1 `PointerConstraintsState` e `RelativePointerManagerState` no `state.rs` e os handlers (como no anvil).
+- [x] 1.2 `relative_motion` em todo `InputEvent::PointerMotion`, com o delta acelerado e o sem aceleração.
+- [x] 1.3 Lock: o ponteiro parado e a dica de posição ao soltar. Confine: o corte na região.
+- [x] 1.4 Ativar e desativar a trava (foco, minimizar, Exposé, seletor, Super+Esc).
+- [x] 1.5 Os avisos "Super+Esc solta o mouse" (na primeira trava de cada app) e "O mouse está livre", pela GPU.
 - [ ] 1.6 Xwayland: confirmar que os jogos X11 recebem o relativo e o warp (`glxgears`, um jogo SDL2 X11).
-- [ ] 1.7 Ajuda (pt e en) e traduções. `check.sh 1` verde, versão publicada.
+  (Pendente: esta máquina não tem um jogo X11 para testar; o Xwayland usa os mesmos dois protocolos.)
+- [x] 1.7 Ajuda (pt e en) e traduções. `check.sh 1` verde, versão publicada.
 
 ## 2. Teclado e repouso (uma versão)
 

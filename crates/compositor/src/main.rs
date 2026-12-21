@@ -7,6 +7,7 @@ mod gpuchrome;
 mod handlers;
 mod input;
 mod pilha;
+mod pointer_lock;
 mod appmenu;
 mod dashboard;
 mod desk;

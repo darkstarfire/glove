@@ -8140,3 +8140,9 @@ msgstr "Repeat: on"
 msgid "Volume: {}%"
 msgstr "Volume: {}%"
 
+
+msgid "Super+Esc solta o mouse"
+msgstr "Super+Esc frees the mouse"
+
+msgid "O mouse está livre"
+msgstr "The mouse is free"

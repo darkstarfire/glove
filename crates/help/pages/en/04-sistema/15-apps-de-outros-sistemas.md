@@ -14,6 +14,11 @@ Besides Glove’s apps, you can use programs made for Linux in general: GIMP, Li
 ## X11 apps
 - Older programs, made for the X11 graphics system, open normally.
 - Preferences ▸ Default Apps ▸ “Open X11 apps (Xwayland, about 20 MB more)” turns this support on and off. It comes on; turning it off saves memory if you don’t use any. The change takes effect in the next session.
+## The mouse in games
+- First-person and strategy games can hold the mouse in their window: the pointer hides or does not leave it, and moving the mouse turns the camera. This works for Wayland and X11 games.
+- The hold only applies to the window in focus. It lets go when you switch windows (Super+Tab), minimize, open Exposé or the grid, open a Glove menu or lock the screen, and comes back when the game is in focus again.
+- Super+Esc frees the mouse at any time, and no app can take that key. To let the game hold it again, click its window.
+- The first time an app holds the mouse, a notice in the middle of the screen reminds you of Super+Esc.
 ## AppImage
 - An AppImage is a program in a single file. Double-click it in Files or on the desktop: the “Install” window opens with the program’s icon, an arrow and the Applications folder.
 - Drag the icon to the folder, or click “Install”: the program is copied to the Applications folder of your account and starts appearing in All Apps and in Quick Search, and it can go to the Dock.

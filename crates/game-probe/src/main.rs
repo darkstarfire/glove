@@ -1,0 +1,319 @@
+//! game-probe: o cliente de prova da mudança `games` do OpenSpec. Um cliente Wayland
+//! pequeno que pede ao compositor o que um jogo pede e escreve, em JSON, o que recebeu:
+//! quem julga o compositor sem olhar o código dele.
+//!
+//!   game-probe globals                 os globais do compositor (nome e versão)
+//!   game-probe relative [SEG]          uma janela que só soma o movimento relativo
+//!   game-probe lock [SEG]              prende o ponteiro (persistente) e soma o relativo
+//!   game-probe confine [SEG]           confina o ponteiro à janela e soma o relativo
+//!
+//! O relatório vai para `$GAME_PROBE_OUT` (ou a saída padrão no fim), reescrito a cada
+//! mudança. Sem `SEG`, roda 10 segundos.
+
+use std::io::Write;
+use std::os::fd::AsFd;
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use wayland_client::{
+    globals::{registry_queue_init, GlobalListContents},
+    protocol::{wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface},
+    Connection, Dispatch, QueueHandle, WEnum,
+};
+use wayland_protocols::wp::pointer_constraints::zv1::client::{
+    zwp_confined_pointer_v1::{self, ZwpConfinedPointerV1},
+    zwp_locked_pointer_v1::{self, ZwpLockedPointerV1},
+    zwp_pointer_constraints_v1::{Lifetime, ZwpPointerConstraintsV1},
+};
+use wayland_protocols::wp::relative_pointer::zv1::client::{
+    zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
+    zwp_relative_pointer_v1::{self, ZwpRelativePointerV1},
+};
+use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+
+const W: i32 = 480;
+const H: i32 = 320;
+
+#[derive(Default)]
+struct Report {
+    configured: bool,
+    locked: bool,
+    lock_events: u32,
+    unlock_events: u32,
+    confined: bool,
+    confine_events: u32,
+    unconfine_events: u32,
+    rel: (f64, f64),
+    rel_unaccel: (f64, f64),
+    rel_events: u32,
+    motion_events: u32,
+    pointer: (f64, f64),
+    enter: u32,
+    leave: u32,
+    closed: bool,
+}
+
+struct Probe {
+    mode: String,
+    r: Report,
+    changed: bool,
+    surface: Option<wl_surface::WlSurface>,
+    pointer: Option<wl_pointer::WlPointer>,
+    constraints: Option<ZwpPointerConstraintsV1>,
+    relative: Option<ZwpRelativePointerManagerV1>,
+    asked: bool,
+}
+
+impl Probe {
+    fn json(&self) -> serde_json::Value {
+        let r = &self.r;
+        json!({
+            "mode": self.mode,
+            "configured": r.configured,
+            "locked": r.locked, "lock_events": r.lock_events, "unlock_events": r.unlock_events,
+            "confined": r.confined, "confine_events": r.confine_events, "unconfine_events": r.unconfine_events,
+            "rel": [r.rel.0, r.rel.1], "rel_unaccel": [r.rel_unaccel.0, r.rel_unaccel.1], "rel_events": r.rel_events,
+            "motion_events": r.motion_events, "pointer": [r.pointer.0, r.pointer.1],
+            "enter": r.enter, "leave": r.leave, "closed": r.closed,
+        })
+    }
+
+    /// A trava, quando já há janela e ponteiro (uma vez).
+    fn ask(&mut self, qh: &QueueHandle<Self>) {
+        if self.asked {
+            return;
+        }
+        let (Some(s), Some(p)) = (self.surface.clone(), self.pointer.clone()) else { return };
+        if !self.r.configured {
+            return;
+        }
+        self.asked = true;
+        if let Some(m) = &self.relative {
+            m.get_relative_pointer(&p, qh, ());
+        }
+        if let Some(c) = &self.constraints {
+            match self.mode.as_str() {
+                "lock" => {
+                    c.lock_pointer(&s, &p, None, Lifetime::Persistent, qh, ());
+                }
+                "confine" => {
+                    c.confine_pointer(&s, &p, None, Lifetime::Persistent, qh, ());
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn write_report(p: &Probe) {
+    let text = p.json().to_string();
+    if let Some(path) = std::env::var_os("GAME_PROBE_OUT") {
+        let tmp = std::path::PathBuf::from(&path).with_extension("tmp");
+        if std::fs::write(&tmp, &text).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+}
+
+/// Um buffer cinza do tamanho da janela (pela memória compartilhada).
+fn gray_buffer(shm: &wl_shm::WlShm, qh: &QueueHandle<Probe>) -> Option<wl_buffer::WlBuffer> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let path = dir.join(format!("game-probe-{}.shm", std::process::id()));
+    let mut f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    let px: Vec<u8> = std::iter::repeat_n([0x50u8, 0x40, 0x30, 0xff], (W * H) as usize).flatten().collect();
+    f.write_all(&px).ok()?;
+    let pool = shm.create_pool(f.as_fd(), W * H * 4, qh, ());
+    let b = pool.create_buffer(0, W, H, W * 4, wl_shm::Format::Argb8888, qh, ());
+    pool.destroy();
+    Some(b)
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let mode = args.next().unwrap_or_else(|| "globals".into());
+    let secs: f64 = args.next().and_then(|v| v.parse().ok()).unwrap_or(10.0);
+    let conn = match Connection::connect_to_env() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("game-probe: sem Wayland: {e}");
+            std::process::exit(2);
+        }
+    };
+    let (globals, mut queue) = registry_queue_init::<Probe>(&conn).expect("registro");
+    let qh = queue.handle();
+    if mode == "globals" {
+        let list: Vec<serde_json::Value> = globals.contents().clone_list().iter().map(|g| json!({ "interface": g.interface, "version": g.version })).collect();
+        let text = json!({ "globals": list }).to_string();
+        match std::env::var_os("GAME_PROBE_OUT") {
+            Some(p) => {
+                let _ = std::fs::write(p, &text);
+            }
+            None => println!("{text}"),
+        }
+        return;
+    }
+    let compositor: wl_compositor::WlCompositor = globals.bind(&qh, 4..=6, ()).expect("wl_compositor");
+    let shm: wl_shm::WlShm = globals.bind(&qh, 1..=1, ()).expect("wl_shm");
+    let wm: xdg_wm_base::XdgWmBase = globals.bind(&qh, 1..=5, ()).expect("xdg_wm_base");
+    let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=8, ()).expect("wl_seat");
+    let constraints: Option<ZwpPointerConstraintsV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let relative: Option<ZwpRelativePointerManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let surface = compositor.create_surface(&qh, ());
+    let xs = wm.get_xdg_surface(&surface, &qh, ());
+    let top = xs.get_toplevel(&qh, ());
+    top.set_title("game-probe".into());
+    top.set_app_id("glove.GameProbe".into());
+    surface.commit();
+    let _ = seat;
+    let mut p = Probe { mode: mode.clone(), r: Report::default(), changed: true, surface: Some(surface.clone()), pointer: None, constraints, relative, asked: false };
+    let buffer = gray_buffer(&shm, &qh);
+    let mut attached = false;
+    let end = Instant::now() + Duration::from_secs_f64(secs);
+    while Instant::now() < end && !p.r.closed {
+        if p.r.configured && !attached {
+            if let Some(b) = &buffer {
+                surface.attach(Some(b), 0, 0);
+                surface.damage_buffer(0, 0, W, H);
+                surface.commit();
+            }
+            attached = true;
+        }
+        p.ask(&qh);
+        let _ = queue.flush();
+        let _ = queue.dispatch_pending(&mut p);
+        if let Some(guard) = queue.prepare_read() {
+            let fd = guard.connection_fd();
+            let mut pfd = libc::pollfd { fd: std::os::fd::AsRawFd::as_raw_fd(&fd), events: libc::POLLIN, revents: 0 };
+            let n = unsafe { libc::poll(&mut pfd, 1, 50) };
+            if n > 0 {
+                let _ = guard.read();
+            }
+        }
+        let _ = queue.dispatch_pending(&mut p);
+        if std::mem::take(&mut p.changed) {
+            write_report(&p);
+        }
+    }
+    write_report(&p);
+    if std::env::var_os("GAME_PROBE_OUT").is_none() {
+        println!("{}", p.json());
+    }
+}
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Probe {
+    fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+wayland_client::delegate_noop!(Probe: ignore wl_compositor::WlCompositor);
+wayland_client::delegate_noop!(Probe: ignore wl_surface::WlSurface);
+wayland_client::delegate_noop!(Probe: ignore wl_shm::WlShm);
+wayland_client::delegate_noop!(Probe: ignore wl_shm_pool::WlShmPool);
+wayland_client::delegate_noop!(Probe: ignore wl_buffer::WlBuffer);
+wayland_client::delegate_noop!(Probe: ignore ZwpPointerConstraintsV1);
+wayland_client::delegate_noop!(Probe: ignore ZwpRelativePointerManagerV1);
+wayland_client::delegate_noop!(Probe: ignore wl_keyboard::WlKeyboard);
+
+impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Probe {
+    fn event(_: &mut Self, wm: &xdg_wm_base::XdgWmBase, e: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_wm_base::Event::Ping { serial } = e {
+            wm.pong(serial);
+        }
+    }
+}
+
+impl Dispatch<xdg_surface::XdgSurface, ()> for Probe {
+    fn event(p: &mut Self, xs: &xdg_surface::XdgSurface, e: xdg_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_surface::Event::Configure { serial } = e {
+            xs.ack_configure(serial);
+            if !p.r.configured {
+                p.r.configured = true;
+                p.changed = true;
+            }
+        }
+    }
+}
+
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Probe {
+    fn event(p: &mut Self, _: &xdg_toplevel::XdgToplevel, e: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_toplevel::Event::Close = e {
+            p.r.closed = true;
+        }
+    }
+}
+
+impl Dispatch<wl_seat::WlSeat, ()> for Probe {
+    fn event(p: &mut Self, seat: &wl_seat::WlSeat, e: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
+        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(c) } = e
+            && c.contains(wl_seat::Capability::Pointer)
+            && p.pointer.is_none()
+        {
+            p.pointer = Some(seat.get_pointer(qh, ()));
+        }
+    }
+}
+
+impl Dispatch<wl_pointer::WlPointer, ()> for Probe {
+    fn event(p: &mut Self, _: &wl_pointer::WlPointer, e: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match e {
+            wl_pointer::Event::Enter { surface_x, surface_y, .. } => {
+                p.r.enter += 1;
+                p.r.pointer = (surface_x, surface_y);
+            }
+            wl_pointer::Event::Leave { .. } => p.r.leave += 1,
+            wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
+                p.r.motion_events += 1;
+                p.r.pointer = (surface_x, surface_y);
+            }
+            _ => return,
+        }
+        p.changed = true;
+    }
+}
+
+impl Dispatch<ZwpRelativePointerV1, ()> for Probe {
+    fn event(p: &mut Self, _: &ZwpRelativePointerV1, e: zwp_relative_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zwp_relative_pointer_v1::Event::RelativeMotion { dx, dy, dx_unaccel, dy_unaccel, .. } = e {
+            p.r.rel.0 += dx;
+            p.r.rel.1 += dy;
+            p.r.rel_unaccel.0 += dx_unaccel;
+            p.r.rel_unaccel.1 += dy_unaccel;
+            p.r.rel_events += 1;
+            p.changed = true;
+        }
+    }
+}
+
+impl Dispatch<ZwpLockedPointerV1, ()> for Probe {
+    fn event(p: &mut Self, _: &ZwpLockedPointerV1, e: zwp_locked_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match e {
+            zwp_locked_pointer_v1::Event::Locked => {
+                p.r.locked = true;
+                p.r.lock_events += 1;
+            }
+            zwp_locked_pointer_v1::Event::Unlocked => {
+                p.r.locked = false;
+                p.r.unlock_events += 1;
+            }
+            _ => return,
+        }
+        p.changed = true;
+    }
+}
+
+impl Dispatch<ZwpConfinedPointerV1, ()> for Probe {
+    fn event(p: &mut Self, _: &ZwpConfinedPointerV1, e: zwp_confined_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match e {
+            zwp_confined_pointer_v1::Event::Confined => {
+                p.r.confined = true;
+                p.r.confine_events += 1;
+            }
+            zwp_confined_pointer_v1::Event::Unconfined => {
+                p.r.confined = false;
+                p.r.unconfine_events += 1;
+            }
+            _ => return,
+        }
+        p.changed = true;
+    }
+}

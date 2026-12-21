@@ -392,6 +392,14 @@ impl Glove {
                 Some("woke") => self.sleep_event(crate::lock::SleepEvent::Woke),
                 _ => tracing::info!("sleepev: segurando o repouso = {}", self.sleep_hold.is_some()),
             },
+            // "rel DX DY": um movimento relativo, como o do mouse de verdade (o jogo recebe o
+            // relativo; com o mouse preso, o ponteiro fica parado).
+            Some("rel") => {
+                let dx: f64 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                let dy: f64 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                let d: Point<f64, Logical> = (dx, dy).into();
+                self.relative_mouse_motion(d, d, t as u64 * 1000, t);
+            }
             Some("down") => self.on_button(BTN_LEFT, ButtonState::Pressed, t),
             Some("up") => self.on_button(BTN_LEFT, ButtonState::Released, t),
             Some("type") => {
@@ -527,10 +535,10 @@ impl Glove {
                         return;
                     }
                 }
-                // Pode passar de um monitor para o outro; nunca sai de todos.
-                let pos = self.clamp_to_outputs(self.pointer_pos + event.delta());
-                self.on_motion(pos, event.time_msec());
-                self.dirty = true;
+                // Pode passar de um monitor para o outro; nunca sai de todos. O app sob o
+                // ponteiro recebe o movimento relativo; um jogo que prendeu o mouse o
+                // segura (`pointer_lock`).
+                self.relative_mouse_motion(event.delta(), event.delta_unaccel(), event.time(), event.time_msec());
             }
             InputEvent::PointerButton { event, .. } => self.on_button(event.button_code(), event.state(), event.time_msec()),
             // Gestos do touchpad (sessão própria): somados até o fim e decididos ao soltar.
@@ -624,6 +632,15 @@ impl Glove {
     }
 
     fn on_key(&mut self, code: u32, state: KeyState, time: u32) {
+        self.on_key_inner(code, state, time);
+        // Um atalho do Glove (Exposé, Grade, um menu, a troca de apps) solta na hora o mouse
+        // que um jogo prendeu.
+        if self.pointer_constrained() {
+            self.update_pointer_constraint();
+        }
+    }
+
+    fn on_key_inner(&mut self, code: u32, state: KeyState, time: u32) {
         // Tela de encerramento: nada mais responde.
         if self.ending_screen_shown() {
             return;
@@ -674,6 +691,11 @@ impl Glove {
             // Tela de login: nenhum atalho; tudo vai para o app de login.
             if st.greeter {
                 return FilterResult::Forward;
+            }
+            // Super+Esc solta o mouse que um jogo prendeu (nenhum app pega esta tecla).
+            if mods.logo && handle.modified_sym().raw() == 0xff1b && st.release_pointer_constraint() {
+                st.suppressed_keys.push(code);
+                return FilterResult::Intercept(None);
             }
             // Nome da tecla sem modificadores (independe do layout para letras).
             let raw = handle.raw_latin_sym_or_raw_current_sym().unwrap_or_else(|| handle.modified_sym());
@@ -1290,6 +1312,25 @@ impl Glove {
         }
     }
 
+    /// Um movimento relativo do mouse (o do libinput, ou o `rel` do comando de teste).
+    fn relative_mouse_motion(&mut self, delta: Point<f64, Logical>, unaccel: Point<f64, Logical>, utime: u64, time: u32) {
+        // O Exposé ou um menu aberto pelo teclado soltam o mouse preso.
+        if self.pointer_constrained() {
+            self.update_pointer_constraint();
+        }
+        let to = self.clamp_to_outputs(self.pointer_pos + delta);
+        let pos = self.constrain_motion(to, delta, unaccel, utime);
+        if pos == self.pointer_pos && self.pointer_constrained() {
+            self.note_input();
+            if let Some(p) = self.seat.get_pointer() {
+                p.frame(self);
+            }
+            return;
+        }
+        self.on_motion(pos, time);
+        self.dirty = true;
+    }
+
     fn on_motion(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.note_input();
         self.show_after_typing();
@@ -1380,10 +1421,14 @@ impl Glove {
         let serial = SERIAL_COUNTER.next_serial();
         pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
         pointer.frame(self);
+        self.update_pointer_constraint();
     }
 
     fn on_button(&mut self, button: u32, state: ButtonState, time: u32) {
         self.show_after_typing();
+        if state == ButtonState::Pressed {
+            self.pointer_constraint_click();
+        }
         if self.ending_screen_shown() {
             return;
         }

@@ -1159,6 +1159,12 @@ impl Glove {
     }
 
     pub fn focus_window(&mut self, window: Option<Window>) {
+        self.focus_window_inner(window);
+        // A trava do mouse só vale na janela em foco.
+        self.update_pointer_constraint();
+    }
+
+    fn focus_window_inner(&mut self, window: Option<Window>) {
         let serial = SERIAL_COUNTER.next_serial();
         let keyboard = self.seat.get_keyboard().unwrap();
         match window {

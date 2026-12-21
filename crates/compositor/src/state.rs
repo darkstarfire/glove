@@ -54,6 +54,8 @@ pub struct Glove {
     pub activation_state: smithay::wayland::xdg_activation::XdgActivationState,
     /// linux-dmabuf (anunciado pelo backend, que sabe qual é a placa).
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
+    /// The mouse of the games (`pointer_lock`).
+    pub pointer_lock: crate::pointer_lock::PointerLock,
     pub dmabuf_global: Option<smithay::wayland::dmabuf::DmabufGlobal>,
     pub shm_state: ShmState,
     pub output_manager_state: OutputManagerState,
@@ -301,6 +303,9 @@ impl Glove {
         let cursor_shape = smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Self>(&dh);
         // The gestures of the touchpad for the apps (the pinch zooms in them).
         let _ = smithay::wayland::pointer_gestures::PointerGesturesState::new::<Self>(&dh);
+        // The mouse of the games: locked or confined pointer and relative motion.
+        let _ = smithay::wayland::pointer_constraints::PointerConstraintsState::new::<Self>(&dh);
+        let _ = smithay::wayland::relative_pointer::RelativePointerManagerState::new::<Self>(&dh);
         let viewporter_state = ViewporterState::new::<Self>(&dh);
         crate::fundo::create_global(&dh);
         let activation_state = smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh);
@@ -340,6 +345,7 @@ impl Glove {
             viewporter_state,
             activation_state,
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
+            pointer_lock: Default::default(),
             dmabuf_global: None,
             shm_state,
             output_manager_state,
