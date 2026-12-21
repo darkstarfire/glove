@@ -1,3 +1,8 @@
+# disks Specification
+
+## Purpose
+O Discos como ferramenta completa de discos, partições e formatos (como o GParted), com cada diálogo numa janela própria. Arquivado de `disks-complete` (0.15.169).
+
 ## Requirements
 
 ### Requirement: Dialogs are windows of their own
