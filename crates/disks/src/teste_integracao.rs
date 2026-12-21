@@ -244,3 +244,47 @@ fn fat_escolhido_contra_o_padrao_do_mkfs() {
         assert_eq!(b.version, want, "{key}");
     }
 }
+
+#[test]
+#[ignore]
+fn formatar_disco_com_formato() {
+    if !group(false) {
+        return;
+    }
+    let size = 1024 * MIB;
+    let d = LoopDisk::new("disco", size);
+    let parts = |d: &LoopDisk| -> Vec<Block> { model().unwrap().blocks.into_iter().filter(|b| b.part.as_ref().is_some_and(|p| p.table == d.block)).collect() };
+    // GPT + FAT32: uma partição do disco todo, a partir de 1 MiB.
+    crate::format_disk(&d.block, size, "gpt", false, "fat32", "meu pendrive").unwrap();
+    let t = Instant::now();
+    while parts(&d).first().is_none_or(|b| b.fstype != "vfat") {
+        assert!(t.elapsed() < Duration::from_secs(15), "a partição não apareceu");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let p = parts(&d);
+    assert_eq!(p.len(), 1);
+    let (b, part) = (&p[0], p[0].part.clone().unwrap());
+    assert_eq!((b.version.as_str(), b.label.as_str()), ("FAT32", "MEU PENDRIVE".get(..11).unwrap()));
+    assert_eq!(part.offset, MIB);
+    assert!(b.size > size - 3 * MIB, "ocupa o disco todo: {}", b.size);
+    assert_eq!(part.ptype, formatos::get("fat32").unwrap().ptype.0);
+    // MBR + NTFS: primária 0x07.
+    crate::format_disk(&d.block, size, "dos", false, "ntfs", "Dados").unwrap();
+    let t = Instant::now();
+    while parts(&d).first().is_none_or(|b| b.fstype != "ntfs") {
+        assert!(t.elapsed() < Duration::from_secs(15), "a partição NTFS não apareceu");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let p = parts(&d);
+    assert_eq!((p.len(), p[0].part.as_ref().unwrap().ptype.as_str(), p[0].label.as_str()), (1, "0x07", "Dados"));
+    // Sem tabela + exFAT: o próprio disco é o volume.
+    crate::format_disk(&d.block, size, "empty", false, "exfat", "CARTAO").unwrap();
+    let b = wait_block(&d.block, |b| b.fstype == "exfat");
+    assert_eq!(b.table, None);
+    assert_eq!(b.label, "CARTAO");
+    // Só a tabela, sem formato.
+    crate::format_disk(&d.block, size, "gpt", false, "", "").unwrap();
+    wait_block(&d.block, |b| b.table.as_deref() == Some("gpt"));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(parts(&d).is_empty());
+}

@@ -8092,3 +8092,9 @@ msgstr "Linux (root, /)"
 msgid "Linux (pessoal, /home)"
 msgstr "Linux (home, /home)"
 
+msgid "A tabela de partições não apareceu a tempo."
+msgstr "The partition table did not appear in time."
+
+msgid "Nenhuma — o disco inteiro num volume, sem partições"
+msgstr "None — the whole disk as one volume, without partitions"
+

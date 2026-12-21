@@ -115,7 +115,9 @@ pub enum Dialog {
     /// Formatar um volume (apaga o conteúdo).
     Format { block: String, what: String, size: u64, fs: usize, name: String, zero: bool },
     /// Formatar o disco inteiro: tabela nova (GPT ou MBR), opção de zerar.
-    FormatDisk { block: String, what: String, scheme: usize, zero: bool },
+    /// Formatar o disco inteiro: tabela nova (GPT, MBR ou nenhuma) e um volume do disco
+    /// todo no formato escolhido (como o Apagar do Utilitário de Disco), opção de zerar.
+    FormatDisk { block: String, what: String, size: u64, scheme: usize, fs: usize, name: String, zero: bool },
     /// Tipo, nome, marcas e UUID da partição.
     Edit { block: String, gpt: bool, kind: usize, unknown: Option<String>, show_name: bool, name: String, flags: u64, fstype: String, new_uuid: bool },
     /// Novo tamanho, entre o mínimo e o máximo.
@@ -130,7 +132,8 @@ pub enum Dialog {
 pub enum Do {
     NewPart { table: String, offset: u64, size: u64, ptype: String, kind: String, fs: String, name: String },
     Format { block: String, fs: String, name: String, zero: bool },
-    FormatDisk { block: String, scheme: String, zero: bool },
+    /// `fs` vazio: só a tabela (ou o disco vazio, sem tabela).
+    FormatDisk { block: String, scheme: String, zero: bool, fs: String, name: String },
     Edit { block: String, ptype: Option<String>, name: String, flags: u64, new_uuid: bool },
     Resize { block: String, fs: String, size: u64 },
     Paste { src: String, table: String, offset: u64, size: u64, ptype: String, kind: String },
@@ -166,7 +169,7 @@ impl Dialog {
         let (title, size) = match self {
             Dialog::NewPart { gpt, .. } => (tr!("Nova Partição"), (550, if *gpt { 270 } else { 300 })),
             Dialog::Format { .. } => (tr!("Formatar Volume"), (550, 220)),
-            Dialog::FormatDisk { .. } => (tr!("Formatar Disco"), (550, 220)),
+            Dialog::FormatDisk { .. } => (tr!("Formatar Disco"), (550, 260)),
             Dialog::Edit { gpt, .. } => (tr!("Editar Partição"), (560, if *gpt { 360 } else { 280 })),
             Dialog::Resize { .. } => (tr!("Redimensionar"), (480, 210)),
             Dialog::Paste { gpt, .. } => (tr!("Colar Partição"), (500, if *gpt { 210 } else { 240 })),
@@ -272,19 +275,34 @@ pub fn window(ui: &mut Ui, d: &mut Dialog) -> Answer {
             ok_label = tr!("Formatar").into();
             go = Some(Do::Format { block: block.clone(), fs: key.into(), name: name.clone(), zero: *zero });
         }
-        Dialog::FormatDisk { block, what, scheme, zero } => {
+        Dialog::FormatDisk { block, what, size, scheme, fs, name, zero } => {
             ui.fonts.draw(ui.c, &tr!("Formatar o disco “{}”", what), x, y + 30.0, 13.0, true, ink);
             ui.space(28.0);
-            let schemes = vec![tr!("GPT — computadores com UEFI (recomendado)").to_string(), tr!("MBR — computadores antigos e aparelhos (TV, som)").to_string(), tr!("Nenhuma — o disco vazio, sem partições").to_string()];
+            let schemes = vec![tr!("GPT — computadores com UEFI (recomendado)").to_string(), tr!("MBR — computadores antigos e aparelhos (TV, som)").to_string(), tr!("Nenhuma — o disco inteiro num volume, sem partições").to_string()];
             ui.form_row(tr!("Partições:"), lw, |ui| {
                 ui.popup(scheme, &schemes, 360.0);
             });
+            ui.form_row(tr!("Formato:"), lw, |ui| {
+                ui.popup(fs, &format_names(), 360.0);
+            });
+            let key = formatos::ALL[*fs].key;
+            limit_label(key, name);
+            if formatos::ALL[*fs].label_max > 0 {
+                ui.form_row(tr!("Nome:"), lw, |ui| {
+                    ui.text_field(name, 200.0);
+                });
+            }
             ui.form_row("", lw, |ui| {
                 ui.checkbox(zero, tr!("Apagar com zeros (lento, sem volta)"));
             });
+            // O volume ocupa o disco menos o começo (1 MiB) e o fim da tabela.
+            let room = if *scheme == 2 { *size } else { size.saturating_sub(2 * 1024 * 1024) };
+            problem = if key == "empty" { None } else { format_problem(key, room) };
+            valid = problem.is_none();
             loss = Some(tr!("Todas as partições e arquivos deste disco serão apagados.").into());
             ok_label = tr!("Formatar").into();
-            go = Some(Do::FormatDisk { block: block.clone(), scheme: ["gpt", "dos", "empty"][*scheme].into(), zero: *zero });
+            let fs_key = if key == "empty" { String::new() } else { key.to_string() };
+            go = Some(Do::FormatDisk { block: block.clone(), scheme: ["gpt", "dos", "empty"][*scheme].into(), zero: *zero, fs: fs_key, name: name.clone() });
         }
         Dialog::Edit { block, gpt, kind, unknown, show_name, name, flags, fstype, new_uuid } => {
             ui.fonts.draw(ui.c, tr!("Editar partição"), x, y + 30.0, 13.0, true, ink);

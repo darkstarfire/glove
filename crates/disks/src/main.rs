@@ -425,7 +425,13 @@ impl Disks {
 
     fn open_format_disk(&mut self) {
         let Some(di) = self.disk_index().filter(|_| self.can_overwrite()) else { return };
-        self.show(dialogos::Dialog::FormatDisk { block: self.model.blocks[di].path.clone(), what: self.disk_name(di), scheme: 0, zero: false });
+        // O formato que se espera: pendrive e cartão em FAT32 (até 32 GB) ou exFAT; disco
+        // interno em Ext4 (o do Glove OS).
+        let size = self.model.blocks[di].size;
+        let portable = self.drive_of(di).is_some_and(|d| d.removable || d.bus == "usb" || d.bus == "sdio");
+        let key = if !portable { formatos::ALL[0].key } else if size <= 32_000_000_000 { "fat32" } else { "exfat" };
+        let fs = formatos::ALL.iter().position(|f| f.key == key).unwrap_or(0);
+        self.show(dialogos::Dialog::FormatDisk { block: self.model.blocks[di].path.clone(), what: self.disk_name(di), size, scheme: 0, fs, name: String::new(), zero: false });
     }
 
     fn open_edit(&mut self) {
@@ -549,13 +555,15 @@ impl Disks {
                     Ok(tr!("Volume formatado.").to_string())
                 });
             }
-            Do::FormatDisk { block, scheme, zero } => {
+            Do::FormatDisk { block, scheme, zero, fs, name } => {
                 let Some(di) = self.model.block(&block) else { return };
                 let mounted: Vec<String> = std::iter::once(di).chain(self.model.parts_of(di)).filter(|&i| self.model.blocks[i].mounted().is_some()).map(|i| self.model.blocks[i].path.clone()).collect();
+                let size = self.model.blocks[di].size;
                 self.pick = None;
                 self.start(tr!("Formatando o disco…").into(), move || {
                     unmount_all(mounted)?;
-                    udisks::format_with(&block, &scheme, "", zero).map(|_| tr!("Disco formatado.").to_string())
+                    format_disk(&block, size, &scheme, zero, &fs, &name)?;
+                    Ok(tr!("Disco formatado.").to_string())
                 });
             }
             Do::Edit { block, ptype, name, flags, new_uuid } => {
@@ -1135,6 +1143,30 @@ impl Disks {
             self.eject();
         }
     }
+}
+
+/// Formatar o disco inteiro: a tabela (ou nenhuma) e, com um formato, o volume do disco
+/// todo. Sem tabela, o próprio disco recebe o sistema de arquivos (como um disquete).
+fn format_disk(block: &str, size: u64, scheme: &str, zero: bool, fs: &str, name: &str) -> Result<(), String> {
+    let f = formatos::get(fs);
+    let label = formatos::clean_label(fs, name);
+    if scheme == "empty" {
+        return match f {
+            Some(f) => udisks::format_args(block, f.kind, &label, zero, formatos::mkfs_args(fs, size)),
+            None => udisks::format_with(block, "empty", "", zero),
+        };
+    }
+    udisks::format_with(block, scheme, "", zero)?;
+    let Some(f) = f else { return Ok(()) };
+    let gpt = scheme == "gpt";
+    let ptype = if gpt { f.ptype.0 } else { f.ptype.1 };
+    let args = formatos::mkfs_args(fs, size.saturating_sub(2 * 1024 * 1024));
+    let kind = if f.kind == "empty" { "" } else { f.kind };
+    // Logo depois da tabela nova o udisks ainda pode não mostrá-la: espera por ela.
+    udisks::wait_table(block)?;
+    // Começa em 1 MiB (alinhado) e vai até o fim (tamanho 0 = o resto do disco).
+    udisks::create_partition_with(block, 1024 * 1024, 0, ptype, if gpt { "" } else { "primary" }, kind, &label, args)?;
+    Ok(())
 }
 
 impl App for Disks {

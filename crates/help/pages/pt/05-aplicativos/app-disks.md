@@ -15,7 +15,7 @@ O Discos mostra os discos do computador (internos, pendrives, cartões de memór
 - Teste Rápido começa um teste do próprio disco, de uns 2 minutos; o disco continua usável e o resultado aparece nessa mesma janela.
 ## Formatar e partições
 Os botões de baixo mudam conforme o pedaço escolhido no mapa. Todos estão também nos menus Disco e Volume. Cada um abre uma janela própria, no centro, por cima do Discos; enquanto ela está aberta, o Discos espera. Cancelar, Esc ou o botão vermelho da janela fecham sem mudar nada.
-- Formatar Disco… apaga o disco inteiro e cria uma tabela nova: GPT (computadores com UEFI, o recomendado), MBR (computadores antigos e aparelhos como TV e som) ou Nenhuma. A caixa Apagar com zeros é lenta e não tem volta.
+- Formatar Disco… apaga o disco inteiro e o refaz pronto para usar: escolha as Partições — GPT (computadores com UEFI, o recomendado), MBR (computadores antigos e aparelhos como TV e som) ou Nenhuma (o disco inteiro num volume só, sem partições) —, o Formato e o Nome. Com GPT ou MBR, o Discos cria uma partição do disco todo já no formato escolhido; com Sem formato, só a tabela. Para pendrives e cartões ele já sugere FAT32 (até 32 GB) ou exFAT; para discos internos, Ext4. A caixa Apagar com zeros é lenta e não tem volta.
 - Criar Partição… aparece com um espaço Livre escolhido: informe o Tamanho (GB), quanto deixar Livre antes (MiB) dela, o Formato e o Nome.
 - Num disco MBR, o Tipo escolhe Primária (até 4), Estendida (uma só, que guarda partições lógicas e não é formatada) ou Lógica (no espaço livre de dentro da estendida).
 - Os formatos da lista Formato, um por linha a seguir.

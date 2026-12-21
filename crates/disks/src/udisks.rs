@@ -646,6 +646,23 @@ pub fn loop_setup_mode(file: &std::path::Path, read_only: bool) -> Result<String
     Ok(p.as_str().to_string())
 }
 
+/// Espera o udisks mostrar a tabela de partições do disco (logo depois de criá-la).
+pub fn wait_table(block: &str) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return Ok(());
+    }
+    let conn = Connection::system().map_err(|e| e.to_string())?;
+    for _ in 0..50 {
+        let p = zbus::blocking::Proxy::new(&conn, BUS, block, "org.freedesktop.DBus.Properties").map_err(|e| e.to_string())?;
+        let has: Result<OwnedValue, _> = p.call("Get", &("org.freedesktop.UDisks2.PartitionTable", "Type"));
+        if has.is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    Err(glove_config::tr!("A tabela de partições não apareceu a tempo.").into())
+}
+
 /// Espera o udisks mostrar o sistema de arquivos do bloco (logo depois de formatar
 /// ou de ligar uma imagem, ele ainda está lendo).
 pub fn wait_fs(block: &str) -> Result<(), String> {

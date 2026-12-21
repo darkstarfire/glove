@@ -15,7 +15,7 @@ Disks shows the computer’s disks (internal ones, USB drives, memory cards and 
 - Short Test starts a test of the disk itself, of about 2 minutes; the disk stays usable and the result appears on that same window.
 ## Format and partitions
 The buttons at the bottom change according to the piece chosen on the map. All of them are also in the Disk and Volume menus. Each one opens a window of its own, centered over Disks; while it is open, Disks waits. Cancel, Esc or the window’s red button close it without changing anything.
-- Format Disk… erases the whole disk and creates a new table: GPT (computers with UEFI, the recommended one), MBR (old computers and devices such as TVs and stereos) or None. The Overwrite with zeros box is slow and cannot be undone.
+- Format Disk… erases the whole disk and makes it ready to use: choose the Partitions — GPT (computers with UEFI, the recommended one), MBR (old computers and devices such as TVs and stereos) or None (the whole disk as one volume, without partitions) —, the Format and the Name. With GPT or MBR, Disks creates one partition of the whole disk already in the chosen format; with Unformatted, only the table. For USB drives and cards it suggests FAT32 (up to 32 GB) or exFAT; for internal disks, Ext4. The Overwrite with zeros box is slow and cannot be undone.
 - Create Partition… appears with a Free space chosen: enter the Size (GB), how much to leave Free before (MiB) it, the Format and the Name.
 - On an MBR disk, Kind chooses Primary (up to 4), Extended (only one, which holds logical partitions and is not formatted) or Logical (in the free space inside the extended one).
 - The formats of the Format list, one per line below.
