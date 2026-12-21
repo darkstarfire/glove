@@ -396,3 +396,80 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+/// Colar uma partição copiada: de onde, para onde e como.
+pub struct Copy {
+    pub src: String,
+    pub src_size: u64,
+    pub src_mounted: bool,
+    pub fstype: String,
+    pub table: String,
+    pub offset: u64,
+    pub size: u64,
+    pub ptype: String,
+    /// MBR: "primary" ou "logical" ("" no GPT).
+    pub kind: String,
+}
+
+/// Copia a partição bloco a bloco para uma nova (como o Copiar/Colar do GParted):
+/// cria a partição sem formatar, copia, confere o começo e o fim, faz o volume ocupar o
+/// espaço a mais e dá a ele um UUID novo. Devolve o caminho da nova no udisks. Se algo
+/// falha (ou é cancelado) depois de criada, a partição nova é apagada.
+pub fn copy_partition(c: Copy, p: Arc<Progress>) -> Result<String, String> {
+    p.set(0.0, tr!("Preparando a cópia…"));
+    if c.src_mounted {
+        udisks::unmount(&c.src)?;
+    }
+    let dst = udisks::create_partition_with(&c.table, c.offset, c.size, &c.ptype, &c.kind, "", "", &[])?;
+    let r = copy_into(&c, &dst, &p);
+    if r.is_err() {
+        let _ = udisks::delete_partition(&dst);
+    }
+    r.map(|_| dst)
+}
+
+fn copy_into(c: &Copy, dst: &str, p: &Progress) -> Result<(), String> {
+    p.set(0.0, tr!("Copiando a partição…"));
+    {
+        let mut src = udisks::open_for_backup(&c.src)?.take(c.src_size);
+        let mut out = udisks::open_for_restore(dst)?;
+        let done = copy_image(&mut src, &mut out, c.src_size, p)?;
+        if done < c.src_size {
+            return Err(tr!("A partição de origem acabou antes do esperado ({} de {} bytes).", done, c.src_size));
+        }
+        out.sync_all().map_err(|e| e.to_string())?;
+    }
+    // Confere o começo e o fim (onde ficam o superbloco e as cópias dele).
+    p.set(0.98, tr!("Conferindo a cópia…"));
+    let chunk = (CHUNK as u64).min(c.src_size);
+    for at in [0, c.src_size - chunk] {
+        let read = |path: &str| -> Result<Vec<u8>, String> {
+            use std::io::{Seek, SeekFrom};
+            let mut f = udisks::open_for_backup(path)?;
+            f.seek(SeekFrom::Start(at)).map_err(|e| e.to_string())?;
+            let mut b = vec![0u8; chunk as usize];
+            f.read_exact(&mut b).map_err(|e| e.to_string())?;
+            Ok(b)
+        };
+        if read(&c.src)? != read(dst)? {
+            return Err(tr!("A cópia não confere com a original.").into());
+        }
+    }
+    if c.fstype.is_empty() {
+        return Ok(());
+    }
+    p.set(0.99, tr!("Ajustando o volume copiado…"));
+    if c.fstype != "swap" {
+        udisks::wait_fs(dst)?;
+    }
+    // Maior que a original: o volume ocupa o espaço todo (se o formato cresce).
+    if c.size > c.src_size + 1024 * 1024 && udisks::can_resize(&c.fstype).0 {
+        udisks::resize_fs(dst, 0)?;
+    }
+    // Dois volumes com o mesmo UUID confundem o sistema (montar, /etc/fstab).
+    if let Some(u) = crate::formatos::new_uuid(&c.fstype) {
+        udisks::set_fs_uuid(dst, &u)?;
+    }
+    p.set(1.0, "");
+    Ok(())
+}

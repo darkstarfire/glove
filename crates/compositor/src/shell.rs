@@ -1138,6 +1138,23 @@ impl Glove {
             .cloned()
     }
 
+    /// Põe por cima de `w` as janelas que têm `w` como dona (xdg `set_parent`), e as
+    /// delas, na ordem em que estavam.
+    fn raise_children(&mut self, w: &Window) {
+        let mut owners: Vec<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface> = w.toplevel().map(|t| t.wl_surface().clone()).into_iter().collect();
+        // Poucos níveis (um alerta de um diálogo): o limite só evita uma volta sem fim.
+        for _ in 0..4 {
+            if owners.is_empty() {
+                break;
+            }
+            let kids: Vec<Window> = self.space.elements().filter(|e| e.toplevel().and_then(|t| t.parent()).is_some_and(|p| owners.contains(&p))).cloned().collect();
+            owners = kids.iter().filter_map(|k| k.toplevel().map(|t| t.wl_surface().clone())).collect();
+            for k in kids {
+                self.space.raise_element(&k, false);
+            }
+        }
+    }
+
     pub fn focus_window(&mut self, window: Option<Window>) {
         let serial = SERIAL_COUNTER.next_serial();
         let keyboard = self.seat.get_keyboard().unwrap();
@@ -1152,6 +1169,10 @@ impl Glove {
                 // Renomeando na mesa e clicou numa janela: o nome novo vale.
                 self.desk_commit_rename();
                 self.space.raise_element(&w, true);
+                // Os diálogos da janela (alerta, Abrir/Salvar, confirmação) ficam por cima
+                // dela: um clique na dona não os esconde atrás. O teclado fica com a
+                // clicada (uma janela com dona também pode ser uma janela solta de um app GTK).
+                self.raise_children(&w);
                 // A note stays on the desk's layer, under the other windows, even with the keyboard.
                 self.sink_notes();
                 self.note_app_used(&w);

@@ -7,9 +7,12 @@
 //! janela não travar enquanto a senha é pedida.
 
 mod dialogos;
+mod formatos;
 mod geom;
 mod gravar;
 mod udisks;
+#[cfg(test)]
+mod teste_integracao;
 
 use glove_config::tr;
 use std::path::{Path, PathBuf};
@@ -115,6 +118,10 @@ struct Disks {
     img_save_fb: Option<FileBrowser>,
     img_open_fb: Option<FileBrowser>,
     restore_confirm: Option<PathBuf>,
+    /// A partição copiada (Copiar): o bloco, o nome e o tamanho, para Colar num livre.
+    clip: Option<(String, String, u64)>,
+    /// Um diálogo novo foi pedido: abrir a janela dele no próximo quadro da principal.
+    dialog_new: bool,
 }
 
 /// Pontos de montagem do próprio sistema: um disco com algum deles não é apagado.
@@ -144,10 +151,6 @@ fn health_word(h: &udisks::Health) -> String {
     }
 }
 
-/// Nome do volume: no FAT, até 11 letras maiúsculas (o limite dele).
-fn fat_label(fs: &str, name: &str) -> String {
-    if fs == "vfat" { name.to_uppercase().chars().filter(|c| c.is_ascii_alphanumeric() || " _-".contains(*c)).take(11).collect() } else { name.to_string() }
-}
 
 fn sibling(name: &str) -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(name))).filter(|p| p.is_file()).unwrap_or_else(|| name.into())
@@ -366,24 +369,63 @@ impl Disks {
         self.disk_index().is_some_and(|di| self.model.blocks[di].table.as_deref() == Some("gpt"))
     }
 
+    /// Abre um diálogo (na janela própria dele, no próximo quadro).
+    fn show(&mut self, d: dialogos::Dialog) {
+        self.dialog = Some(d);
+        self.dialog_new = true;
+    }
+
+    /// Numa tabela MBR, os jeitos de criar uma partição no espaço livre em `off`: dentro
+    /// da estendida, só lógica; fora, primária (até 4) e estendida (se não houver uma).
+    fn mbr_kinds(&self, off: u64) -> Vec<&'static str> {
+        let Some(di) = self.disk_index() else { return Vec::new() };
+        if self.table_is_gpt() {
+            return Vec::new();
+        }
+        if self.ext_layout().iter().any(|s| matches!(s, Slot::Free { offset, .. } if *offset == off)) {
+            return vec!["logical"];
+        }
+        let parts = self.model.parts_of(di);
+        let primaries = parts.iter().filter(|&&i| !self.model.blocks[i].part.as_ref().is_some_and(|p| p.contained)).count();
+        let has_ext = parts.iter().any(|&i| self.model.blocks[i].part.as_ref().is_some_and(|p| p.container));
+        let mut v = Vec::new();
+        if primaries < 4 {
+            v.push("primary");
+            if !has_ext {
+                v.push("extended");
+            }
+        }
+        v
+    }
+
+    /// O tamanho do espaço livre escolhido.
+    fn free_size(&self, off: u64) -> Option<u64> {
+        let di = self.disk_index()?;
+        self.model.layout(di).into_iter().chain(self.ext_layout()).find_map(|s| match s { Slot::Free { offset, size } if offset == off => Some(size), _ => None })
+    }
+
     fn open_new_part(&mut self) {
         let (Some(di), Some(Pick::Free(off))) = (self.disk_index(), self.pick.clone()) else { return };
-        let all: Vec<Slot> = self.model.layout(di).into_iter().chain(self.ext_layout()).collect();
-        let Some(max) = all.iter().find_map(|s| match s { Slot::Free { offset, size } if *offset == off => Some(*size), _ => None }) else { return };
+        let Some(max) = self.free_size(off) else { return };
         let gpt = self.table_is_gpt();
-        self.dialog = Some(dialogos::Dialog::NewPart { offset: off, max, gpt, table: self.model.blocks[di].path.clone(), size: dialogos::gb_text(max), fs: 0, name: String::new() });
+        let kinds = self.mbr_kinds(off);
+        if !gpt && kinds.is_empty() {
+            self.message = Some(tr!("A tabela MBR já tem 4 partições primárias: apague uma, ou formate o disco com GPT.").into());
+            return;
+        }
+        self.show(dialogos::Dialog::NewPart { offset: off, max, gpt, table: self.model.blocks[di].path.clone(), size: dialogos::gb_text(max), before: "0".into(), fs: 0, name: String::new(), kinds, kind: 0 });
     }
 
     fn open_format(&mut self) {
         let Some(bi) = self.can_change_volume() else { return };
         let b = &self.model.blocks[bi];
-        let fs = dialogos::FORMATS.iter().position(|f| f.0 == b.fstype).unwrap_or(0);
-        self.dialog = Some(dialogos::Dialog::Format { block: b.path.clone(), what: self.volume_name(bi), fs, name: b.label.clone() });
+        let fs = formatos::of_volume(&b.fstype, &b.version).unwrap_or(0);
+        self.show(dialogos::Dialog::Format { block: b.path.clone(), what: self.volume_name(bi), size: b.size, fs, name: b.label.clone(), zero: false });
     }
 
     fn open_format_disk(&mut self) {
         let Some(di) = self.disk_index().filter(|_| self.can_overwrite()) else { return };
-        self.dialog = Some(dialogos::Dialog::FormatDisk { block: self.model.blocks[di].path.clone(), what: self.disk_name(di), scheme: 0, zero: false });
+        self.show(dialogos::Dialog::FormatDisk { block: self.model.blocks[di].path.clone(), what: self.disk_name(di), scheme: 0, zero: false });
     }
 
     fn open_edit(&mut self) {
@@ -391,9 +433,52 @@ impl Disks {
         let b = &self.model.blocks[bi];
         let Some(p) = &b.part else { return };
         let gpt = self.table_is_gpt();
-        let kind = dialogos::TYPES.iter().position(|t| if gpt { t.0 == p.ptype.to_ascii_lowercase() } else { t.1 == p.ptype.to_ascii_lowercase() }).unwrap_or(0);
+        let at = dialogos::type_index(gpt, &p.ptype);
+        let unknown = at.is_none().then(|| p.ptype.clone());
         let name = if b.has_fs() { b.label.clone() } else { p.name.clone() };
-        self.dialog = Some(dialogos::Dialog::Edit { block: b.path.clone(), gpt: gpt || b.has_fs(), kind, name });
+        self.show(dialogos::Dialog::Edit { block: b.path.clone(), gpt, kind: at.unwrap_or(0), unknown, show_name: gpt || b.has_fs(), name, flags: p.flags, fstype: if b.has_fs() || b.fstype == "swap" { b.fstype.clone() } else { String::new() }, new_uuid: false });
+    }
+
+    /// Copiar: guarda a partição para Colar num espaço livre (deste ou de outro disco).
+    fn copy_part(&mut self) {
+        let Some(bi) = self.can_change_volume().filter(|&i| self.model.blocks[i].part.is_some()) else { return };
+        let b = &self.model.blocks[bi];
+        let name = self.volume_name(bi);
+        self.message = Some(tr!("“{}” copiada: escolha um espaço livre e use Colar.", name));
+        self.clip = Some((b.path.clone(), name, b.size));
+    }
+
+    /// Colar dá para fazer aqui? (Um espaço livre do tamanho da cópia, ou maior.)
+    fn can_paste(&self) -> bool {
+        let (Some((src, _, size)), Some(Pick::Free(off))) = (&self.clip, &self.pick) else { return false };
+        self.model.block(src).is_some() && self.free_size(*off).is_some_and(|f| f + 1024 * 1024 >= *size)
+    }
+
+    fn open_paste(&mut self) {
+        if !self.can_paste() {
+            return;
+        }
+        let (Some((src, what, src_size)), Some(Pick::Free(off)), Some(di)) = (self.clip.clone(), self.pick.clone(), self.disk_index()) else { return };
+        let Some(max) = self.free_size(off) else { return };
+        let Some(si) = self.model.block(&src) else { return };
+        let gpt = self.table_is_gpt();
+        let s = &self.model.blocks[si];
+        // O tipo da origem, quando a tabela é do mesmo jeito; senão, o que combina com o formato.
+        let src_gpt = s.part.as_ref().and_then(|p| self.model.block(&p.table)).is_some_and(|t| self.model.blocks[t].table.as_deref() == Some("gpt"));
+        let key = formatos::of_volume(&s.fstype, &s.version).map(|i| formatos::ALL[i].key).unwrap_or("empty");
+        let ptype = match &s.part {
+            Some(p) if src_gpt == gpt && !p.ptype.is_empty() => p.ptype.clone(),
+            _ => dialogos::ptype_for(key, gpt),
+        };
+        let kinds = self.mbr_kinds(off);
+        if !gpt && kinds.is_empty() {
+            self.message = Some(tr!("A tabela MBR já tem 4 partições primárias: apague uma, ou formate o disco com GPT.").into());
+            return;
+        }
+        let kinds: Vec<&'static str> = kinds.into_iter().filter(|k| *k != "extended").collect();
+        let grows = s.fstype.is_empty() || udisks::can_resize(&s.fstype).0;
+        let max = max.max(src_size);
+        self.show(dialogos::Dialog::Paste { src, what, src_size, table: self.model.blocks[di].path.clone(), offset: off, max, gpt, ptype, size: dialogos::gb_text(src_size), kinds, kind: 0, grows });
     }
 
     /// Redimensionar: o máximo é a partição mais o espaço livre logo depois dela; o
@@ -421,7 +506,7 @@ impl Disks {
             self.message = Some(tr!("Não há espaço livre logo depois deste volume para aumentá-lo, e {} não pode ser diminuído.", udisks::fs_name(&b.fstype)));
             return;
         }
-        self.dialog = Some(dialogos::Dialog::Resize { block: b.path.clone(), fs: b.fstype.clone(), min, max, size: dialogos::gb_text(b.size) });
+        self.show(dialogos::Dialog::Resize { block: b.path.clone(), fs: b.fstype.clone(), min, max, size: dialogos::gb_text(b.size) });
     }
 
     /// Faz a operação confirmada numa linha à parte.
@@ -434,16 +519,34 @@ impl Disks {
             Ok(())
         };
         match d {
-            Do::NewPart { table, offset, size, ptype, fs, name } => {
-                let label = fat_label(&fs, &name);
-                self.start(tr!("Criando a partição…").into(), move || udisks::create_partition(&table, offset, size, &ptype, &fs, &label).map(|_| tr!("Partição criada.").to_string()));
+            Do::NewPart { table, offset, size, ptype, kind, fs, name } => {
+                let f = formatos::get(&fs);
+                let label = formatos::clean_label(&fs, &name);
+                let (kind_ud, args): (String, Vec<&'static str>) = (f.map(|f| f.kind.to_string()).unwrap_or_default(), formatos::mkfs_args(&fs, size).to_vec());
+                // "Sem formato": a partição sem nada (o udisks apaga as assinaturas).
+                let kind_ud = if kind_ud == "empty" { String::new() } else { kind_ud };
+                self.start(tr!("Criando a partição…").into(), move || {
+                    udisks::create_partition_with(&table, offset, size, &ptype, &kind, &kind_ud, &label, &args)?;
+                    Ok(tr!("Partição criada.").to_string())
+                });
             }
-            Do::Format { block, fs, name } => {
-                let mounted: Vec<String> = self.model.block(&block).filter(|&i| self.model.blocks[i].mounted().is_some()).map(|_| block.clone()).into_iter().collect();
-                let label = fat_label(&fs, &name);
+            Do::Format { block, fs, name, zero } => {
+                let Some(bi) = self.model.block(&block) else { return };
+                let mounted: Vec<String> = self.model.blocks[bi].mounted().map(|_| block.clone()).into_iter().collect();
+                let Some(f) = formatos::get(&fs) else { return };
+                let label = formatos::clean_label(&fs, &name);
+                // O tipo da partição segue o formato, se ele era um tipo de dados (o EFI,
+                // a recuperação etc. ficam).
+                let gpt = self.table_is_gpt();
+                let retype = self.model.blocks[bi].part.as_ref().filter(|p| !p.container && dialogos::generic_ptype(&p.ptype)).map(|p| (p.ptype.clone(), dialogos::ptype_for(&fs, gpt))).filter(|(old, new)| !old.eq_ignore_ascii_case(new)).map(|(_, new)| new);
+                let (kind, args) = (f.kind, formatos::mkfs_args(&fs, self.model.blocks[bi].size));
                 self.start(tr!("Formatando…").into(), move || {
                     unmount_all(mounted)?;
-                    udisks::format(&block, &fs, &label).map(|_| tr!("Volume formatado.").to_string())
+                    udisks::format_args(&block, kind, &label, zero, args)?;
+                    if let Some(t) = retype {
+                        udisks::set_partition_type(&block, &t)?;
+                    }
+                    Ok(tr!("Volume formatado.").to_string())
                 });
             }
             Do::FormatDisk { block, scheme, zero } => {
@@ -455,23 +558,52 @@ impl Disks {
                     udisks::format_with(&block, &scheme, "", zero).map(|_| tr!("Disco formatado.").to_string())
                 });
             }
-            Do::Edit { block, ptype, name } => {
+            Do::Edit { block, ptype, name, flags, new_uuid } => {
                 let gpt = self.table_is_gpt();
-                let b = self.model.block(&block).map(|i| self.model.blocks[i].clone());
-                let has_fs = b.as_ref().is_some_and(|b| b.has_fs());
-                let label = fat_label(b.as_ref().map(|b| b.fstype.as_str()).unwrap_or(""), &name);
-                let changed_label = b.as_ref().is_some_and(|b| b.label != label);
+                let Some(bi) = self.model.block(&block) else { return };
+                let b = self.model.blocks[bi].clone();
+                let has_fs = b.has_fs();
+                let key = formatos::of_volume(&b.fstype, &b.version).map(|i| formatos::ALL[i].key).unwrap_or("");
+                let label = formatos::clean_label(key, &name);
+                let changed_label = has_fs && b.label != label;
+                let old = b.part.clone().unwrap_or_default();
+                let new_type = ptype.filter(|t| !t.eq_ignore_ascii_case(&old.ptype));
+                let uuid = if new_uuid { formatos::new_uuid(&b.fstype) } else { None };
+                let mounted = b.mounted().is_some();
                 self.start(tr!("Mudando a partição…").into(), move || {
-                    let (g, m) = ptype.split_once('|').unwrap_or((&ptype, &ptype));
-                    udisks::set_partition_type(&block, if gpt { g } else { m })?;
+                    if let Some(t) = new_type {
+                        udisks::set_partition_type(&block, &t)?;
+                    }
                     // O nome: do volume (o que aparece na mesa), ou da partição GPT sem volume.
-                    if has_fs && changed_label {
+                    if changed_label {
                         udisks::set_label(&block, &label)?;
-                    } else if gpt && !has_fs {
+                    } else if gpt && !has_fs && name != old.name {
                         udisks::set_partition_name(&block, &name)?;
+                    }
+                    if flags != old.flags {
+                        udisks::set_flags(&block, flags)?;
+                    }
+                    if let Some(u) = uuid {
+                        if mounted {
+                            udisks::unmount(&block)?;
+                        }
+                        udisks::set_fs_uuid(&block, &u)?;
                     }
                     Ok(tr!("Partição mudada.").to_string())
                 });
+            }
+            Do::Paste { src, table, offset, size, ptype, kind } => {
+                let Some(si) = self.model.block(&src) else { return };
+                let s = self.model.blocks[si].clone();
+                if self.is_system_volume(si) {
+                    self.message = Some(tr!("Um volume em uso pelo sistema não pode ser copiado.").into());
+                    return;
+                }
+                let p = Arc::new(gravar::Progress::default());
+                self.progress = Some(p.clone());
+                let name = self.volume_name(si);
+                let c = gravar::Copy { src: s.path.clone(), src_size: s.size, src_mounted: s.mounted().is_some(), fstype: s.fstype.clone(), table, offset, size, ptype, kind };
+                self.start(tr!("Copiando “{}”…", name), move || gravar::copy_partition(c, p).map(|_| tr!("“{}” colada.", name)));
             }
             Do::SelfTest { drive, nvme } => {
                 self.start(tr!("Começando o teste rápido do disco…").into(), move || {
@@ -588,7 +720,7 @@ impl Disks {
             (o, _) => o.to_string(),
         };
         rows.push((tr!("Último teste").into(), test));
-        self.dialog = Some(dialogos::Dialog::Health { drive: d.path.clone(), nvme: h.nvme, title: self.disk_name(di), rows });
+        self.show(dialogos::Dialog::Health { drive: d.path.clone(), nvme: h.nvme, title: self.disk_name(di), rows });
     }
 
     fn ask_backup(&mut self) {
@@ -809,6 +941,10 @@ impl Disks {
                     rows.push((tr!("Do disco").into(), tr!("{}% do disco", format!("{:.1}", b.size as f64 * 100.0 / total as f64).replace('.', glove_config::virgula()))));
                 }
                 let mut content = if b.usage == "filesystem" || !b.fstype.is_empty() { udisks::fs_name(&b.fstype) } else { tr!("Vazio ou desconhecido").into() };
+                // FAT16 ou FAT32 (o udisks diz pela versão).
+                if b.fstype == "vfat" && !b.version.is_empty() {
+                    content = b.version.clone();
+                }
                 if !b.label.is_empty() {
                     content = format!("{content} — {}", b.label);
                 }
@@ -816,6 +952,15 @@ impl Disks {
                 rows.push((tr!("Dispositivo").into(), b.device.clone()));
                 if let Some(p) = &b.part {
                     rows.push((tr!("Partição").into(), format!("{} — {}", p.number, udisks::ptype_name(&p.ptype))));
+                    if !p.name.is_empty() {
+                        rows.push((tr!("Nome da partição").into(), p.name.clone()));
+                    }
+                    if !p.container {
+                        rows.push((tr!("Marcas").into(), dialogos::flags_text(self.table_is_gpt(), p.flags)));
+                    }
+                    // Setores de 512 bytes, como o fdisk e o GParted mostram.
+                    let end = p.offset + b.size;
+                    rows.push((tr!("Posição").into(), tr!("de {} a {} MiB (setores {} a {})", p.offset / (1024 * 1024), end / (1024 * 1024), p.offset / 512, (end / 512).saturating_sub(1))));
                 }
                 if !b.uuid.is_empty() {
                     rows.push(("UUID".into(), b.uuid.clone()));
@@ -931,12 +1076,14 @@ impl Disks {
         let free = matches!(self.pick, Some(Pick::Free(_)));
         let changeable = self.can_change_volume().is_some();
         let is_part = picked.as_ref().is_some_and(|b| b.part.as_ref().is_some_and(|p| !p.container));
-        let (mut newp, mut fmt, mut edit, mut resize, mut del) = (false, false, false, false, false);
+        let (mut newp, mut fmt, mut edit, mut resize, mut del, mut paste) = (false, false, false, false, false, false);
         ui.area(Rect::new(r.x + 18.0, y + 34.0, r.w - 36.0, 26.0), |ui| {
             ui.horizontal(|ui| {
                 if free {
                     ui.set_active(!busy);
                     newp = ui.button(tr!("Criar Partição…"));
+                    ui.set_active(!busy && self.can_paste());
+                    paste = ui.button(tr!("Colar Partição…"));
                 } else {
                     ui.set_active(changeable && !busy);
                     fmt = ui.button(tr!("Formatar…"));
@@ -953,6 +1100,9 @@ impl Disks {
         });
         if newp {
             self.open_new_part();
+        }
+        if paste {
+            self.open_paste();
         }
         if fmt {
             self.open_format();
@@ -989,16 +1139,48 @@ impl Disks {
 
 impl App for Disks {
     fn ui(&mut self, ui: &mut Ui) {
+        // A janela do diálogo (Formatar, Nova partição…), presa a esta.
+        if ui.window_id() == dialogos::DIALOG_WIN {
+            let Some(d) = &mut self.dialog else {
+                ui.close = true;
+                return;
+            };
+            let answer = dialogos::window(ui, d);
+            match answer {
+                dialogos::Answer::Waiting => return,
+                dialogos::Answer::Cancel => self.dialog = None,
+                dialogos::Answer::Go(g) => {
+                    self.dialog = None;
+                    self.run(g);
+                }
+            }
+            ui.close = true;
+            ui.redraw_all_windows();
+            return;
+        }
+        if std::mem::take(&mut self.dialog_new) {
+            if let Some(d) = &self.dialog {
+                ui.open_dialog_window(dialogos::DIALOG_WIN, d.window_options());
+            }
+        }
         let (w, h) = (ui.c.w, ui.c.h);
         // Folha ou aviso aberto: a janela de baixo não recebe cliques nem atalhos
         // (um clique no campo da folha não pode cair num botão atrás dela).
         let modal = self.dialog.is_some() || self.confirm.is_some() || self.delete_confirm.is_some() || self.iso_fb.is_some() || self.img_save_fb.is_some() || self.img_open_fb.is_some() || self.restore_confirm.is_some();
+        // Esc na janela do Discos com um diálogo aberto (o teclado ficou nela depois de um
+        // clique): cancela o diálogo, como na janela dele.
+        if self.dialog.is_some() && ui.keys().iter().any(|k| k.key == glove_ui::ui::Key::Escape) {
+            self.dialog = None;
+            ui.redraw_all_windows();
+        }
         let mut acts: Vec<String> = if modal { Vec::new() } else { ui.menu_actions().to_vec() };
         for k in ui.keys().iter().filter(|_| !modal) {
             match k.combo.as_str() {
                 "Ctrl+O" => acts.push("open".into()),
                 "Ctrl+E" => acts.push("eject".into()),
                 "Ctrl+W" => acts.push("close".into()),
+                "Ctrl+C" => acts.push("copy".into()),
+                "Ctrl+V" => acts.push("paste".into()),
                 _ => {}
             }
         }
@@ -1018,6 +1200,8 @@ impl App for Disks {
                 "new-part" => self.open_new_part(),
                 "edit-part" => self.open_edit(),
                 "resize" => self.open_resize(),
+                "copy" => self.copy_part(),
+                "paste" => self.open_paste(),
                 "delete-part" => self.delete_confirm = self.can_change_volume().map(|i| self.model.blocks[i].path.clone()),
                 "close" => ui.close = true,
                 _ => {}
@@ -1064,17 +1248,6 @@ impl App for Disks {
                 }
                 ui.redraw = true;
             }
-        }
-        if let Some(d) = &mut self.dialog {
-            match dialogos::sheet(ui, d) {
-                dialogos::Answer::Waiting => {}
-                dialogos::Answer::Cancel => self.dialog = None,
-                dialogos::Answer::Go(g) => {
-                    self.dialog = None;
-                    self.run(g);
-                }
-            }
-            ui.redraw = true;
         }
         if let Some(block) = self.delete_confirm.clone() {
             let name = self.model.block(&block).map(|i| self.volume_name(i)).unwrap_or_default();
@@ -1133,6 +1306,19 @@ impl App for Disks {
         }
     }
 
+    fn close_window(&mut self, id: u32) -> bool {
+        if id == dialogos::DIALOG_WIN {
+            self.dialog = None;
+        }
+        true
+    }
+
+    fn window_closed(&mut self, id: u32) {
+        if id == dialogos::DIALOG_WIN {
+            self.dialog = None;
+        }
+    }
+
     fn tick(&self) -> Option<Duration> {
         Some(if self.job.is_some() { Duration::from_millis(200) } else { Duration::from_secs(2) })
     }
@@ -1186,6 +1372,9 @@ impl App for Disks {
                     MenuItem::new("resize", tr!("Redimensionar…"), "").enabled(!busy && self.can_change_volume().is_some_and(|i| self.model.blocks[i].part.is_some())),
                     MenuItem::new("check", tr!("Verificar e Consertar"), "").enabled(!busy && self.can_change_volume().is_some_and(|i| self.model.blocks[i].has_fs())),
                     MenuItem::new("delete-part", tr!("Apagar Partição"), "").enabled(!busy && self.can_change_volume().is_some_and(|i| self.model.blocks[i].part.is_some())),
+                    MenuItem::Separator,
+                    MenuItem::new("copy", tr!("Copiar Partição"), "Ctrl+C").enabled(!busy && self.can_change_volume().is_some_and(|i| self.model.blocks[i].part.as_ref().is_some_and(|p| !p.container))),
+                    MenuItem::new("paste", tr!("Colar Partição…"), "Ctrl+V").enabled(!busy && self.can_paste()),
                 ],
             ),
         ]
@@ -1203,7 +1392,7 @@ fn write_cli(iso: &str, device: &str) -> i32 {
         eprintln!("glove-disks: {device} não é um disco inteiro");
         return 1;
     };
-    let mut app = Disks { poll: None, model, disk: None, pick: None, message: None, job: None, iso_fb: None, confirm: None, progress: None, dialog: None, delete_confirm: None, usage: Default::default(), img_save_fb: None, img_open_fb: None, restore_confirm: None };
+    let mut app = Disks { poll: None, model, disk: None, pick: None, message: None, job: None, iso_fb: None, confirm: None, progress: None, dialog: None, delete_confirm: None, usage: Default::default(), img_save_fb: None, img_open_fb: None, restore_confirm: None, clip: None, dialog_new: false };
     app.disk = Some(app.model.blocks[di].path.clone());
     if !app.can_overwrite() {
         eprintln!("glove-disks: {device} é o disco do sistema (ou só de leitura): não será apagado");
@@ -1251,9 +1440,11 @@ pub fn main() {
     if let Ok(mut c) = std::process::Command::new(sibling("glove-auth")).spawn() {
         std::thread::spawn(move || c.wait());
     }
-    let mut app = Disks { poll: None, model: Model::default(), disk: None, pick: None, message: None, job: None, iso_fb: None, confirm: None, progress: None, dialog: None, delete_confirm: None, usage: Default::default(), img_save_fb: None, img_open_fb: None, restore_confirm: None };
+    let mut app = Disks { poll: None, model: Model::default(), disk: None, pick: None, message: None, job: None, iso_fb: None, confirm: None, progress: None, dialog: None, delete_confirm: None, usage: Default::default(), img_save_fb: None, img_open_fb: None, restore_confirm: None, clip: None, dialog_new: false };
     // A primeira leitura antes da janela (para começar no disco do sistema); as seguintes
     // na thread.
+    // Quais formatos este computador cria (numa thread: o udisks responde aos poucos).
+    formatos::probe();
     let mut conn = None;
     let first = read_disks(&mut conn, &app.usage);
     app.apply(first);
@@ -1302,7 +1493,7 @@ mod tests {
 
     #[test]
     fn um_erro_na_leitura_vira_aviso_e_mantem_os_discos() {
-        let mut app = Disks { poll: None, model: Model::default(), disk: None, pick: None, message: None, job: None, iso_fb: None, confirm: None, progress: None, dialog: None, delete_confirm: None, usage: Default::default(), img_save_fb: None, img_open_fb: None, restore_confirm: None };
+        let mut app = Disks { poll: None, model: Model::default(), disk: None, pick: None, message: None, job: None, iso_fb: None, confirm: None, progress: None, dialog: None, delete_confirm: None, usage: Default::default(), img_save_fb: None, img_open_fb: None, restore_confirm: None, clip: None, dialog_new: false };
         app.apply(Err("sem udisks".into()));
         assert_eq!(app.message.as_deref(), Some("sem udisks"));
         assert_eq!(app.model, Model::default());

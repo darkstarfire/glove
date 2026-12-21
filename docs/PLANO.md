@@ -2736,3 +2736,18 @@ câmera dentro da gravação de tela; (5) compartilhar a tela no Firefox e no OB
     decodifica, nice 10, fora do quadro), escolher resolução/fps, "Nova gravação de vídeo".
 - [ ] 44.5 O resto: pausar e continuar, contagem regressiva, limite de tempo, destacar cliques, escolher microfone e
   saída com medidor, trilhas separadas, miniatura no aviso e cortar o início e o fim sem recodificar.
+
+## Fase 45 — Discos completo, como o GParted (pedido de 21/12/2026; OpenSpec `disks-complete`)
+
+O BSD segue congelado; o pedido é terminar as ferramentas da ISO Debian, a começar pelo Discos.
+
+- [x] 45.1 (0.15.169) Diálogos em janela própria: Nova Partição, Formatar Volume, Formatar Disco, Editar,
+  Redimensionar, Colar e Saúde abrem numa janela presa à do Discos (`Ui::open_dialog_window`, glove-ui 0.2.173);
+  o compositor mantém as janelas com dona por cima dela quando ela é clicada (alertas e Abrir/Salvar também).
+- [x] 45.2 (0.15.169) 14 formatos com os limites do GParted (Ext4/3/2, FAT32, FAT16, exFAT, NTFS, Btrfs, XFS, F2FS,
+  NILFS2, UDF, troca, sem formato), o pacote que falta, nomes no tamanho de cada formato; espaço livre antes;
+  Primária/Estendida/Lógica no MBR; tipos, marcas e UUID novo no Editar; Copiar/Colar partição; apagar com zeros
+  no volume; posição e marcas nas informações. ISO com xfsprogs, f2fs-tools, nilfs-tools, udftools e
+  libblockdev-tools. Teste de integração num disco de imagem (`teste_integracao.rs`). O FAT32 < 512 MiB e o FAT16
+  ≥ 512 MiB pedem senha (o udisks exige para `mkfs-args`).
+- [ ] 45.3 Mover o começo da partição, LUKS (criar e abrir), LVM, as outras ferramentas da ISO.

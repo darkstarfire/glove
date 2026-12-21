@@ -79,6 +79,8 @@ pub struct Block {
     pub size: u64,
     pub drive: String,
     pub fstype: String,
+    /// A versão do sistema de arquivos ("FAT16", "FAT32", "1.0").
+    pub version: String,
     pub usage: String,
     pub label: String,
     pub uuid: String,
@@ -159,6 +161,7 @@ impl Model {
                 size: get(b, "Size").unwrap_or(0),
                 drive: if drive.as_str() == "/" { String::new() } else { drive.as_str().to_string() },
                 fstype: get(b, "IdType").unwrap_or_default(),
+                version: get(b, "IdVersion").unwrap_or_default(),
                 usage: get(b, "IdUsage").unwrap_or_default(),
                 label: get(b, "IdLabel").unwrap_or_default(),
                 uuid: get(b, "IdUUID").unwrap_or_default(),
@@ -362,7 +365,7 @@ pub fn mount_quiet(block: &str, device: &str) -> Result<String, String> {
     if cfg!(target_os = "freebsd") {
         return crate::geom::mount_quiet(block);
     }
-    let mut o: HashMap<&str, Value> = HashMap::new();
+    let mut o = no_options();
     o.insert("options", Value::from("ro"));
     let m = call(block, "org.freedesktop.UDisks2.Filesystem", "Mount", &(o,))?;
     m.body().deserialize::<String>().map_err(|e| e.to_string())
@@ -378,8 +381,14 @@ fn natural(s: &str) -> (String, u64) {
 // --- operações --------------------------------------------------------------------
 
 /// Opções vazias (o udisks pede a{sv} em todas): a janela de senha é permitida.
+/// Com `GLOVE_DISKS_NO_AUTH` (o teste de integração), nada pede senha: o que precisaria
+/// dela falha na hora, sem abrir a janela de senha na tela.
 pub fn no_options() -> HashMap<&'static str, Value<'static>> {
-    HashMap::new()
+    let mut o = HashMap::new();
+    if std::env::var_os("GLOVE_DISKS_NO_AUTH").is_some() {
+        o.insert("auth.no_user_interaction", Value::from(true));
+    }
+    o
 }
 
 /// Chama um método do udisks e devolve a resposta; o erro vem em texto para o usuário.
@@ -469,36 +478,87 @@ pub fn format(block: &str, kind: &str, label: &str) -> Result<(), String> {
 
 /// Formata; `zero` apaga com zeros antes (demora: o disco inteiro é escrito).
 pub fn format_with(block: &str, kind: &str, label: &str, zero: bool) -> Result<(), String> {
-    if cfg!(target_os = "freebsd") {
-        return crate::geom::format(block, kind, label, zero);
-    }
-    let mut o: HashMap<&str, Value> = HashMap::new();
+    format_args(block, kind, label, zero, &[])
+}
+
+/// As opções do `Format` do udisks: nome, zeros, dono e o que vai para o mkfs
+/// (`mkfs-args`, udisks 2.10: "-F 16" faz o FAT16).
+fn format_options(kind: &str, label: &str, zero: bool, args: &[&str]) -> HashMap<&'static str, Value<'static>> {
+    let mut o = no_options();
     if zero {
         o.insert("erase", Value::from("zero"));
     }
     if !label.is_empty() {
         o.insert("label", Value::from(label.to_string()));
     }
-    // O dono do sistema de arquivos novo é quem pediu (pode gravar nele sem root).
-    if !matches!(kind, "gpt" | "dos" | "empty" | "vfat" | "exfat" | "ntfs") {
+    // O dono do sistema de arquivos novo é quem pediu (pode gravar nele sem root): só nos
+    // que guardam o dono dos arquivos.
+    if matches!(kind, "ext2" | "ext3" | "ext4" | "btrfs" | "xfs" | "f2fs" | "nilfs2") {
         o.insert("take-ownership", Value::from(true));
     }
-    call(block, "org.freedesktop.UDisks2.Block", "Format", &(kind, o)).map(|_| ())
+    if !args.is_empty() {
+        o.insert("mkfs-args", Value::from(args.iter().map(|a| a.to_string()).collect::<Vec<String>>()));
+    }
+    o
+}
+
+/// Formata com opções do mkfs (`args`).
+pub fn format_args(block: &str, kind: &str, label: &str, zero: bool, args: &[&str]) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return crate::geom::format(block, kind, label, zero);
+    }
+    call(block, "org.freedesktop.UDisks2.Block", "Format", &(kind, format_options(kind, label, zero, args))).map(|_| ())
+}
+
+/// O udisks sabe criar este formato? Sem o programa, o nome dele.
+pub fn can_format(kind: &str) -> Result<(), String> {
+    let m = call("/org/freedesktop/UDisks2/Manager", "org.freedesktop.UDisks2.Manager", "CanFormat", &(kind,))?;
+    let (ok, util): (bool, String) = m.body().deserialize().map_err(|e| e.to_string())?;
+    if ok { Ok(()) } else { Err(util) }
 }
 
 /// Cria uma partição na tabela (offset e tamanho em bytes; 0 = o resto do disco) e a
 /// formata; devolve o caminho dela no udisks.
 pub fn create_partition(table: &str, offset: u64, size: u64, ptype: &str, fs: &str, label: &str) -> Result<String, String> {
+    create_partition_with(table, offset, size, ptype, "", fs, label, &[])
+}
+
+/// Cria a partição: `kind` (MBR) "primary", "extended" ou "logical" ("" = o udisks
+/// escolhe); `fs` vazio = sem formatar (a estendida, ou a cópia que vai ser colada).
+#[allow(clippy::too_many_arguments)]
+pub fn create_partition_with(table: &str, offset: u64, size: u64, ptype: &str, kind: &str, fs: &str, label: &str, args: &[&str]) -> Result<String, String> {
     if cfg!(target_os = "freebsd") {
-        return crate::geom::create_partition(table, offset, size, ptype, fs, label);
+        return crate::geom::create_partition(table, offset, size, ptype, if fs.is_empty() { "empty" } else { fs }, label);
     }
-    let mut fo: HashMap<&str, Value> = HashMap::new();
-    if !label.is_empty() {
-        fo.insert("label", Value::from(label.to_string()));
+    let mut po = no_options();
+    if !kind.is_empty() {
+        po.insert("partition-type", Value::from(kind.to_string()));
     }
-    let m = call(table, "org.freedesktop.UDisks2.PartitionTable", "CreatePartitionAndFormat", &(offset, size, ptype, "", no_options(), fs, fo))?;
+    let m = if fs.is_empty() || kind == "extended" {
+        call(table, "org.freedesktop.UDisks2.PartitionTable", "CreatePartition", &(offset, size, ptype, "", po))?
+    } else {
+        call(table, "org.freedesktop.UDisks2.PartitionTable", "CreatePartitionAndFormat", &(offset, size, ptype, "", po, fs, format_options(fs, label, false, args)))?
+    };
     let p: OwnedObjectPath = m.body().deserialize().map_err(|e| e.to_string())?;
     Ok(p.as_str().to_string())
+}
+
+/// As marcas da partição (GPT: os bits dos atributos; MBR: 0x80 = ativa).
+pub fn set_flags(block: &str, flags: u64) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        let _ = (block, flags);
+        return Err(glove_config::tr!("O Glove OS BSD ainda não muda as marcas da partição.").into());
+    }
+    call(block, "org.freedesktop.UDisks2.Partition", "SetFlags", &(flags, no_options())).map(|_| ())
+}
+
+/// Troca o UUID do sistema de arquivos (desmontado).
+pub fn set_fs_uuid(block: &str, uuid: &str) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        let _ = (block, uuid);
+        return Err(glove_config::tr!("O Glove OS BSD ainda não troca o UUID.").into());
+    }
+    call(block, "org.freedesktop.UDisks2.Filesystem", "SetUUID", &(uuid, no_options())).map(|_| ())
 }
 
 pub fn delete_partition(block: &str) -> Result<(), String> {
@@ -571,9 +631,15 @@ pub fn loop_setup(file: &std::path::Path) -> Result<String, String> {
     if cfg!(target_os = "freebsd") {
         return crate::geom::loop_setup(file);
     }
-    let f = std::fs::File::open(file).map_err(|e| e.to_string())?;
-    let mut o: HashMap<&str, Value> = HashMap::new();
-    o.insert("read-only", Value::from(true));
+    loop_setup_mode(file, true)
+}
+
+/// Liga um arquivo de imagem como disco, gravável com `read_only` falso (o teste de
+/// integração: o disco de imagem de quem o ligou é mexido sem senha).
+pub fn loop_setup_mode(file: &std::path::Path, read_only: bool) -> Result<String, String> {
+    let f = std::fs::OpenOptions::new().read(true).write(!read_only).open(file).map_err(|e| e.to_string())?;
+    let mut o = no_options();
+    o.insert("read-only", Value::from(read_only));
     let fd = zbus::zvariant::Fd::from(&f);
     let m = call("/org/freedesktop/UDisks2/Manager", "org.freedesktop.UDisks2.Manager", "LoopSetup", &(fd, o))?;
     let p: OwnedObjectPath = m.body().deserialize().map_err(|e| e.to_string())?;

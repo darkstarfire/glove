@@ -3,7 +3,7 @@ Disks shows the computer’s disks (internal ones, USB drives, memory cards and 
 ## The window
 - On the left are the disks. Click one.
 - On the right appear the data of the disk (size, serial, GPT table or MBR table) and the map of the volumes: each partition with a width proportional to its size, and the Free space.
-- Click a piece of the map to see the details: Contents, Device, Size, how much it takes Of the disk and where it is Mounted at.
+- Click a piece of the map to see the details: Contents (with FAT16 or FAT32), Device, Size, how much it takes Of the disk, the Partition kind, the Partition name, the Flags, the Position (in MiB and in 512-byte sectors), the UUID and where it is Mounted at.
 - On mounted volumes it shows how much is used and how much is free. On unmounted ones, Measure Usage measures without leaving the volume mounted.
 ## Mount, open and eject
 - Mount makes the volume ready to use; Unmount releases it; Open (Ctrl+O) shows its files in Files.
@@ -12,15 +12,29 @@ Disks shows the computer’s disks (internal ones, USB drives, memory cards and 
 ## Disk health
 - Below the disk name appears Health: Good, Good, with warnings or Failing — copy your files now.
 - Details… (or Disk ▸ Disk Health…) shows Temperature, Powered on, Bad sectors, Wear and the Last test.
-- Short Test starts a test of the disk itself, of about 2 minutes; the disk stays usable and the result appears on that same sheet.
+- Short Test starts a test of the disk itself, of about 2 minutes; the disk stays usable and the result appears on that same window.
 ## Format and partitions
-The buttons at the bottom change according to the piece chosen on the map. All of them are also in the Disk and Volume menus.
+The buttons at the bottom change according to the piece chosen on the map. All of them are also in the Disk and Volume menus. Each one opens a window of its own, centered over Disks; while it is open, Disks waits. Cancel, Esc or the window’s red button close it without changing anything.
 - Format Disk… erases the whole disk and creates a new table: GPT (computers with UEFI, the recommended one), MBR (old computers and devices such as TVs and stereos) or None. The Overwrite with zeros box is slow and cannot be undone.
-- Create Partition… appears with a Free space chosen: enter the Size (GB), the Format and the Name.
-- The formats: Ext4 (Linux, the recommended one for Glove OS), FAT32 (all systems, files up to 4 GB), exFAT (USB drives and cards, for Windows, Mac and Linux), NTFS (Windows) and Btrfs (Linux).
-- Format… erases the chosen volume and recreates it in the format and with the name you give.
+- Create Partition… appears with a Free space chosen: enter the Size (GB), how much to leave Free before (MiB) it, the Format and the Name.
+- On an MBR disk, Kind chooses Primary (up to 4), Extended (only one, which holds logical partitions and is not formatted) or Logical (in the free space inside the extended one).
+- The formats of the Format list, one per line below.
+- Ext4 (Linux, the recommended one for Glove OS), Ext3 and Ext2 (older Linux; Ext2 has no journal).
+- FAT32 (all systems, files up to 4 GB; from 33 MiB to 2 TiB) and FAT16 (older devices; from 16 MiB to 4095 MiB).
+- exFAT (USB drives and cards, for Windows, Mac and Linux) and NTFS (Windows).
+- Btrfs (Linux, with snapshots; from 256 MiB), XFS (large files; from 300 MiB), F2FS (flash memory), NILFS2 (keeps continuous versions; from 128 MiB) and UDF (DVD, Blu-ray and disks for all systems).
+- Swap, the extra memory for Linux, and Unformatted (the partition left empty).
+- A format whose program is not installed shows (not installed), and the window names the package to install. A size outside the format’s limits is also shown in red, and the confirm button is off.
+- The volume Name is cut to the length the format accepts: 11 capital letters on FAT and exFAT, 12 on XFS, 15 on swap, 16 on Ext, 128 on NTFS.
+- Format… erases the chosen volume and recreates it in the format and with the name you give. Overwrite with zeros writes zeros over the whole volume first (slow). The partition kind changes to match the new format, unless it is a special kind (EFI System, recovery, LVM…), which stays as it was.
+- FAT32 below 512 MiB and FAT16 from 512 MiB ask for the administrator password, even on a USB drive: to pick the FAT against the default, Disks passes an option to the formatting program, and the system asks for the password for that.
 - Resize… makes the volume bigger (if there is free space right after it) or smaller. The files stay; to make it smaller, the volume is unmounted and checked first. Make a copy of anything important.
-- Edit… changes the Kind of the partition and the Name. The kind only tells the systems what the partition holds; the files do not change.
+- Edit… changes the Kind of the partition (Linux, Linux root and home, swap, LVM, RAID, EFI System, BIOS Boot, Windows, FAT32, FAT16, Windows Reserved and Recovery, Mac, FreeBSD…), the Name and the Flags:
+- GPT: Required by the system, Bootable by legacy BIOS (legacy_boot), and, for Windows, Read-only, Hidden and Do not mount automatically.
+- MBR: Active, the partition the BIOS starts.
+- Generate a new UUID for the volume gives the volume a new identification number (not on F2FS). Remember to change /etc/fstab if it uses the old UUID.
+- The kind and the flags only tell the systems what the partition holds; the files do not change.
+- Copy Partition (Ctrl+C, in the Volume menu) keeps the chosen volume. Then choose a Free space of the same size or bigger, on this disk or another, and use Paste Partition… (Ctrl+V, or the button next to Create Partition…). The copy is made block by block, with the progress and Cancel in the footer, and verified at the end; if it is bigger, the volume fills all the space (on formats that can grow). It gets a new UUID, so it is not mistaken for the original. The source volume is unmounted first, and a system volume in use cannot be copied.
 - Delete (Volume ▸ Delete Partition) deletes the partition, after confirming; the space becomes free for a new partition.
 ## Disk image
 - Disk ▸ Create Disk Image… copies the whole disk to a file, block by block, to keep.
@@ -39,7 +53,8 @@ A startup disk is a USB drive that starts the computer, to install or try a syst
 - Ctrl+O: Open.
 - Ctrl+E: Eject.
 - Ctrl+W: Close.
-- Esc: closes the open sheet without doing anything.
+- Ctrl+C: Copy Partition; Ctrl+V: Paste Partition….
+- Esc: closes the open window (Format, Create Partition…) without doing anything.
 ## Password and protection
 - What changes a disk may ask for your administrator password, in a system window.
 - The disk the system is running on cannot be formatted, erased or used as a startup disk, and its volumes cannot be formatted, erased or resized.
@@ -49,3 +64,5 @@ A startup disk is a USB drive that starts the computer, to install or try a syst
 - Formatting, deleting a partition, restoring an image and creating a startup disk erase data with no way back: check the name and size of the disk before confirming.
 - The Windows installer USB drive does not start on old computers, with BIOS only.
 - Disks only resizes the formats it knows how to resize; for the others, it warns you.
+- Disks does not move the start of a partition, does not create encrypted volumes (LUKS), LVM or RAID, and only creates GPT and MBR tables.
+- Copy and paste always ask for the administrator password: the disk is read and written block by block.

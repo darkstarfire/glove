@@ -31,11 +31,17 @@ plymouth-label
 # Senha do sistema (o agente do Glove atende o polkit) e o serviço de discos (Discos)
 polkitd
 udisks2
-# Discos: pendrive do Windows (dividir o install.wim) e formatos de disco
+# Discos: pendrive do Windows (dividir o install.wim) e formatos de disco (os do GParted
+# que o udisks cria: XFS, F2FS, NILFS2, UDF; o libblockdev-tools redimensiona o FAT)
 wimtools
 exfatprogs
 ntfs-3g
 btrfs-progs
+xfsprogs
+f2fs-tools
+nilfs-tools
+udftools
+libblockdev-tools
 
 # Apps Qt com o tema do visual do Glove (o Glove gera os temas do Kvantum)
 qt-style-kvantum

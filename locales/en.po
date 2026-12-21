@@ -7900,3 +7900,195 @@ msgstr "Round"
 
 msgid "Vivos"
 msgstr "Square"
+msgid "A cópia não confere com a original."
+msgstr "The copy does not match the original."
+
+msgid "A cópia é feita bloco a bloco e ganha um UUID novo. Este formato não cresce: o espaço a mais fica sem uso."
+msgstr "The copy is made block by block and gets a new UUID. This format cannot grow: the extra space stays unused."
+
+msgid "A cópia é feita bloco a bloco; se for maior que a original, o volume ocupa o espaço todo. Ela ganha um UUID novo."
+msgstr "The copy is made block by block; if it is bigger than the original, the volume fills all the space. It gets a new UUID."
+
+msgid "A partição de origem acabou antes do esperado ({} de {} bytes)."
+msgstr "The source partition ended earlier than expected ({} of {} bytes)."
+
+msgid "A tabela MBR já tem 4 partições primárias: apague uma, ou formate o disco com GPT."
+msgstr "The MBR table already has 4 primary partitions: delete one, or format the disk with GPT."
+
+msgid "Ajustando o volume copiado…"
+msgstr "Adjusting the copied volume…"
+
+msgid "Ativa — inicializável pela BIOS (boot)"
+msgstr "Active — started by the BIOS (boot)"
+
+msgid "Colar Partição"
+msgstr "Paste Partition"
+
+msgid "Colar Partição…"
+msgstr "Paste Partition…"
+
+msgid "Colar a cópia de “{}”"
+msgstr "Paste the copy of “{}”"
+
+msgid "Conferindo a cópia…"
+msgstr "Verifying the copy…"
+
+msgid "Copiando a partição…"
+msgstr "Copying the partition…"
+
+msgid "Copiando “{}”…"
+msgstr "Copying “{}”…"
+
+msgid "Copiar Partição"
+msgstr "Copy Partition"
+
+msgid "Digite o tamanho em GB."
+msgstr "Type the size in GB."
+
+msgid "Editar Partição"
+msgstr "Edit Partition"
+
+msgid "Estendida (guarda partições lógicas)"
+msgstr "Extended (holds logical partitions)"
+
+msgid "Ext2 — Linux, sem diário (pendrives, /boot)"
+msgstr "Ext2 — Linux, no journal (USB drives, /boot)"
+
+msgid "Ext3 — Linux (sistemas antigos)"
+msgstr "Ext3 — Linux (older systems)"
+
+msgid "F2FS — Linux (memória flash, cartões)"
+msgstr "F2FS — Linux (flash memory, cards)"
+
+msgid "FAT16 — aparelhos antigos (até 4 GB)"
+msgstr "FAT16 — older devices (up to 4 GB)"
+
+msgid "Falta o programa {}."
+msgstr "The program {} is missing."
+
+msgid "Falta instalar o pacote {} (o programa {})."
+msgstr "Install the package {} (the program {} is missing)."
+
+msgid "Formatar Disco"
+msgstr "Format Disk"
+
+msgid "Formatar Volume"
+msgstr "Format Volume"
+
+msgid "Gerar um UUID novo para o volume"
+msgstr "Generate a new UUID for the volume"
+
+msgid "Inicializável pela BIOS antiga (legacy_boot)"
+msgstr "Bootable by legacy BIOS (legacy_boot)"
+
+msgid "Livre antes (MiB):"
+msgstr "Free before (MiB):"
+
+msgid "Lógica"
+msgstr "Logical"
+
+msgid "Marcas"
+msgstr "Flags"
+
+msgid "Marcas:"
+msgstr "Flags:"
+
+msgid "NILFS2 — Linux (guarda versões contínuas)"
+msgstr "NILFS2 — Linux (keeps continuous versions)"
+
+msgid "Necessária ao sistema (o firmware precisa dela)"
+msgstr "Required by the system (the firmware needs it)"
+
+msgid "Nome da partição"
+msgstr "Partition name"
+
+msgid "Nova Partição"
+msgstr "New Partition"
+
+msgid "Nova partição no espaço livre"
+msgstr "New partition in the free space"
+
+msgid "Não montar sozinha (Windows)"
+msgstr "Do not mount automatically (Windows)"
+
+msgid "Não sobra espaço depois do espaço livre antes."
+msgstr "No space is left after the free space before."
+
+msgid "O Glove OS BSD ainda não muda as marcas da partição."
+msgstr "Glove OS BSD does not change partition flags yet."
+
+msgid "O Glove OS BSD ainda não troca o UUID."
+msgstr "Glove OS BSD does not change the UUID yet."
+
+msgid "O espaço antes deve ser um número de MiB."
+msgstr "The space before must be a number of MiB."
+
+msgid "O tamanho vai de {} a {} GB."
+msgstr "The size goes from {} to {} GB."
+
+msgid "O tipo e as marcas só avisam os sistemas o que a partição guarda; os arquivos não mudam."
+msgstr "The kind and the flags only tell the systems what the partition holds; the files do not change."
+
+msgid "Oculta (Windows)"
+msgstr "Hidden (Windows)"
+
+msgid "Posição"
+msgstr "Position"
+
+msgid "Preparando a cópia…"
+msgstr "Preparing the copy…"
+
+msgid "Primária"
+msgstr "Primary"
+
+msgid "Saúde do Disco"
+msgstr "Disk Health"
+
+msgid "Sem formato — a partição vazia"
+msgstr "Unformatted — the partition left empty"
+
+msgid "Só leitura (Windows)"
+msgstr "Read-only (Windows)"
+
+msgid "Troca (swap) — memória extra do Linux"
+msgstr "Swap — extra memory for Linux"
+
+msgid "UDF — DVD, Blu-ray e discos para todos os sistemas"
+msgstr "UDF — DVD, Blu-ray and disks for all systems"
+
+msgid "UUID:"
+msgstr "UUID:"
+
+msgid "Um volume em uso pelo sistema não pode ser copiado."
+msgstr "A volume in use by the system cannot be copied."
+
+msgid "XFS — Linux (arquivos grandes, servidores)"
+msgstr "XFS — Linux (large files, servers)"
+
+msgid "de {} a {} MiB (setores {} a {})"
+msgstr "from {} to {} MiB (sectors {} to {})"
+
+msgid "{} (como está)"
+msgstr "{} (as it is)"
+
+msgid "{} (falta instalar)"
+msgstr "{} (not installed)"
+
+msgid "{} precisa de pelo menos {}."
+msgstr "{} needs at least {}."
+
+msgid "{} vai até {}: escolha outro formato ou uma partição menor."
+msgstr "{} goes up to {}: choose another format or a smaller partition."
+
+msgid "“{}” colada."
+msgstr "“{}” pasted."
+
+msgid "“{}” copiada: escolha um espaço livre e use Colar."
+msgstr "“{}” copied: choose a free space and use Paste."
+
+msgid "Linux (raiz, /)"
+msgstr "Linux (root, /)"
+
+msgid "Linux (pessoal, /home)"
+msgstr "Linux (home, /home)"
+
