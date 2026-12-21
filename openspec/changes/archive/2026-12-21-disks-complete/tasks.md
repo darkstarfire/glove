@@ -26,7 +26,7 @@
 ## 5. Verificação e versão
 
 - [x] 5.1 Teste de integração, testes de unidade, sessão oculta, cpu-audit.
-- [ ] 5.2 Versão glove-ui e Glove OS, CI.
+- [x] 5.2 Versão glove-ui e Glove OS, CI (v0.15.169: ISO Debian e BSD, pacotes e repositórios verdes).
 
 ## Medições (21/12/2026)
 
