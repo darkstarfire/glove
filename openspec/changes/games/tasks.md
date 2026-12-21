@@ -1,0 +1,70 @@
+## 0. Medição (antes de tudo)
+
+- [ ] 0.1 `crates/game-probe` (fora dos pacotes): `globals`, `lock`, `confine`, `relative`, `inhibit-keys`,
+  `inhibit-idle`, `present N`, com o relatório JSON em `$GAME_PROBE_OUT`.
+- [ ] 0.2 Comando de teste `rel DX DY` (movimento relativo como o do libinput) no `input.rs`; o `windows` conta
+  os estados de jogo.
+- [ ] 0.3 Script `tools/game-check/check.sh FASE`: sobe a sessão oculta, roda o probe e o `wayland-info`, compara
+  com as metas da fase e sai com erro se faltar algo.
+- [ ] 0.4 Teste do compositor que lista os globais expostos (a tabela do design).
+
+## 1. Mouse dos jogos (uma versão)
+
+- [ ] 1.1 `PointerConstraintsState` e `RelativePointerManagerState` no `state.rs` e os handlers (como no anvil).
+- [ ] 1.2 `relative_motion` em todo `InputEvent::PointerMotion`, com o delta acelerado e o sem aceleração.
+- [ ] 1.3 Lock: o ponteiro parado e a dica de posição ao soltar. Confine: o corte na região.
+- [ ] 1.4 Ativar e desativar a trava (foco, minimizar, Exposé, seletor, Super+Esc).
+- [ ] 1.5 Os avisos "Super+Esc solta o mouse" (na primeira trava de cada app) e "O mouse está livre", pela GPU.
+- [ ] 1.6 Xwayland: confirmar que os jogos X11 recebem o relativo e o warp (`glxgears`, um jogo SDL2 X11).
+- [ ] 1.7 Ajuda (pt e en) e traduções. `check.sh 1` verde, versão publicada.
+
+## 2. Teclado e repouso (uma versão)
+
+- [ ] 2.1 `KeyboardShortcutsInhibitState`: automático em tela cheia; em janela, o alerta em janela própria.
+- [ ] 2.2 `on_key`: tudo ao cliente inibido, menos Super+Esc, Ctrl+Alt+Delete e as teclas de volume e brilho.
+- [ ] 2.3 `XWaylandKeyboardGrabState`.
+- [ ] 2.4 `IdleInhibitManagerState` ligado ao `lock.rs` e ao `saver.rs` (só com a superfície visível).
+- [ ] 2.5 O Vídeo segura o repouso enquanto toca (pelo mpv ou pelo próprio `wl_surface`).
+- [ ] 2.6 Ajuda e traduções. `check.sh 2` verde, versão publicada.
+
+## 3. Tempo dos quadros (uma versão)
+
+- [ ] 3.1 `PresentationState` (CLOCK_MONOTONIC): `presented` no vblank do DRM, com as marcas; no winit, no fim
+  do quadro; `discarded` nos que não saíram.
+- [ ] 3.2 `FifoManagerState` e `CommitTimingManagerState` com os blockers do smithay.
+- [ ] 3.3 `ContentTypeState`: guardar o tipo na janela.
+- [ ] 3.4 `check.sh 3` verde. O usuário confirma com MangoHud (`vkcube`) na máquina dele que o ritmo não piorou.
+  Versão publicada.
+
+## 4. Sincronia explícita (uma versão)
+
+- [ ] 4.1 `supports_syncobj_eventfd` no `udev.rs` e `DrmSyncobjState` guardado.
+- [ ] 4.2 O ponto de aquisição como blocker e a liberação sinalizada.
+- [ ] 4.3 Sem suporte (NVIDIA 550): o global não existe, e o log diz por quê uma vez. Tratar o aviso "failed to
+  create signaled syncobj".
+- [ ] 4.4 O usuário confirma na máquina dele (driver 550: sem o global e sem erro). Se houver uma placa Mesa,
+  `vkcube` com syncobj. Versão publicada.
+
+## 5. Scanout direto (uma versão)
+
+- [ ] 5.1 A decisão por janela no lugar do `scanout_for` global: tela cheia, opaca, nada por cima, formato aceito.
+- [ ] 5.2 NVIDIA: só com syncobj na superfície; sem ele, composto como hoje.
+- [ ] 5.3 O log de entrar e sair do scanout com o motivo, sem repetir. `GLOVE_NO_SCANOUT=1` continua valendo.
+- [ ] 5.4 O usuário confirma: `vkcube` em tela cheia sem rasgos, menus por cima voltam a compor. Versão publicada.
+
+## 6. VRR e tearing (uma versão)
+
+- [ ] 6.1 VRR por tela (`vrr_supported` e `use_vrr`), ligado só com jogo ou vídeo em tela cheia; a opção em
+  Preferências ▸ Telas.
+- [ ] 6.2 `wp_tearing_control_manager_v1` à mão (`wayland-protocols` 0.32, `wp::tearing_control`).
+- [ ] 6.3 Page flip assíncrono com scanout, se o driver tiver a capacidade; se não tiver, ignorar a dica.
+- [ ] 6.4 Ajuda e traduções. O usuário confirma o VRR no log, se a tela dele atender. Versão publicada.
+
+## 7. Jogos no sistema (uma versão)
+
+- [ ] 7.1 Hook da ISO: `dpkg --add-architecture i386`; a lista com `steam-installer`, `gamemode`, `mangohud`,
+  `vulkan-tools` e as bibliotecas GL e Vulkan i386.
+- [ ] 7.2 Conferir o tamanho da ISO no CI. Se passar, o Steam vira uma opção do instalador.
+- [ ] 7.3 Modo jogo no compositor (sem animações, avisos guardados, `gamemode`).
+- [ ] 7.4 A página "Jogos" na Ajuda (pt e en): Steam e Proton, mouse preso, Super+Esc, VRR, driver NVIDIA.
+- [ ] 7.5 O usuário instala a ISO nova e abre o Steam e um jogo pelo Proton. Versão publicada e mudança arquivada.
