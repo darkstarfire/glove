@@ -864,13 +864,15 @@ impl Glove {
 
     fn window_elements_of(&self, renderer: &mut GlesRenderer, w: &smithay::desktop::Window, loc: Point<i32, Logical>, sc: f64) -> Vec<GloveElement> {
         let render_loc = (loc - w.geometry().loc).to_physical_precise_round(sc);
+        // Os controles do Vídeo aparecendo e sumindo esmaecem.
+        let alpha = self.window_alpha(w);
         let modo = self.corner_mode(w);
         let rounder = self.rounder(renderer, modo.is_some());
         let (Some(program), Some((cantos, raio))) = (rounder, modo) else {
-            return w.render_elements::<GloveElement>(renderer, render_loc, Scale::from(sc), 1.0);
+            return w.render_elements::<GloveElement>(renderer, render_loc, Scale::from(sc), alpha);
         };
         let win = Rectangle::new(loc.to_physical_precise_round(sc), w.geometry().size.to_physical_precise_round(sc));
-        w.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(renderer, render_loc, Scale::from(sc), 1.0)
+        w.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(renderer, render_loc, Scale::from(sc), alpha)
             .into_iter()
             .map(|e| match crate::cantos::Rounded::wrap(e, &program, win, sc, cantos, raio) {
                 Ok(r) => GloveElement::Rounded(r),

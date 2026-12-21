@@ -8110,3 +8110,12 @@ msgstr "Open Address"
 msgid "Nenhum vídeo aberto — Arquivo > Abrir…"
 msgstr "No video open — File > Open…"
 
+msgid "Abra um vídeo"
+msgstr "Open a video"
+
+msgid "Abrir Vídeo…"
+msgstr "Open Video…"
+
+msgid "Arraste um vídeo para esta janela ou escolha abaixo."
+msgstr "Drag a video into this window or choose below."
+

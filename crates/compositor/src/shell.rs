@@ -1181,14 +1181,17 @@ impl Glove {
                 // A note stays on the desk's layer, under the other windows, even with the keyboard.
                 self.sink_notes();
                 self.note_app_used(&w);
-                let target = match w.x11_surface() {
-                    Some(x) => {
-                        if let Some(wm) = self.xwm.as_mut() {
-                            let _ = wm.raise_window(x);
-                        }
-                        Some(crate::handlers::focus::KbFocus::X11(x.clone()))
+                if let Some(x) = w.x11_surface() {
+                    if let Some(wm) = self.xwm.as_mut() {
+                        let _ = wm.raise_window(x);
                     }
-                    None => window_surface(&w).cloned().map(Into::into),
+                }
+                // A imagem do Vídeo: o teclado vai para os controles presos nela (os atalhos e
+                // os menus são do Vídeo; o mpv não os conhece).
+                let kb = self.video_pins.iter().find(|p| p.screen == w).map(|p| p.hud.clone()).unwrap_or_else(|| w.clone());
+                let target = match kb.x11_surface() {
+                    Some(x) => Some(crate::handlers::focus::KbFocus::X11(x.clone())),
+                    None => window_surface(&kb).cloned().map(Into::into),
                 };
                 keyboard.set_focus(self, target, serial);
             }
@@ -2903,6 +2906,13 @@ impl Glove {
             // Diálogo sem moldura (alerta): só a sombra, colada na própria janela.
             if !self.greeter && self.bare_window(w) {
                 deco.title = None;
+                // Os controles do Vídeo sobre a imagem: sem sombra (eles esmaecem; a sombra
+                // ficaria inteira).
+                if self.is_video_hud(w) {
+                    deco.shadows.clear();
+                    deco.shadow_key = None;
+                    continue;
+                }
                 let size = w.geometry().size;
                 let active = focused.as_ref() == Some(w);
                 let reduce = glove_config::reduce_effects();

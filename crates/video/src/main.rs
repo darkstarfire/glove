@@ -1,8 +1,10 @@
-//! Vídeo: o mpv mostra a imagem (na janela dele, sem os controles dele) e
-//! esta janela, sem moldura, é o painel escuro dos controles: tocar/pausar, a
-//! barra do tempo, o volume e a tela cheia. O Glove prende o painel sobre a
-//! imagem, embaixo, e o esconde com o mouse parado (`videohud` no compositor).
-//! Fala com o mpv pelo soquete JSON dele.
+//! Vídeo: a janela do Vídeo é a do mpv (aberto logo de início, vazio, e que
+//! recebe cada vídeo aberto), sem os controles dele; esta janela, sem moldura,
+//! é o painel escuro por cima: com um vídeo, a barra dos controles (tocar e
+//! pausar, a barra do tempo, o volume e a tela cheia); sem vídeo, o painel do
+//! meio com o Abrir. O Glove prende o painel sobre a imagem e esmaece a barra
+//! com o mouse parado enquanto o vídeo toca (`videohud` no compositor). Fala
+//! com o mpv pelo soquete JSON dele.
 //!
 //! Os menus têm o resto: abrir arquivo ou endereço, recentes, o próximo e o
 //! anterior da pasta, velocidade, repetir, tamanho e proporção da imagem,
@@ -32,8 +34,13 @@ const ASPECTS: [(&str, &str); 5] = [("-1", "Automática"), ("16:9", "16:9"), ("4
 const PREFS_WIN: u32 = 1;
 /// Abrir Endereço: uma janela própria, presa à dos controles.
 const URL_WIN: u32 = 2;
-/// Altura do painel dos controles.
+/// Altura da barra dos controles.
 const HUD_H: u32 = 80;
+/// O painel do vídeo vazio (no meio da janela).
+const EMPTY_SIZE: (f32, f32) = (380.0, 176.0);
+/// O fim do título dos controles enquanto o vídeo toca: o Glove pode escondê-los
+/// (o mesmo do `videohud` do compositor).
+const AUTOHIDE: char = '\u{2060}';
 const MAX_RECENTS: usize = 10;
 
 /// Uma faixa do arquivo (vídeo, áudio ou legenda).
@@ -118,11 +125,23 @@ struct State {
     mute: bool,
     /// Volume do mpv (0 a 1), quando muda por ele (teclas na janela da imagem).
     volume: Option<f32>,
+    /// Em tela cheia.
+    fullscreen: bool,
+    /// O arquivo ou endereço aberto no mpv (vazio: nenhum); muda também quando um vídeo
+    /// é arrastado para a janela.
+    path: String,
+    /// O último vídeo pedido não abriu.
+    failed: bool,
 }
 
 /// Aplica um evento do mpv ("property-change") ao estado.
 fn apply_event(s: &mut State, line: &str) {
     let Ok(v) = serde_json::from_str::<Value>(line) else { return };
+    // O arquivo não abriu (o mpv continua, vazio).
+    if v.get("event").and_then(Value::as_str) == Some("end-file") && v.get("reason").and_then(Value::as_str) == Some("error") {
+        s.failed = true;
+        return;
+    }
     if v.get("event").and_then(Value::as_str) != Some("property-change") {
         return;
     }
@@ -142,6 +161,13 @@ fn apply_event(s: &mut State, line: &str) {
         Some("audio-delay") => s.audio_delay = num.unwrap_or(0.0),
         Some("mute") => s.mute = data.as_bool().unwrap_or(false),
         Some("volume") => s.volume = num.map(|v| (v / 100.0).clamp(0.0, 1.0) as f32),
+        Some("fullscreen") => s.fullscreen = data.as_bool().unwrap_or(false),
+        Some("path") => {
+            s.path = data.as_str().unwrap_or_default().to_string();
+            if !s.path.is_empty() {
+                s.failed = false;
+            }
+        }
         _ => {}
     }
 }
@@ -380,22 +406,25 @@ struct Player {
     sock: UnixStream,
 }
 
-const OBSERVED: [&str; 13] = ["time-pos", "duration", "pause", "media-title", "eof-reached", "track-list", "speed", "loop-file", "sub-visibility", "sub-delay", "audio-delay", "mute", "volume"];
+const OBSERVED: [&str; 15] = ["time-pos", "duration", "pause", "media-title", "eof-reached", "track-list", "speed", "loop-file", "sub-visibility", "sub-delay", "audio-delay", "mute", "volume", "fullscreen", "path"];
 
 impl Player {
-    fn start(target: &str, state: Arc<Mutex<State>>, settings: &Settings) -> Option<Self> {
+    /// O mpv com a janela dele já aberta; sem `target`, vazio (espera um `loadfile`).
+    fn start(target: Option<&str>, state: Arc<Mutex<State>>, settings: &Settings) -> Option<Self> {
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
         let path = dir.join(format!("glove-video-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let shots = user_dir("PICTURES", &["Imagens", "Pictures"]);
         let child = Command::new("mpv")
             .arg(format!("--input-ipc-server={}", path.display()))
-            .args(["--osc=no", "--keep-open=yes", "--force-window=yes", "--wayland-app-id=glove.VideoScreen", "--x11-name=glove.VideoScreen", "--title=${media-title}"])
+            .args(["--osc=no", "--keep-open=yes", "--force-window=yes", "--idle=yes", "--wayland-app-id=glove.VideoScreen", "--x11-name=glove.VideoScreen", "--autofit-larger=80%x80%", "--autofit-smaller=480x270"])
+            // Vazio, a janela se chama Vídeo; com um vídeo, o nome dele.
+            .arg(format!("--title=${{?media-title:${{media-title}}}}${{!media-title:{}}}", tr!("Vídeo")))
             .arg(format!("--screenshot-directory={}", shots.display()))
             .arg(format!("--screenshot-template={} %F %wH.%wM.%wS", tr!("Vídeo")))
             .args(settings.mpv_args())
             .arg("--")
-            .arg(target)
+            .args(target)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -461,8 +490,10 @@ struct Video {
     aspect: usize,
     /// Aviso no rodapé: (texto, é erro).
     note: Option<(String, bool)>,
-    /// O vídeo aberto já tocou (fechar a janela da imagem fecha o Vídeo).
-    had_video: bool,
+    /// O título dos controles já pedido (com o sinal de que podem sumir, tocando).
+    hud_title: String,
+    /// O painel do vídeo vazio está no tamanho dele (`Some(true)`) ou no da barra.
+    empty_shown: Option<bool>,
     /// A janela do Abrir Endereço já foi pedida.
     url_open: bool,
 }
@@ -473,8 +504,6 @@ impl Video {
     }
 
     fn load(&mut self, target: String) {
-        self.player = None;
-        *self.state.lock().unwrap() = State::default();
         self.note = None;
         self.aspect = 0;
         if !self.mpv {
@@ -484,11 +513,42 @@ impl Video {
         self.recents.insert(0, target.clone());
         self.recents.truncate(MAX_RECENTS);
         save_recents(&self.recents);
-        self.player = Player::start(&target, self.state.clone(), &self.settings);
-        if self.player.is_none() {
-            self.note = Some((tr!("O mpv não abriu esse vídeo.").into(), true));
+        self.clear_state();
+        match &mut self.player {
+            // Na mesma janela: o vídeo de antes guarda onde parou (continuar de onde parou).
+            Some(p) => {
+                if self.settings.resume && !self.state.lock().unwrap().path.is_empty() {
+                    p.cmd(json!(["write-watch-later-config"]));
+                }
+                p.cmd(json!(["loadfile", target, "replace"]));
+            }
+            None => {
+                self.player = Player::start(Some(&target), self.state.clone(), &self.settings);
+                if self.player.is_none() {
+                    self.note = Some((tr!("O mpv não abriu esse vídeo.").into(), true));
+                }
+            }
         }
         self.target = Some(target);
+    }
+
+    /// O estado do vídeo de antes some (a tela cheia, o volume e o som ficam).
+    fn clear_state(&mut self) {
+        let mut s = self.state.lock().unwrap();
+        let keep = (s.fullscreen, s.mute, s.speed, s.looping);
+        *s = State::default();
+        (s.fullscreen, s.mute, s.speed, s.looping) = keep;
+    }
+
+    /// Parado no fim do vídeo (o mpv deixa o último quadro).
+    fn at_end(&self) -> bool {
+        let s = self.state.lock().unwrap();
+        s.paused && s.dur > 0.0 && s.pos >= s.dur - 0.5
+    }
+
+    /// Há um vídeo aberto no mpv.
+    fn has_video(&self) -> bool {
+        self.player.is_some() && !self.state.lock().unwrap().path.is_empty()
     }
 
     fn cmd(&mut self, args: Value) {
@@ -538,16 +598,23 @@ impl Video {
             }
             "close" => ui.close = true,
             "prefs" => ui.open_window(PREFS_WIN, WindowOptions { title: tr!("Preferências do Vídeo").into(), app_id: "glove.Video".into(), size: (460, 380), fixed: false, min_size: Some((420, 370)) }),
-            "toggle" => match self.player.is_some() {
+            "toggle" => match self.has_video() {
+                // No fim do vídeo, Tocar começa de novo (como no QuickTime).
+                true if self.at_end() => {
+                    self.cmd(json!(["seek", 0, "absolute"]));
+                    self.cmd(json!(["set_property", "pause", false]));
+                }
                 true => self.cmd(json!(["cycle", "pause"])),
                 false => match self.target.clone() {
                     Some(t) => self.load(t),
                     None => self.act("open", ui),
                 },
             },
+            // Parar: a janela fica, vazia.
             "stop" => {
-                self.player = None;
-                *self.state.lock().unwrap() = State::default();
+                self.cmd(json!(["stop"]));
+                self.clear_state();
+                self.target = None;
             }
             "fwd" => self.cmd(json!(["seek", 10, "relative"])),
             "back" => self.cmd(json!(["seek", -10, "relative"])),
@@ -613,6 +680,125 @@ impl Video {
             "sub-smaller" => self.cmd(json!(["add", "sub-scale", -0.1])),
             _ => {}
         }
+    }
+
+    /// A barra dos controles, com um vídeo aberto.
+    fn bar_ui(&mut self, ui: &mut Ui, acts: &mut Vec<String>) {
+        let (w, _) = (ui.c.w, ui.c.h);
+        let (pos, dur, paused, speed, looping, mute, full) = {
+            let s = self.state.lock().unwrap();
+            (s.pos, s.dur, s.paused, s.speed, s.looping, s.mute, s.fullscreen)
+        };
+        let light = rgba(232, 232, 236, 255);
+        let dim = rgba(170, 170, 178, 255);
+        close_button(ui, acts);
+        // Fileira de cima: o volume, os três botões no meio e a tela cheia.
+        let cy = 30.0;
+        let mid = w / 2.0;
+        if Self::glyph(ui, mid - 46.0, cy, 14.0, true, |c, x, y, col| {
+            tri(c, x - 4.0, y, 9.0, -1.0, col);
+            tri(c, x + 4.0, y, 9.0, -1.0, col);
+        }) {
+            acts.push("back".into());
+        }
+        if Self::glyph(ui, mid, cy, 17.0, true, |c, x, y, col| {
+            if !paused {
+                c.fill_rect(x - 6.0, y - 8.0, 4.5, 16.0, &solid(col));
+                c.fill_rect(x + 1.5, y - 8.0, 4.5, 16.0, &solid(col));
+            } else {
+                tri(c, x + 2.0, y, 15.0, 1.0, col);
+            }
+        }) {
+            acts.push("toggle".into());
+        }
+        if Self::glyph(ui, mid + 46.0, cy, 14.0, true, |c, x, y, col| {
+            tri(c, x - 4.0, y, 9.0, 1.0, col);
+            tri(c, x + 4.0, y, 9.0, 1.0, col);
+        }) {
+            acts.push("fwd".into());
+        }
+        // Volume: o alto-falante (sem som com um clique) e a régua.
+        if Self::glyph(ui, 38.0, cy, 9.0, true, |c, x, y, col| speaker(c, x, y, col, mute)) {
+            acts.push("mute".into());
+        }
+        let mut vol = self.settings.volume;
+        let vw = ((mid - 70.0) - 54.0).clamp(50.0, 110.0);
+        ui.area(Rect::new(52.0, cy - 11.0, vw, 22.0), |ui| {
+            if ui.slider_ticks(&mut vol, 0.0, 1.0, vw - 8.0, &Ticks { count: 0, labels: &[], snap: false }, true) {
+                self.settings.volume = vol;
+                if let Some(p) = &mut self.player {
+                    p.cmd(json!(["set_property", "volume", (vol * 100.0).round()]));
+                }
+            }
+        });
+        // Tela cheia: as setas para fora; em tela cheia, uma para a outra (voltar).
+        if Self::glyph(ui, w - 24.0, cy, 10.0, true, |c, x, y, col| full_icon(c, x, y, col, full)) {
+            acts.push("full".into());
+        }
+        // Estado em letras miúdas, à esquerda da tela cheia: velocidade, repetir, sem som.
+        let mut tags = Vec::new();
+        if speed > 0.0 && (speed - 1.0).abs() > 0.01 {
+            tags.push(format!("{}×", decimal(speed, 2).trim_end_matches('0').trim_end_matches([',', '.'])));
+        }
+        if looping {
+            tags.push(tr!("Repetindo").to_string());
+        }
+        if mute {
+            tags.push(tr!("Sem som").to_string());
+        }
+        if !tags.is_empty() {
+            let t = ui.fonts.ellipsize(&tags.join(" · "), 10.0, false, (w / 2.0 - 110.0).max(0.0));
+            let tw = ui.text_width(&t, 10.0, false);
+            ui.fonts.draw(ui.c, &t, w - 44.0 - tw, cy + 4.0, 10.0, false, dim);
+        }
+        // Fileira de baixo: o tempo e a barra (clique ou arraste pula).
+        let by = 60.0;
+        let (bx, bw) = (58.0, w - 116.0);
+        ui.fonts.draw(ui.c, &mmss(pos), 14.0, by + 4.0, 10.0, false, light);
+        let rest = format!("-{}", mmss(dur - pos));
+        let rw = ui.text_width(&rest, 10.0, false);
+        ui.fonts.draw(ui.c, &rest, w - 14.0 - rw, by + 4.0, 10.0, false, light);
+        ui.c.fill(rrect(bx, by - 3.0, bw, 6.0, 3.0), &solid(rgba(0, 0, 0, 120)));
+        ui.c.stroke(rrect(bx + 0.5, by - 2.5, bw - 1.0, 5.0, 2.5), &solid(rgba(255, 255, 255, 50)), 1.0);
+        if dur > 0.0 {
+            let f = (pos / dur).clamp(0.0, 1.0) as f32;
+            ui.c.fill(rrect(bx, by - 3.0, (bw * f).max(6.0), 6.0, 3.0), &solid(rgba(225, 225, 230, 255)));
+            ui.c.fill(circle(bx + bw * f, by, 5.5), &solid(rgba(250, 250, 252, 255)));
+            let hit = ui.hit(Rect::new(bx - 6.0, by - 9.0, bw + 12.0, 18.0));
+            if hit.pressed || hit.down {
+                let t = ((ui.pointer().0 - bx) / bw).clamp(0.0, 1.0) as f64 * dur;
+                self.cmd(json!(["seek", (t * 100.0).round() / 100.0, "absolute"]));
+            }
+        }
+    }
+
+    /// O painel do vídeo vazio, no meio da janela: o ícone, o convite e o Abrir.
+    fn empty_ui(&mut self, ui: &mut Ui, acts: &mut Vec<String>) {
+        let w = ui.c.w;
+        close_button(ui, acts);
+        glove_ui::paint::icons::draw(ui.c, ui.fonts, glove_ui::app_icon("glove.Video"), (w - 48.0) / 2.0, 14.0, 48.0, None);
+        let title = tr!("Abra um vídeo");
+        let tw = ui.text_width(title, 15.0, true);
+        ui.fonts.draw(ui.c, title, (w - tw) / 2.0, 84.0, 15.0, true, rgba(240, 240, 244, 255));
+        let (text, col) = match &self.note {
+            Some((t, true)) => (t.clone(), rgba(255, 140, 128, 255)),
+            _ => (tr!("Arraste um vídeo para esta janela ou escolha abaixo.").to_string(), rgba(176, 176, 184, 255)),
+        };
+        let text = ui.fonts.ellipsize(&text, 11.0, false, w - 32.0);
+        let tw = ui.text_width(&text, 11.0, false);
+        ui.fonts.draw(ui.c, &text, (w - tw) / 2.0, 104.0, 11.0, false, col);
+        let (bw1, bw2) = (130.0, 140.0);
+        let x0 = (w - bw1 - bw2 - 12.0) / 2.0;
+        ui.area(Rect::new(x0, 126.0, bw1, 26.0), |ui| {
+            if ui.default_button(tr!("Abrir Vídeo…")) {
+                acts.push("open".into());
+            }
+        });
+        ui.area(Rect::new(x0 + bw1 + 12.0, 126.0, bw2, 26.0), |ui| {
+            if ui.button(tr!("Abrir Endereço…")) {
+                acts.push("url".into());
+            }
+        });
     }
 
     /// Um botão do painel: só o desenho, branco (mais claro com o mouse, escuro ao apertar).
@@ -722,16 +908,31 @@ fn speaker(c: &mut Canvas, x: f32, y: f32, col: Color, mute: bool) {
     }
 }
 
-/// Tela cheia: duas setas para os cantos.
-fn full_icon(c: &mut Canvas, x: f32, y: f32, col: Color) {
+/// Tela cheia: duas setas na diagonal, para os cantos (entrar) ou uma para a outra, para
+/// o meio (`inward`: sair da tela cheia).
+fn full_icon(c: &mut Canvas, x: f32, y: f32, col: Color, inward: bool) {
     for (sx, sy) in [(1.0f32, -1.0f32), (-1.0, 1.0)] {
-        c.stroke(line_path(x + sx * 1.5, y + sy * 1.5, x + sx * 7.0, y + sy * 7.0), &solid(col), 1.6);
+        // A ponta da seta: no canto (para fora) ou perto do meio (para dentro).
+        let (tip, tail) = if inward { (1.5, 8.0) } else { (8.0, 1.5) };
+        let back = if inward { 1.0 } else { -1.0 };
+        c.stroke(line_path(x + sx * tail, y + sy * tail, x + sx * (tip - back * 1.0), y + sy * (tip - back * 1.0)), &solid(col), 1.6);
         let mut pb = glove_ui::paint::tiny_skia::PathBuilder::new();
-        pb.move_to(x + sx * 8.0, y + sy * 8.0);
-        pb.line_to(x + sx * 2.5, y + sy * 8.0);
-        pb.line_to(x + sx * 8.0, y + sy * 2.5);
+        pb.move_to(x + sx * tip, y + sy * tip);
+        pb.line_to(x + sx * (tip + back * 5.5), y + sy * tip);
+        pb.line_to(x + sx * tip, y + sy * (tip + back * 5.5));
         pb.close();
         c.fill(pb.finish(), &solid(col));
+    }
+}
+
+/// O X de fechar do painel (como nos painéis da era): fecha o Vídeo.
+fn close_button(ui: &mut Ui, acts: &mut Vec<String>) {
+    if Video::glyph(ui, 14.0, 14.0, 7.0, true, |c, x, y, col| {
+        c.fill(circle(x, y, 6.0), &solid(rgba(255, 255, 255, 40)));
+        c.stroke(line_path(x - 2.5, y - 2.5, x + 2.5, y + 2.5), &solid(col), 1.4);
+        c.stroke(line_path(x + 2.5, y - 2.5, x - 2.5, y + 2.5), &solid(col), 1.4);
+    }) {
+        acts.push("close".into());
     }
 }
 
@@ -802,117 +1003,50 @@ impl App for Video {
         if let Some(v) = self.state.lock().unwrap().volume.take() {
             self.settings.volume = v;
         }
-        let (pos, dur, paused, title, speed, looping, mute) = {
-            let s = self.state.lock().unwrap();
-            (s.pos, s.dur, s.paused, s.title.clone(), s.speed, s.looping, s.mute)
-        };
-        if dur > 0.0 {
-            self.had_video = true;
+        // Um vídeo arrastado para a janela: o mpv o abriu, e ele vira o aberto.
+        let path = self.state.lock().unwrap().path.clone();
+        if !path.is_empty() && self.target.as_deref() != Some(path.as_str()) {
+            self.target = Some(path.clone());
+            self.recents.retain(|r| *r != path);
+            self.recents.insert(0, path.clone());
+            self.recents.truncate(MAX_RECENTS);
+            save_recents(&self.recents);
         }
-        let open = self.player.is_some();
+        if std::mem::take(&mut self.state.lock().unwrap().failed) {
+            self.note = Some((tr!("O mpv não abriu esse vídeo.").into(), true));
+            // O que não abre sai dos recentes.
+            if let Some(t) = self.target.take() {
+                self.recents.retain(|r| *r != t);
+                save_recents(&self.recents);
+            }
+        }
+        let video = self.has_video();
+        // O tamanho do painel: a barra com um vídeo, o painel do meio sem.
+        if self.empty_shown != Some(!video) {
+            self.empty_shown = Some(!video);
+            if video {
+                ui.set_window_size(w.max(340.0), HUD_H as f32, false);
+            } else {
+                ui.set_window_size(EMPTY_SIZE.0, EMPTY_SIZE.1, false);
+            }
+        }
         // O painel não muda de tamanho pela mão (quem dá a largura é o Glove, pela imagem).
         ui.hide_resize_grip();
         // O painel: escuro e um pouco transparente, com o brilho em cima (o Glove arredonda
         // os cantos).
-        ui.c.fill_rect(0.0, 0.0, w, h, &vgrad(0.0, h, &[(0.0, rgba(58, 58, 64, 232)), (1.0, rgba(20, 20, 24, 232))]));
+        ui.c.fill_rect(0.0, 0.0, w, h, &vgrad(0.0, h, &[(0.0, rgba(58, 58, 64, 230)), (1.0, rgba(20, 20, 24, 230))]));
         ui.c.fill_rect(0.0, 0.0, w, 1.0, &solid(rgba(255, 255, 255, 60)));
-        let light = rgba(232, 232, 236, 255);
-        let dim = rgba(170, 170, 178, 255);
-        // Fechar (como nos painéis da era): fecha o vídeo e o Vídeo.
-        if Self::glyph(ui, 14.0, 14.0, 7.0, true, |c, x, y, col| {
-            c.fill(circle(x, y, 6.0), &solid(rgba(255, 255, 255, 40)));
-            c.stroke(line_path(x - 2.5, y - 2.5, x + 2.5, y + 2.5), &solid(col), 1.4);
-            c.stroke(line_path(x + 2.5, y - 2.5, x - 2.5, y + 2.5), &solid(col), 1.4);
-        }) {
-            acts.push("close".into());
+        if video && h <= 100.0 {
+            self.bar_ui(ui, &mut acts);
+        } else if !video {
+            self.empty_ui(ui, &mut acts);
         }
-        // Fileira de cima: o volume, os três botões no meio e a tela cheia.
-        let cy = 30.0;
-        let mid = w / 2.0;
-        if Self::glyph(ui, mid - 46.0, cy, 14.0, open, |c, x, y, col| {
-            tri(c, x - 4.0, y, 9.0, -1.0, col);
-            tri(c, x + 4.0, y, 9.0, -1.0, col);
-        }) {
-            acts.push("back".into());
-        }
-        let playing = open && !paused;
-        if Self::glyph(ui, mid, cy, 17.0, true, |c, x, y, col| {
-            if playing {
-                c.fill_rect(x - 6.0, y - 8.0, 4.5, 16.0, &solid(col));
-                c.fill_rect(x + 1.5, y - 8.0, 4.5, 16.0, &solid(col));
-            } else {
-                tri(c, x + 2.0, y, 15.0, 1.0, col);
-            }
-        }) {
-            acts.push("toggle".into());
-        }
-        if Self::glyph(ui, mid + 46.0, cy, 14.0, open, |c, x, y, col| {
-            tri(c, x - 4.0, y, 9.0, 1.0, col);
-            tri(c, x + 4.0, y, 9.0, 1.0, col);
-        }) {
-            acts.push("fwd".into());
-        }
-        // Volume: o alto-falante (sem som com um clique) e a régua.
-        if Self::glyph(ui, 38.0, cy, 9.0, open, |c, x, y, col| speaker(c, x, y, col, mute)) {
-            acts.push("mute".into());
-        }
-        let mut vol = self.settings.volume;
-        let vw = ((mid - 70.0) - 54.0).clamp(50.0, 110.0);
-        ui.area(Rect::new(52.0, cy - 11.0, vw, 22.0), |ui| {
-            if ui.slider_ticks(&mut vol, 0.0, 1.0, vw - 8.0, &Ticks { count: 0, labels: &[], snap: false }, true) {
-                self.settings.volume = vol;
-                if let Some(p) = &mut self.player {
-                    p.cmd(json!(["set_property", "volume", (vol * 100.0).round()]));
-                }
-            }
-        });
-        if Self::glyph(ui, w - 24.0, cy, 10.0, open, full_icon) {
-            acts.push("full".into());
-        }
-        // Estado em letras miúdas, à esquerda da tela cheia: velocidade, repetir, sem som.
-        let mut tags = Vec::new();
-        if speed > 0.0 && (speed - 1.0).abs() > 0.01 {
-            tags.push(format!("{}×", decimal(speed, 2).trim_end_matches('0').trim_end_matches([',', '.'])));
-        }
-        if looping {
-            tags.push(tr!("Repetindo").to_string());
-        }
-        if mute {
-            tags.push(tr!("Sem som").to_string());
-        }
-        if !tags.is_empty() {
-            let t = ui.fonts.ellipsize(&tags.join(" · "), 10.0, false, (w / 2.0 - 110.0).max(0.0));
-            let tw = ui.text_width(&t, 10.0, false);
-            ui.fonts.draw(ui.c, &t, w - 44.0 - tw, cy + 4.0, 10.0, false, dim);
-        }
-        // Fileira de baixo: o tempo e a barra (clique ou arraste pula); sem vídeo, o nome
-        // ou o aviso.
-        let by = 60.0;
-        if let Some((t, err)) = self.note.as_ref().filter(|_| dur <= 0.0) {
-            let t = ui.fonts.ellipsize(t, 11.0, false, w - 28.0);
-            let tw = ui.text_width(&t, 11.0, false);
-            ui.fonts.draw(ui.c, &t, (w - tw) / 2.0, by + 4.0, 11.0, false, if *err { rgba(255, 130, 120, 255) } else { light });
-        } else if dur <= 0.0 {
-            let name = if !title.is_empty() { title } else { self.target.as_deref().map(short_name).unwrap_or_else(|| tr!("Nenhum vídeo aberto — Arquivo > Abrir…").into()) };
-            let name = ui.fonts.ellipsize(&name, 11.0, false, w - 28.0);
-            let tw = ui.text_width(&name, 11.0, false);
-            ui.fonts.draw(ui.c, &name, (w - tw) / 2.0, by + 4.0, 11.0, false, dim);
-        } else {
-            let (bx, bw) = (58.0, w - 116.0);
-            ui.fonts.draw(ui.c, &mmss(pos), 14.0, by + 4.0, 10.0, false, light);
-            let rest = format!("-{}", mmss(dur - pos));
-            let rw = ui.text_width(&rest, 10.0, false);
-            ui.fonts.draw(ui.c, &rest, w - 14.0 - rw, by + 4.0, 10.0, false, light);
-            ui.c.fill(rrect(bx, by - 3.0, bw, 6.0, 3.0), &solid(rgba(0, 0, 0, 120)));
-            ui.c.stroke(rrect(bx + 0.5, by - 2.5, bw - 1.0, 5.0, 2.5), &solid(rgba(255, 255, 255, 50)), 1.0);
-            let f = (pos / dur).clamp(0.0, 1.0) as f32;
-            ui.c.fill(rrect(bx, by - 3.0, (bw * f).max(6.0), 6.0, 3.0), &solid(rgba(225, 225, 230, 255)));
-            ui.c.fill(circle(bx + bw * f, by, 5.5), &solid(rgba(250, 250, 252, 255)));
-            let hit = ui.hit(Rect::new(bx - 6.0, by - 9.0, bw + 12.0, 18.0));
-            if hit.pressed || hit.down {
-                let t = ((ui.pointer().0 - bx) / bw).clamp(0.0, 1.0) as f64 * dur;
-                self.cmd(json!(["seek", (t * 100.0).round() / 100.0, "absolute"]));
-            }
+        // Enquanto toca, o Glove pode esconder os controles (o sinal no fim do título).
+        let playing = video && !self.state.lock().unwrap().paused;
+        let t = if playing { format!("{}{AUTOHIDE}", tr!("Vídeo")) } else { tr!("Vídeo").to_string() };
+        if t != self.hud_title {
+            ui.set_title(&t);
+            self.hud_title = t;
         }
         // O resto do painel arrasta (presos na imagem, o Glove arrasta o vídeo junto).
         ui.toolbar_drag(Rect::new(0.0, 0.0, w, h));
@@ -922,24 +1056,21 @@ impl App for Video {
         }
         // Terminou: o próximo da pasta (se pedido).
         let ended = std::mem::take(&mut self.state.lock().unwrap().ended);
-        if ended && self.settings.auto_next && !looping {
+        if ended && self.settings.auto_next && !self.state.lock().unwrap().looping {
             self.step_file(1);
         }
-        // O mpv foi fechado pela janela dele: com um vídeo que tocou, o Vídeo fecha junto
-        // (a imagem é a janela do Vídeo); senão, o controle volta ao início.
+        // A janela do vídeo (a do mpv) foi fechada: o Vídeo fecha junto.
         if let Some(p) = &mut self.player {
             if matches!(p.child.try_wait(), Ok(Some(_))) {
                 self.player = None;
-                *self.state.lock().unwrap() = State::default();
-                if std::mem::take(&mut self.had_video) {
-                    self.settings.save();
-                    ui.close = true;
-                    return;
-                }
+                self.settings.save();
+                ui.close = true;
+                return;
             }
         }
+        // O tempo anda e o mpv conta o que muda (vazio, só um vídeo arrastado para a janela).
         if self.player.is_some() {
-            ui.wake_after(Duration::from_millis(250));
+            ui.wake_after(Duration::from_millis(if video { 250 } else { 700 }));
         }
         if !self.mpv {
             if ui.alert_window(AlertKind::Caution, tr!("O Vídeo precisa do mpv."), tr!("Instale o pacote mpv (por exemplo: sudo apt install mpv) e abra o Vídeo de novo."), &["OK"]).is_some() {
@@ -969,8 +1100,8 @@ impl App for Video {
     }
 
     fn menus(&self) -> Vec<Menu> {
+        let open = self.has_video();
         let s = self.state.lock().unwrap();
-        let open = self.player.is_some();
         let local = self.local_file().is_some();
         let speed = if s.speed > 0.0 { s.speed } else { 1.0 };
         let recents: Vec<MenuItem> = if self.recents.is_empty() {
@@ -1097,17 +1228,17 @@ fn spawn_reaped(cmd: &mut std::process::Command) {
 pub fn main() {
     migrate_old_names();
     let mpv = has_mpv();
-    let mut app = Video { mpv, player: None, state: Arc::default(), target: None, settings: Settings::load(), recents: load_recents(), open_fb: None, sub_fb: None, url: None, aspect: 0, note: None, had_video: false, url_open: false };
-    if let Some(f) = std::env::args().nth(1) {
+    let mut app = Video { mpv, player: None, state: Arc::default(), target: None, settings: Settings::load(), recents: load_recents(), open_fb: None, sub_fb: None, url: None, aspect: 0, note: None, hud_title: String::new(), empty_shown: None, url_open: false };
+    // A janela do vídeo abre logo, com o vídeo pedido ou vazia.
+    let first = std::env::args().nth(1);
+    if let Some(f) = first {
         app.load(f);
-    }
-    // Sem nada para tocar, o Abrir logo de início.
-    if app.target.is_none() && mpv {
-        app.open_fb = Some(FileBrowser::open(Some(app.start_dir()), &EXTS));
+    } else if mpv {
+        app.player = Player::start(None, app.state.clone(), &app.settings);
     }
     // A janela dos controles não tem a barra de título: é o painel que fica sobre a imagem.
     glove_ui::use_own_frame_main();
-    let opts = WindowOptions { title: tr!("Vídeo").into(), app_id: "glove.Video".into(), size: (480, HUD_H), fixed: false, min_size: Some((340, HUD_H)) };
+    let opts = WindowOptions { title: tr!("Vídeo").into(), app_id: "glove.Video".into(), size: (EMPTY_SIZE.0 as u32, EMPTY_SIZE.1 as u32), fixed: false, min_size: Some((340, HUD_H)) };
     if let Err(e) = run(opts, app) {
         eprintln!("glove-video: {e}");
     }

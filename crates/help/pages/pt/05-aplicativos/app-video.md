@@ -1,12 +1,15 @@
 # Vídeo
-O Vídeo toca filmes e vídeos. Os controles ficam sobre a imagem, num painel escuro embaixo dela: tocar e pausar, voltar e avançar, a barra do tempo, o volume e a tela cheia. Abra pela Busca Rápida (Super+espaço), por Todos os Apps ou com um clique duplo num vídeo no Arquivos.
+O Vídeo toca filmes e vídeos numa janela só: a imagem, com os controles sobre ela, num painel escuro embaixo: tocar e pausar, voltar e avançar, a barra do tempo, o volume e a tela cheia. Abra pela Busca Rápida (Super+espaço), por Todos os Apps ou com um clique duplo num vídeo no Arquivos.
 ## O painel sobre a imagem
-- O painel aparece quando o mouse mexe sobre o vídeo e some depois de alguns segundos com o mouse parado, ou quando o mouse sai do vídeo. Com o mouse em cima dele, ele fica.
+- Enquanto o vídeo toca, o painel aparece quando o mouse mexe sobre ele e some esmaecendo depois de alguns segundos com o mouse parado, ou quando o mouse sai do vídeo. Com o mouse em cima dele, ele fica. Pausado, ele não some.
 - Ele acompanha a imagem: muda de largura com ela, vai junto ao arrastar e fica sobre ela também em tela cheia.
 - Arrastar o painel por uma parte vazia arrasta o vídeo.
 - O alto-falante liga e desliga Sem Som; a régua ao lado muda o volume.
-- O X no canto do painel fecha o vídeo e o Vídeo; fechar a janela da imagem também fecha.
-- Sem vídeo aberto, o painel fica sozinho na tela, e o Abrir aparece logo de início.
+- O botão de tela cheia mostra as setas para fora; em tela cheia, elas apontam uma para a outra, para voltar ao tamanho de antes.
+- No fim do vídeo, Tocar começa de novo do início.
+- O X no canto do painel e o botão vermelho da janela fecham o Vídeo.
+- Sem vídeo, a janela fica vazia, com o painel “Abra um vídeo” no meio: Abrir Vídeo…, Abrir Endereço… ou arrastar um vídeo para a janela. Parar (Ctrl+ponto) volta a ela.
+- Os atalhos valem com a imagem ou o painel em foco.
 ## Abrir um vídeo
 - Arquivo ▸ Abrir… (Ctrl+O) escolhe um arquivo.
 - Arquivo ▸ Abrir Endereço… (Ctrl+L) abre um link ou o caminho de um arquivo.
