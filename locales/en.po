@@ -8146,3 +8146,21 @@ msgstr "Super+Esc frees the mouse"
 
 msgid "O mouse está livre"
 msgstr "The mouse is free"
+
+msgid "Enquanto estiver em foco, ele recebe também os atalhos do Glove, como Super e Super+Tab. Super+Esc devolve os atalhos a qualquer hora."
+msgstr "While it is in focus, it also gets the Glove shortcuts, such as Super and Super+Tab. Super+Esc gives the shortcuts back at any time."
+
+msgid "Este app recebe todas as teclas. Super+Esc devolve os atalhos."
+msgstr "This app gets every key. Super+Esc gives the shortcuts back."
+
+msgid "Não Permitir"
+msgstr "Don’t Allow"
+
+msgid "O mouse e os atalhos estão livres"
+msgstr "The mouse and the shortcuts are free"
+
+msgid "Os atalhos do Glove voltaram"
+msgstr "The Glove shortcuts are back"
+
+msgid "Permitir que “{}” receba todas as teclas?"
+msgstr "Allow “{}” to get every key?"

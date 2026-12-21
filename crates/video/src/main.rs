@@ -1027,6 +1027,9 @@ impl Video {
         let bar = Rect::new((w - bw) / 2.0, h - HUD_H as f32 - 16.0, bw, HUD_H as f32);
         let top = Rect::new(0.0, 0.0, w, TOP_H);
         let playing = video && !paused;
+        if let Some(e) = self.player.as_mut().and_then(|p| p.embed.as_mut()) {
+            e.keep_awake(playing);
+        }
         let over = inside && (bar.contains(p) || top.contains(p));
         let fresh = inside && now.saturating_duration_since(self.last_move) < SHOW_FOR;
         let busy = self.open_fb.is_some() || self.sub_fb.is_some() || ui.drag_hovering();

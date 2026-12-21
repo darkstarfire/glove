@@ -400,6 +400,12 @@ impl Glove {
                 let d: Point<f64, Logical> = (dx, dy).into();
                 self.relative_mouse_motion(d, d, t as u64 * 1000, t);
             }
+            // "idle MIN": finge MIN minutos parado e confere o repouso (o protetor, apagar a
+            // tela); o log diz o que aconteceu.
+            Some("idle") => {
+                let min: u64 = it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+                self.debug_idle(min);
+            }
             Some("down") => self.on_button(BTN_LEFT, ButtonState::Pressed, t),
             Some("up") => self.on_button(BTN_LEFT, ButtonState::Released, t),
             Some("type") => {
@@ -634,10 +640,11 @@ impl Glove {
     fn on_key(&mut self, code: u32, state: KeyState, time: u32) {
         self.on_key_inner(code, state, time);
         // Um atalho do Glove (Exposé, Grade, um menu, a troca de apps) solta na hora o mouse
-        // que um jogo prendeu.
+        // que um jogo prendeu e devolve as teclas que ele pediu.
         if self.pointer_constrained() {
             self.update_pointer_constraint();
         }
+        self.update_key_inhibit();
     }
 
     fn on_key_inner(&mut self, code: u32, state: KeyState, time: u32) {
@@ -692,10 +699,22 @@ impl Glove {
             if st.greeter {
                 return FilterResult::Forward;
             }
-            // Super+Esc solta o mouse que um jogo prendeu (nenhum app pega esta tecla).
-            if mods.logo && handle.modified_sym().raw() == 0xff1b && st.release_pointer_constraint() {
-                st.suppressed_keys.push(code);
-                return FilterResult::Intercept(None);
+            // Super+Esc solta o mouse que um jogo prendeu e devolve os atalhos que ele
+            // tomou (nenhum app pega esta tecla).
+            if mods.logo && handle.modified_sym().raw() == 0xff1b {
+                let mouse = st.release_pointer_constraint();
+                let keys = st.release_key_inhibit();
+                let notice = match (mouse, keys) {
+                    (true, true) => Some(glove_config::tr!("O mouse e os atalhos estão livres")),
+                    (true, false) => Some(glove_config::tr!("O mouse está livre")),
+                    (false, true) => Some(glove_config::tr!("Os atalhos do Glove voltaram")),
+                    _ => None,
+                };
+                if let Some(n) = notice {
+                    st.show_text_notice(n.to_string());
+                    st.suppressed_keys.push(code);
+                    return FilterResult::Intercept(None);
+                }
             }
             // Nome da tecla sem modificadores (independe do layout para letras).
             let raw = handle.raw_latin_sym_or_raw_current_sym().unwrap_or_else(|| handle.modified_sym());
@@ -730,6 +749,17 @@ impl Glove {
                 };
                 st.suppressed_keys.push(code);
                 return FilterResult::Intercept(k.map(KeyAction::LockKey));
+            }
+            // Um jogo recebe todas as teclas (`inhibit`): só Forçar Encerrar fica com o
+            // Glove (além de Super+Esc, da troca de console e de volume e brilho, acima).
+            if st.keys_inhibited() {
+                let force_quit = (mods.ctrl && mods.alt && name == "delete")
+                    || st.bindings.iter().any(|b| b.action == KeyAction::ForceQuit && b.key == name && b.ctrl == mods.ctrl && b.shift == mods.shift && b.logo == mods.logo && b.alt == mods.alt);
+                if force_quit {
+                    st.suppressed_keys.push(code);
+                    return FilterResult::Intercept(Some(KeyAction::ForceQuit));
+                }
+                return FilterResult::Forward;
             }
             // Troca de apps aberta: as teclas são dela.
             if st.switcher.is_some() {
@@ -1428,6 +1458,7 @@ impl Glove {
         self.show_after_typing();
         if state == ButtonState::Pressed {
             self.pointer_constraint_click();
+            self.key_inhibit_click();
         }
         if self.ending_screen_shown() {
             return;

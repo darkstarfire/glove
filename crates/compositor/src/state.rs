@@ -56,6 +56,8 @@ pub struct Glove {
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
     /// The mouse of the games (`pointer_lock`).
     pub pointer_lock: crate::pointer_lock::PointerLock,
+    /// The keyboard of the games and the screen kept awake (`inhibit`).
+    pub inhibit: crate::inhibit::Inhibit,
     pub dmabuf_global: Option<smithay::wayland::dmabuf::DmabufGlobal>,
     pub shm_state: ShmState,
     pub output_manager_state: OutputManagerState,
@@ -312,6 +314,7 @@ impl Glove {
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let mut seat_state = SeatState::new();
+        let inhibit = crate::inhibit::Inhibit::new(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let xwayland_shell_state = smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh);
 
@@ -346,6 +349,7 @@ impl Glove {
             activation_state,
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             pointer_lock: Default::default(),
+            inhibit,
             dmabuf_global: None,
             shm_state,
             output_manager_state,

@@ -215,6 +215,11 @@ impl Glove {
     /// Confere o tempo parado e devolve quando conferir de novo (um acordar por
     /// período, não a cada segundo).
     fn idle_check(&mut self) -> Duration {
+        // Um app visível pede a tela acesa (um vídeo, uma cena de jogo): conta como uso.
+        if self.idle_inhibited() {
+            self.idle.last_input = Some(Instant::now());
+            return Duration::from_secs(60);
+        }
         let (screen, sleep) = self.idle_timeouts();
         let idle = self.idle.last_input.map(|t| t.elapsed()).unwrap_or_default();
         let mut next = Duration::from_secs(60);
@@ -270,7 +275,14 @@ impl Glove {
         next.max(Duration::from_secs(1))
     }
 
-    pub fn screen_off(&mut self) {
+/// O teste `idle MIN`: como se ninguém mexesse há MIN minutos.
+    pub fn debug_idle(&mut self, min: u64) {
+        self.idle.last_input = Instant::now().checked_sub(Duration::from_secs(min * 60));
+        let _ = self.idle_check();
+        tracing::info!("idle: tela acesa pedida = {}, protetor = {}, tela apagada = {}", self.idle_inhibited(), self.saver.is_some(), self.idle.screen_off);
+    }
+
+        pub fn screen_off(&mut self) {
         // Tela apagada: o protetor para de desenhar.
         self.saver = None;
         if self.config.energy.require_password {

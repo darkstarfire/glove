@@ -19,6 +19,16 @@ Além dos apps do Glove, dá para usar os programas feitos para o Linux em geral
 - A trava só vale na janela em foco. Ela se solta ao trocar de janela (Super+Tab), minimizar, abrir o Exposé ou a Grade, abrir um menu do Glove ou bloquear a tela, e volta quando o jogo fica em foco de novo.
 - Super+Esc solta o mouse a qualquer hora, e nenhum app pode tomar essa tecla. Para o jogo prender de novo, clique na janela dele.
 - Na primeira vez que um app prende o mouse, um aviso no meio da tela lembra do Super+Esc.
+## O teclado nos jogos
+- Um jogo pode pedir todas as teclas, os atalhos do Glove também: Super, Super+Tab, F9 e os outros vão para ele, e não para o Glove.
+- Em tela cheia, ele recebe todas na hora. Numa janela, um alerta pergunta antes; “Permitir” vale para aquele app até você sair da sessão, e “Não Permitir” faz o Glove não perguntar de novo nela.
+- Mesmo assim, algumas teclas ficam sempre com o Glove: Super+Esc, Forçar Encerrar (o atalho dele, Ctrl+Alt+Esc de fábrica, e também Ctrl+Alt+Delete), a troca de console (Ctrl+Alt+F1…F12) e as teclas de volume e brilho.
+- Super+Esc devolve os atalhos ao Glove (e solta o mouse, se o jogo o prendeu). Para devolver as teclas ao jogo, clique na janela dele.
+- As teclas só vão para o jogo enquanto ele está em foco; o Exposé, a Grade ou um menu do Glove abertos as pegam de volta.
+## A tela acesa
+- Um app pode pedir que a tela fique acesa: enquanto ele estiver visível e pedindo, a tela não apaga, o protetor de tela não começa e o computador não entra em repouso. É o que fazem os vídeos tocando, os navegadores com vídeo e os jogos numa cena longa.
+- Quando o app para de pedir (ou fecha), o tempo parado começa a contar de novo, do zero.
+- Um app minimizado ou numa outra mesa não segura a tela acesa.
 ## AppImage
 - Um AppImage é um programa num arquivo só. Dê dois cliques nele no Arquivos ou na mesa: abre a janela “Instalar” com o ícone do programa, uma seta e a pasta Aplicativos.
 - Arraste o ícone para a pasta, ou clique em “Instalar”: o programa é copiado para a pasta Aplicativos da sua conta e passa a aparecer em Todos os Apps e na Busca Rápida, e pode ir para o Dock.

@@ -6,6 +6,9 @@
 //!   game-probe relative [SEG]          uma janela que só soma o movimento relativo
 //!   game-probe lock [SEG]              prende o ponteiro (persistente) e soma o relativo
 //!   game-probe confine [SEG]           confina o ponteiro à janela e soma o relativo
+//!   game-probe inhibit-keys [SEG] [full] pede todas as teclas (em tela cheia, com `full`)
+//!                                      e anota as que chegam
+//!   game-probe inhibit-idle [SEG]      pede a tela acesa enquanto roda
 //!
 //! O relatório vai para `$GAME_PROBE_OUT` (ou a saída padrão no fim), reescrito a cada
 //! mudança. Sem `SEG`, roda 10 segundos.
@@ -29,6 +32,11 @@ use wayland_protocols::wp::relative_pointer::zv1::client::{
     zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
     zwp_relative_pointer_v1::{self, ZwpRelativePointerV1},
 };
+use wayland_protocols::wp::idle_inhibit::zv1::client::{zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1};
+use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
+    zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
+    zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
+};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
 const W: i32 = 480;
@@ -51,6 +59,14 @@ struct Report {
     enter: u32,
     leave: u32,
     closed: bool,
+    keys_active: bool,
+    keys_active_events: u32,
+    keys_inactive_events: u32,
+    /// As teclas que chegaram (códigos do evdev, ao apertar).
+    keys: Vec<u32>,
+    keyboard_enter: u32,
+    idle_inhibitor: bool,
+    fullscreen: bool,
 }
 
 struct Probe {
@@ -61,6 +77,10 @@ struct Probe {
     pointer: Option<wl_pointer::WlPointer>,
     constraints: Option<ZwpPointerConstraintsV1>,
     relative: Option<ZwpRelativePointerManagerV1>,
+    shortcuts: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
+    idle: Option<ZwpIdleInhibitManagerV1>,
+    seat: Option<wl_seat::WlSeat>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
     asked: bool,
 }
 
@@ -75,6 +95,9 @@ impl Probe {
             "rel": [r.rel.0, r.rel.1], "rel_unaccel": [r.rel_unaccel.0, r.rel_unaccel.1], "rel_events": r.rel_events,
             "motion_events": r.motion_events, "pointer": [r.pointer.0, r.pointer.1],
             "enter": r.enter, "leave": r.leave, "closed": r.closed,
+            "keys_active": r.keys_active, "keys_active_events": r.keys_active_events,
+            "keys_inactive_events": r.keys_inactive_events, "keys": r.keys, "keyboard_enter": r.keyboard_enter,
+            "idle_inhibitor": r.idle_inhibitor, "fullscreen": r.fullscreen,
         })
     }
 
@@ -83,10 +106,29 @@ impl Probe {
         if self.asked {
             return;
         }
-        let (Some(s), Some(p)) = (self.surface.clone(), self.pointer.clone()) else { return };
         if !self.r.configured {
             return;
         }
+        let Some(s) = self.surface.clone() else { return };
+        match self.mode.as_str() {
+            "inhibit-keys" => {
+                let (Some(m), Some(seat)) = (&self.shortcuts, &self.seat) else { return };
+                m.inhibit_shortcuts(&s, seat, qh, ());
+                self.asked = true;
+                return;
+            }
+            "inhibit-idle" => {
+                if let Some(m) = &self.idle {
+                    m.create_inhibitor(&s, qh, ());
+                    self.r.idle_inhibitor = true;
+                    self.changed = true;
+                }
+                self.asked = true;
+                return;
+            }
+            _ => {}
+        }
+        let Some(p) = self.pointer.clone() else { return };
         self.asked = true;
         if let Some(m) = &self.relative {
             m.get_relative_pointer(&p, qh, ());
@@ -159,14 +201,32 @@ fn main() {
     let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=8, ()).expect("wl_seat");
     let constraints: Option<ZwpPointerConstraintsV1> = globals.bind(&qh, 1..=1, ()).ok();
     let relative: Option<ZwpRelativePointerManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let shortcuts: Option<ZwpKeyboardShortcutsInhibitManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let idle: Option<ZwpIdleInhibitManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let full = args.next().as_deref() == Some("full");
     let surface = compositor.create_surface(&qh, ());
     let xs = wm.get_xdg_surface(&surface, &qh, ());
     let top = xs.get_toplevel(&qh, ());
     top.set_title("game-probe".into());
     top.set_app_id("glove.GameProbe".into());
+    if full {
+        top.set_fullscreen(None);
+    }
     surface.commit();
-    let _ = seat;
-    let mut p = Probe { mode: mode.clone(), r: Report::default(), changed: true, surface: Some(surface.clone()), pointer: None, constraints, relative, asked: false };
+    let mut p = Probe {
+        mode: mode.clone(),
+        r: Report::default(),
+        changed: true,
+        surface: Some(surface.clone()),
+        pointer: None,
+        constraints,
+        relative,
+        shortcuts,
+        idle,
+        seat: Some(seat),
+        keyboard: None,
+        asked: false,
+    };
     let buffer = gray_buffer(&shm, &qh);
     let mut attached = false;
     let end = Instant::now() + Duration::from_secs_f64(secs);
@@ -212,7 +272,37 @@ wayland_client::delegate_noop!(Probe: ignore wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(Probe: ignore wl_buffer::WlBuffer);
 wayland_client::delegate_noop!(Probe: ignore ZwpPointerConstraintsV1);
 wayland_client::delegate_noop!(Probe: ignore ZwpRelativePointerManagerV1);
-wayland_client::delegate_noop!(Probe: ignore wl_keyboard::WlKeyboard);
+wayland_client::delegate_noop!(Probe: ignore ZwpKeyboardShortcutsInhibitManagerV1);
+wayland_client::delegate_noop!(Probe: ignore ZwpIdleInhibitManagerV1);
+wayland_client::delegate_noop!(Probe: ignore ZwpIdleInhibitorV1);
+
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for Probe {
+    fn event(p: &mut Self, _: &wl_keyboard::WlKeyboard, e: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match e {
+            wl_keyboard::Event::Enter { .. } => p.r.keyboard_enter += 1,
+            wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => p.r.keys.push(key),
+            _ => return,
+        }
+        p.changed = true;
+    }
+}
+
+impl Dispatch<ZwpKeyboardShortcutsInhibitorV1, ()> for Probe {
+    fn event(p: &mut Self, _: &ZwpKeyboardShortcutsInhibitorV1, e: zwp_keyboard_shortcuts_inhibitor_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match e {
+            zwp_keyboard_shortcuts_inhibitor_v1::Event::Active => {
+                p.r.keys_active = true;
+                p.r.keys_active_events += 1;
+            }
+            zwp_keyboard_shortcuts_inhibitor_v1::Event::Inactive => {
+                p.r.keys_active = false;
+                p.r.keys_inactive_events += 1;
+            }
+            _ => return,
+        }
+        p.changed = true;
+    }
+}
 
 impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Probe {
     fn event(_: &mut Self, wm: &xdg_wm_base::XdgWmBase, e: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
@@ -236,19 +326,29 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Probe {
 
 impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Probe {
     fn event(p: &mut Self, _: &xdg_toplevel::XdgToplevel, e: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        if let xdg_toplevel::Event::Close = e {
-            p.r.closed = true;
+        match e {
+            xdg_toplevel::Event::Close => p.r.closed = true,
+            xdg_toplevel::Event::Configure { states, .. } => {
+                let full = states.as_chunks::<4>().0.iter().any(|c| u32::from_ne_bytes(*c) == xdg_toplevel::State::Fullscreen as u32);
+                if full != p.r.fullscreen {
+                    p.r.fullscreen = full;
+                    p.changed = true;
+                }
+            }
+            _ => {}
         }
     }
 }
 
 impl Dispatch<wl_seat::WlSeat, ()> for Probe {
     fn event(p: &mut Self, seat: &wl_seat::WlSeat, e: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
-        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(c) } = e
-            && c.contains(wl_seat::Capability::Pointer)
-            && p.pointer.is_none()
-        {
-            p.pointer = Some(seat.get_pointer(qh, ()));
+        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(c) } = e {
+            if c.contains(wl_seat::Capability::Pointer) && p.pointer.is_none() {
+                p.pointer = Some(seat.get_pointer(qh, ()));
+            }
+            if c.contains(wl_seat::Capability::Keyboard) && p.keyboard.is_none() {
+                p.keyboard = Some(seat.get_keyboard(qh, ()));
+            }
         }
     }
 }

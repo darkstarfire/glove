@@ -6,6 +6,7 @@ mod grabs;
 mod gpuchrome;
 mod handlers;
 mod input;
+mod inhibit;
 mod pilha;
 mod pointer_lock;
 mod appmenu;
@@ -397,6 +398,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             // O ffmpeg da gravação também cai aqui: o status vai para o recorder, que o lê.
             glove_recorder::registrar_saida(pid as u32, status);
+            // O alerta "permitir todas as teclas": a resposta é o código de saída.
+            data.state.key_alert_done(pid as u32, status);
             // Tela de login: o app de login terminou (sessão iniciada ou erro).
             if data.state.greeter_child == Some(pid as u32) {
                 tracing::info!("app de login terminou");

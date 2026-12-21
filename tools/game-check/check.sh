@@ -41,17 +41,19 @@ global() {
     if python3 -c "import json,sys;sys.exit(0 if any(g['interface']==sys.argv[1] for g in json.load(open('$T/globals.json'))['globals']) else 1)" "$1"; then
         echo "ok      global $1"; else echo "FALHOU  global $1 não existe"; falhas=$((falhas + 1)); fi
 }
-# Um probe novo, em foco (um clique nele), com o ponteiro no meio dele (a janela nasce no
-# meio da tela).
+# Um probe novo (abrir MODO [full]), em foco (um clique nele), com o ponteiro sobre ele: a
+# janela nasce no meio da tela (em tela cheia, o Glove centraliza o quadro pequeno dele).
 abrir() {
     rm -f "$T/probe.json"
     env -u DISPLAY WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR="$T/rt" GAME_PROBE_OUT="$T/probe.json" \
-        "$G/target/release/game-probe" "$1" 60 >/dev/null 2>&1 & pids+=($!)
+        "$G/target/release/game-probe" "$1" 60 ${2:-} >/dev/null 2>&1 & pids+=($!)
     for _ in $(seq 1 100); do [ -f "$T/probe.json" ] && break; sleep 0.05; done
     sleep 1.5
     ctl "move 640 380" 0.6
     ctl "click" 0.6
 }
+# A última linha "idle:" do log (o comando de teste "idle MIN").
+idle_log() { grep -a "idle: tela acesa" "$T/glove.log" | tail -1 | sed 's/.*idle: //'; }
 fechar() { kill "${pids[-1]}" 2>/dev/null; unset 'pids[-1]'; sleep 0.5; }
 
 fase1() {
@@ -93,8 +95,52 @@ fase1() {
     fechar
 }
 
+fase2() {
+    global zwp_keyboard_shortcuts_inhibit_manager_v1
+    # (O zwp_xwayland_keyboard_grab_manager_v1 só aparece para o próprio Xwayland.)
+    global zwp_idle_inhibit_manager_v1
+
+    # Em tela cheia: todas as teclas, na hora.
+    abrir inhibit-keys full
+    igual "teclas: em tela cheia" true "$(campo fullscreen)"
+    igual "teclas: valem na hora em tela cheia" true "$(campo keys_active)"
+    ctl "key super+tab" 1
+    igual "teclas: o jogo recebe Super+Tab" "125,15" "$(campo keys)"
+    ctl "key super+esc"
+    igual "teclas: Super+Esc devolve os atalhos" false "$(campo keys_active)"
+    ctl "move 640 380"
+    ctl "click" 0.6
+    igual "teclas: um clique no jogo as devolve a ele" true "$(campo keys_active)"
+    ctl "key f9" 1
+    igual "teclas: o F9 vai para o jogo (o Exposé não abre)" "125,15,125,67" "$(campo keys)"
+    igual "teclas: continuam com o jogo" true "$(campo keys_active)"
+    fechar
+
+    # Numa janela: só depois do alerta.
+    abrir inhibit-keys
+    igual "teclas: numa janela, esperam o alerta" false "$(campo keys_active)"
+    alerta=$(grep -ac "teclas: glove.GameProbe pede todas; perguntando" "$T/glove.log")
+    igual "teclas: o alerta abriu" 1 "$alerta"
+    ctl "key enter" 1.5
+    igual "teclas: Permitir as dá à janela" true "$(campo keys_active)"
+    ctl "key super+tab" 1
+    igual "teclas: a janela recebe Super+Tab" "125,15" "$(campo keys)"
+    fechar
+
+    # A tela acesa.
+    abrir inhibit-idle
+    ctl "idle 6"
+    igual "repouso: com o pedido, sem protetor" "tela acesa pedida = true, protetor = false, tela apagada = false" "$(idle_log)"
+    fechar
+    # O app fechou sem desfazer o pedido: a primeira conferência zera o tempo parado.
+    ctl "idle 0"
+    ctl "idle 6"
+    igual "repouso: sem o pedido, o protetor começa" "tela acesa pedida = false, protetor = true, tela apagada = false" "$(idle_log)"
+}
+
 case $fase in
     1) fase1 ;;
+    2) fase2 ;;
     *) echo "fase $fase: ainda sem verificações"; exit 2 ;;
 esac
 grep -q "panicked" "$T/glove.log" && { echo "FALHOU  o Glove entrou em pânico"; falhas=$((falhas + 1)); }

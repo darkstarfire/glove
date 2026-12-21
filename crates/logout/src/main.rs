@@ -4,8 +4,11 @@
 //!   (sem resposta, a ação acontece sozinha), e pede ao Glove para executar.
 //! - `glove-logout cancelled <ação> <app>`: um app não fechou e o encerramento parou.
 //! - `glove-logout failed <ação>`: o sistema recusou desligar ou reiniciar.
+//! - `glove-logout keys <app>`: um app numa janela pede todas as teclas (os atalhos do
+//!   Glove também); sai com 0 se o usuário permitir, 1 se não.
 
 use glove_config::tr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use glove_ui::{run, ui::AlertKind, App, Ui, WindowOptions};
@@ -17,7 +20,11 @@ enum Mode {
     Confirm { kind: &'static str, started: Instant },
     Cancelled { kind: &'static str, app: String },
     Failed { kind: &'static str },
+    Keys { app: String },
 }
+
+/// O usuário permitiu (o modo `keys`): o código de saída diz ao Glove.
+static ALLOWED: AtomicBool = AtomicBool::new(false);
 
 struct Sair {
     mode: Mode,
@@ -98,6 +105,18 @@ impl App for Sair {
                     ui.close = true;
                 }
             }
+            Mode::Keys { app } => {
+                let title = tr!("Permitir que “{}” receba todas as teclas?", app);
+                let text = tr!("Enquanto estiver em foco, ele recebe também os atalhos do Glove, como Super e Super+Tab. Super+Esc devolve os atalhos a qualquer hora.");
+                match ui.alert_window(AlertKind::Caution, &title, text, &[tr!("Não Permitir"), tr!("Permitir")]) {
+                    Some(1) => {
+                        ALLOWED.store(true, Ordering::Relaxed);
+                        ui.close = true;
+                    }
+                    Some(_) => ui.close = true,
+                    None => {}
+                }
+            }
         }
     }
 }
@@ -114,19 +133,26 @@ pub fn main() {
     let mode = match first.as_deref() {
         Some("cancelled") => kind_arg(args.next()).map(|kind| Mode::Cancelled { kind, app: args.next().unwrap_or_else(|| tr!("Um aplicativo").into()) }),
         Some("failed") => kind_arg(args.next()).map(|kind| Mode::Failed { kind }),
+        Some("keys") => Some(Mode::Keys { app: args.next().unwrap_or_else(|| tr!("Um aplicativo").into()) }),
         _ => kind_arg(first).map(|kind| Mode::Confirm { kind, started: Instant::now() }),
     };
     let Some(mode) = mode else {
-        eprintln!("usage: glove-logout shutdown|restart|logout|quit\n       glove-logout cancelled <action> <app>\n       glove-logout failed <action>");
+        eprintln!("usage: glove-logout shutdown|restart|logout|quit\n       glove-logout cancelled <action> <app>\n       glove-logout failed <action>\n       glove-logout keys <app>");
         std::process::exit(2);
     };
     let title = match &mode {
         Mode::Confirm { kind, .. } => confirm_texts(kind).0,
         Mode::Cancelled { kind, .. } | Mode::Failed { kind } => confirm_texts(kind).0,
+        Mode::Keys { .. } => tr!("Teclado"),
     };
+    let keys = matches!(mode, Mode::Keys { .. });
     let opts = WindowOptions { title: title.into(), app_id: "glove.Logout".into(), size: (440, 130), fixed: true, min_size: None };
     if let Err(e) = run(opts, Sair { mode }) {
         eprintln!("glove-logout: {e}");
+    }
+    // O modo `keys` responde pelo código de saída (os outros saem com 0).
+    if keys && !ALLOWED.load(Ordering::Relaxed) {
+        std::process::exit(1);
     }
 }
 

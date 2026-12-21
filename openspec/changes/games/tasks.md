@@ -24,12 +24,12 @@
 
 ## 2. Teclado e repouso (uma versão)
 
-- [ ] 2.1 `KeyboardShortcutsInhibitState`: automático em tela cheia; em janela, o alerta em janela própria.
-- [ ] 2.2 `on_key`: tudo ao cliente inibido, menos Super+Esc, Ctrl+Alt+Delete e as teclas de volume e brilho.
-- [ ] 2.3 `XWaylandKeyboardGrabState`.
-- [ ] 2.4 `IdleInhibitManagerState` ligado ao `lock.rs` e ao `saver.rs` (só com a superfície visível).
-- [ ] 2.5 O Vídeo segura o repouso enquanto toca (pelo mpv ou pelo próprio `wl_surface`).
-- [ ] 2.6 Ajuda e traduções. `check.sh 2` verde, versão publicada.
+- [x] 2.1 `KeyboardShortcutsInhibitState`: automático em tela cheia; em janela, o alerta em janela própria.
+- [x] 2.2 `on_key`: tudo ao cliente inibido, menos Super+Esc, Ctrl+Alt+Delete e as teclas de volume e brilho.
+- [x] 2.3 `XWaylandKeyboardGrabState`. (O pedido do Xwayland vale como o de todas as teclas, com as mesmas regras, sem prender o foco.)
+- [x] 2.4 `IdleInhibitManagerState` ligado ao `lock.rs` e ao `saver.rs` (só com a superfície visível).
+- [x] 2.5 O Vídeo segura o repouso enquanto toca (pelo mpv ou pelo próprio `wl_surface`). (O mpv embutido pela superfície da imagem; o mpv de fora pede sozinho.)
+- [x] 2.6 Ajuda e traduções. `check.sh 2` verde, versão publicada. (0.15.176; o comando de teste `idle MIN` finge o tempo parado.)
 
 ## 3. Tempo dos quadros (uma versão)
 

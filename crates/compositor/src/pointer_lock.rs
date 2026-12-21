@@ -147,7 +147,7 @@ impl Glove {
 
     /// Algo do Glove por cima dos apps (Exposé, Grade, Painel, troca de apps, um menu, a
     /// captura de área, a tela bloqueada): o mouse é dele, nenhuma trava vale.
-    fn over_the_apps(&self) -> bool {
+    pub fn over_the_apps(&self) -> bool {
         self.expose_active() || self.grade_active() || self.dashboard_active() || self.locked() || self.switcher.is_some() || self.chrome.menu.is_some() || self.region.is_some() || self.greeter
     }
 
@@ -160,12 +160,12 @@ impl Glove {
         self.space
             .elements()
             .find(|w| w.wl_surface().is_some_and(|ws| ws.client() == s.client()))
-            .map(|w| crate::shell::window_info(w).0)
+            .map(|w| crate::shell::window_info(w).1)
             .unwrap_or_default()
     }
 
     /// Super+Esc: solta a trava ativa (e o ponteiro vai para onde o app pediu). Verdadeiro
-    /// quando havia uma.
+    /// quando havia uma (o aviso fica com quem chamou).
     pub fn release_pointer_constraint(&mut self) -> bool {
         let Some(pointer) = self.seat.get_pointer() else { return false };
         let Some((s, origin, _)) = self.active_constraint() else { return false };
@@ -175,15 +175,14 @@ impl Glove {
             }
         });
         self.pointer_lock.released = Some(s.clone());
-        if let Some((hs, at)) = self.pointer_lock.hint.take() {
-            if hs == s {
-                let pos = self.clamp_to_outputs(origin + at);
-                self.pointer_pos = pos;
-                self.dirty = true;
-            }
+        if let Some((hs, at)) = self.pointer_lock.hint.take()
+            && hs == s
+        {
+            let pos = self.clamp_to_outputs(origin + at);
+            self.pointer_pos = pos;
+            self.dirty = true;
         }
         tracing::info!("mouse: solto com Super+Esc");
-        self.show_text_notice(glove_config::tr!("O mouse está livre").to_string());
         true
     }
 

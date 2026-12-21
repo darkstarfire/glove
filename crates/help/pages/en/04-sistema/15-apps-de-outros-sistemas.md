@@ -19,6 +19,16 @@ Besides Glove’s apps, you can use programs made for Linux in general: GIMP, Li
 - The hold only applies to the window in focus. It lets go when you switch windows (Super+Tab), minimize, open Exposé or the grid, open a Glove menu or lock the screen, and comes back when the game is in focus again.
 - Super+Esc frees the mouse at any time, and no app can take that key. To let the game hold it again, click its window.
 - The first time an app holds the mouse, a notice in the middle of the screen reminds you of Super+Esc.
+## The keyboard in games
+- A game can ask for every key, the Glove shortcuts too: Super, Super+Tab, F9 and the others go to it, not to Glove.
+- In full screen, it gets them all right away. In a window, an alert asks first; “Allow” holds for that app until you log out, and “Don’t Allow” stops Glove from asking again in this session.
+- Even then, some keys always stay with Glove: Super+Esc, Force Quit (its shortcut, Ctrl+Alt+Esc out of the box, and also Ctrl+Alt+Delete), switching consoles (Ctrl+Alt+F1…F12) and the volume and brightness keys.
+- Super+Esc gives the shortcuts back to Glove (and frees the mouse, if the game is holding it). To give the keys back to the game, click its window.
+- The keys only go to the game while it is in focus; an open Exposé, grid or Glove menu takes them back.
+## Keeping the screen on
+- An app can ask for the screen to stay on: while it is visible and asking, the screen does not turn off, the screen saver does not start and the computer does not sleep. Playing videos, browsers with a video and games in a long scene do this.
+- When the app stops asking (or quits), the idle time starts counting again from zero.
+- A minimized app, or one on another desktop, does not keep the screen on.
 ## AppImage
 - An AppImage is a program in a single file. Double-click it in Files or on the desktop: the “Install” window opens with the program’s icon, an arrow and the Applications folder.
 - Drag the icon to the folder, or click “Install”: the program is copied to the Applications folder of your account and starts appearing in All Apps and in Quick Search, and it can go to the Dock.

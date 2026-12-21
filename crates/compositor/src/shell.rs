@@ -1160,8 +1160,9 @@ impl Glove {
 
     pub fn focus_window(&mut self, window: Option<Window>) {
         self.focus_window_inner(window);
-        // A trava do mouse só vale na janela em foco.
+        // A trava do mouse e as teclas dos jogos só valem na janela em foco.
         self.update_pointer_constraint();
+        self.update_key_inhibit();
     }
 
     fn focus_window_inner(&mut self, window: Option<Window>) {
@@ -1366,6 +1367,8 @@ impl Glove {
             self.space.map_element(w.clone(), prev.loc, true);
         }
         self.dirty = true;
+        // Em tela cheia, um jogo recebe todas as teclas que pediu; fora dela, só se permitido.
+        self.update_key_inhibit();
     }
 
     pub fn toggle_fullscreen_focused(&mut self) {

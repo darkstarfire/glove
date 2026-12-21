@@ -9,6 +9,7 @@ Video plays movies and videos in a single window, the IINA way: the picture fill
 - The panel's speaker turns Mute on and off; the slider beside it changes the volume.
 - The full screen button shows the arrows pointing out; in full screen they point at each other, to go back to the size before.
 - At the end of the video, Play starts it again from the beginning.
+- While the video plays, the screen stays on: it does not turn off and the screen saver does not start. Paused, the time counts again.
 - With no video, the window shows “Open a video” in the middle, with Open Video…, Open Address… and the recent videos. Stop (Ctrl+period) goes back to it.
 - Dragging a video into the window opens it; dragging a subtitle adds it to the open video.
 ## Opening a video
