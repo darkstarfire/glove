@@ -3193,7 +3193,7 @@ impl App for Prefs {
             ui.wake_after(Duration::from_millis(80));
         }
         // Com a folha da senha aberta, só ela responde.
-        let sheet = (self.pane == Pane::Rede && self.rede.prompt.is_some())
+        let sheet = (self.pane == Pane::Rede && self.rede.sheet_open())
             || (matches!(self.pane, Pane::Inicio | Pane::Contas) && self.inicio.sheet_open())
             || (self.pane == Pane::Contas && self.contas.sheet_open())
             || (self.pane == Pane::Mesa && self.desk_file.is_some())
@@ -3330,6 +3330,10 @@ impl App for Prefs {
             } else {
                 self.inicio.picker_sheet(ui);
             }
+        } else if self.pane == Pane::Rede && self.rede.prompt.is_some() {
+            // The network's password in the system's window: its answer, and the line that
+            // says so (the pane stays usable).
+            self.rede.prompt_sheet(ui);
         }
         self.pane_scroll = scroll;
         if (used - self.pane_h).abs() > 0.5 {

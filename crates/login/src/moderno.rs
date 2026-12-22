@@ -116,9 +116,24 @@ impl Login {
         self.fundo_moderno(ui);
         let (w, h) = (ui.c.w, ui.c.h);
         let busy = self.pending.is_some();
+        // The list and the password: the old one fades out, the new one in.
+        let (draw, alpha, wait) = self.fade(ui);
+        let real = self.screen;
+        self.screen = draw;
+        if wait {
+            ui.set_enabled(false);
+        }
+        let mark = ui.c.fade_mark();
         match self.screen {
             Screen::List => self.lista_moderna(ui, w, h),
             Screen::Password(sel) => self.senha_moderna(ui, sel, w, h, busy),
+        }
+        ui.c.fade_since(mark, alpha);
+        if wait {
+            ui.set_enabled(true);
+            self.screen = real;
+        } else if draw != real {
+            self.screen = real;
         }
         self.energia_moderna(ui, w, h, busy);
     }

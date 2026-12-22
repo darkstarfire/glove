@@ -29,6 +29,7 @@ const H: f32 = 470.0;
 /// Balanço do painel na senha errada.
 const SHAKE: Duration = Duration::from_millis(450);
 
+#[derive(Clone, Copy, PartialEq)]
 enum Screen {
     List,
     /// Senha do usuário escolhido (None = "Outro…", com o campo do nome).
@@ -60,6 +61,40 @@ struct Login {
     fundo: Option<((u32, u32, String), Pixmap)>,
     /// The title last given to the window.
     titulo: String,
+    /// The screen drawn in the last frame, and the change under way (when, from which):
+    /// the old screen fades out, then the new one fades in.
+    shown: Screen,
+    trans: Option<(Instant, Screen)>,
+}
+
+/// The change between the list and the password: out, then in.
+const FADE_OUT: Duration = Duration::from_millis(140);
+const FADE_IN: Duration = Duration::from_millis(220);
+
+impl Login {
+    /// The screen to draw now and how visible it is (1 = whole), and whether the clicks
+    /// wait (while the old one goes away).
+    fn fade(&mut self, ui: &mut Ui) -> (Screen, f32, bool) {
+        if self.shown != self.screen && self.trans.is_none() {
+            self.trans = Some((Instant::now(), self.shown));
+        }
+        self.shown = self.screen;
+        let Some((t, from)) = self.trans else { return (self.screen, 1.0, false) };
+        let e = t.elapsed();
+        // "Reduzir efeitos": over in the next frame.
+        let (fade_out, fade_in) = (glove_config::anim(FADE_OUT), glove_config::anim(FADE_IN));
+        let ease = |x: f32| x * x * (3.0 - 2.0 * x);
+        if e < fade_out {
+            ui.wake_after(Duration::from_millis(16));
+            (from, 1.0 - ease(e.as_secs_f32() / fade_out.as_secs_f32()), true)
+        } else if e < fade_out + fade_in {
+            ui.wake_after(Duration::from_millis(16));
+            (self.screen, ease((e - fade_out).as_secs_f32() / fade_in.as_secs_f32()), false)
+        } else {
+            self.trans = None;
+            (self.screen, 1.0, false)
+        }
+    }
 }
 
 impl Login {
@@ -206,6 +241,13 @@ impl App for Login {
         let host = self.host.clone();
         center_text(ui, &host, cx, 114.0, 11.0, false, rgba(90, 90, 90, 255));
 
+        let (draw, alpha, wait) = self.fade(ui);
+        let real = self.screen;
+        self.screen = draw;
+        if wait {
+            ui.set_enabled(false);
+        }
+        let mark = ui.c.fade_mark();
         match self.screen {
             Screen::List => {
                 // Lista de usuários (e "Outro…").
@@ -310,6 +352,13 @@ impl App for Login {
                 }
                 ui.set_enabled(true);
             }
+        }
+        ui.c.fade_since(mark, alpha);
+        if wait {
+            ui.set_enabled(true);
+            self.screen = real;
+        } else if draw != real {
+            self.screen = real;
         }
 
         // Repouso, Reiniciar e Desligar (botões redondos com nome embaixo).
@@ -441,7 +490,7 @@ pub fn main() {
     let session_idx = sessoes::last().and_then(|(id, x11)| sessions.iter().position(|s| s.id == id && s.x11 == x11)).unwrap_or(0);
     let config = glove_config::Config::load();
     let moderno = glove_ui::paint::theme::Variant::from_config(&config.theme).modern();
-    let app = Login { users, photos, host, screen: Screen::List, other_name: String::new(), password: String::new(), message: None, pending: None, shake: None, focus_password: false, fake, session, sessions, session_idx, moderno, wallpaper: config.wallpaper.clone(), fundo: None, titulo: String::new() };
+    let app = Login { users, photos, host, screen: Screen::List, other_name: String::new(), password: String::new(), message: None, pending: None, shake: None, focus_password: false, fake, session, sessions, session_idx, moderno, wallpaper: config.wallpaper.clone(), fundo: None, titulo: String::new(), shown: Screen::List, trans: None };
     // Moderno: a janela pode crescer, e o Glove da tela de login a estica na tela toda.
     let opts = if moderno {
         WindowOptions { title: tr!("Entrar").into(), app_id: "glove.Login".into(), size: (1024, 700), fixed: false, min_size: Some((640, 480)) }

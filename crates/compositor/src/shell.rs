@@ -268,6 +268,11 @@ pub fn window_surface(w: &Window) -> Option<&WlSurface> {
     w.toplevel().map(|t| t.wl_surface())
 }
 
+/// A window of the system's password (glove-auth).
+pub fn is_auth(w: &Window) -> bool {
+    window_info(w).1 == "glove.Auth"
+}
+
 pub fn window_info(w: &Window) -> (String, String) {
     // App X11: o título e a "classe" (que faz as vezes do app_id).
     if let Some(x) = w.x11_surface() {
@@ -1187,6 +1192,9 @@ impl Glove {
                 self.raise_video_pair(&w);
                 // A note stays on the desk's layer, under the other windows, even with the keyboard.
                 self.sink_notes();
+                // The system's password window stays above the other windows: an app that
+                // maps after it (the one that asked) does not cover it.
+                self.raise_auth();
                 self.note_app_used(&w);
                 if let Some(x) = w.x11_surface() {
                     if let Some(wm) = self.xwm.as_mut() {
@@ -1743,6 +1751,19 @@ impl Glove {
     }
 
     /// Posiciona uma janela nova no centro da área útil.
+    /// The windows of the system's password (glove-auth) on top of the others.
+    pub fn raise_auth(&mut self) {
+        let auth: Vec<Window> = self.space.elements().filter(|w| is_auth(w)).cloned().collect();
+        for a in auth {
+            self.space.raise_element(&a, false);
+        }
+    }
+
+    /// A password window of the system is open (the first one).
+    pub fn auth_window(&self) -> Option<Window> {
+        self.space.elements().find(|w| is_auth(w)).cloned()
+    }
+
     pub fn place_new_window(&mut self, w: &Window) {
         // Tela de login com uma janela que pode crescer (o login dos temas modernos): a
         // tela inteira.
@@ -1766,6 +1787,10 @@ impl Glove {
         }
         if w.user_data().get::<Placed>().is_some() {
             self.recenter_if_fresh(w);
+            // Moving a window (map_element) raises it: the password window goes back on top.
+            if !is_auth(w) && self.space.elements().last().is_some_and(|top| !is_auth(top)) {
+                self.raise_auth();
+            }
             return;
         }
         let size = w.geometry().size;
@@ -1825,6 +1850,7 @@ impl Glove {
                 if self.focused_window().as_ref() == Some(w) {
                     self.space.raise_element(w, true);
                 }
+                self.raise_auth();
                 self.dirty = true;
                 return;
             }
@@ -1838,6 +1864,8 @@ impl Glove {
         if self.focused_window().as_ref() == Some(w) {
             self.space.raise_element(w, true);
         }
+        // Placed now (the first frame): the system's password window stays above it.
+        self.raise_auth();
         self.dirty = true;
     }
 

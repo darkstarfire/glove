@@ -8617,3 +8617,6 @@ msgstr "on test: it stays if the login screen comes up"
 
 msgid "o kernel {} não abriu a tela de entrada e o Glove voltou ao anterior"
 msgstr "kernel {} did not bring up the login screen and Glove went back to the earlier one"
+
+msgid "Digite a senha da rede “{}” na janela Autenticação."
+msgstr "Type the password of the network “{}” in the Authentication window."

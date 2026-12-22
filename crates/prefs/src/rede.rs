@@ -509,6 +509,12 @@ impl Rede {
         }
     }
 
+    /// The password is asked inside this window (the sheet), and the rest waits for it. With
+    /// the system's password window (its own window) the pane stays usable.
+    pub fn sheet_open(&self) -> bool {
+        self.prompt.is_some() && !matches!(self.prompt_win, Some(Some(_)))
+    }
+
     /// Folha pedindo a senha da rede (por cima do painel).
     pub fn prompt_sheet(&mut self, ui: &mut Ui) {
         let Some((ssid, mut pw)) = self.prompt.clone() else { return };
@@ -528,7 +534,23 @@ impl Rede {
         }
         if let Some(Some(w)) = &mut self.prompt_win {
             match w.valores() {
-                Valores::Esperando => ui.wake_after(Duration::from_millis(150)),
+                Valores::Esperando => {
+                    ui.wake_after(Duration::from_millis(150));
+                    // The window stays usable: a line says where the password is asked, and
+                    // Cancelar closes that window.
+                    let cw = ui.c.w;
+                    let r = Rect::new(20.0, ui.c.h - 34.0, cw - 40.0, 26.0);
+                    ui.c.fill(glove_ui::paint::draw::rrect(r.x, r.y, r.w, r.h, 6.0), &glove_ui::paint::draw::solid(rgba(255, 244, 200, 255)));
+                    let t = tr!("Digite a senha da rede “{}” na janela Autenticação.", ssid);
+                    let t = ui.fonts.ellipsize(&t, 12.0, false, r.w - 120.0);
+                    ui.fonts.draw(ui.c, &t, r.x + 10.0, r.y + 17.0, 12.0, false, rgba(60, 50, 10, 255));
+                    let mut cancel = false;
+                    ui.area(Rect::new(r.x + r.w - 96.0, r.y + 2.0, 90.0, 22.0), |ui| cancel = ui.small_button(tr!("Cancelar")));
+                    if cancel {
+                        self.prompt = None;
+                        self.prompt_win = None;
+                    }
+                }
                 Valores::Cancelado => {
                     self.prompt = None;
                     self.prompt_win = None;

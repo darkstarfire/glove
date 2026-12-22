@@ -47,7 +47,13 @@ impl XdgShellHandler for Glove {
         // Posição provisória; a definitiva vem no primeiro quadro (já com tamanho).
         let area = self.work_area();
         self.space.map_element(window.clone(), (area.loc.x + 80, area.loc.y + 40), false);
+        // A password window of the system already open keeps the keyboard (and stays on
+        // top): the app that asked for it may map after it.
+        let auth = self.auth_window();
         self.focus_window(Some(window));
+        if let Some(a) = auth {
+            self.focus_window(Some(a));
+        }
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
