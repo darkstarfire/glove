@@ -718,8 +718,9 @@ impl Session {
         let fonts = ui.fonts;
         self.draw(ui.c, fonts, area, accent);
 
-        // Barra de rolagem (indica a posição no histórico)
-        let sb = Rect::new(w - 15.0, top, 15.0, h - 15.0);
+        // Barra de rolagem (indica a posição no histórico), até o fim da janela: o canto de
+        // baixo não fica sem nada (o fundo do Terminal é dele, transparente ali).
+        let sb = Rect::new(w - 15.0, top, 15.0, h);
         let a = self.bg_alpha();
         ui.c.fill_rect(sb.x, sb.y, sb.w, sb.h, &linear(sb.x, 0.0, sb.x + sb.w, 0.0, &[(0.0, rgba(210, 210, 214, a)), (0.5, rgba(240, 240, 242, a)), (1.0, rgba(220, 220, 224, a))]));
         ui.c.vline(sb.x, sb.y, sb.h, rgba(150, 150, 156, a));

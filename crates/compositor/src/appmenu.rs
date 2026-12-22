@@ -239,7 +239,9 @@ impl Glove {
         self.hidden = keep;
         let last = back.last().map(|(w, _)| w.clone());
         for (w, loc) in back {
-            self.space.map_element(w, loc, false);
+            self.space.map_element(w.clone(), loc, false);
+            // A área útil pode ter mudado enquanto ela estava oculta.
+            self.refit_window(&w);
         }
         if let Some(w) = &last {
             self.focus_window(Some(w.clone()));

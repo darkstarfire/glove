@@ -106,7 +106,9 @@ impl Glove {
         let (back, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.mesas.away).into_iter().partition(|(_, _, d)| *d == j);
         self.mesas.away = keep;
         for (w, loc, _) in back {
-            self.space.map_element(w, loc, false);
+            self.space.map_element(w.clone(), loc, false);
+            // A área útil pode ter mudado enquanto ela estava na outra mesa.
+            self.refit_window(&w);
         }
         self.mesas.cur = j;
         self.mesas.slide = Some(Slide { dir, start: Instant::now(), out });

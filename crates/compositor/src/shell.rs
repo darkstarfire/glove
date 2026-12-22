@@ -1401,6 +1401,8 @@ impl Glove {
         self.space.map_element(w.clone(), loc, true);
         self.animate_restore(&w, loc, slot);
         self.focus_window(Some(w.clone()));
+        // A área útil pode ter mudado enquanto ela estava no Dock.
+        self.refit_window(&w);
         // Apps Chromium/Electron (VS Code, navegadores) que pediram para minimizar só
         // voltam a desenhar quando recebem uma configuração nova: manda sempre uma.
         if let Some(t) = w.toplevel() {
@@ -1563,29 +1565,53 @@ impl Glove {
         self.animate_geometry(w, framed(geo), framed(Rectangle::new(loc, size)));
     }
 
-    /// A área útil mudou (o Dock mudou de tamanho ou de lado): as janelas em zoom
-    /// voltam a ocupar a área inteira, encostadas no Dock.
+    /// A área útil mudou (o Dock mudou de tamanho ou de lado, ou deixou de se esconder):
+    /// as janelas em zoom voltam a ocupar a área inteira, encostadas no Dock, e as outras
+    /// que agora passam por baixo dele sobem (e encolhem, se não cabem).
     pub fn refit_zoomed(&mut self) {
         let wins: Vec<Window> = self.space.elements().cloned().collect();
         for w in wins {
-            let zoomed = w.user_data().get::<RefCell<Restore>>().is_some_and(|r| r.borrow().0.is_some());
-            if !zoomed {
-                continue;
-            }
-            let top = deco_top(&w);
-            let area = self.zoom_area(&w);
-            let rect = Rectangle::new((area.loc.x, area.loc.y + top).into(), (area.size.w, area.size.h - top).into());
-            if self.space.element_geometry(&w) == Some(rect) {
-                continue;
-            }
-            if let Some(x) = w.x11_surface() {
-                let _ = x.configure(rect);
-            } else if let Some(t) = w.toplevel() {
-                t.with_pending_state(|s| s.size = Some(rect.size));
-                t.send_pending_configure();
-            }
-            self.space.map_element(w.clone(), rect.loc, false);
+            self.refit_window(&w);
         }
+        self.dirty = true;
+    }
+
+    /// Uma janela de volta à mesa (do Dock, de Ocultar, de outra mesa virtual): ela
+    /// estava fora quando a área útil mudou, então se ajeita agora.
+    pub fn refit_window(&mut self, w: &Window) {
+        if is_fullscreen(w) || self.is_video_hud(w) || self.x11_overlays.contains(w) || crate::shell::note_id(w).is_some() {
+            return;
+        }
+        let zoomed = w.user_data().get::<RefCell<Restore>>().is_some_and(|r| r.borrow().0.is_some());
+        let top = deco_top(w);
+        let rect = if zoomed {
+            let area = self.zoom_area(w);
+            Rectangle::new((area.loc.x, area.loc.y + top).into(), (area.size.w, area.size.h - top).into())
+        } else {
+            let Some(g) = self.space.element_geometry(w) else { return };
+            let Some(monitor) = self.output_rect_at(((g.loc.x + g.size.w / 2) as f64, (g.loc.y + g.size.h / 2) as f64).into()) else { return };
+            let area = self.work_area_of(monitor);
+            let bottom = area.loc.y + area.size.h;
+            if g.loc.y + g.size.h <= bottom {
+                return;
+            }
+            // Sobe até caber (sem passar da barra de menu); mais alta que a área, encolhe
+            // (as de tamanho fixo só sobem).
+            let ny = (bottom - g.size.h).max(area.loc.y + top);
+            let nh = if fixed_size(w) { g.size.h } else { g.size.h.min(bottom - ny) };
+            Rectangle::new((g.loc.x, ny).into(), (g.size.w, nh).into())
+        };
+        if self.space.element_geometry(w) == Some(rect) {
+            return;
+        }
+        let size_changed = self.space.element_geometry(w).is_none_or(|g| g.size != rect.size);
+        if let Some(x) = w.x11_surface() {
+            let _ = x.configure(rect);
+        } else if size_changed && let Some(t) = w.toplevel() {
+            t.with_pending_state(|s| s.size = Some(rect.size));
+            t.send_pending_configure();
+        }
+        self.space.map_element(w.clone(), rect.loc, false);
         self.dirty = true;
     }
 
