@@ -71,11 +71,13 @@
 
 ## 7. Jogos no sistema (uma versão)
 
-- [x] 7.1 Hook da ISO: `dpkg --add-architecture i386`; a lista com `steam-installer`, `gamemode`, `mangohud`,
-  `vulkan-tools` e as bibliotecas GL e Vulkan i386.
-- [ ] 7.2 Conferir o tamanho da ISO no CI. Se passar, o Steam vira uma opção do instalador. (0.15.181: o gancho
-  8000-jogos instala o Steam e o i386; o CI já divide uma ISO acima de 2 GB. Falta ver o tamanho da primeira ISO.)
+- [x] 7.1 O Steam, o GameMode e o MangoHud (com o vkcube) como escolha, não na ISO: o Bem-vindo ganha a tela
+  Jogos (entre Drivers e codecs e Desenvolvimento), também em Preferências ▸ Atualização de Software ▸ Drivers,
+  Codecs e Ferramentas…; o Steam liga o i386, aceita a licença e instala as bibliotecas de 32 bits (e a parte de
+  32 bits do driver NVIDIA, se houver). (0.15.181 punha tudo na ISO; 0.15.182 voltou atrás, por decisão do
+  usuário: nem todo mundo joga.)
+- [x] 7.2 O tamanho da ISO não muda (nada de jogos nela).
 - [x] 7.3 Modo jogo no compositor (sem animações, avisos guardados, `gamemode`). (0.15.181: `gamemode.rs`;
-  `check.sh 7`, 5 verificações. O Bem-vindo ganhou “Jogos” nos Extras, para os sistemas já instalados.)
+  `check.sh 7`, 5 verificações.)
 - [x] 7.4 A página "Jogos" na Ajuda (pt e en): Steam e Proton, mouse preso, Super+Esc, VRR, driver NVIDIA.
-- [ ] 7.5 O usuário instala a ISO nova e abre o Steam e um jogo pelo Proton. Versão publicada e mudança arquivada.
+- [ ] 7.5 O usuário instala os Jogos pelo Bem-vindo e abre o Steam e um jogo pelo Proton. Versão publicada e mudança arquivada.

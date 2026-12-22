@@ -14,7 +14,9 @@ pub enum Id {
     Microcode,
     AllFirmware,
     Codecs,
-    Games,
+    Steam,
+    GameMode,
+    MangoHud,
     Build,
     GloveRust,
     Python,
@@ -28,6 +30,7 @@ pub enum Id {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
     Drivers,
+    Games,
     Developer,
 }
 
@@ -69,7 +72,7 @@ pub const NVIDIA_I386: [&str; 2] = ["nvidia-driver-libs:i386", "nvidia-vulkan-ic
 pub const GAMES_BEFORE: &str = "dpkg --add-architecture i386 && printf 'steam-installer steam/question select I AGREE\\nsteam-installer steam/license note \\n' | debconf-set-selections";
 
 impl Id {
-    pub const ALL: [Id; 16] = [
+    pub const ALL: [Id; 18] = [
         Id::Repos,
         Id::Nvidia,
         Id::AmdGraphics,
@@ -77,7 +80,9 @@ impl Id {
         Id::Microcode,
         Id::AllFirmware,
         Id::Codecs,
-        Id::Games,
+        Id::Steam,
+        Id::GameMode,
+        Id::MangoHud,
         Id::Build,
         Id::GloveRust,
         Id::Python,
@@ -92,7 +97,8 @@ impl Id {
 
     pub fn screen(self) -> Screen {
         match self {
-            Id::Repos | Id::Nvidia | Id::AmdGraphics | Id::Wireless | Id::Microcode | Id::AllFirmware | Id::Codecs | Id::Games => Screen::Drivers,
+            Id::Repos | Id::Nvidia | Id::AmdGraphics | Id::Wireless | Id::Microcode | Id::AllFirmware | Id::Codecs => Screen::Drivers,
+            Id::Steam | Id::GameMode | Id::MangoHud => Screen::Games,
             _ => Screen::Developer,
         }
     }
@@ -106,7 +112,9 @@ impl Id {
             Id::Microcode => tr!("Microcódigo do processador"),
             Id::AllFirmware => tr!("Todos os firmwares não livres"),
             Id::Codecs => tr!("Codecs de áudio e vídeo"),
-            Id::Games => tr!("Jogos: Steam, GameMode e MangoHud"),
+            Id::Steam => "Steam",
+            Id::GameMode => "GameMode",
+            Id::MangoHud => tr!("MangoHud e vkcube"),
             Id::Build => tr!("Ferramentas de compilação, Git e SSH"),
             Id::GloveRust => tr!("Quer instalar a suíte de desenvolvimento do Glove e do Rust?"),
             Id::Python => "Python",
@@ -136,7 +144,9 @@ impl Id {
             (Id::Microcode, _) => tr!("Correções do fabricante do processador, carregadas ao ligar."),
             (Id::AllFirmware, _) => tr!("Firmwares de outras placas e periféricos que a lista acima não cobre."),
             (Id::Codecs, _) => tr!("Para tocar MP3, AAC, H.264, HEVC e outros formatos em todos os apps."),
-            (Id::Games, _) => tr!("O Steam (com o Proton, para os jogos do Windows), as bibliotecas de 32 bits que ele usa, o GameMode e o MangoHud."),
+            (Id::Steam, _) => tr!("A loja e o app de jogos da Valve, com o Proton para os jogos do Windows. Liga os pacotes de 32 bits do sistema, que ele e os jogos antigos usam. Na primeira vez que abre, ele baixa o resto dele (uns 300 MB)."),
+            (Id::GameMode, _) => tr!("Deixa o processador no máximo enquanto um jogo está na frente. O modo jogo do Glove o chama sozinho."),
+            (Id::MangoHud, _) => tr!("Mostra o ritmo dos quadros, a CPU e a placa por cima do jogo. O vkcube e o vulkaninfo conferem a placa."),
             (Id::Build, _) => tr!("build-essential, make, cmake, ninja, meson, pkg-config, gdb, Git, Git LFS e o cliente SSH."),
             (Id::GloveRust, _) => tr!("Rust estável pelo rustup (com rustfmt, clippy e rust-analyzer) e as bibliotecas para compilar o Glove. Uns 2 GB."),
             (Id::Python, _) => tr!("Python 3 com pip, venv e pipx."),
@@ -205,11 +215,13 @@ impl Id {
             },
             Id::AllFirmware => vec!["firmware-linux-nonfree", "firmware-misc-nonfree"],
             Id::Codecs => vec!["gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-plugins-ugly", "gstreamer1.0-libav", "libavcodec-extra", "ffmpeg"],
-            // The same as the Glove OS image (the 8000-jogos hook): Steam without the
-            // recommends, the ones it uses named in both architectures; with the NVIDIA
-            // driver, its 32-bit OpenGL and Vulkan too.
-            Id::Games => {
-                let mut p = vec!["steam-installer", "steam-devices", "gamemode", "mangohud", "vulkan-tools"];
+            // Steam without the recommends (the system installs without them): the ones it
+            // uses named in both architectures; with the NVIDIA driver, its 32-bit OpenGL
+            // and Vulkan too.
+            Id::GameMode => vec!["gamemode"],
+            Id::MangoHud => vec!["mangohud", "vulkan-tools", "mesa-vulkan-drivers"],
+            Id::Steam => {
+                let mut p = vec!["steam-installer", "steam-devices"];
                 p.extend(GAME_LIBS);
                 p.extend(GAME_LIBS_I386);
                 if sys.installed.contains("nvidia-driver") {
@@ -247,7 +259,7 @@ impl Id {
     /// already come with the system (gpu-firmware-kmod and wifi-firmware-kmod).
     fn bsd_packages(self, sys: &SystemInfo) -> Vec<&'static str> {
         match self {
-            Id::Repos | Id::AmdGraphics | Id::Wireless | Id::AllFirmware | Id::Games => vec![],
+            Id::Repos | Id::AmdGraphics | Id::Wireless | Id::AllFirmware | Id::Steam | Id::GameMode | Id::MangoHud => vec![],
             Id::Nvidia => vec!["nvidia-driver-580", "nvidia-drm-612-kmod-580"],
             Id::Microcode => match sys.hardware.cpu_vendor.as_str() {
                 "GenuineIntel" => vec!["cpu-microcode-intel"],
@@ -291,7 +303,7 @@ impl Id {
     /// Its packages come from the third-party parts of the repository.
     pub fn needs_repos(self, family: Family) -> bool {
         match family {
-            Family::Debian => matches!(self, Id::Nvidia | Id::AmdGraphics | Id::Wireless | Id::Microcode | Id::AllFirmware | Id::Games),
+            Family::Debian => matches!(self, Id::Nvidia | Id::AmdGraphics | Id::Wireless | Id::Microcode | Id::AllFirmware | Id::Steam),
             // universe/multiverse: the codecs, pipx, composer…
             Family::Ubuntu => !matches!(self, Id::Repos | Id::Nvidia | Id::Build),
             Family::FreeBsd | Family::Other => false,
@@ -309,7 +321,7 @@ impl Id {
         let hw = &sys.hardware;
         if sys.family == Family::FreeBsd {
             return match self {
-                Id::Repos | Id::AmdGraphics | Id::Wireless | Id::AllFirmware | Id::Games => false,
+                Id::Repos | Id::AmdGraphics | Id::Wireless | Id::AllFirmware | Id::Steam | Id::GameMode | Id::MangoHud => false,
                 Id::Nvidia => hw.video(NVIDIA),
                 Id::Microcode => !self.packages(sys).is_empty(),
                 _ => true,
@@ -323,7 +335,9 @@ impl Id {
             Id::Microcode => deb && !self.packages(sys).is_empty(),
             Id::AllFirmware => deb,
             // The Debian packages of Steam (contrib) and the 32-bit part.
-            Id::Games => deb,
+            Id::Steam => deb,
+            // gamemode and mangohud: the same names in Debian and Ubuntu.
+            Id::GameMode | Id::MangoHud => sys.apt,
             _ => true,
         }
     }

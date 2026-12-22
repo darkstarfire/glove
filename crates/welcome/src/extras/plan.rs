@@ -95,7 +95,7 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
     }
     // NVIDIA and Steam together: the 32-bit part of the driver too (dpkg takes i386 only
     // in this same run).
-    if chosen.contains(&Id::Games) && chosen.contains(&Id::Nvidia) && sys.family == super::system::Family::Debian {
+    if chosen.contains(&Id::Steam) && chosen.contains(&Id::Nvidia) && sys.family == super::system::Family::Debian {
         for p in super::catalog::NVIDIA_I386 {
             if !plan.packages.contains(&p) {
                 plan.packages.push(p);
@@ -128,7 +128,7 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
     }
     if !plan.sources.is_empty() || !plan.packages.is_empty() {
         plan.parts.push(Part::Update);
-        let games = !bsd && chosen.contains(&Id::Games);
+        let games = !bsd && chosen.contains(&Id::Steam);
         let update = if bsd {
             "pkg update".to_string()
         } else if games {
@@ -225,7 +225,7 @@ mod tests {
         // (of the NVIDIA driver too, chosen together).
         assert!(all.script.contains("dpkg --add-architecture i386 && printf 'steam-installer steam/question select I AGREE\\nsteam-installer steam/license note \\n' | debconf-set-selections && apt-get update"));
         assert!(all.packages.contains(&"steam-installer") && all.packages.contains(&"mesa-vulkan-drivers:i386") && all.packages.contains(&"nvidia-driver-libs:i386"));
-        let alone = build(&[Id::Games], &s);
+        let alone = build(&[Id::Steam], &s);
         assert!(!alone.packages.contains(&"nvidia-driver-libs:i386"));
     }
 

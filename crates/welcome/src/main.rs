@@ -54,13 +54,14 @@ enum Page {
     Look,
     Photo,
     Drivers,
+    Games,
     Developer,
     Install,
     Ready,
 }
 
-const FIRST_USE: [Page; 9] = [Page::Hello, Page::Keyboard, Page::Clock, Page::Look, Page::Photo, Page::Drivers, Page::Developer, Page::Install, Page::Ready];
-const EXTRAS_ONLY: [Page; 3] = [Page::Drivers, Page::Developer, Page::Install];
+const FIRST_USE: [Page; 10] = [Page::Hello, Page::Keyboard, Page::Clock, Page::Look, Page::Photo, Page::Drivers, Page::Games, Page::Developer, Page::Install, Page::Ready];
+const EXTRAS_ONLY: [Page; 4] = [Page::Drivers, Page::Games, Page::Developer, Page::Install];
 /// Quantos avatares para escolher.
 const AVATARS: usize = 12;
 
@@ -265,6 +266,10 @@ impl App for Welcome {
             Page::Drivers => {
                 title(ui, tr!("Drivers e codecs"), tr!("Marque o que quer instalar. Tudo é instalado de uma vez, no fim, com a senha de administrador."));
                 self.extras.options_ui(ui, extras::catalog::Screen::Drivers, 112.0, H - 76.0);
+            }
+            Page::Games => {
+                title(ui, tr!("Jogos"), tr!("Para jogar no Glove. Marque só se for jogar: dá para voltar aqui depois em Preferências ▸ Atualização de Software."));
+                self.extras.options_ui(ui, extras::catalog::Screen::Games, 112.0, H - 76.0);
             }
             Page::Developer => {
                 title(ui, tr!("Desenvolvimento"), tr!("Ferramentas para programar. Marque só o que vai usar: dá para voltar aqui depois em Preferências ▸ Atualização de Software."));

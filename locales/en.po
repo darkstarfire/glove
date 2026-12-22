@@ -8204,11 +8204,29 @@ msgstr "Variable refresh"
 msgid "1 aviso chegou durante o jogo"
 msgstr "1 notification arrived during the game"
 
-msgid "Jogos: Steam, GameMode e MangoHud"
-msgstr "Games: Steam, GameMode and MangoHud"
-
-msgid "O Steam (com o Proton, para os jogos do Windows), as bibliotecas de 32 bits que ele usa, o GameMode e o MangoHud."
-msgstr "Steam (with Proton, for Windows games), the 32-bit libraries it uses, GameMode and MangoHud."
-
 msgid "{} avisos chegaram durante o jogo"
 msgstr "{} notifications arrived during the game"
+
+msgid "A loja e o app de jogos da Valve, com o Proton para os jogos do Windows. Liga os pacotes de 32 bits do sistema, que ele e os jogos antigos usam. Na primeira vez que abre, ele baixa o resto dele (uns 300 MB)."
+msgstr "Valve’s game store and app, with Proton for Windows games. Turns on the system’s 32-bit packages, which it and older games use. The first time it opens, it downloads the rest of itself (about 300 MB)."
+
+msgid "Deixa o processador no máximo enquanto um jogo está na frente. O modo jogo do Glove o chama sozinho."
+msgstr "Keeps the processor at full speed while a game is in front. Glove’s game mode calls it by itself."
+
+msgid "Drivers de vídeo e de Wi-Fi, codecs de áudio e vídeo, jogos (Steam) e ferramentas para programar."
+msgstr "Video and Wi-Fi drivers, audio and video codecs, games (Steam) and programming tools."
+
+msgid "MangoHud e vkcube"
+msgstr "MangoHud and vkcube"
+
+msgid "Mostra o ritmo dos quadros, a CPU e a placa por cima do jogo. O vkcube e o vulkaninfo conferem a placa."
+msgstr "Shows the pace of frames, the CPU and the card over the game. vkcube and vulkaninfo check the card."
+
+msgid "Neste sistema, os jogos vêm pela loja de apps dele."
+msgstr "On this system, games come from its own app store."
+
+msgid "Para jogar no Glove. Marque só se for jogar: dá para voltar aqui depois em Preferências ▸ Atualização de Software."
+msgstr "For playing on Glove. Check only if you will play: you can come back here later in Preferences ▸ Software Update."
+
+msgid "Jogos"
+msgstr "Games"

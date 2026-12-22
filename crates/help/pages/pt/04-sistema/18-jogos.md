@@ -1,16 +1,17 @@
 # Jogos
 O Glove OS roda os jogos do Linux e, pelo Steam com o Proton, a maior parte dos jogos do Windows. O Glove cuida do mouse, do teclado, do ritmo dos quadros e da tela enquanto você joga.
 ## Steam e Proton
-- O Glove OS traz o Steam, o GameMode, o MangoHud e o vkcube, com as bibliotecas de 32 bits que o Steam e os jogos antigos usam. Abra o Steam pela Busca Rápida (Super+espaço) ou por Todos os Apps: na primeira vez, ele baixa o resto dele (uns 300 MB) e pede para entrar na sua conta.
-- Num sistema instalado antes, o Steam vem pelo Bem-vindo: Drivers, codecs e ferramentas ▸ “Jogos: Steam, GameMode e MangoHud”.
+- O Steam, o GameMode e o MangoHud não vêm de fábrica: só quem vai jogar instala. Eles ficam na tela Jogos do assistente do primeiro uso, ou depois em Preferências ▸ Atualização de Software ▸ Drivers, Codecs e Ferramentas…, na tela Jogos. Marque o que quiser e clique em Instalar no fim (pede a senha de administrador).
+- O Steam liga os pacotes de 32 bits do sistema e instala os que ele e os jogos antigos usam; com o driver da NVIDIA, a parte de 32 bits dele vem junto.
+- Depois, abra o Steam pela Busca Rápida (Super+espaço) ou por Todos os Apps: na primeira vez, ele baixa o resto dele (uns 300 MB) e pede para entrar na sua conta.
 - Para os jogos do Windows: no Steam, Configurações ▸ Compatibilidade ▸ “Ativar o Steam Play para todos os outros títulos”. Cada jogo pode escolher a versão do Proton em Propriedades ▸ Compatibilidade.
-- O MangoHud mostra o ritmo dos quadros por cima do jogo: nas Propriedades do jogo, em Opções de inicialização, escreva mangohud %command%. No Terminal, mangohud vkcube mostra o mesmo num cubo de teste.
+- O MangoHud (se instalado) mostra o ritmo dos quadros por cima do jogo: nas Propriedades do jogo, em Opções de inicialização, escreva mangohud %command%. No Terminal, mangohud vkcube mostra o mesmo num cubo de teste.
 ## O modo jogo
 - Com um jogo em tela cheia na frente, o Glove entra no modo jogo: sem as animações do Glove, e os avisos vão direto para a central, sem balões por cima do jogo (os urgentes aparecem). Ao sair do jogo, um aviso diz quantos chegaram.
-- Com o GameMode instalado (vem no Glove OS), o Glove o chama para o jogo: o processador fica no máximo e o jogo ganha prioridade enquanto está na frente.
+- Com o GameMode instalado, o Glove o chama para o jogo: o processador fica no máximo e o jogo ganha prioridade enquanto está na frente.
 - Conta como jogo uma janela que diz ser jogo, que prende o mouse, que recebe todas as teclas ou que aceita rasgos na imagem. Abrir o Exposé, a Grade ou um menu do Glove sai do modo jogo; voltar ao jogo entra de novo.
 ## A placa NVIDIA
-- O driver da NVIDIA vem pelo Bem-vindo (Drivers, codecs e ferramentas ▸ “Driver de vídeo da NVIDIA”). Com os Jogos marcados junto, vem também a parte de 32 bits do driver, que o Steam precisa; se o driver já estava instalado, ela vem ao instalar os Jogos.
+- O driver da NVIDIA vem pelo Bem-vindo (Drivers, codecs e ferramentas ▸ “Driver de vídeo da NVIDIA”). Com o Steam marcado junto, vem também a parte de 32 bits do driver, que o Steam precisa; se o driver já estava instalado, ela vem ao instalar o Steam.
 - Com o driver 550 ou mais antigo, a sincronia explícita e a tela cheia direto na tela ficam desligadas, e o Glove monta cada quadro, como sempre. Do 555 em diante, as duas ligam sozinhas.
 ## O mouse nos jogos
 - Jogos em primeira pessoa e de estratégia podem prender o mouse na janela: o ponteiro some ou não sai dela, e o movimento do mouse gira a câmera. Isso vale para jogos Wayland e X11.

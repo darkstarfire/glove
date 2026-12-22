@@ -49,10 +49,10 @@ pub struct Extras {
     pub install: Option<Install>,
     /// The scrolling of the option lists: (offset, content height of the last frame), one
     /// for each screen (Drivers, Developer).
-    scroll: [(f32, f32); 2],
+    scroll: [(f32, f32); 3],
     /// The height of the options inside the box, by screen (the last frame's: the box grows
     /// with them).
-    boxed: [f32; 2],
+    boxed: [f32; 3],
 }
 
 fn home() -> std::path::PathBuf {
@@ -62,7 +62,7 @@ fn home() -> std::path::PathBuf {
 impl Extras {
     pub fn new(test: bool) -> Self {
         let sys = SystemInfo::read(std::path::Path::new("/"));
-        Self { sys, chosen: HashSet::new(), rust_ready: catalog::rust_ready(&home()), test, install: None, scroll: [(0.0, 0.0); 2], boxed: [0.0; 2] }
+        Self { sys, chosen: HashSet::new(), rust_ready: catalog::rust_ready(&home()), test, install: None, scroll: [(0.0, 0.0); 3], boxed: [0.0; 3] }
     }
 
     /// Why the options are not offered here (None: they are).
@@ -133,7 +133,7 @@ impl Extras {
         ui.space(6.0);
     }
 
-    /// "Drivers e codecs" (`Screen::Drivers`) or "Desenvolvimento", from `top` down to
+    /// "Drivers e codecs" (`Screen::Drivers`), "Jogos" or "Desenvolvimento", from `top` down to
     /// `bottom` (above the step dots and the buttons): with more options than fit (as on a
     /// computer with an NVIDIA card and firmwares), the list scrolls.
     pub fn options_ui(&mut self, ui: &mut Ui, screen: Screen, top: f32, bottom: f32) {
@@ -143,7 +143,15 @@ impl Extras {
             return;
         }
         let ids: Vec<Id> = Id::ALL.iter().copied().filter(|i| i.screen() == screen && i.shown(&self.sys) && !Id::LANGUAGES.contains(i)).collect();
-        let k = usize::from(screen == Screen::Developer);
+        if ids.is_empty() && screen == Screen::Games {
+            ui.area(Rect::new(60.0, top, w - 120.0, 80.0), |ui| ui.small_wrapped(tr!("Neste sistema, os jogos vêm pela loja de apps dele.")));
+            return;
+        }
+        let k = match screen {
+            Screen::Drivers => 0,
+            Screen::Games => 1,
+            Screen::Developer => 2,
+        };
         let (mut offset, content) = self.scroll[k];
         // In the embossed box of the panels (as the Keyboard of the Preferences): the box as
         // tall as the options, the whole page scrolling with the bar at the window's edge.

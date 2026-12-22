@@ -1,16 +1,17 @@
 # Games
 Glove OS runs Linux games and, through Steam with Proton, most Windows games. Glove takes care of the mouse, the keyboard, the pace of frames and the screen while you play.
 ## Steam and Proton
-- Glove OS comes with Steam, GameMode, MangoHud and vkcube, with the 32-bit libraries Steam and older games use. Open Steam from Quick Search (Super+space) or All Apps: the first time, it downloads the rest of itself (about 300 MB) and asks you to sign in.
-- On a system installed before, Steam comes through Welcome: Drivers, codecs and tools ▸ “Games: Steam, GameMode and MangoHud”.
+- Steam, GameMode and MangoHud do not come preinstalled: only who plays installs them. They are on the Games screen of the first-use assistant, or later in Preferences ▸ Software Update ▸ Drivers, Codecs and Tools…, on the Games screen. Check what you want and click Install at the end (it asks for the administrator password).
+- Steam turns on the system’s 32-bit packages and installs the ones it and older games use; with the NVIDIA driver, its 32-bit part comes along.
+- Then open Steam from Quick Search (Super+space) or All Apps: the first time, it downloads the rest of itself (about 300 MB) and asks you to sign in.
 - For Windows games: in Steam, Settings ▸ Compatibility ▸ “Enable Steam Play for all other titles”. Each game can choose its Proton version in Properties ▸ Compatibility.
-- MangoHud shows the pace of frames over the game: in the game’s Properties, under Launch Options, write mangohud %command%. In Terminal, mangohud vkcube shows the same on a test cube.
+- MangoHud (if installed) shows the pace of frames over the game: in the game’s Properties, under Launch Options, write mangohud %command%. In Terminal, mangohud vkcube shows the same on a test cube.
 ## Game mode
 - With a fullscreen game in front, Glove enters game mode: no Glove animations, and notifications go straight to the center, with no bubbles over the game (urgent ones show). When you leave the game, a notice says how many arrived.
-- With GameMode installed (it comes with Glove OS), Glove calls it for the game: the processor runs at full speed and the game gets priority while it is in front.
+- With GameMode installed, Glove calls it for the game: the processor runs at full speed and the game gets priority while it is in front.
 - A window counts as a game when it says it is one, holds the mouse, gets every key or accepts tearing. Opening the Exposé, the Grid or a Glove menu leaves game mode; going back to the game enters it again.
 ## NVIDIA cards
-- The NVIDIA driver comes through Welcome (Drivers, codecs and tools ▸ “NVIDIA graphics driver”). With Games chosen too, the 32-bit part of the driver that Steam needs comes along; if the driver was already installed, it comes when you install Games.
+- The NVIDIA driver comes through Welcome (Drivers, codecs and tools ▸ “NVIDIA graphics driver”). With Steam chosen too, the 32-bit part of the driver that Steam needs comes along; if the driver was already installed, it comes when you install Steam.
 - With driver 550 or older, explicit sync and fullscreen straight to the screen stay off, and Glove puts each frame together, as always. From 555 on, both turn on by themselves.
 ## The mouse in games
 - First-person and strategy games can hold the mouse in their window: the pointer hides or does not leave it, and moving the mouse turns the camera. This works for Wayland and X11 games.

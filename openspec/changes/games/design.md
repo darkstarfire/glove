@@ -97,12 +97,14 @@ nada de testar na tela do usuário, sem sudo, tudo desenhado pela GPU.
 
 ### Fase 7: jogos no sistema
 
-- ISO (`glove-setup-tool.sh`, `lb config`):
-  - i386 habilitado no chroot (um hook `dpkg --add-architecture i386` antes da lista);
-  - os pacotes `steam-installer`, `gamemode`, `mangohud`, `vulkan-tools` e as bibliotecas i386 de Vulkan e GL
-    da placa (Mesa i386 e `nvidia-driver-libs:i386` quando o driver NVIDIA está na imagem).
-  - Se o tamanho da ISO passar do limite que o CI aceita, o Steam vira uma opção do instalador e vai embora da
-    lista fixa.
+- Os jogos são uma escolha, como as ferramentas de programar (decisão do usuário em 2026-12-22: nem todo mundo
+  joga no Glove): a ISO não traz nada de jogos. O Bem-vindo ganha a tela Jogos (no primeiro uso e em Preferências
+  ▸ Atualização de Software ▸ Drivers, Codecs e Ferramentas…), com três opções:
+  - Steam: `dpkg --add-architecture i386`, a licença aceita pelo debconf, `steam-installer`, `steam-devices` e as
+    recomendações do `steam-libs` nomeadas nas duas arquiteturas (o sistema instala sem recomendações); com o
+    driver NVIDIA, `nvidia-driver-libs:i386` e `nvidia-vulkan-icd:i386`;
+  - GameMode: `gamemode`;
+  - MangoHud e vkcube: `mangohud`, `vulkan-tools`, `mesa-vulkan-drivers`.
 - Modo jogo no compositor: com uma janela em tela cheia do tipo jogo (ou com a inibição de atalhos ativa):
   - sem animações de janela;
   - avisos guardados para depois;
@@ -117,7 +119,6 @@ nada de testar na tela do usuário, sem sudo, tudo desenhado pela GPU.
   (Mesa), e na NVIDIA ficam desligadas sozinhas. Uma tela que se apaga ou trava com o scanout é o pior caso: o
   `GLOVE_NO_SCANOUT=1`, que já existe, continua desligando tudo.
 - Mouse preso sem saída: Super+Esc é tratado antes de qualquer inibição e não pode ser pedido pelo cliente.
-- Tamanho da ISO: veja a fase 7.
 
 ## Ordem e versões
 
