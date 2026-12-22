@@ -430,7 +430,7 @@ impl Drm {
     /// estão ligados só mudam o que for preciso (resolução, escala, posição).
     fn configure(&mut self, state: &mut Glove, dh: &DisplayHandle) {
         let mut list = self.connected();
-        write_outputs_info(&list, &self.heads);
+        write_outputs_info(&list, &self.heads, state.syncobj.is_some());
         // Tampa fechada com monitor externo: a tela embutida fica de fora.
         if state.lid_closed && list.iter().any(|c| !is_internal(&c.name)) {
             list.retain(|c| !is_internal(&c.name));
@@ -498,7 +498,7 @@ impl Drm {
         state.update_client_scales();
         state.keep_pointer_inside();
         state.dirty = true;
-        write_outputs_info(&list, &self.heads);
+        write_outputs_info(&list, &self.heads, state.syncobj.is_some());
     }
 
     /// Liga um monitor novo.
@@ -586,7 +586,7 @@ fn output_rect(o: &Output) -> (i32, i32, i32, i32) {
 }
 
 /// Avisa as Preferências sobre os monitores e resoluções disponíveis.
-fn write_outputs_info(list: &[Connected], heads: &[Head]) {
+fn write_outputs_info(list: &[Connected], heads: &[Head], explicit_sync: bool) {
     let outputs = list
         .iter()
         .map(|c| {
@@ -617,7 +617,7 @@ fn write_outputs_info(list: &[Connected], heads: &[Head]) {
             }
         })
         .collect();
-    OutputsInfo { nested: false, outputs }.save();
+    OutputsInfo { nested: false, outputs, explicit_sync }.save();
 }
 
 fn describe(name: &str) -> String {

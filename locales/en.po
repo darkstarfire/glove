@@ -8254,3 +8254,204 @@ msgstr "Show Game Apps…"
 
 msgid "Não foi possível abrir o disco: {}"
 msgstr "Could not open the disk: {}"
+
+msgid "Adaptador {}"
+msgstr "Adapter {}"
+
+msgid "Arquitetura"
+msgstr "Architecture"
+
+msgid "BIOS legado"
+msgstr "Legacy BIOS"
+
+msgid "Bateria ({})"
+msgstr "Battery ({})"
+
+msgid "Cabo (Ethernet)"
+msgstr "Cable (Ethernet)"
+
+msgid "Carga"
+msgstr "Charge"
+
+msgid "Ciclos"
+msgstr "Cycles"
+
+msgid "Consumo"
+msgstr "Power draw"
+
+msgid "Escala"
+msgstr "Scale"
+
+msgid "Fabricado em"
+msgstr "Year made"
+
+msgid "Fabricante"
+msgstr "Maker"
+
+msgid "Frequência"
+msgstr "Frequency"
+
+msgid "HD"
+msgstr "Hard disk"
+
+msgid "HD externo"
+msgstr "External hard disk"
+
+msgid "Inicialização"
+msgstr "Boot"
+
+msgid "Ligado há"
+msgstr "Up for"
+
+msgid "Memória de vídeo"
+msgstr "Video memory"
+
+msgid "Na tomada"
+msgstr "Plugged in"
+
+msgid "Pacote do driver"
+msgstr "Driver package"
+
+msgid "Pacotes instalados"
+msgstr "Installed packages"
+
+msgid "Pareado"
+msgstr "Paired"
+
+msgid "Placa"
+msgstr "Card"
+
+msgid "Placa-mãe"
+msgstr "Motherboard"
+
+msgid "Principal"
+msgstr "Main"
+
+msgid "Rede Wi-Fi"
+msgstr "Wi-Fi network"
+
+msgid "Resolução nativa"
+msgstr "Native resolution"
+
+msgid "SSD"
+msgstr "SSD"
+
+msgid "SSD NVMe"
+msgstr "NVMe SSD"
+
+msgid "SSD externo"
+msgstr "External SSD"
+
+msgid "Saúde"
+msgstr "Health"
+
+msgid "Servidor de som"
+msgstr "Sound server"
+
+msgid "Sinal"
+msgstr "Signal"
+
+msgid "Sincronia explícita"
+msgstr "Explicit sync"
+
+msgid "Temperatura {}"
+msgstr "Temperature {}"
+
+msgid "Velocidade agora"
+msgstr "Current speed"
+
+msgid "Ventoinha"
+msgstr "Fan"
+
+msgid "Ventoinha {}"
+msgstr "Fan {}"
+
+msgid "Virtualização"
+msgstr "Virtualization"
+
+msgid "carregada"
+msgstr "charged"
+
+msgid "carregando"
+msgstr "charging"
+
+msgid "conectado"
+msgstr "connected"
+
+msgid "descarregando"
+msgstr "discharging"
+
+msgid "desconectado"
+msgstr "disconnected"
+
+msgid "desligado"
+msgstr "off"
+
+msgid "ligado"
+msgstr "on"
+
+msgid "na tomada, sem carregar"
+msgstr "plugged in, not charging"
+
+msgid "nenhuma (computador de mesa)"
+msgstr "none (desktop computer)"
+
+msgid "não"
+msgstr "no"
+
+msgid "não (bloqueado)"
+msgstr "no (blocked)"
+
+msgid "o serviço de Bluetooth (bluez) não está rodando"
+msgstr "the Bluetooth service (bluez) is not running"
+
+msgid "pendrive ou cartão"
+msgstr "USB stick or card"
+
+msgid "sim"
+msgstr "yes"
+
+msgid "{} % (parece {} × {})"
+msgstr "{} % (looks like {} × {})"
+
+msgid "{} % da capacidade original"
+msgstr "{} % of the original capacity"
+
+msgid "{} (conectado)"
+msgstr "{} (connected)"
+
+msgid "{} (sem som)"
+msgstr "{} (muted)"
+
+msgid "{} a {} Hz"
+msgstr "{} at {} Hz"
+
+msgid "{} polegadas ({} × {} cm)"
+msgstr "{} inches ({} × {} cm)"
+
+msgid "{}, em {}"
+msgstr "{}, at {}"
+
+msgid "{}, em {} ({} usado)"
+msgstr "{}, at {} ({} used)"
+
+msgid "Monitores"
+msgstr "Displays"
+
+msgid "Sensores"
+msgstr "Sensors"
+
+msgid "Energia"
+msgstr "Power"
+
+msgid "Teclado"
+msgstr "Keyboard"
+
+msgid "Mouse"
+msgstr "Mouse"
+
+msgid "Touchpad"
+msgstr "Touchpad"
+
+msgid "Controle de jogo"
+msgstr "Game controller"

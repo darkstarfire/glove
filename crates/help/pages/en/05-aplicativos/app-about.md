@@ -14,7 +14,7 @@ The About This Computer window shows at a glance what the computer is and what i
 - Graphics: the video card.
 - Memory: the total installed.
 - System: the version of the system.
-- The More Info… button opens the System Monitor app.
+- The More Info… button opens the System Information app, with the details of all the hardware.
 
 Enter or Esc close the window.
 

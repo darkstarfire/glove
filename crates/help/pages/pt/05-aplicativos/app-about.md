@@ -14,7 +14,7 @@ A janela Sobre Este Computador mostra, de relance, qual é o computador e o que 
 - Gráficos: a placa de vídeo.
 - Memória: o total instalado.
 - Sistema: a versão do sistema.
-- O botão Mais Informações… abre o app Monitor.
+- O botão Mais Informações… abre o app Informações do Sistema, com os detalhes de todo o hardware.
 
 Enter ou Esc fecham a janela.
 

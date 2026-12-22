@@ -1,7 +1,7 @@
 //! "Sobre Este Computador", como nos Macs de hoje: a imagem do aparelho (notebook,
 //! computador de mesa, tudo-em-um ou mini PC, pelo que o sistema diz do gabinete), o nome
 //! do modelo, o processador, os gráficos, a memória e o sistema. "Mais Informações…" abre
-//! o Monitor.
+//! o Informações do Sistema.
 
 use glove_config::tr;
 use glove_ui::{paint::draw::*, run, ui::Key, App, Rect, Ui, WindowOptions};
@@ -248,7 +248,7 @@ impl App for About {
         let bw = (ui.text_width(label, 13.0, false) + 32.0).ceil();
         ui.area(Rect::new(((w - bw) / 2.0).round(), (y + 8.0).round(), bw, 24.0), |ui| {
             if ui.button(label) {
-                spawn_reaped(&mut std::process::Command::new(sibling("glove-monitor")));
+                spawn_reaped(&mut std::process::Command::new(sibling("glove-info")));
             }
         });
         center(ui, tr!("Software livre · GPL-3.0 ou posterior"), H - 14.0, 10.0, false, dim);

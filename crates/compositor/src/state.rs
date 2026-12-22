@@ -800,6 +800,7 @@ impl Glove {
         let scale = output.current_scale().fractional_scale();
         glove_config::OutputsInfo {
             nested: true,
+            explicit_sync: self.syncobj.is_some(),
             outputs: vec![glove_config::OutputInfo {
                 name: output.name(),
                 description: tr!("Janela do Glove").into(),

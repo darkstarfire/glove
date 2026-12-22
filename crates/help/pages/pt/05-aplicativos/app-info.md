@@ -4,20 +4,27 @@ O app Informações do Sistema mostra o que o computador tem por dentro: process
 
 ## Abrir
 
-- Abra Informações do Sistema pela pasta Utilitários do Arquivos ou pela Busca Rápida (Super+espaço).
+- Abra Informações do Sistema pela pasta Utilitários do Arquivos, pela Busca Rápida (Super+espaço) ou pelo botão Mais Informações… do Sobre Este Computador.
 
 ## Usar
 
 Clique numa seção à esquerda para ver os detalhes à direita.
 
-- Hardware: modelo do computador, processador, velocidade máxima, núcleos, processadores lógicos, firmware e número de série.
-- Memória: total, disponível, em cache e a memória de troca (swap).
-- Gráficos: as placas de vídeo e os monitores conectados, com a resolução.
-- Armazenamento: os discos, com tamanho, modelo e tipo de conexão.
-- Rede: cada interface, com o estado, o endereço IP e o endereço MAC.
+- Hardware: modelo do computador, placa-mãe, processador, arquitetura, núcleos, processadores lógicos, velocidade máxima e a de agora, cache, virtualização, firmware com a data, se o computador inicia por UEFI ou BIOS legado, o Secure Boot e o número de série.
+- Memória: total, em uso, disponível, em cache e a memória de troca (swap).
+- Gráficos: cada placa de vídeo, com o driver e a versão, o pacote do driver, a memória de vídeo, o Vulkan, a conexão PCIe, a temperatura, o consumo, a ventoinha e se há sincronia explícita.
+- Monitores: cada monitor, com o nome e o fabricante (lidos do próprio monitor), o ano, o tamanho em polegadas, a resolução em uso e a nativa, a escala, a taxa variável e qual é o principal.
+- Armazenamento: cada disco, com o modelo, a capacidade, o tipo (SSD, SSD NVMe, HD, pendrive), a conexão e as partições, com o sistema de arquivos, o nome, onde estão e quanto estão usadas.
+- Rede: cada interface (cabo ou Wi-Fi), com o estado, a velocidade, a rede Wi-Fi e o sinal, os endereços IP e MAC, o gateway, o DNS e o driver.
+- Bluetooth: o adaptador, se está ligado e os aparelhos pareados.
 - USB: os aparelhos conectados.
-- Áudio: as placas de som e o volume atual.
-- Software: a versão do Glove OS, o sistema base, o kernel, o nome do computador, o usuário e há quanto tempo o computador está ligado.
+- Áudio: as placas de som, a saída e a entrada em uso, o volume e o servidor de som.
+- Entrada: os teclados, os mouses, os touchpads e os controles de jogo.
+- Sensores: as temperaturas e as ventoinhas do processador, dos discos e das outras peças.
+- Energia: a bateria (carga, estado, saúde e ciclos) e se o computador está na tomada.
+- Software: a versão do Glove OS, o Debian por baixo, o kernel, a sessão, o Xwayland, o Mesa, quantos pacotes estão instalados, o nome do computador, o usuário e há quanto tempo o computador está ligado.
+
+Quando os detalhes não cabem na janela, role a área da direita.
 
 Os dados são lidos quando a seção é aberta. Arquivo ▸ Atualizar (Ctrl+R) lê tudo de novo, por exemplo depois de conectar um pendrive.
 
