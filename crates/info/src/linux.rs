@@ -215,6 +215,23 @@ fn graphics() -> Rows {
                 (!ver.trim().is_empty()).then(|| format!("{p} {}", ver.trim()))
             });
             v.push(kv(tr!("Pacote do driver"), pkg.unwrap_or_default()));
+            // Where it comes from, and a newer one waiting in the update.
+            let repo = std::fs::read_dir("/etc/apt/sources.list.d").into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).find_map(|n| n.strip_prefix("cuda-").and_then(|n| n.strip_suffix("-x86_64.list")).map(str::to_string));
+            let origin = if std::path::Path::new(glove_welcome::extras::nvidia::PIN).exists() {
+                format!("{} ({})", tr!("repositório da NVIDIA"), repo.unwrap_or_default())
+            } else {
+                "Debian".to_string()
+            };
+            v.push(kv(tr!("Origem do driver"), origin));
+            let policy = cmd("apt-cache", &["policy", "nvidia-driver"]);
+            let field = |k: &str| policy.lines().find_map(|l| l.trim().strip_prefix(k).map(|v| v.trim().to_string())).unwrap_or_default();
+            let (inst, cand) = (field("Installed:"), field("Candidate:"));
+            if !cand.is_empty() && cand != "(none)" && cand != inst {
+                v.push(kv(tr!("Versão disponível"), format!("{cand} ({})", tr!("em Atualização de Software"))));
+            }
+            if let Some(ver) = glove_welcome::extras::nvidia::reverted() {
+                v.push(kv(tr!("Aviso"), tr!("o driver {} não carregou na partida e o Glove voltou ao do Debian").replace("{}", &ver)));
+            }
         }
         let vram = if nvidia {
             smi(1).parse::<f64>().map(|mib| format!("{} GB", dec(mib / 1024.0, 0))).unwrap_or_default()

@@ -378,9 +378,11 @@ pub fn main() {
     // `--install KEY,KEY`: only the installation of those (System Information).
     let install: Option<Vec<extras::catalog::Id>> = args.iter().position(|a| a == "--install").map(|i| args.get(i + 1).map(|v| v.split(',').filter_map(extras::catalog::Id::from_key).collect()).unwrap_or_default());
     let developer = args.iter().any(|a| a == "--developer");
-    let extras_only = games || developer || install.is_some() || args.iter().any(|a| a == "--extras");
+    // `--nvidia latest|debian`: NVIDIA's own driver, or back to Debian's (System Information).
+    let nvidia = args.iter().position(|a| a == "--nvidia").and_then(|i| args.get(i + 1)).cloned();
+    let extras_only = games || developer || nvidia.is_some() || install.is_some() || args.iter().any(|a| a == "--extras");
     let test = std::env::var_os("GLOVE_TEST").is_some();
-    let pages = if install.is_some() {
+    let pages = if install.is_some() || nvidia.is_some() {
         vec![Page::Install]
     } else if games {
         GAMES_ONLY.to_vec()
@@ -392,6 +394,17 @@ pub fn main() {
         FIRST_USE.to_vec()
     };
     let mut extras = extras::Extras::new(test);
+    if let Some(which) = &nvidia {
+        use extras::nvidia;
+        extras.custom = match (which.as_str(), nvidia::branch(&extras.sys)) {
+            ("debian", _) => Some(extras::Custom { plan: nvidia::debian_plan(), done: tr!("Pronto: o driver do Debian voltou. Reinicie o computador para usá-lo."), ask: tr!("Voltar ao driver da NVIDIA do Debian.") }),
+            ("latest", Some(b)) => Some(extras::Custom { plan: nvidia::latest_plan(b, extras.sys.i386), done: tr!("Pronto: o driver novo da NVIDIA está instalado. Reinicie o computador para usá-lo. Se ele não carregar na partida, o Glove volta sozinho ao driver do Debian."), ask: tr!("Instalar o driver mais novo da NVIDIA, do repositório dela.") }),
+            _ => None,
+        };
+        if extras.has_work() {
+            extras.begin();
+        }
+    }
     if let Some(ids) = &install {
         for id in ids {
             extras.choose(*id);
@@ -401,7 +414,9 @@ pub fn main() {
         }
     }
     let app = Welcome { pages, step: 0, extras, extras_only, config, layout, zone: 0, zone_now: current_zone(), theme, avatar: None, note: None, test };
-    let title = if install.is_some() {
+    let title = if nvidia.is_some() {
+        tr!("Driver da NVIDIA")
+    } else if install.is_some() {
         tr!("Instalar")
     } else if games {
         tr!("Jogos")

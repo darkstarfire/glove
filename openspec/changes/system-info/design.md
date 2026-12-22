@@ -67,6 +67,12 @@ Conferido em 22/12/2026 em developer.download.nvidia.com/compute/cuda/repos: o `
   continua no estável.
 - O `.run` do site não é usado: ele briga com o apt, quebra numa atualização do kernel e é difícil de desfazer.
 
+Conferido em 22/12/2026: o `debian12` é assinado com a chave de 2022, ligada por SHA1, que o apt do Debian 13
+(sqv) recusa desde 01/02/2026. A regra é do sistema todo; com o usuário ficou decidido estendê-la (só a data do
+`sha1.second_preimage_resistance`, para 2030) enquanto o driver da NVIDIA estiver ligado, e tirar ao voltar. O
+`debian13` tem a chave nova (2025). Simulado sem root (apt com Dir próprio): 580.196.11 com i386, 13 pacotes do 550
+saem, nenhum pacote fora do driver vem do repositório da NVIDIA.
+
 A proteção contra tela preta: antes da troca, o Glove guarda a lista dos pacotes NVIDIA de agora. Um serviço de
 uma vez confere, no próximo boot, se a sessão gráfica abriu. Se não abriu, ele volta ao driver anterior.
 

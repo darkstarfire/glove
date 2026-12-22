@@ -30,6 +30,16 @@ Quando os detalhes não cabem na janela, role a área da direita.
 
 Embaixo de Gráficos, Áudio, Rede, Hardware e Software aparece o que pode ser instalado para aquela peça: o driver de vídeo da NVIDIA ou o firmware da AMD, os codecs de áudio e vídeo, o firmware do Wi-Fi, o microcódigo do processador, os firmwares não livres e os repositórios de terceiros. Só aparece o que o seu computador pede. Cada item mostra “Instalado” ou o botão Instalar…, que abre a instalação numa janela própria e pede a senha de administrador; ao fechar a janela, a seção é lida de novo.
 
+## O driver mais novo da NVIDIA
+
+Com uma placa NVIDIA, Gráficos mostra a origem do driver (Debian ou o repositório da NVIDIA) e oferece o Driver mais novo da NVIDIA, do repositório da própria NVIDIA:
+
+- Placas Maxwell, Pascal e Volta (GeForce GTX 900 e 1000, por exemplo): a série 580, a última que a NVIDIA fez para elas. Ela traz a sincronia explícita, que o driver 550 do Debian não tem. O repositório dessa série é assinado com uma chave antiga (SHA1), que o Debian 13 recusa; enquanto esse driver estiver ligado, o Glove estende essa regra em /etc/crypto-policies/back-ends/apt-sequoia.config.
+- Placas Turing e mais novas (GeForce RTX e GTX 16): a série mais nova, com o módulo aberto.
+- Só os pacotes do driver vêm da NVIDIA; o resto do sistema continua no Debian. As versões novas da mesma série chegam pela Atualização de Software.
+- Antes da troca, o Glove guarda os pacotes do driver de agora. Se o módulo novo não for montado para o kernel, a instalação volta sozinha ao driver do Debian. Depois de reiniciar, se o driver novo não carregar, o Glove volta ao do Debian e reinicia de novo; Gráficos mostra um aviso.
+- Reinicie o computador depois de instalar. Para desfazer, Voltar ao Debian… reinstala o driver guardado, sem precisar de internet, e tira o repositório e a regra do SHA1.
+
 Os dados são lidos quando a seção é aberta. Arquivo ▸ Atualizar (Ctrl+R) lê tudo de novo, por exemplo depois de conectar um pendrive.
 
 ## Atalhos

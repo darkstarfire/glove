@@ -109,11 +109,46 @@ struct Info {
     installing: Option<std::process::Child>,
 }
 
-/// The extras of a section: what the Welcome catalog offers for it on this computer.
+/// One thing to install (or undo) under a section.
 #[cfg(not(target_os = "freebsd"))]
-fn section_extras(ex: &glove_welcome::extras::Extras, section: &str) -> Vec<glove_welcome::extras::catalog::Id> {
-    use glove_welcome::extras::catalog::Id;
-    Id::ALL.iter().copied().filter(|id| id.info_sections().contains(&section) && id.shown(&ex.sys)).collect()
+struct Action {
+    name: String,
+    about: String,
+    /// None: already installed. Some(label, arguments of glove-welcome).
+    button: Option<(&'static str, Vec<String>)>,
+}
+
+/// What a section offers on this computer: the Welcome catalog's, and in Graphics the
+/// newest driver from NVIDIA's repository (or the way back to Debian's).
+#[cfg(not(target_os = "freebsd"))]
+fn section_actions(ex: &glove_welcome::extras::Extras, section: &str) -> Vec<Action> {
+    use glove_welcome::extras::{catalog::Id, nvidia};
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    let rust = glove_welcome::extras::catalog::rust_ready(&home);
+    let test = std::env::var_os("GLOVE_TEST").is_some();
+    let mut v: Vec<Action> = Id::ALL
+        .iter()
+        .copied()
+        .filter(|id| id.info_sections().contains(&section) && id.shown(&ex.sys))
+        .map(|id| {
+            let missing = (test && glove_welcome::extras::test_missing(id)) || !id.installed(&ex.sys, rust);
+            Action { name: id.name().to_string(), about: id.about(ex.sys.family).to_string(), button: missing.then(|| (tr!("Instalar…"), vec!["--install".to_string(), id.key().to_string()])) }
+        })
+        .collect();
+    if section == "Gráficos" {
+        if let Some(b) = nvidia::branch(&ex.sys) {
+            if nvidia::from_nvidia() {
+                v.push(Action { name: tr!("Driver da NVIDIA do repositório dela").into(), about: tr!("Para voltar ao driver do Debian, o de antes (guardado, sem precisar de internet). Reinicie depois.").into(), button: Some((tr!("Voltar ao Debian…"), vec!["--nvidia".into(), "debian".into()])) });
+            } else {
+                let (name, about) = match b {
+                    nvidia::Branch::Legacy580 => (tr!("Driver mais novo da NVIDIA (série 580)"), tr!("A última série para Maxwell e Pascal, do repositório da própria NVIDIA, com a sincronia explícita. Reinicie depois; se não carregar, o Glove volta ao driver do Debian.")),
+                    nvidia::Branch::Newest => (tr!("Driver mais novo da NVIDIA"), tr!("A série mais nova, do repositório da própria NVIDIA, com o módulo aberto. Reinicie depois; se não carregar, o Glove volta ao driver do Debian.")),
+                };
+                v.push(Action { name: name.into(), about: about.into(), button: Some((tr!("Instalar…"), vec!["--nvidia".into(), "latest".into()])) });
+            }
+        }
+    }
+    v
 }
 
 /// The height of the actions block (0 without actions).
@@ -125,14 +160,14 @@ impl Info {
     /// The height the actions of section `i` take (reads the catalog the first time).
     fn actions_of(&mut self, i: usize) -> f32 {
         let name = SECTIONS[i];
-        if !glove_welcome::extras::catalog::Id::ALL.iter().any(|id| id.info_sections().contains(&name)) {
+        if !["Gráficos", "Áudio", "Rede", "Hardware", "Software"].contains(&name) {
             return 0.0;
         }
         let ex = self.extras.get_or_insert_with(|| glove_welcome::extras::Extras::new(false));
         if ex.notice().is_some() {
             return 0.0;
         }
-        let n = section_extras(ex, name).len();
+        let n = section_actions(ex, name).len();
         if n == 0 { 0.0 } else { 36.0 + n as f32 * ACTION_H }
     }
 
@@ -154,8 +189,8 @@ impl Info {
         if ex.notice().is_some() {
             return;
         }
-        let ids = section_extras(ex, SECTIONS[i]);
-        if ids.is_empty() {
+        let acts = section_actions(ex, SECTIONS[i]);
+        if acts.is_empty() {
             return;
         }
         let ink = rgba(20, 20, 24, 255);
@@ -169,39 +204,39 @@ impl Info {
         }
         y += 14.0;
         let busy = self.installing.is_some();
-        let mut start: Option<glove_welcome::extras::catalog::Id> = None;
-        for id in ids {
-            let row_top = y;
-            if row_top >= top && row_top + ACTION_H - 6.0 <= bottom {
+        let mut start: Option<Vec<String>> = None;
+        for act in acts {
+            if y >= top && y + ACTION_H - 6.0 <= bottom {
                 let bw = 130.0;
-                let name = ui.fonts.ellipsize(id.name(), 12.0, false, w - bw - 16.0);
+                let name = ui.fonts.ellipsize(&act.name, 12.0, false, w - bw - 16.0);
                 ui.fonts.draw(ui.c, &name, x, y + 14.0, 12.0, false, ink);
-                let about = id.about(ex.sys.family);
-                let a = ui.fonts.ellipsize(about, 10.5, false, w - bw - 16.0);
+                let a = ui.fonts.ellipsize(&act.about, 10.5, false, w - bw - 16.0);
                 ui.fonts.draw(ui.c, &a, x, y + 30.0, 10.5, false, dim);
-                ui.tooltip_if_cut(Rect::new(x, y + 18.0, w - bw - 16.0, 16.0), about, 10.5, false, w - bw - 16.0);
+                ui.tooltip_if_cut(Rect::new(x, y + 18.0, w - bw - 16.0, 16.0), &act.about, 10.5, false, w - bw - 16.0);
                 let br = Rect::new(x + w - bw, y + 6.0, bw, 22.0);
-                let test_missing = std::env::var_os("GLOVE_TEST").is_some() && glove_welcome::extras::test_missing(id);
-                if !test_missing && id.installed(&ex.sys, glove_welcome::extras::catalog::rust_ready(&std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default())) {
-                    let t = tr!("Instalado");
-                    let tw = ui.text_width(t, 11.0, false);
-                    ui.fonts.draw(ui.c, t, br.x + br.w - tw, y + 21.0, 11.0, false, rgba(40, 140, 60, 255));
-                } else {
-                    ui.set_active(!busy);
-                    let label = if busy { tr!("Instalando…") } else { tr!("Instalar…") };
-                    let mut clicked = false;
-                    ui.area(br, |ui| clicked = ui.button(label));
-                    if clicked {
-                        start = Some(id);
+                match act.button {
+                    None => {
+                        let t = tr!("Instalado");
+                        let tw = ui.text_width(t, 11.0, false);
+                        ui.fonts.draw(ui.c, t, br.x + br.w - tw, y + 21.0, 11.0, false, rgba(40, 140, 60, 255));
                     }
-                    ui.set_active(true);
+                    Some((label, args)) => {
+                        ui.set_active(!busy);
+                        let label = if busy { tr!("Aguarde…") } else { label };
+                        let mut clicked = false;
+                        ui.area(br, |ui| clicked = ui.button(label));
+                        if clicked {
+                            start = Some(args);
+                        }
+                        ui.set_active(true);
+                    }
                 }
             }
             y += ACTION_H;
         }
-        if let Some(id) = start {
+        if let Some(args) = start {
             let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-welcome"))).filter(|p| p.exists()).unwrap_or_else(|| "glove-welcome".into());
-            match std::process::Command::new(exe).arg("--install").arg(id.key()).spawn() {
+            match std::process::Command::new(exe).args(args).spawn() {
                 Ok(c) => self.installing = Some(c),
                 Err(e) => eprintln!("glove-info: glove-welcome: {e}"),
             }

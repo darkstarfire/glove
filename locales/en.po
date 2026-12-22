@@ -8470,3 +8470,69 @@ msgstr "Developer Tools…"
 
 msgid "Instalar…"
 msgstr "Install…"
+
+msgid "A série mais nova, do repositório da própria NVIDIA, com o módulo aberto. Reinicie depois; se não carregar, o Glove volta ao driver do Debian."
+msgstr "The newest series, from NVIDIA's own repository, with the open module. Restart afterwards; if it does not load, Glove goes back to Debian's driver."
+
+msgid "A última série para Maxwell e Pascal, do repositório da própria NVIDIA, com a sincronia explícita. Reinicie depois; se não carregar, o Glove volta ao driver do Debian."
+msgstr "The last series for Maxwell and Pascal, from NVIDIA's own repository, with explicit sync. Restart afterwards; if it does not load, Glove goes back to Debian's driver."
+
+msgid "Aguarde…"
+msgstr "Please wait…"
+
+msgid "Conferir o driver novo e preparar a partida"
+msgstr "Check the new driver and prepare the boot"
+
+msgid "Driver da NVIDIA"
+msgstr "NVIDIA Driver"
+
+msgid "Driver da NVIDIA do repositório dela"
+msgstr "NVIDIA driver from NVIDIA's repository"
+
+msgid "Driver mais novo da NVIDIA"
+msgstr "Newest NVIDIA driver"
+
+msgid "Driver mais novo da NVIDIA (série 580)"
+msgstr "Newest NVIDIA driver (580 series)"
+
+msgid "Guardar o driver de agora (para poder voltar)"
+msgstr "Save the current driver (to be able to go back)"
+
+msgid "Instalar o driver mais novo da NVIDIA, do repositório dela."
+msgstr "Install the newest NVIDIA driver, from NVIDIA's repository."
+
+msgid "Ligar o repositório da NVIDIA"
+msgstr "Turn on NVIDIA's repository"
+
+msgid "Origem do driver"
+msgstr "Driver source"
+
+msgid "Para voltar ao driver do Debian, o de antes (guardado, sem precisar de internet). Reinicie depois."
+msgstr "To go back to Debian's driver, the one from before (saved, no internet needed). Restart afterwards."
+
+msgid "Pronto: o driver do Debian voltou. Reinicie o computador para usá-lo."
+msgstr "Done: Debian's driver is back. Restart the computer to use it."
+
+msgid "Pronto: o driver novo da NVIDIA está instalado. Reinicie o computador para usá-lo. Se ele não carregar na partida, o Glove volta sozinho ao driver do Debian."
+msgstr "Done: the new NVIDIA driver is installed. Restart the computer to use it. If it does not load at boot, Glove goes back to Debian's driver by itself."
+
+msgid "Versão disponível"
+msgstr "Available version"
+
+msgid "Voltar ao Debian…"
+msgstr "Back to Debian…"
+
+msgid "Voltar ao driver da NVIDIA do Debian."
+msgstr "Go back to Debian's NVIDIA driver."
+
+msgid "Voltar ao driver do Debian"
+msgstr "Go back to Debian's driver"
+
+msgid "em Atualização de Software"
+msgstr "in Software Update"
+
+msgid "o driver {} não carregou na partida e o Glove voltou ao do Debian"
+msgstr "driver {} did not load at boot and Glove went back to Debian's"
+
+msgid "repositório da NVIDIA"
+msgstr "NVIDIA's repository"

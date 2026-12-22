@@ -30,6 +30,16 @@ When the details do not fit in the window, scroll the area on the right.
 
 Under Graphics, Audio, Network, Hardware and Software appears what can be installed for that part: the NVIDIA video driver or the AMD firmware, the audio and video codecs, the Wi-Fi firmware, the processor microcode, the non-free firmware and the third-party repositories. Only what your computer asks for appears. Each item shows “Installed” or the Install… button, which opens the installation in a window of its own and asks for the administrator password; when that window closes, the section is read again.
 
+## The newest NVIDIA driver
+
+With an NVIDIA card, Graphics shows where the driver comes from (Debian or NVIDIA's repository) and offers the Newest NVIDIA driver, from NVIDIA's own repository:
+
+- Maxwell, Pascal and Volta cards (GeForce GTX 900 and 1000, for example): the 580 series, the last one NVIDIA made for them. It brings explicit sync, which Debian's 550 driver lacks. The repository of that series is signed with an old key (SHA1), which Debian 13 refuses; while that driver is on, Glove extends that rule in /etc/crypto-policies/back-ends/apt-sequoia.config.
+- Turing and newer cards (GeForce RTX and GTX 16): the newest series, with the open module.
+- Only the driver packages come from NVIDIA; the rest of the system stays Debian's. New versions of the same series arrive through Software Update.
+- Before the switch, Glove saves the packages of the current driver. If the new module is not built for the kernel, the installation goes back to Debian's driver by itself. After restarting, if the new driver does not load, Glove goes back to Debian's and restarts again; Graphics shows a warning.
+- Restart the computer after installing. To undo it, Back to Debian… reinstalls the saved driver, with no internet needed, and removes the repository and the SHA1 rule.
+
 The data is read when the section is opened. File ▸ Refresh (Ctrl+R) reads everything again, for example after connecting a USB drive.
 
 ## Shortcuts

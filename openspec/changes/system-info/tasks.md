@@ -28,12 +28,13 @@
 
 ## 3. O driver NVIDIA mais recente (uma versão)
 
-- [ ] 3.1 A série de cada placa (pelo PCI ID: Pascal e mais antigas na 580; Turing em diante na mais nova).
-- [ ] 3.2 Instalar: o repositório e a chave da NVIDIA, a fixação só dos pacotes dela, o driver com o DKMS e a
+- [x] 3.1 A série de cada placa (pelo PCI ID: Pascal e mais antigas na 580; Turing em diante na mais nova).
+- [x] 3.2 Instalar (o `debian12` precisa da regra do SHA1 estendida em
+  /etc/crypto-policies/back-ends/apt-sequoia.config: o apt do Debian 13 recusa a chave dele; decidido com o usuário): o repositório e a chave da NVIDIA, a fixação só dos pacotes dela, o driver com o DKMS e a
   parte de 32 bits; pedir para reiniciar.
-- [ ] 3.3 Gráficos mostra a origem do driver (Debian ou NVIDIA) e a versão disponível.
-- [ ] 3.4 "Voltar ao driver do Debian": tira o repositório e a fixação e reinstala o driver do Debian.
-- [ ] 3.5 A proteção contra tela preta: a lista guardada e o serviço que volta ao driver anterior.
+- [x] 3.3 Gráficos mostra a origem do driver (Debian ou NVIDIA) e a versão disponível.
+- [x] 3.4 "Voltar ao driver do Debian": tira o repositório e a fixação e reinstala o driver do Debian.
+- [x] 3.5 A proteção contra tela preta: a lista guardada e o serviço que volta ao driver anterior.
 - [ ] 3.6 Testado na GTX 1080 do usuário: a sincronia explícita liga e as fases 4 e 5 de "games" funcionam.
 
 ## 4. O canal do Debian (depois)

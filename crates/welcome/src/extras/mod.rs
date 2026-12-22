@@ -4,6 +4,7 @@
 
 pub mod catalog;
 pub mod hardware;
+pub mod nvidia;
 pub mod plan;
 pub mod run;
 pub mod sources;
@@ -41,12 +42,21 @@ pub struct Install {
     pub done: bool,
 }
 
+/// A plan made elsewhere (NVIDIA's driver): what it says at the end, and itself, for "Tentar de Novo".
+#[derive(Clone)]
+pub struct Custom {
+    pub plan: Plan,
+    pub done: &'static str,
+    pub ask: &'static str,
+}
+
 pub struct Extras {
     pub sys: SystemInfo,
     chosen: HashSet<Id>,
     rust_ready: bool,
     test: bool,
     pub install: Option<Install>,
+    pub custom: Option<Custom>,
     /// The scrolling of the option lists: (offset, content height of the last frame), one
     /// for each screen (Drivers, Developer).
     scroll: [(f32, f32); 3],
@@ -67,7 +77,7 @@ fn home() -> std::path::PathBuf {
 impl Extras {
     pub fn new(test: bool) -> Self {
         let sys = SystemInfo::read(std::path::Path::new("/"));
-        Self { sys, chosen: HashSet::new(), rust_ready: catalog::rust_ready(&home()), test, install: None, scroll: [(0.0, 0.0); 3], boxed: [0.0; 3] }
+        Self { sys, chosen: HashSet::new(), rust_ready: catalog::rust_ready(&home()), test, install: None, custom: None, scroll: [(0.0, 0.0); 3], boxed: [0.0; 3] }
     }
 
     /// Why the options are not offered here (None: they are).
@@ -231,12 +241,24 @@ impl Extras {
 
     /// Something to install.
     pub fn has_work(&self) -> bool {
+        if let Some(c) = &self.custom {
+            return !c.plan.is_empty();
+        }
         self.notice().is_none() && !self.plan().is_empty()
     }
 
     /// Starts the installation (asks the password first when the sudo needs it).
     pub fn begin(&mut self) {
-        let plan = self.plan();
+        let plan = match &self.custom {
+            Some(c) => c.plan.clone(),
+            None => self.plan(),
+        };
+        self.begin_plan(plan);
+    }
+
+    /// Starts a plan.
+    fn begin_plan(&mut self, plan: Plan) {
+        let ask = self.custom.as_ref().map(|c| c.ask).unwrap_or(tr!("Instalar os drivers, codecs e ferramentas escolhidos."));
         let parts = plan.parts.iter().map(|p| (*p, State::Waiting)).collect();
         let mut inst = Install { plan, parts, rx: None, prompt: None, progress: None, doing: String::new(), error: None, done: false };
         if self.test || !inst.plan.needs_admin() {
@@ -244,7 +266,7 @@ impl Extras {
         } else {
             match sudo_state() {
                 Sudo::Free => inst.rx = Some(run::start(&inst.plan, None, false)),
-                Sudo::Password => inst.prompt = Some(Prompt::new(tr!("Instalar os drivers, codecs e ferramentas escolhidos.").into())),
+                Sudo::Password => inst.prompt = Some(Prompt::new(ask.into())),
                 Sudo::No => {
                     inst.error = Some(tr!("Esta conta não pode instalar programas: peça a quem administra o computador.").into());
                     inst.done = true;
@@ -337,7 +359,7 @@ impl Extras {
             ui.fonts.draw(ui.c, &t, 60.0, y + 30.0, 11.0, false, rgba(90, 90, 96, 255));
         } else if inst.done {
             let (msg, col) = match &inst.error {
-                None => (tr!("Tudo instalado. Alguns drivers só passam a valer depois de reiniciar o computador.").to_string(), rgba(30, 110, 50, 255)),
+                None => (self.custom.as_ref().map(|c| c.done).unwrap_or(tr!("Tudo instalado. Alguns drivers só passam a valer depois de reiniciar o computador.")).to_string(), rgba(30, 110, 50, 255)),
                 Some(e) => (format!("{} {e}", tr!("Não deu certo:")), rgba(180, 40, 40, 255)),
             };
             ui.area(Rect::new(60.0, y, w - 120.0, 60.0), |ui| {

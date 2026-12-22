@@ -19,6 +19,11 @@ pub enum Part {
     /// the microcode in the loader).
     System,
     Rust,
+    /// NVIDIA's driver (System Information ▸ Graphics).
+    SaveDriver,
+    NvidiaRepo,
+    CheckDriver,
+    BackToDebian,
 }
 
 impl Part {
@@ -30,11 +35,15 @@ impl Part {
             Part::After => "after",
             Part::System => "system",
             Part::Rust => "rust",
+            Part::SaveDriver => "save-driver",
+            Part::NvidiaRepo => "nvidia-repo",
+            Part::CheckDriver => "check-driver",
+            Part::BackToDebian => "back-to-debian",
         }
     }
 
     pub fn from_key(k: &str) -> Option<Part> {
-        [Part::Sources, Part::Update, Part::Install, Part::After, Part::System, Part::Rust].into_iter().find(|p| p.key() == k)
+        [Part::Sources, Part::Update, Part::Install, Part::After, Part::System, Part::Rust, Part::SaveDriver, Part::NvidiaRepo, Part::CheckDriver, Part::BackToDebian].into_iter().find(|p| p.key() == k)
     }
 
     pub fn label(self) -> &'static str {
@@ -45,6 +54,10 @@ impl Part {
             Part::After => tr!("Instalar o driver de vídeo indicado"),
             Part::System => tr!("Completar o sistema base"),
             Part::Rust => tr!("Preparar o Rust na sua conta"),
+            Part::SaveDriver => tr!("Guardar o driver de agora (para poder voltar)"),
+            Part::NvidiaRepo => tr!("Ligar o repositório da NVIDIA"),
+            Part::CheckDriver => tr!("Conferir o driver novo e preparar a partida"),
+            Part::BackToDebian => tr!("Voltar ao driver do Debian"),
         }
     }
 }

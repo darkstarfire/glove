@@ -368,6 +368,8 @@ impl Id {
             };
         }
         match self {
+            // With NVIDIA's own driver on, Debian's is not offered (it would replace it).
+            Id::Nvidia if deb && super::nvidia::from_nvidia() => false,
             Id::Nvidia => hw.video(NVIDIA),
             // Ubuntu brings the firmwares and the microcode in linux-firmware.
             Id::AmdGraphics => deb && hw.video(AMD),
