@@ -48,6 +48,10 @@ impl CompositorHandler for Glove {
             }
         });
         add_pre_commit_hook::<Self, _>(surface, |state, _dh, surface| {
+            // Sincronia explícita: espera o ponto de aquisição em vez do dmabuf.
+            if crate::syncobj::block_on_acquire(&state.loop_handle, surface) {
+                return;
+            }
             let dmabuf = with_states(surface, |data| {
                 match data.cached_state.get::<SurfaceAttributes>().pending().buffer.as_ref() {
                     Some(BufferAssignment::NewBuffer(buffer)) => get_dmabuf(buffer).cloned().ok(),

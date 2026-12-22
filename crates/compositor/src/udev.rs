@@ -368,6 +368,10 @@ pub fn probe(config: &glove_config::Config) -> Result<(), Box<dyn std::error::Er
     let file = std::fs::File::open(&path)?;
     let fd = DrmDeviceFd::new(DeviceFd::from(std::os::fd::OwnedFd::from(file)));
     println!("{}", tr!("Placa de vídeo: {}", path.display()));
+    match crate::syncobj::support(&fd) {
+        Ok(()) => println!("  {}", tr!("Sincronia explícita: sim")),
+        Err(why) => println!("  {}", tr!("Sincronia explícita: não ({})", why)),
+    }
     let list = connected_on(&fd);
     for c in &list {
         let pref = choose_mode(&c.modes, "").map(|m| mode_string(&m)).unwrap_or_default();
@@ -769,6 +773,7 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &Dis
     // SAFETY: contexto recém-criado, usado só por este renderizador.
     let renderer = unsafe { GlesRenderer::new(context)? };
     crate::dmabuf::init(state, dh, &renderer, Some(&path));
+    crate::syncobj::init(state, dh, &fd);
 
     let cursor_size = {
         use smithay::reexports::drm::{Device as _, DriverCapability};

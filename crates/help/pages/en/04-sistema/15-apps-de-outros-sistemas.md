@@ -33,6 +33,9 @@ Besides Glove’s apps, you can use programs made for Linux in general: GIMP, Li
 - Glove tells each game and each video the exact time each of its frames reached the screen. With it, the game gets its own pace right (fewer stutters) and the video matches the picture with the sound.
 - Games that use Mesa’s vsync (Vulkan and OpenGL on Intel and AMD cards) leave the queue of frames to Glove: hidden or minimized, the window does not freeze the game, which goes on at the screen’s pace.
 - An app can also set the time a frame should show, and say whether the window is a game, a video or a photo. The kind is kept in the window for Glove’s next game settings.
+## Explicit sync
+- With a card that has it (Intel and AMD with Mesa, NVIDIA with driver 555 or newer), the game tells Glove when each frame is ready and Glove tells it when it is done with it. With no guessing waits, frames come out more evenly, mostly in Steam games (Proton) and in Xwayland.
+- Without it (NVIDIA with driver 550 or older), everything works as before. To know whether your card has it, run `glove --displays` in Terminal: the “Explicit sync” line says yes or no, and why.
 ## AppImage
 - An AppImage is a program in a single file. Double-click it in Files or on the desktop: the “Install” window opens with the program’s icon, an arrow and the Applications folder.
 - Drag the icon to the folder, or click “Install”: the program is copied to the Applications folder of your account and starts appearing in All Apps and in Quick Search, and it can go to the Dock.

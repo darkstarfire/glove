@@ -33,6 +33,9 @@ Além dos apps do Glove, dá para usar os programas feitos para o Linux em geral
 - O Glove diz a cada jogo e a cada vídeo a hora exata em que cada quadro dele apareceu na tela. Com isso, o jogo acerta o próprio ritmo (menos tropeços) e o vídeo casa a imagem com o som.
 - Os jogos que usam o vsync do Mesa (Vulkan e OpenGL com placas Intel e AMD) deixam a fila dos quadros com o Glove: escondida ou minimizada, a janela não trava o jogo, que segue no ritmo da tela.
 - Um app também pode marcar a hora em que um quadro deve aparecer, e dizer se a janela é um jogo, um vídeo ou uma foto. O tipo fica guardado na janela para os próximos ajustes de jogos do Glove.
+## A sincronia explícita
+- Com uma placa que a tenha (Intel e AMD com o Mesa, NVIDIA com o driver 555 ou mais novo), o jogo diz ao Glove quando cada quadro ficou pronto e o Glove avisa quando terminou de usá-lo. Sem esperas por adivinhação, os quadros saem mais certos, principalmente nos jogos do Steam (Proton) e no Xwayland.
+- Sem ela (NVIDIA com o driver 550 ou mais antigo), tudo funciona como antes. Para saber se a sua placa tem, rode `glove --displays` no Terminal: a linha “Sincronia explícita” diz sim ou não, e por quê.
 ## AppImage
 - Um AppImage é um programa num arquivo só. Dê dois cliques nele no Arquivos ou na mesa: abre a janela “Instalar” com o ícone do programa, uma seta e a pasta Aplicativos.
 - Arraste o ícone para a pasta, ou clique em “Instalar”: o programa é copiado para a pasta Aplicativos da sua conta e passa a aparecer em Todos os Apps e na Busca Rápida, e pode ir para o Dock.

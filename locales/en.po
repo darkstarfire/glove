@@ -8164,3 +8164,18 @@ msgstr "The Glove shortcuts are back"
 
 msgid "Permitir que “{}” receba todas as teclas?"
 msgstr "Allow “{}” to get every key?"
+
+msgid "Sincronia explícita: não ({})"
+msgstr "Explicit sync: no ({})"
+
+msgid "Sincronia explícita: sim"
+msgstr "Explicit sync: yes"
+
+msgid "driver sem syncobj"
+msgstr "driver without syncobj"
+
+msgid "driver sem syncobj de linha do tempo"
+msgstr "driver without timeline syncobj"
+
+msgid "driver sem syncobj_eventfd"
+msgstr "driver without syncobj_eventfd"

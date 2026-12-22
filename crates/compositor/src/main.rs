@@ -7,6 +7,7 @@ mod gpuchrome;
 mod handlers;
 mod input;
 mod frametime;
+mod syncobj;
 mod inhibit;
 mod pilha;
 mod pointer_lock;

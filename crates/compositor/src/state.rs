@@ -61,6 +61,8 @@ pub struct Glove {
     /// The frame barriers of fifo and commit-timing when no frame comes (`frametime`).
     pub frame_pump: crate::frametime::Pump,
     pub dmabuf_global: Option<smithay::wayland::dmabuf::DmabufGlobal>,
+    /// Sincronia explícita (só no DRM, com uma placa que a tenha).
+    pub syncobj: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
     pub shm_state: ShmState,
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Glove>,
@@ -356,6 +358,7 @@ impl Glove {
             inhibit,
             frame_pump: Default::default(),
             dmabuf_global: None,
+            syncobj: None,
             shm_state,
             output_manager_state,
             seat_state,

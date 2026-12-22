@@ -41,6 +41,11 @@ global() {
     if python3 -c "import json,sys;sys.exit(0 if any(g['interface']==sys.argv[1] for g in json.load(open('$T/globals.json'))['globals']) else 1)" "$1"; then
         echo "ok      global $1"; else echo "FALHOU  global $1 não existe"; falhas=$((falhas + 1)); fi
 }
+sem_global() {
+    env -u DISPLAY WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR="$T/rt" GAME_PROBE_OUT="$T/globals.json" "$G/target/release/game-probe" globals
+    if python3 -c "import json,sys;sys.exit(1 if any(g['interface']==sys.argv[1] for g in json.load(open('$T/globals.json'))['globals']) else 0)" "$1"; then
+        echo "ok      sem o global $1"; else echo "FALHOU  o global $1 existe"; falhas=$((falhas + 1)); fi
+}
 # Um probe novo (abrir MODO [full]), em foco (um clique nele), com o ponteiro sobre ele: a
 # janela nasce no meio da tela (em tela cheia, o Glove centraliza o quadro pequeno dele).
 abrir() {
@@ -176,10 +181,22 @@ fase3() {
     fechar
 }
 
+# A sincronia explícita é do DRM: no winit, o global não existe. Na placa de quem roda,
+# "glove --displays" (só lê a placa) diz se ela tem e, se não, por quê.
+fase4() {
+    sem_global wp_linux_drm_syncobj_manager_v1
+    linha=$("$G/target/release/glove" --displays 2>/dev/null | grep -a "Sincronia explícita" | sed 's/^ *//')
+    if [ -n "$linha" ]; then echo "ok      a placa daqui: $linha"; else echo "FALHOU  glove --displays não diz a sincronia"; falhas=$((falhas + 1)); fi
+    # As fases anteriores continuam valendo com o gancho novo do commit.
+    quadros present 60
+    igual "apresentação: os quadros continuam saindo" true "$(conta 'presented >= 57')"
+}
+
 case $fase in
     1) fase1 ;;
     2) fase2 ;;
     3) fase3 ;;
+    4) fase4 ;;
     *) echo "fase $fase: ainda sem verificações"; exit 2 ;;
 esac
 grep -q "panicked" "$T/glove.log" && { echo "FALHOU  o Glove entrou em pânico"; falhas=$((falhas + 1)); }

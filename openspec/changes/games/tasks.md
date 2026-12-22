@@ -42,12 +42,13 @@
 
 ## 4. Sincronia explícita (uma versão)
 
-- [ ] 4.1 `supports_syncobj_eventfd` no `udev.rs` e `DrmSyncobjState` guardado.
-- [ ] 4.2 O ponto de aquisição como blocker e a liberação sinalizada.
-- [ ] 4.3 Sem suporte (NVIDIA 550): o global não existe, e o log diz por quê uma vez. Tratar o aviso "failed to
+- [x] 4.1 `supports_syncobj_eventfd` no `udev.rs` e `DrmSyncobjState` guardado.
+- [x] 4.2 O ponto de aquisição como blocker e a liberação sinalizada.
+- [x] 4.3 Sem suporte (NVIDIA 550): o global não existe, e o log diz por quê uma vez. Tratar o aviso "failed to
   create signaled syncobj".
 - [ ] 4.4 O usuário confirma na máquina dele (driver 550: sem o global e sem erro). Se houver uma placa Mesa,
-  `vkcube` com syncobj. Versão publicada.
+  `vkcube` com syncobj. Versão publicada (0.15.178: `check.sh 4` verde; `glove --displays` na GTX 1080 com o
+  550.163.01 diz "driver sem syncobj"; falta conferir o log da sessão DRM e uma placa com syncobj).
 
 ## 5. Scanout direto (uma versão)
 
