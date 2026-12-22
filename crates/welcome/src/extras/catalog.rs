@@ -95,6 +95,46 @@ impl Id {
 
     pub const LANGUAGES: [Id; 6] = [Id::Python, Id::Node, Id::Php, Id::Java, Id::Go, Id::Ruby];
 
+    /// The name on the command line (`glove-welcome --install nvidia,codecs`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Id::Repos => "repos",
+            Id::Nvidia => "nvidia",
+            Id::AmdGraphics => "amd-graphics",
+            Id::Wireless => "wireless",
+            Id::Microcode => "microcode",
+            Id::AllFirmware => "all-firmware",
+            Id::Codecs => "codecs",
+            Id::Steam => "steam",
+            Id::GameMode => "gamemode",
+            Id::MangoHud => "mangohud",
+            Id::Build => "build",
+            Id::GloveRust => "glove-rust",
+            Id::Python => "python",
+            Id::Node => "node",
+            Id::Php => "php",
+            Id::Java => "java",
+            Id::Go => "go",
+            Id::Ruby => "ruby",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<Id> {
+        Id::ALL.iter().copied().find(|i| i.key() == k)
+    }
+
+    /// The sections of System Information where it is offered (by their names there).
+    pub fn info_sections(self) -> &'static [&'static str] {
+        match self {
+            Id::Nvidia | Id::AmdGraphics => &["Gráficos"],
+            Id::Codecs => &["Gráficos", "Áudio"],
+            Id::Wireless => &["Rede"],
+            Id::Microcode | Id::AllFirmware => &["Hardware"],
+            Id::Repos => &["Software"],
+            _ => &[],
+        }
+    }
+
     pub fn screen(self) -> Screen {
         match self {
             Id::Repos | Id::Nvidia | Id::AmdGraphics | Id::Wireless | Id::Microcode | Id::AllFirmware | Id::Codecs => Screen::Drivers,

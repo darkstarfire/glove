@@ -24,5 +24,5 @@ Glove records the whole screen, an area or a window as a video, with or without 
 - “Could not record the screen” appears when the recording doesn’t even start.
 ## Good to know
 - Recording is light: the graphics card prepares each frame (only what changed on the screen) and the video is compressed at low priority, so the apps don’t slow down.
-- With an NVIDIA card, install the NVIDIA driver in Preferences ▸ Software Update ▸ Drivers, Codecs and Tools…: with it, the card itself compresses the video and the processor stays free.
+- With an NVIDIA card, install the NVIDIA driver in System Information ▸ Graphics (or Preferences ▸ Software Update ▸ Drivers and Codecs…): with it, the card itself compresses the video and the processor stays free.
 - The shortcuts change in Preferences ▸ Keyboard ▸ Keyboard Shortcuts, rows “Record the screen”, “Record an area” and “Screen recording: open or stop”.

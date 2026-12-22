@@ -37,6 +37,6 @@ On a system that does not yet receive Glove updates through the package manager,
 
 If Glove was installed from the source code on this computer, the pane explains how to update from the source folder instead of offering the installation.
 
-## Drivers, Codecs and Tools
+## Drivers, codecs and tools
 
-The “Drivers, Codecs and Tools…” button, at the end of the pane, opens the screen of graphics and Wi-Fi drivers, audio and video codecs and programming tools, the same one as in the first-use assistant. See the topic Drivers, codecs and tools.
+At the end of the pane, “Drivers and Codecs…” opens System Information on Graphics: each of its sections shows the drivers, codecs and firmware of that part, with “Installed” or the Install… button. “Developer Tools…” opens the development screen of the first-use assistant. See the topic Drivers, codecs and tools.

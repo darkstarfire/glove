@@ -26,6 +26,10 @@ Clique numa seção à esquerda para ver os detalhes à direita.
 
 Quando os detalhes não cabem na janela, role a área da direita.
 
+## Drivers, codecs e firmwares
+
+Embaixo de Gráficos, Áudio, Rede, Hardware e Software aparece o que pode ser instalado para aquela peça: o driver de vídeo da NVIDIA ou o firmware da AMD, os codecs de áudio e vídeo, o firmware do Wi-Fi, o microcódigo do processador, os firmwares não livres e os repositórios de terceiros. Só aparece o que o seu computador pede. Cada item mostra “Instalado” ou o botão Instalar…, que abre a instalação numa janela própria e pede a senha de administrador; ao fechar a janela, a seção é lida de novo.
+
 Os dados são lidos quando a seção é aberta. Arquivo ▸ Atualizar (Ctrl+R) lê tudo de novo, por exemplo depois de conectar um pendrive.
 
 ## Atalhos
@@ -35,5 +39,5 @@ Os dados são lidos quando a seção é aberta. Arquivo ▸ Atualizar (Ctrl+R) l
 
 ## Limites
 
-- O app só mostra; nada é mudado por ele. Para os ajustes, use as Preferências.
+- Fora os drivers, codecs e firmwares, o app só mostra; para os ajustes, use as Preferências.
 - Um campo que o sistema não informa aparece com um traço (—). O número de série, em muitos computadores, só é lido pelo administrador.

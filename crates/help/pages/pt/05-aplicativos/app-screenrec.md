@@ -32,7 +32,7 @@ A Gravação de tela faz um vídeo do que acontece na tela: a tela inteira, uma 
 - Os três atalhos podem ser mudados em Preferências ▸ Teclado ▸ Atalhos de Teclado: “Gravação de tela: abrir ou parar”, “Gravar a tela” e “Gravar uma área”.
 - O painel lembra tudo o que você escolheu (o quê, o áudio, o codificador, o formato, a qualidade, os quadros, o ponteiro e a câmera), e os atalhos que gravam sem o painel usam as mesmas escolhas.
 ## Bom saber
-- A gravação usa o programa ffmpeg do sistema. No Automático, a placa de vídeo grava primeiro: NVENC nas placas NVIDIA com o driver da NVIDIA (o nouveau não tem), VA-API nas placas Intel e AMD. Para a NVIDIA, instale o driver em Drivers, Codecs e Ferramentas.
+- A gravação usa o programa ffmpeg do sistema. No Automático, a placa de vídeo grava primeiro: NVENC nas placas NVIDIA com o driver da NVIDIA (o nouveau não tem), VA-API nas placas Intel e AMD. Para a NVIDIA, instale o driver em Informações do Sistema ▸ Gráficos.
 - Na primeira vez, o Glove testa o que a placa grava ("Verificando a placa de vídeo…") e guarda o resultado; o teste só se repete quando o ffmpeg, o driver ou a placa mudam.
 - Pelo processador, o vídeo é gravado rápido e comprimido depois que você para, com pouca prioridade: o arquivo fica pronto alguns instantes depois, e um aviso diz quando.
 - O vídeo sai em MP4.

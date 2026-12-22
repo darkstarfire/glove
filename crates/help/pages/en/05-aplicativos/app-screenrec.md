@@ -32,7 +32,7 @@ Screen Recording makes a video of what happens on the screen: the whole screen, 
 - The three shortcuts can be changed in Preferences ▸ Keyboard ▸ Keyboard Shortcuts: “Screen Recording: open or stop”, “Record the screen” and “Record an area”.
 - The panel remembers everything you chose (what, the audio, the encoder, the format, the quality, the frames, the pointer and the camera), and the shortcuts that record without the panel use the same choices.
 ## Good to know
-- The recording uses the system's ffmpeg program. In Automatic, the video card records first: NVENC on NVIDIA cards with the NVIDIA driver (nouveau has none), VA-API on Intel and AMD cards. For NVIDIA, install the driver in Drivers, Codecs and Tools.
+- The recording uses the system's ffmpeg program. In Automatic, the video card records first: NVENC on NVIDIA cards with the NVIDIA driver (nouveau has none), VA-API on Intel and AMD cards. For NVIDIA, install the driver in System Information ▸ Graphics.
 - The first time, Glove tests what the card records ("Checking the video card…") and keeps the result; the test only runs again when ffmpeg, the driver or the card change.
 - With the processor, the video is recorded fast and compressed after you stop, at low priority: the file is ready a few moments later, and a notice says when.
 - The video comes out as MP4.

@@ -2,11 +2,12 @@
 //! Passos: boas-vindas, teclado, data e hora, aparência, foto, drivers e codecs,
 //! desenvolvimento, instalação e pronto. As escolhas valem na hora (o Glove relê a
 //! configuração). `glove-welcome --extras` abre só drivers, desenvolvimento e
-//! instalação (o botão de Preferências ▸ Atualização de Software).
+//! instalação (o botão de Preferências ▸ Atualização de Software). `glove-welcome --install
+//! nvidia,codecs` instala só esses (o Informações do Sistema chama assim), numa janela própria.
 //!
 //! Com GLOVE_TEST=1 não mexe no sistema (fuso, foto da conta, pacotes): só na configuração.
 
-mod extras;
+pub mod extras;
 
 use glove_config::tr;
 use std::time::Duration;
@@ -64,6 +65,8 @@ const FIRST_USE: [Page; 10] = [Page::Hello, Page::Keyboard, Page::Clock, Page::L
 const EXTRAS_ONLY: [Page; 3] = [Page::Drivers, Page::Developer, Page::Install];
 /// Preferências ▸ Jogos: só a tela Jogos e a instalação.
 const GAMES_ONLY: [Page; 2] = [Page::Games, Page::Install];
+/// Preferências ▸ Atualização de Software ▸ Ferramentas para Programar: só elas.
+const DEVELOPER_ONLY: [Page; 2] = [Page::Developer, Page::Install];
 /// Quantos avatares para escolher.
 const AVATARS: usize = 12;
 
@@ -370,19 +373,40 @@ pub fn main() {
     let config = Config::load();
     let layout = LAYOUTS.iter().position(|(l, v, _)| *l == config.keyboard.layout && *v == config.keyboard.variant).unwrap_or(0);
     let theme = Variant::ALL.iter().position(|v| v.id() == config.theme).unwrap_or(0);
-    let games = std::env::args().skip(1).any(|a| a == "--games");
-    let extras_only = games || std::env::args().skip(1).any(|a| a == "--extras");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let games = args.iter().any(|a| a == "--games");
+    // `--install KEY,KEY`: only the installation of those (System Information).
+    let install: Option<Vec<extras::catalog::Id>> = args.iter().position(|a| a == "--install").map(|i| args.get(i + 1).map(|v| v.split(',').filter_map(extras::catalog::Id::from_key).collect()).unwrap_or_default());
+    let developer = args.iter().any(|a| a == "--developer");
+    let extras_only = games || developer || install.is_some() || args.iter().any(|a| a == "--extras");
     let test = std::env::var_os("GLOVE_TEST").is_some();
-    let pages = if games {
+    let pages = if install.is_some() {
+        vec![Page::Install]
+    } else if games {
         GAMES_ONLY.to_vec()
+    } else if developer {
+        DEVELOPER_ONLY.to_vec()
     } else if extras_only {
         EXTRAS_ONLY.to_vec()
     } else {
         FIRST_USE.to_vec()
     };
-    let app = Welcome { pages, step: 0, extras: extras::Extras::new(test), extras_only, config, layout, zone: 0, zone_now: current_zone(), theme, avatar: None, note: None, test };
-    let title = if games {
+    let mut extras = extras::Extras::new(test);
+    if let Some(ids) = &install {
+        for id in ids {
+            extras.choose(*id);
+        }
+        if extras.has_work() {
+            extras.begin();
+        }
+    }
+    let app = Welcome { pages, step: 0, extras, extras_only, config, layout, zone: 0, zone_now: current_zone(), theme, avatar: None, note: None, test };
+    let title = if install.is_some() {
+        tr!("Instalar")
+    } else if games {
         tr!("Jogos")
+    } else if developer {
+        tr!("Ferramentas para Programar")
     } else if extras_only {
         tr!("Drivers, Codecs e Ferramentas")
     } else {

@@ -55,6 +55,11 @@ pub struct Extras {
     boxed: [f32; 3],
 }
 
+/// In a test, `id` is in GLOVE_TEST_MISSING (shown as not installed, to see "Instalar…").
+pub fn test_missing(id: Id) -> bool {
+    std::env::var("GLOVE_TEST_MISSING").is_ok_and(|v| v.split(',').any(|k| k == id.key()))
+}
+
 fn home() -> std::path::PathBuf {
     std::env::var_os("HOME").map(Into::into).unwrap_or_default()
 }
@@ -77,6 +82,10 @@ impl Extras {
     }
 
     fn installed(&self, id: Id) -> bool {
+        // Test (GLOVE_TEST=1 GLOVE_TEST_MISSING=codecs,nvidia): those count as not installed.
+        if self.test && test_missing(id) {
+            return false;
+        }
         id.installed(&self.sys, self.rust_ready)
     }
 
@@ -110,6 +119,13 @@ impl Extras {
             if id == Id::Build {
                 self.chosen.remove(&Id::GloveRust);
             }
+        }
+    }
+
+    /// Chooses `id` (and what it needs), as a click on its box does: `--install`.
+    pub fn choose(&mut self, id: Id) {
+        if id.shown(&self.sys) && !self.installed(id) {
+            self.set(id, true);
         }
     }
 

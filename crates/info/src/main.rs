@@ -101,6 +101,112 @@ struct Info {
     /// How far the details are scrolled (back to the top on another section).
     scroll: f32,
     shown: usize,
+    /// What can be installed (the Welcome catalog), read when a section with actions opens.
+    #[cfg(not(target_os = "freebsd"))]
+    extras: Option<glove_welcome::extras::Extras>,
+    /// The installation window that is open (`glove-welcome --install`).
+    #[cfg(not(target_os = "freebsd"))]
+    installing: Option<std::process::Child>,
+}
+
+/// The extras of a section: what the Welcome catalog offers for it on this computer.
+#[cfg(not(target_os = "freebsd"))]
+fn section_extras(ex: &glove_welcome::extras::Extras, section: &str) -> Vec<glove_welcome::extras::catalog::Id> {
+    use glove_welcome::extras::catalog::Id;
+    Id::ALL.iter().copied().filter(|id| id.info_sections().contains(&section) && id.shown(&ex.sys)).collect()
+}
+
+/// The height of the actions block (0 without actions).
+#[cfg(not(target_os = "freebsd"))]
+const ACTION_H: f32 = 46.0;
+
+#[cfg(not(target_os = "freebsd"))]
+impl Info {
+    /// The height the actions of section `i` take (reads the catalog the first time).
+    fn actions_of(&mut self, i: usize) -> f32 {
+        let name = SECTIONS[i];
+        if !glove_welcome::extras::catalog::Id::ALL.iter().any(|id| id.info_sections().contains(&name)) {
+            return 0.0;
+        }
+        let ex = self.extras.get_or_insert_with(|| glove_welcome::extras::Extras::new(false));
+        if ex.notice().is_some() {
+            return 0.0;
+        }
+        let n = section_extras(ex, name).len();
+        if n == 0 { 0.0 } else { 36.0 + n as f32 * ACTION_H }
+    }
+
+    /// Under the facts: what can be installed for this section, each with "Instalado" or
+    /// "Instalar…" (the installation opens in a window of its own).
+    #[allow(clippy::too_many_arguments)]
+    fn actions_ui(&mut self, ui: &mut Ui, i: usize, x: f32, mut y: f32, w: f32, top: f32, bottom: f32) {
+        // The installation window closed: read again what is installed.
+        if let Some(c) = &mut self.installing {
+            if c.try_wait().ok().flatten().is_some() {
+                self.installing = None;
+                self.extras = Some(glove_welcome::extras::Extras::new(false));
+                self.cache = vec![None; SECTIONS.len()];
+            } else {
+                ui.wake_after(std::time::Duration::from_millis(500));
+            }
+        }
+        let Some(ex) = &self.extras else { return };
+        if ex.notice().is_some() {
+            return;
+        }
+        let ids = section_extras(ex, SECTIONS[i]);
+        if ids.is_empty() {
+            return;
+        }
+        let ink = rgba(20, 20, 24, 255);
+        let dim = rgba(110, 110, 116, 255);
+        if y > top && y < bottom {
+            ui.c.hline(x, y, w, rgba(210, 210, 216, 255));
+        }
+        y += 22.0;
+        if y - 13.0 >= top && y <= bottom {
+            ui.fonts.draw(ui.c, tr!("Drivers, codecs e firmwares"), x, y, 12.0, true, rgba(40, 40, 46, 255));
+        }
+        y += 14.0;
+        let busy = self.installing.is_some();
+        let mut start: Option<glove_welcome::extras::catalog::Id> = None;
+        for id in ids {
+            let row_top = y;
+            if row_top >= top && row_top + ACTION_H - 6.0 <= bottom {
+                let bw = 130.0;
+                let name = ui.fonts.ellipsize(id.name(), 12.0, false, w - bw - 16.0);
+                ui.fonts.draw(ui.c, &name, x, y + 14.0, 12.0, false, ink);
+                let about = id.about(ex.sys.family);
+                let a = ui.fonts.ellipsize(about, 10.5, false, w - bw - 16.0);
+                ui.fonts.draw(ui.c, &a, x, y + 30.0, 10.5, false, dim);
+                ui.tooltip_if_cut(Rect::new(x, y + 18.0, w - bw - 16.0, 16.0), about, 10.5, false, w - bw - 16.0);
+                let br = Rect::new(x + w - bw, y + 6.0, bw, 22.0);
+                let test_missing = std::env::var_os("GLOVE_TEST").is_some() && glove_welcome::extras::test_missing(id);
+                if !test_missing && id.installed(&ex.sys, glove_welcome::extras::catalog::rust_ready(&std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default())) {
+                    let t = tr!("Instalado");
+                    let tw = ui.text_width(t, 11.0, false);
+                    ui.fonts.draw(ui.c, t, br.x + br.w - tw, y + 21.0, 11.0, false, rgba(40, 140, 60, 255));
+                } else {
+                    ui.set_active(!busy);
+                    let label = if busy { tr!("Instalando…") } else { tr!("Instalar…") };
+                    let mut clicked = false;
+                    ui.area(br, |ui| clicked = ui.button(label));
+                    if clicked {
+                        start = Some(id);
+                    }
+                    ui.set_active(true);
+                }
+            }
+            y += ACTION_H;
+        }
+        if let Some(id) = start {
+            let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-welcome"))).filter(|p| p.exists()).unwrap_or_else(|| "glove-welcome".into());
+            match std::process::Command::new(exe).arg("--install").arg(id.key()).spawn() {
+                Ok(c) => self.installing = Some(c),
+                Err(e) => eprintln!("glove-info: glove-welcome: {e}"),
+            }
+        }
+    }
 }
 
 impl App for Info {
@@ -127,7 +233,11 @@ impl App for Info {
         }
         let lw = 170.0;
         // The height of everything: the title rows take 26, the others 19.
-        let content = 52.0 + rows.iter().map(|(k, _)| if k.is_empty() { 26.0 } else { 19.0 }).sum::<f32>() + 10.0;
+        #[cfg(not(target_os = "freebsd"))]
+        let actions = self.actions_of(i);
+        #[cfg(target_os = "freebsd")]
+        let actions = 0.0;
+        let content = 52.0 + rows.iter().map(|(k, _)| if k.is_empty() { 26.0 } else { 19.0 }).sum::<f32>() + 10.0 + actions;
         let body = Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0);
         let mut off = self.scroll;
         let inner = ui.scroll_area(body, &mut off, content, 19.0);
@@ -165,6 +275,10 @@ impl App for Info {
             }
             y += step;
         }
+        #[cfg(not(target_os = "freebsd"))]
+        self.actions_ui(ui, i, r.x + 16.0, y + 8.0, inner.w - 32.0, top, bottom);
+        #[cfg(target_os = "freebsd")]
+        let _ = (top, bottom, actions);
     }
 
     fn menus(&self) -> Vec<Menu> {
@@ -189,7 +303,7 @@ fn linux_name(k: usize) -> &'static str {
 
 pub fn main() {
     let opts = WindowOptions { title: tr!("Informações do Sistema").into(), app_id: "glove.Info".into(), size: (760, 520), fixed: false, min_size: None };
-    if let Err(e) = run(opts, Info { sel: Some(start_section()), cache: vec![None; SECTIONS.len()], scroll: 0.0, shown: usize::MAX }) {
+    if let Err(e) = run(opts, Info { sel: Some(start_section()), cache: vec![None; SECTIONS.len()], scroll: 0.0, shown: usize::MAX, #[cfg(not(target_os = "freebsd"))] extras: None, #[cfg(not(target_os = "freebsd"))] installing: None }) {
         eprintln!("glove-info: {e}");
     }
 }

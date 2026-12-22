@@ -18,7 +18,7 @@ Continue (or Enter) moves forward and Back goes back. Each choice applies right 
 - Time zone and time: Preferences ▸ Date & Time.
 - Appearance: Preferences ▸ Appearance.
 - Picture: Preferences ▸ Accounts.
-- Drivers, codecs and tools: Preferences ▸ Software Update ▸ Drivers, Codecs and Tools…
+- Drivers and codecs: in System Information, in the section of each part (or Preferences ▸ Software Update ▸ Drivers and Codecs…). Developer tools: Preferences ▸ Software Update ▸ Developer Tools…
 ## Good to know
 - If “Couldn't change the time zone” appears, the system asked for an administrator password for it: set it later in Preferences ▸ Date & Time.
 - Time zones outside Brazil are not in the assistant's list: choose Keep the current time zone and set it later in Preferences.

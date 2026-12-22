@@ -26,6 +26,10 @@ Click a section on the left to see the details on the right.
 
 When the details do not fit in the window, scroll the area on the right.
 
+## Drivers, codecs and firmware
+
+Under Graphics, Audio, Network, Hardware and Software appears what can be installed for that part: the NVIDIA video driver or the AMD firmware, the audio and video codecs, the Wi-Fi firmware, the processor microcode, the non-free firmware and the third-party repositories. Only what your computer asks for appears. Each item shows “Installed” or the Install… button, which opens the installation in a window of its own and asks for the administrator password; when that window closes, the section is read again.
+
 The data is read when the section is opened. File ▸ Refresh (Ctrl+R) reads everything again, for example after connecting a USB drive.
 
 ## Shortcuts
@@ -35,5 +39,5 @@ The data is read when the section is opened. File ▸ Refresh (Ctrl+R) reads eve
 
 ## Limits
 
-- The app only shows; nothing is changed by it. For settings, use Preferences.
+- Apart from drivers, codecs and firmware, the app only shows; for settings, use Preferences.
 - A field the system does not report appears with a dash (—). The serial number, on many computers, can only be read by the administrator.

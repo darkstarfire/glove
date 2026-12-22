@@ -18,7 +18,7 @@ Continuar (ou Enter) avança e Voltar retorna. Cada escolha vale na hora.
 - Fuso e hora: Preferências ▸ Data e Hora.
 - Aparência: Preferências ▸ Aparência.
 - Foto: Preferências ▸ Contas.
-- Drivers, codecs e ferramentas: Preferências ▸ Atualização de Software ▸ Drivers, Codecs e Ferramentas…
+- Drivers e codecs: no Informações do Sistema, na seção de cada peça (ou Preferências ▸ Atualização de Software ▸ Drivers e Codecs…). Ferramentas para programar: Preferências ▸ Atualização de Software ▸ Ferramentas para Programar…
 ## Bom saber
 - Se aparecer “Não foi possível mudar o fuso”, o sistema pediu senha de administrador para isso: acerte depois em Preferências ▸ Data e Hora.
 - Fusos de fora do Brasil não estão na lista do assistente: escolha Manter o fuso atual e acerte depois nas Preferências.

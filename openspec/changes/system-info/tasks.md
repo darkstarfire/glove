@@ -17,13 +17,14 @@
 
 ## 2. Ações por seção (uma versão)
 
-- [ ] 2.1 O catálogo, a detecção e o plano em `crates/extras`; o Bem-vindo usa dali.
-- [ ] 2.2 Cada item com a seção dele: Gráficos (NVIDIA, AMD, codecs de vídeo), Áudio (codecs), Rede (Wi-Fi),
+- [x] 2.1 O catálogo, a detecção e o plano ficam no `glove-welcome` (biblioteca, `pub mod extras`); o
+  Informações do Sistema usa dali e instala por `glove-welcome --install CHAVE`, numa janela própria.
+- [x] 2.2 Cada item com a seção dele: Gráficos (NVIDIA, AMD, codecs de vídeo), Áudio (codecs), Rede (Wi-Fi),
   Hardware (microcódigo, firmwares), Software (repositórios de terceiros).
-- [ ] 2.3 O bloco de ações embaixo da seção: "Instalado" ou "Instalar…"; a instalação numa janela própria.
-- [ ] 2.4 Preferências ▸ Atualização de Software ▸ "Drivers, Codecs e Ferramentas…" abre o Informações do
-  Sistema em Gráficos (`glove-info --section graphics`).
-- [ ] 2.5 Ajuda; inglês.
+- [x] 2.3 O bloco de ações embaixo da seção: "Instalado" ou "Instalar…"; a instalação numa janela própria.
+- [x] 2.4 Preferências ▸ Atualização de Software: "Drivers e Codecs…" abre o Informações do Sistema em
+  Gráficos (`glove-info --section graphics`); "Ferramentas para Programar…" abre `glove-welcome --developer`.
+- [x] 2.5 Ajuda; inglês.
 
 ## 3. O driver NVIDIA mais recente (uma versão)
 

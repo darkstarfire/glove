@@ -2,7 +2,8 @@
 This screen installs what Glove OS does not bring out of the box: third-party drivers and firmware, audio and video codecs and programming tools (and, on first use, games). It appears in the first-use assistant, after your picture, and you can open it again whenever you want.
 ## Opening it
 - On first use: the Drivers and codecs, Games and Development steps come before All set.
-- Later: Preferences ▸ Software Update ▸ Drivers, Codecs and Tools…
+- Later, drivers and codecs: in System Information, under the section of each part (Graphics: the video driver and codecs; Audio: the codecs; Network: the Wi-Fi firmware; Hardware: the microcode and firmware; Software: the third-party repositories), with “Installed” or the Install… button, which opens the installation in a window of its own. Preferences ▸ Software Update ▸ Drivers and Codecs… opens System Information on Graphics.
+- Later, developer tools: Preferences ▸ Software Update ▸ Developer Tools…
 - Nothing comes checked: check only what you want. Continuing with nothing checked installs nothing and asks no password.
 ## Drivers and codecs
 - Third-party driver and firmware repositories: turns on Debian's contrib, non-free and non-free-firmware sections (on Ubuntu, universe, restricted and multiverse). The repository files get a copy ending in .glove-bak before the change, and only the lines of the official repository change.
@@ -12,7 +13,7 @@ This screen installs what Glove OS does not bring out of the box: third-party dr
 - All non-free firmware: firmware for other cards and devices.
 - Audio and video codecs: to play MP3, AAC, H.264, HEVC and other formats in every app.
 ## Games
-- On first use, the Games step comes after Drivers and codecs. Later, it opens from Preferences ▸ Games (the Drivers, Codecs and Tools… button does not show it).
+- On first use, the Games step comes after Drivers and codecs. Later, it opens from Preferences ▸ Games.
 - Steam: Valve’s game store and app, with Proton for Windows games. Turns on the system’s 32-bit (i386) packages and installs the ones it uses; with the NVIDIA driver, its 32-bit part.
 - GameMode: keeps the processor at full speed while a game is in front; Glove’s game mode calls it by itself.
 - MangoHud and vkcube: the pace of frames, the CPU and the card over the game, and Vulkan’s test cube. See Games.

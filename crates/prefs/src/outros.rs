@@ -422,6 +422,19 @@ impl Atualizacao {
         ui.space(8.0);
         ui.small(tr!("Drivers de vídeo e de Wi-Fi, codecs de áudio e vídeo e ferramentas para programar."));
         ui.space(4.0);
+        // Drivers and codecs live in System Information, beside the hardware they are for.
+        #[cfg(not(target_os = "freebsd"))]
+        {
+            ui.horizontal(|ui| {
+                if ui.button(tr!("Drivers e Codecs…")) {
+                    let _ = Command::new(sibling("glove-info")).args(["--section", "graphics"]).spawn();
+                }
+                if ui.button(tr!("Ferramentas para Programar…")) {
+                    let _ = Command::new(sibling("glove-welcome")).arg("--developer").spawn();
+                }
+            });
+        }
+        #[cfg(target_os = "freebsd")]
         if ui.button(tr!("Drivers, Codecs e Ferramentas…")) {
             let _ = Command::new(sibling("glove-welcome")).arg("--extras").spawn();
         }

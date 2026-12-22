@@ -14,3 +14,4 @@ path = "src/main.rs"
 glove-config = { path = "../../ui/crates/config" }
 glove-ui = { path = "../../ui/crates/ui" }
 serde_json = "1.0.154"
+glove-welcome = { path = "../welcome" }

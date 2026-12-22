@@ -8455,3 +8455,18 @@ msgstr "Touchpad"
 
 msgid "Controle de jogo"
 msgstr "Game controller"
+
+msgid "Drivers e Codecs…"
+msgstr "Drivers and Codecs…"
+
+msgid "Drivers, codecs e firmwares"
+msgstr "Drivers, codecs and firmware"
+
+msgid "Ferramentas para Programar"
+msgstr "Developer Tools"
+
+msgid "Ferramentas para Programar…"
+msgstr "Developer Tools…"
+
+msgid "Instalar…"
+msgstr "Install…"

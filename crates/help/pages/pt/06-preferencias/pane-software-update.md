@@ -37,6 +37,6 @@ Num sistema que ainda não recebe as atualizações do Glove pelo gerenciador de
 
 Se o Glove foi instalado pelo código neste computador, o painel explica como atualizar pela pasta do código em vez de oferecer a instalação.
 
-## Drivers, Codecs e Ferramentas
+## Drivers, codecs e ferramentas
 
-O botão “Drivers, Codecs e Ferramentas…”, no fim do painel, abre a tela de drivers de vídeo e de Wi-Fi, codecs de áudio e vídeo e ferramentas para programar, a mesma do assistente do primeiro uso. Veja o tópico Drivers, codecs e ferramentas.
+No fim do painel, “Drivers e Codecs…” abre o Informações do Sistema em Gráficos: cada seção dele mostra os drivers, codecs e firmwares da peça, com “Instalado” ou o botão Instalar…. “Ferramentas para Programar…” abre a tela de desenvolvimento do assistente do primeiro uso. Veja o tópico Drivers, codecs e ferramentas.
