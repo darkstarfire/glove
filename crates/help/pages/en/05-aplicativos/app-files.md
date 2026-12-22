@@ -11,7 +11,7 @@ Files shows your folders, disks and apps. It is where you open, copy, move, rena
 ## The window
 
 - At the top are the Back and Forward buttons, the three ways to view, the gear (a menu with the most used actions) and the Search field.
-- On the left is the sidebar, with the Disk, the connected USB drives and servers, your folders (Desktop, Home, Applications, Documents, Downloads, Pictures, Music, Videos), the saved searches and the Network. A USB drive has the ⏏ button beside it to eject.
+- On the left is the sidebar, with the Disk, the connected USB drives and servers, your folders (Desktop, Home, Applications, Documents, Downloads, Pictures, Music, Videos), the saved searches and the Network. A USB drive has the ⏏ button beside it to eject. A disk nobody mounted (a second internal disk, a Windows partition) shows in grey: a click mounts and opens it; for an internal disk, Glove asks the admin password. The window to choose a file or a folder shows the same disks.
 - At the bottom, the status bar says how many items there are, how many are selected and the space available on the disk.
 - View ▸ Hide Toolbar (Ctrl+Alt+T) hides the bar at the top; the same command brings it back.
 

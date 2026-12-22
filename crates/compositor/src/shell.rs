@@ -2316,18 +2316,10 @@ impl Glove {
         }
     }
 
+    /// As janelas do app `pid` na mesa. O pid de cada uma é o de `window_pid`: num app X11,
+    /// o que a janela anuncia (o do cliente Wayland é o do Xwayland, o mesmo para todos).
     pub(crate) fn windows_of_pid(&self, pid: u32) -> Vec<Window> {
-        use smithay::reexports::wayland_server::Resource;
-        self.space
-            .elements()
-            .filter(|w| {
-                window_surface(w)
-                    .and_then(|s| self.display_handle.get_client(s.id()).ok())
-                    .and_then(|c| c.get_credentials(&self.display_handle).ok())
-                    .is_some_and(|c| c.pid as u32 == pid)
-            })
-            .cloned()
-            .collect()
+        self.space.elements().filter(|w| self.window_pid(w) == Some(pid)).cloned().collect()
     }
 
     /// Abre as Preferências (ou traz para frente se já estiverem abertas).

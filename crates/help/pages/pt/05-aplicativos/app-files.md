@@ -11,7 +11,7 @@ O Arquivos mostra as suas pastas, discos e apps. É nele que você abre, copia, 
 ## A janela
 
 - No alto ficam os botões Voltar e Avançar, os três modos de ver, a engrenagem (um menu com as ações mais usadas) e o campo Buscar.
-- À esquerda fica a barra lateral, com o Disco, os pendrives e servidores conectados, as suas pastas (Mesa, Início, Aplicativos, Documentos, Downloads, Imagens, Música, Vídeos), as buscas salvas e a Rede. Um pendrive tem o botão ⏏ ao lado para ejetar.
+- À esquerda fica a barra lateral, com o Disco, os pendrives e servidores conectados, as suas pastas (Mesa, Início, Aplicativos, Documentos, Downloads, Imagens, Música, Vídeos), as buscas salvas e a Rede. Um pendrive tem o botão ⏏ ao lado para ejetar. Um disco que ninguém montou (um segundo disco interno, uma partição do Windows) aparece em cinza: um clique monta e abre ele; num disco interno, o Glove pede a senha de administrador. A janela de escolher um arquivo ou uma pasta mostra os mesmos discos.
 - Embaixo, a barra de estado diz quantos itens há, quantos estão selecionados e o espaço disponível no disco.
 - Visualizar ▸ Ocultar Barra de Ferramentas (Ctrl+Alt+T) esconde a barra do alto; o mesmo comando a traz de volta.
 

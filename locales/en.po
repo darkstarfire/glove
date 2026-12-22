@@ -8251,3 +8251,6 @@ msgstr "Asks for the administrator password. Variable refresh rate is in Display
 
 msgid "Ver Apps de Jogos…"
 msgstr "Show Game Apps…"
+
+msgid "Não foi possível abrir o disco: {}"
+msgstr "Could not open the disk: {}"

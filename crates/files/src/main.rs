@@ -717,6 +717,10 @@ struct Files {
     network: Arc<std::sync::Mutex<(Option<std::time::Instant>, bool, Vec<(String, String)>)>>,
     /// Pendrives montados (relidos a cada 2 s para a barra lateral).
     mounts: (Option<std::time::Instant>, Vec<glove_config::discos::Mount>),
+    /// The disks nobody mounted (read with the mounts): the sidebar lists them, a click mounts.
+    unmounted: Vec<glove_config::discos::Unmounted>,
+    /// A disk being mounted (udisks may be asking the admin password): its device and the answer.
+    mounting: Option<(String, std::sync::mpsc::Receiver<Result<PathBuf, String>>)>,
     /// Olhada Rápida (Espaço).
     ql: quicklook::QuickLook,
     /// A janela da Nova Pasta, aberta.
@@ -807,6 +811,8 @@ impl Files {
             cfg: glove_config::Config::load().files,
             ctx_sub: None,
             mounts: (None, Vec::new()),
+            unmounted: Vec::new(),
+            mounting: None,
             ql: Default::default(),
             new_folder: None,
             list_table: TableState::default(),
@@ -843,8 +849,35 @@ impl Files {
             let mut v = glove_config::discos::removable_mounts();
             v.extend(glove_config::discos::server_mounts());
             self.mounts = (Some(std::time::Instant::now()), v);
+            self.unmounted = glove_config::discos::unmounted_volumes();
         }
         self.mounts.1.clone()
+    }
+
+    /// A click on a disk nobody mounted: mounts it apart (an internal disk asks the admin
+    /// password) and opens it when it is there (`mount_done`).
+    fn mount(&mut self, dev: String) {
+        if self.mounting.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let d = dev.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(glove_config::discos::mount_volume(&d));
+        });
+        self.mounting = Some((dev, rx));
+    }
+
+    /// The answer of the mount, when it came: the disk opens, or the reason shows.
+    fn mount_done(&mut self) {
+        let Some((_, rx)) = &self.mounting else { return };
+        let Ok(r) = rx.try_recv() else { return };
+        self.mounting = None;
+        self.mounts.0 = None;
+        match r {
+            Ok(p) => self.go(p),
+            Err(e) => self.message = Some(tr!("Não foi possível abrir o disco: {}", e)),
+        }
     }
 
     /// O disco removível em que está a pasta à vista ou o item escolhido.
@@ -1943,7 +1976,8 @@ impl Files {
 
     /// Lugares da barra lateral: (nome, ícone, pasta); None = divisória.
     /// Lugares da barra lateral, sem os que as Preferências do Arquivos escondem.
-    fn places(hidden: &[String], mounts: &[glove_config::discos::Mount]) -> Vec<Option<(String, Icon, PathBuf)>> {
+    /// A disk nobody mounted is there by its device (/dev/…): a click mounts it.
+    fn places(hidden: &[String], mounts: &[glove_config::discos::Mount], unmounted: &[glove_config::discos::Unmounted]) -> Vec<Option<(String, Icon, PathBuf)>> {
         let user = std::env::var("USER").unwrap_or_else(|_| "Início".into());
         let shown = |id: &str| !hidden.iter().any(|h| h == id);
         let mut v = vec![];
@@ -1954,6 +1988,9 @@ impl Files {
         for m in mounts {
             let icon = icons::mount_icon(&m.dev, &m.path);
             v.push(Some((m.name.clone(), icon, m.path.clone())));
+        }
+        for u in unmounted {
+            v.push(Some((u.name.clone(), Icon::Disk, PathBuf::from(&u.dev))));
         }
         if shown("network") {
             v.push(Some((tr!("Rede").to_string(), Icon::Pref(icons::PrefKind::Network), PathBuf::from(rede::ROOT))));
@@ -2044,8 +2081,14 @@ impl Files {
         if !mounts.is_empty() {
             ui.wake_after(std::time::Duration::from_secs(2));
         }
+        self.mount_done();
+        if self.mounting.is_some() {
+            ui.wake_after(std::time::Duration::from_millis(200));
+        }
+        let unmounted = self.unmounted.clone();
         let mut eject: Option<PathBuf> = None;
-        for place in Self::places(&self.cfg.sidebar_hidden, &mounts) {
+        let mut mount: Option<String> = None;
+        for place in Self::places(&self.cfg.sidebar_hidden, &mounts, &unmounted) {
             if y + SIDE_ROW > r.y + r.h {
                 break;
             }
@@ -2057,7 +2100,7 @@ impl Files {
             let row = Rect::new(r.x, y, r.w, SIDE_ROW);
             let here = self.base == path;
             let h = ui.hit(row);
-            if h.hover && self.dnd_hover {
+            if h.hover && self.dnd_hover && !unmounted.iter().any(|u| Path::new(&u.dev) == path) {
                 self.drop_target = Some(path.clone());
             }
             if self.drop_mark().as_ref() == Some(&path) {
@@ -2073,7 +2116,14 @@ impl Files {
             let icon = if icon == Icon::Folder { special_folder(&path).map(Icon::SpecialFolder).unwrap_or(icon) } else { icon };
             let here = here && !modern;
             icons::draw_sidebar(ui.c, ui.fonts, icon, r.x + 8.0, y + 3.0, 24.0, ui.theme.accent);
-            let col = if here { Color::WHITE } else { rgba(20, 20, 24, 255) };
+            // A disk nobody mounted: grey, with "…" while it is being mounted.
+            let dev = unmounted.iter().find(|u| Path::new(&u.dev) == path).map(|u| u.dev.clone());
+            let col = if here { Color::WHITE } else if dev.is_some() { rgba(110, 110, 118, 255) } else { rgba(20, 20, 24, 255) };
+            if let Some(d) = &dev
+                && self.mounting.as_ref().is_some_and(|m| m.0 == *d)
+            {
+                ui.fonts.draw(ui.c, "…", r.x + r.w - 20.0, y + 19.5, 12.0, false, col);
+            }
             let removable = mounts.iter().any(|m| m.path == path);
             let name = ui.fonts.ellipsize(&name, 12.0, true, r.w - if removable { 62.0 } else { 42.0 });
             ui.fonts.draw(ui.c, &name, r.x + 36.0, y + 19.5, 12.0, here, col);
@@ -2090,12 +2140,18 @@ impl Files {
                 }
             }
             if h.clicked {
-                self.go(path);
+                match dev {
+                    Some(d) => mount = Some(d),
+                    None => self.go(path),
+                }
             }
             y += SIDE_ROW;
         }
         if let Some(m) = eject {
             self.eject(m);
+        }
+        if let Some(d) = mount {
+            self.mount(d);
         }
     }
 
