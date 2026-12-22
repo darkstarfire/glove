@@ -192,11 +192,22 @@ fase4() {
     igual "apresentação: os quadros continuam saindo" true "$(conta 'presented >= 57')"
 }
 
+# O scanout direto é do DRM: aqui só a decisão (os testes do compositor) e a tela cheia
+# continuando a funcionar com ela. Na tela de verdade, o log diz "scanout direto (app)".
+fase5() {
+    if (cd "$G" && cargo test -q -p glove scanout >"$T/testes.log" 2>&1); then
+        echo "ok      a decisão do scanout (testes do compositor)"; else echo "FALHOU  testes do scanout"; tail "$T/testes.log"; falhas=$((falhas + 1)); fi
+    abrir inhibit-keys full
+    igual "tela cheia: a janela continua em tela cheia" true "$(campo fullscreen)"
+    fechar
+}
+
 case $fase in
     1) fase1 ;;
     2) fase2 ;;
     3) fase3 ;;
     4) fase4 ;;
+    5) fase5 ;;
     *) echo "fase $fase: ainda sem verificações"; exit 2 ;;
 esac
 grep -q "panicked" "$T/glove.log" && { echo "FALHOU  o Glove entrou em pânico"; falhas=$((falhas + 1)); }

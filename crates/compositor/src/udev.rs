@@ -61,10 +61,14 @@ struct Head {
     pending: Option<Instant>,
     /// Algo mudou desde o último quadro desta tela.
     needs_frame: bool,
-    /// What this screen may show straight from an app's buffer, without composing: all at
-    /// first; each frame the GPU refuses takes one step away (only the cursor, then nothing).
-    /// Without this the same arrangement was tried again every frame and the screen froze.
-    scanout: FrameFlags,
+    /// What this screen may show straight from an app's buffer, without composing: the
+    /// pointer on its plane, and a fullscreen window (see `scanout`). Each frame the GPU
+    /// refuses takes one step away (no window, then no pointer either). Without this the
+    /// same arrangement was tried again every frame and the screen froze.
+    cursor_plane: bool,
+    direct: crate::scanout::Direct,
+    /// The app shown straight from its buffer in the last frame (logged when it changes).
+    direct_app: Option<String>,
     /// Frames the GPU refused in the current trouble (logged and recovered from, not
     /// retried the same way forever). Not reset by one frame that goes through: a GPU that
     /// refuses most frames and takes some stutters without ever refusing many in a row.
@@ -505,7 +509,7 @@ impl Drm {
         };
         state.space.map_output(&output, p.pos);
         tracing::info!("monitor {} em {} (escala {}, posição {},{})", c.name, mode_string(&p.mode), p.scale, p.pos.0, p.pos.1);
-        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, scanout: scanout_flags(&self.drm), refusals: 0, last_refusal: None, rebuilt: None, idle: None })
+        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, cursor_plane: scanout_flags(&self.drm).0, direct: scanout_flags(&self.drm).1, direct_app: None, refusals: 0, last_refusal: None, rebuilt: None, idle: None })
     }
 
     /// The part of a screen that talks to the GPU: a surface on `crtc` (its first frame
@@ -1072,7 +1076,8 @@ pub fn render_drm(data: &mut CalloopData) {
             head.compositor.reset_buffers();
         }
         let t2 = std::time::Instant::now();
-        let rendered = head.compositor.render_frame(renderer, &elements, [0.0, 0.0, 0.0, 1.0], head.scanout);
+        let (flags, go) = crate::scanout::decide(head.cursor_plane, head.direct, state.direct_candidate(&head.output));
+        let rendered = head.compositor.render_frame(renderer, &elements, [0.0, 0.0, 0.0, 1.0], flags);
         if crate::prof::on() {
             crate::prof::build(t2 - t1);
             crate::prof::render(t2.elapsed());
@@ -1080,6 +1085,15 @@ pub fn render_drm(data: &mut CalloopData) {
         let mut presented = false;
         match rendered {
             Ok(r) => {
+                let shown = match go {
+                    Ok(app) if matches!(r.primary_element, PrimaryPlaneElement::Element(_)) => Ok(app),
+                    Ok(_) => Err("o buffer não serve para a tela".to_string()),
+                    Err(why) => Err(why),
+                };
+                if let Some(line) = crate::scanout::transition(&head.name, head.direct_app.as_deref(), &shown) {
+                    tracing::info!("{line}");
+                }
+                head.direct_app = shown.ok();
                 // Without a fence for the screen (the NVIDIA driver before 560.35.3: smithay
                 // leaves IN_FENCE_FD out, the commit fails with it), the frame would go to the
                 // screen while the GPU still draws it, and the screen flashes torn: wait for it
@@ -1114,9 +1128,14 @@ pub fn render_drm(data: &mut CalloopData) {
                             }
                             // The GPU refused how the planes were arranged: the next frame
                             // shows less straight from the apps' buffers, and comes now.
-                            if !head.scanout.is_empty() {
-                                head.scanout = if head.scanout.contains(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT) || head.scanout.contains(FrameFlags::ALLOW_OVERLAY_PLANE_SCANOUT) { FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT } else { FrameFlags::empty() };
-                                tracing::warn!("{}: sem mostrar buffers direto ({:?})", head.name, head.scanout);
+                            // (Steps away from what this frame tried: the window, then the pointer.)
+                            if flags.contains(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT) {
+                                head.direct = crate::scanout::Direct::Off;
+                                head.direct_app = None;
+                                tracing::warn!("{}: sem scanout direto (a placa recusou)", head.name);
+                            } else if head.cursor_plane {
+                                head.cursor_plane = false;
+                                tracing::warn!("{}: o ponteiro também composto (a placa recusou)", head.name);
                             }
                             // Refused again: the buffers are made again, then the screen state
                             // is forgotten, and at last the screen is set up from scratch.
@@ -1247,26 +1266,35 @@ fn frame_time(mode: &DrmMode) -> Duration {
 
 /// What the screens may show straight from the apps' buffers at first.
 /// GLOVE_NO_SCANOUT=1: nothing (every frame composed).
-fn scanout_flags(drm: &DrmDevice) -> FrameFlags {
+fn scanout_flags(drm: &DrmDevice) -> (bool, crate::scanout::Direct) {
     use smithay::reexports::drm::Device as _;
     let driver = drm.get_driver().map(|d| d.name().to_string_lossy().into_owned()).unwrap_or_default();
     let flags = scanout_for(&driver, std::env::var_os("GLOVE_NO_SCANOUT").is_some());
-    if flags != FrameFlags::DEFAULT {
-        tracing::info!("placa {driver}: buffers dos apps sempre compostos ({flags:?})");
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        let what = match flags {
+            (false, _) => "tudo composto (GLOVE_NO_SCANOUT)",
+            (_, crate::scanout::Direct::WithSyncobj) => "scanout direto só com sincronia explícita",
+            _ => "scanout direto em tela cheia",
+        };
+        tracing::info!("placa {driver}: {what}");
     }
     flags
 }
 
 /// The NVIDIA driver puts no fence on the apps' buffers (no implicit sync): shown straight
-/// on a plane, a buffer the app is still drawing appears torn. Composed, the GPU waits
-/// for it in order; only the pointer (Glove's own buffer) stays on its plane.
-fn scanout_for(driver: &str, off: bool) -> FrameFlags {
+/// on a plane, a buffer the app is still drawing appears torn. There a fullscreen window
+/// goes straight only when it sends explicit sync points (Glove waits for the acquire
+/// point before the buffer counts); otherwise it is composed, the GPU waiting in order.
+/// The pointer (Glove's own buffer) stays on its plane.
+fn scanout_for(driver: &str, off: bool) -> (bool, crate::scanout::Direct) {
+    use crate::scanout::Direct;
     if off {
-        FrameFlags::empty()
+        (false, Direct::Off)
     } else if driver.starts_with("nvidia") {
-        FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT
+        (true, Direct::WithSyncobj)
     } else {
-        FrameFlags::DEFAULT
+        (true, Direct::Always)
     }
 }
 
@@ -1275,10 +1303,10 @@ mod tests {
 
     #[test]
     fn the_nvidia_driver_composes_the_apps_buffers() {
-        use smithay::backend::drm::compositor::FrameFlags;
-        assert_eq!(super::scanout_for("nvidia-drm", false), FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT);
-        assert_eq!(super::scanout_for("i915", false), FrameFlags::DEFAULT);
-        assert_eq!(super::scanout_for("amdgpu", true), FrameFlags::empty());
+        use crate::scanout::Direct;
+        assert_eq!(super::scanout_for("nvidia-drm", false), (true, Direct::WithSyncobj));
+        assert_eq!(super::scanout_for("i915", false), (true, Direct::Always));
+        assert_eq!(super::scanout_for("amdgpu", true), (false, Direct::Off));
     }
 
     #[test]

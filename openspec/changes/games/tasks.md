@@ -52,10 +52,11 @@
 
 ## 5. Scanout direto (uma versão)
 
-- [ ] 5.1 A decisão por janela no lugar do `scanout_for` global: tela cheia, opaca, nada por cima, formato aceito.
-- [ ] 5.2 NVIDIA: só com syncobj na superfície; sem ele, composto como hoje.
-- [ ] 5.3 O log de entrar e sair do scanout com o motivo, sem repetir. `GLOVE_NO_SCANOUT=1` continua valendo.
-- [ ] 5.4 O usuário confirma: `vkcube` em tela cheia sem rasgos, menus por cima voltam a compor. Versão publicada.
+- [x] 5.1 A decisão por janela no lugar do `scanout_for` global: tela cheia, opaca, nada por cima, formato aceito.
+- [x] 5.2 NVIDIA: só com syncobj na superfície; sem ele, composto como hoje.
+- [x] 5.3 O log de entrar e sair do scanout com o motivo, sem repetir. `GLOVE_NO_SCANOUT=1` continua valendo.
+- [ ] 5.4 O usuário confirma: `vkcube` em tela cheia sem rasgos, menus por cima voltam a compor. Versão publicada (0.15.179: `check.sh 5` verde; na GTX 1080 com o 550,
+  sem syncobj, tudo continua composto).
 
 ## 6. VRR e tearing (uma versão)
 

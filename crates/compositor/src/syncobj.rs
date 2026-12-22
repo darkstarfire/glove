@@ -10,7 +10,7 @@ use smithay::{
     delegate_drm_syncobj,
     reexports::{calloop::LoopHandle, wayland_server::{protocol::wl_surface::WlSurface, DisplayHandle, Resource}},
     wayland::{
-        compositor::{add_blocker, with_states, CompositorHandler},
+        compositor::{add_blocker, with_states, BufferAssignment, CompositorHandler, SurfaceAttributes},
         drm_syncobj::{supports_syncobj_eventfd, DrmSyncobjCachedState, DrmSyncobjHandler, DrmSyncobjState},
     },
 };
@@ -60,7 +60,13 @@ pub fn init(state: &mut Glove, dh: &DisplayHandle, fd: &DrmDeviceFd) {
 /// O ponto de aquisição de um commit: o novo estado só vale quando ele é sinalizado.
 /// Devolve `true` se o commit ficou esperando por ele (e então o dmabuf não precisa).
 pub fn block_on_acquire(handle: &LoopHandle<'static, CalloopData>, surface: &WlSurface) -> bool {
-    let point = with_states(surface, |s| s.cached_state.get::<DrmSyncobjCachedState>().pending().acquire_point.clone());
+    let (point, new_buffer) = with_states(surface, |s| {
+        let point = s.cached_state.get::<DrmSyncobjCachedState>().pending().acquire_point.clone();
+        let new_buffer = matches!(s.cached_state.get::<SurfaceAttributes>().pending().buffer, Some(BufferAssignment::NewBuffer(_)));
+        (point, new_buffer)
+    });
+    // O scanout direto na NVIDIA só vale para quem usa a sincronia explícita.
+    crate::scanout::note_syncobj(surface, new_buffer, point.is_some());
     let Some(point) = point else { return false };
     let Ok((blocker, source)) = point.generate_blocker() else { return false };
     let Some(client) = surface.client() else { return false };

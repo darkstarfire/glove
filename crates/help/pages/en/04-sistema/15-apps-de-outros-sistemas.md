@@ -36,6 +36,9 @@ Besides Glove’s apps, you can use programs made for Linux in general: GIMP, Li
 ## Explicit sync
 - With a card that has it (Intel and AMD with Mesa, NVIDIA with driver 555 or newer), the game tells Glove when each frame is ready and Glove tells it when it is done with it. With no guessing waits, frames come out more evenly, mostly in Steam games (Proton) and in Xwayland.
 - Without it (NVIDIA with driver 550 or older), everything works as before. To know whether your card has it, run `glove --displays` in Terminal: the “Explicit sync” line says yes or no, and why.
+## Fullscreen straight to the screen
+- A game or video in fullscreen goes from the app straight to the screen, without Glove putting the frame together: less delay and less work for the card. When the Exposé, the Grid, a menu or a notice opens on top, Glove puts the frame together again by itself.
+- On NVIDIA, this only works with explicit sync (driver 555 or newer); before that, Glove always puts the frame together, as before.
 ## AppImage
 - An AppImage is a program in a single file. Double-click it in Files or on the desktop: the “Install” window opens with the program’s icon, an arrow and the Applications folder.
 - Drag the icon to the folder, or click “Install”: the program is copied to the Applications folder of your account and starts appearing in All Apps and in Quick Search, and it can go to the Dock.

@@ -36,6 +36,9 @@ Além dos apps do Glove, dá para usar os programas feitos para o Linux em geral
 ## A sincronia explícita
 - Com uma placa que a tenha (Intel e AMD com o Mesa, NVIDIA com o driver 555 ou mais novo), o jogo diz ao Glove quando cada quadro ficou pronto e o Glove avisa quando terminou de usá-lo. Sem esperas por adivinhação, os quadros saem mais certos, principalmente nos jogos do Steam (Proton) e no Xwayland.
 - Sem ela (NVIDIA com o driver 550 ou mais antigo), tudo funciona como antes. Para saber se a sua placa tem, rode `glove --displays` no Terminal: a linha “Sincronia explícita” diz sim ou não, e por quê.
+## A tela cheia direto na tela
+- Um jogo ou vídeo em tela cheia vai do app direto para a tela, sem o Glove montar o quadro: menos atraso e menos trabalho da placa. Ao abrir o Exposé, a Grade, um menu ou um aviso por cima, o Glove volta a montar o quadro sozinho.
+- Na NVIDIA, isso só vale com a sincronia explícita (driver 555 ou mais novo); antes disso, o quadro é sempre montado pelo Glove, como antes.
 ## AppImage
 - Um AppImage é um programa num arquivo só. Dê dois cliques nele no Arquivos ou na mesa: abre a janela “Instalar” com o ícone do programa, uma seta e a pasta Aplicativos.
 - Arraste o ícone para a pasta, ou clique em “Instalar”: o programa é copiado para a pasta Aplicativos da sua conta e passa a aparecer em Todos os Apps e na Busca Rápida, e pode ir para o Dock.
