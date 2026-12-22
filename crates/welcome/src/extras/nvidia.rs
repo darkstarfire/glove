@@ -82,7 +82,11 @@ pub fn reverted() -> Option<String> {
 }
 
 /// The packages of the driver, by name (dpkg-query patterns of awk).
-const PATTERN: &str = "^(nvidia|libnvidia|libcuda|libegl-nvidia|libgl1-nvidia|libgles-nvidia|libglx-nvidia|xserver-xorg-video-nvidia|firmware-nvidia|libxnvctrl|libnv|cuda-keyring)";
+const PATTERN: &str = "^(nvidia|libnvidia|libcuda|libegl-nvidia|libgl1-nvidia|libgles-nvidia|libglx-nvidia|xserver-xorg-video-nvidia|firmware-nvidia|libxnvctrl|libnv|cuda-keyring|glx-alternative-nvidia)";
+
+/// The configuration of `modprobe nvidia`: Debian's (a link of its alternatives, which loads
+/// nvidia-current) or NVIDIA's (a file).
+const MODPROBE: &str = "/etc/modprobe.d/nvidia.conf";
 
 /// The way back, as a script of its own (the guard runs it too): NVIDIA's repository,
 /// its pinning and the SHA1 rule go away, and Debian's packages come back from the saved
@@ -103,6 +107,12 @@ for p in $(dpkg-query -W -f='${{db:Status-Abbrev}} ${{binary:Package}}\n' | awk 
   echo "$keep" | grep -qxF "$p" || drop="$drop $p-"
 done
 apt-get -y --allow-downgrades -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install $d/debs/*.deb $drop || exit 1
+# NVIDIA's /etc/modprobe.d/nvidia.conf stays behind (a file of its configuration): in its
+# place goes Debian's link again, which loads nvidia-current.
+if [ ! -L {MODPROBE} ] && dpkg -s glx-alternative-nvidia >/dev/null 2>&1; then
+  rm -f {MODPROBE} {MODPROBE}.dpkg-new
+  dpkg-reconfigure glx-alternative-nvidia nvidia-alternative >/dev/null 2>&1
+fi
 dpkg -P cuda-keyring >/dev/null 2>&1
 rm -f $d/pending
 update-initramfs -u
@@ -180,6 +190,12 @@ if [ ! -s {DIR}/before.list ]; then
   rm -f {DIR}/debs/*.deb
   (cd {DIR}/debs && apt-get -q download $(cat {DIR}/before.list.new))
   mv {DIR}/before.list.new {DIR}/before.list
+fi
+# Saved before Glove kept it too: Debian's alternatives (its link sends `modprobe nvidia`
+# to nvidia-current), which the new driver takes away.
+if dpkg -s glx-alternative-nvidia >/dev/null 2>&1 && ! grep -q '^glx-alternative-nvidia' {DIR}/before.list; then
+  (cd {DIR}/debs && apt-get -q download glx-alternative-nvidia)
+  dpkg-query -W -f='${{binary:Package}}=${{Version}}\n' glx-alternative-nvidia >> {DIR}/before.list
 fi"#
     );
     s.push_str(&part(Part::SaveDriver, &save));
@@ -229,7 +245,18 @@ mkdir -p /etc/crypto-policies/back-ends
         // The newest series of today, held there (a new one needs a new choice).
         Branch::Newest => "pin=$(apt-cache pkgnames nvidia-driver-pinning- | grep -E '^nvidia-driver-pinning-[0-9]+$' | sort -V | tail -1); [ -n \"$pin\" ]".to_string(),
     };
-    let install = format!("set -e\n{pinning}\n{apt} install $pin\n{apt} --allow-downgrades install {}", pkgs.join(" "));
+    // Debian's alternatives go (with Debian's driver gone, only their link to nvidia-current
+    // was left, and `modprobe nvidia` looked for that module); NVIDIA's own file for modprobe
+    // takes the place of the link (dpkg had left it aside), and the boot image is made again
+    // with it.
+    let fix = format!(
+        r#"if [ -L {MODPROBE} ] || [ ! -e {MODPROBE} ]; then
+  rm -f {MODPROBE}
+  [ -f {MODPROBE}.dpkg-new ] && mv {MODPROBE}.dpkg-new {MODPROBE}
+fi
+update-initramfs -u -k all"#
+    );
+    let install = format!("set -e\n{pinning}\n{apt} install $pin\n{apt} --allow-downgrades install {} glx-alternative-nvidia-\n{fix}", pkgs.join(" "));
     s.push_str(&part_or(Part::Install, &install, &undo));
 
     // 4. The module built for this kernel, the screen control (modeset), the guard.
@@ -242,6 +269,24 @@ if [ "$have" != "$want" ]; then
   /bin/bash {DIR}/back.sh
   exit 1
 fi
+# And what `modprobe nvidia` would load at boot, the rules of /etc/modprobe.d included: that
+# module, not another name (a rule left by Debian's driver sent it to nvidia-current).
+ko=$(/usr/sbin/modprobe -S "$(uname -r)" --show-depends nvidia 2>/dev/null | awk '$1=="insmod" && $2 ~ /\/nvidia\.ko/ {{print $2}}' | tail -1)
+have=$([ -n "$ko" ] && /usr/sbin/modinfo -F version "$ko" 2>/dev/null || true)
+if [ "$have" != "$want" ]; then
+  echo "Glove: modprobe would not load the module $want:"
+  /usr/sbin/modprobe -S "$(uname -r)" --show-depends nvidia 2>&1 | head -5
+  /bin/bash {DIR}/back.sh
+  exit 1
+fi
+# The libraries of OpenGL and EGL (libglvnd) still there, after Debian's alternatives left.
+for l in libEGL.so.1 libGL.so.1 libGLX.so.0; do
+  if [ ! -e "$(readlink -f /usr/lib/x86_64-linux-gnu/$l)" ]; then
+    echo "Glove: /usr/lib/x86_64-linux-gnu/$l is missing; back to Debian's driver."
+    /bin/bash {DIR}/back.sh
+    exit 1
+  fi
+done
 {modeset}
 echo "$want" > {DIR}/pending
 systemctl daemon-reload
