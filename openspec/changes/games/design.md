@@ -98,8 +98,8 @@ nada de testar na tela do usuário, sem sudo, tudo desenhado pela GPU.
 ### Fase 7: jogos no sistema
 
 - Os jogos são uma escolha, como as ferramentas de programar (decisão do usuário em 2026-12-22: nem todo mundo
-  joga no Glove): a ISO não traz nada de jogos. O Bem-vindo ganha a tela Jogos (no primeiro uso e em Preferências
-  ▸ Atualização de Software ▸ Drivers, Codecs e Ferramentas…), com três opções:
+  joga no Glove): a ISO não traz nada de jogos. As Preferências ganham o painel Jogos, com o que está instalado e
+  o botão que abre a tela Jogos do Bem-vindo (que também aparece no primeiro uso), com três opções:
   - Steam: `dpkg --add-architecture i386`, a licença aceita pelo debconf, `steam-installer`, `steam-devices` e as
     recomendações do `steam-libs` nomeadas nas duas arquiteturas (o sistema instala sem recomendações); com o
     driver NVIDIA, `nvidia-driver-libs:i386` e `nvidia-vulkan-icd:i386`;

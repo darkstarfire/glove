@@ -1,7 +1,7 @@
 # Jogos
 O Glove OS roda os jogos do Linux e, pelo Steam com o Proton, a maior parte dos jogos do Windows. O Glove cuida do mouse, do teclado, do ritmo dos quadros e da tela enquanto você joga.
 ## Steam e Proton
-- O Steam, o GameMode e o MangoHud não vêm de fábrica: só quem vai jogar instala. Eles ficam na tela Jogos do assistente do primeiro uso, ou depois em Preferências ▸ Atualização de Software ▸ Drivers, Codecs e Ferramentas…, na tela Jogos. Marque o que quiser e clique em Instalar no fim (pede a senha de administrador).
+- O Steam, o GameMode e o MangoHud não vêm de fábrica: só quem vai jogar instala. Eles ficam na tela Jogos do assistente do primeiro uso e, depois, em Preferências ▸ Jogos ▸ Instalar Apps de Jogos…. Marque o que quiser e clique em Instalar (pede a senha de administrador).
 - O Steam liga os pacotes de 32 bits do sistema e instala os que ele e os jogos antigos usam; com o driver da NVIDIA, a parte de 32 bits dele vem junto.
 - Depois, abra o Steam pela Busca Rápida (Super+espaço) ou por Todos os Apps: na primeira vez, ele baixa o resto dele (uns 300 MB) e pede para entrar na sua conta.
 - Para os jogos do Windows: no Steam, Configurações ▸ Compatibilidade ▸ “Ativar o Steam Play para todos os outros títulos”. Cada jogo pode escolher a versão do Proton em Propriedades ▸ Compatibilidade.

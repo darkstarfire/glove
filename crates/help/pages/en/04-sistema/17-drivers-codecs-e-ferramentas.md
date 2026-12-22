@@ -1,5 +1,5 @@
 # Drivers, codecs and tools
-This screen installs what Glove OS does not bring out of the box: third-party drivers and firmware, audio and video codecs, games, and programming tools. It appears in the first-use assistant, after your picture, and you can open it again whenever you want.
+This screen installs what Glove OS does not bring out of the box: third-party drivers and firmware, audio and video codecs and programming tools (and, on first use, games). It appears in the first-use assistant, after your picture, and you can open it again whenever you want.
 ## Opening it
 - On first use: the Drivers and codecs, Games and Development steps come before All set.
 - Later: Preferences ▸ Software Update ▸ Drivers, Codecs and Tools…
@@ -12,6 +12,7 @@ This screen installs what Glove OS does not bring out of the box: third-party dr
 - All non-free firmware: firmware for other cards and devices.
 - Audio and video codecs: to play MP3, AAC, H.264, HEVC and other formats in every app.
 ## Games
+- On first use, the Games step comes after Drivers and codecs. Later, it opens from Preferences ▸ Games (the Drivers, Codecs and Tools… button does not show it).
 - Steam: Valve’s game store and app, with Proton for Windows games. Turns on the system’s 32-bit (i386) packages and installs the ones it uses; with the NVIDIA driver, its 32-bit part.
 - GameMode: keeps the processor at full speed while a game is in front; Glove’s game mode calls it by itself.
 - MangoHud and vkcube: the pace of frames, the CPU and the card over the game, and Vulkan’s test cube. See Games.

@@ -61,7 +61,9 @@ enum Page {
 }
 
 const FIRST_USE: [Page; 10] = [Page::Hello, Page::Keyboard, Page::Clock, Page::Look, Page::Photo, Page::Drivers, Page::Games, Page::Developer, Page::Install, Page::Ready];
-const EXTRAS_ONLY: [Page; 4] = [Page::Drivers, Page::Games, Page::Developer, Page::Install];
+const EXTRAS_ONLY: [Page; 3] = [Page::Drivers, Page::Developer, Page::Install];
+/// Preferências ▸ Jogos: só a tela Jogos e a instalação.
+const GAMES_ONLY: [Page; 2] = [Page::Games, Page::Install];
 /// Quantos avatares para escolher.
 const AVATARS: usize = 12;
 
@@ -104,6 +106,11 @@ impl Welcome {
     /// Ao sair de um passo: aplica o que foi escolhido nele.
     fn page(&self) -> Page {
         self.pages[self.step]
+    }
+
+    /// The last screen of choices (the installation comes next).
+    fn choices_end(&self) -> bool {
+        self.pages.get(self.step + 1) == Some(&Page::Install)
     }
 
     fn apply(&mut self) {
@@ -268,7 +275,7 @@ impl App for Welcome {
                 self.extras.options_ui(ui, extras::catalog::Screen::Drivers, 112.0, H - 76.0);
             }
             Page::Games => {
-                title(ui, tr!("Jogos"), tr!("Para jogar no Glove. Marque só se for jogar: dá para voltar aqui depois em Preferências ▸ Atualização de Software."));
+                title(ui, tr!("Jogos"), tr!("Para jogar no Glove. Marque só se for jogar: dá para voltar aqui depois em Preferências ▸ Jogos."));
                 self.extras.options_ui(ui, extras::catalog::Screen::Games, 112.0, H - 76.0);
             }
             Page::Developer => {
@@ -301,7 +308,7 @@ impl App for Welcome {
             ui.c.fill(glove_ui::paint::draw::circle(x, H - 30.0, 4.0), &solid(col));
         }
         // The extras end the window when there is nothing (more) to install.
-        let last = self.step == self.pages.len() - 1 || (self.extras_only && self.page() == Page::Developer && !self.extras.has_work());
+        let last = self.step == self.pages.len() - 1 || (self.extras_only && self.choices_end() && !self.extras.has_work());
         let (mut back, mut next, mut retry) = (false, false, false);
         if self.step > 0 && !(last && !self.extras_only) && !running {
             ui.area(Rect::new(w - 260.0, H - 44.0, 100.0, 24.0), |ui| back = ui.button(tr!("Voltar")));
@@ -313,7 +320,7 @@ impl App for Welcome {
             tr!("Concluir")
         } else if last {
             tr!("Começar")
-        } else if self.page() == Page::Developer && self.extras.has_work() {
+        } else if self.choices_end() && self.extras.has_work() {
             tr!("Instalar")
         } else {
             tr!("Continuar")
@@ -343,7 +350,7 @@ impl App for Welcome {
                     self.save();
                 }
                 ui.close = true;
-            } else if self.page() == Page::Developer {
+            } else if self.choices_end() {
                 if self.extras.has_work() {
                     self.extras.begin();
                     self.step += 1;
@@ -363,11 +370,24 @@ pub fn main() {
     let config = Config::load();
     let layout = LAYOUTS.iter().position(|(l, v, _)| *l == config.keyboard.layout && *v == config.keyboard.variant).unwrap_or(0);
     let theme = Variant::ALL.iter().position(|v| v.id() == config.theme).unwrap_or(0);
-    let extras_only = std::env::args().skip(1).any(|a| a == "--extras");
+    let games = std::env::args().skip(1).any(|a| a == "--games");
+    let extras_only = games || std::env::args().skip(1).any(|a| a == "--extras");
     let test = std::env::var_os("GLOVE_TEST").is_some();
-    let pages = if extras_only { EXTRAS_ONLY.to_vec() } else { FIRST_USE.to_vec() };
+    let pages = if games {
+        GAMES_ONLY.to_vec()
+    } else if extras_only {
+        EXTRAS_ONLY.to_vec()
+    } else {
+        FIRST_USE.to_vec()
+    };
     let app = Welcome { pages, step: 0, extras: extras::Extras::new(test), extras_only, config, layout, zone: 0, zone_now: current_zone(), theme, avatar: None, note: None, test };
-    let title = if extras_only { tr!("Drivers, Codecs e Ferramentas") } else { tr!("Bem-vindo") };
+    let title = if games {
+        tr!("Jogos")
+    } else if extras_only {
+        tr!("Drivers, Codecs e Ferramentas")
+    } else {
+        tr!("Bem-vindo")
+    };
     let opts = WindowOptions { title: title.into(), app_id: "glove.Welcome".into(), size: (W as u32, H as u32), fixed: true, min_size: None };
     if let Err(e) = run(opts, app) {
         eprintln!("glove-welcome: {e}");

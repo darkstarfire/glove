@@ -14,6 +14,7 @@ mod contas;
 mod datahora;
 mod inicio;
 mod internacional;
+mod jogos;
 mod outros;
 mod padrao;
 mod rede;
@@ -77,6 +78,7 @@ enum Pane {
     Busca,
     Expose,
     Telas,
+    Jogos,
 }
 
 /// Categorias da grade (como no 10.4). As vazias não aparecem.
@@ -93,7 +95,7 @@ struct PaneInfo {
     keywords: &'static str,
 }
 
-const PANES: [PaneInfo; 28] = [
+const PANES: [PaneInfo; 29] = [
     PaneInfo { pane: Pane::Mesa, id: "desktop", icon: Icon::Pref(PrefKind::Desktop), name: "Mesa e Protetor de Tela", category: 0, keywords: "papel de parede fundo imagem cor sólida foto protetor de tela cantos ativos aurora estrelas bolhas" },
     PaneInfo { pane: Pane::Telas, id: "system-screens", icon: Icon::Pref(PrefKind::LoginScreen), name: "Telas do Sistema", category: 3, keywords: "login entrar bloqueio bloquear tela saída sair abertura splash plymouth boot desligar tema moderno clássico" },
     PaneInfo { pane: Pane::Aparencia, id: "appearance", icon: Icon::Pref(PrefKind::Appearance), name: "Aparência", category: 0, keywords: "cor destaque tema seleção barra de rolagem grafite azul itens recentes minimizar clique duplo título efeitos placa de vídeo processador desenho" },
@@ -121,6 +123,7 @@ const PANES: [PaneInfo; 28] = [
     PaneInfo { pane: Pane::Terminal, id: "terminal", icon: Icon::Terminal, name: "Terminal", category: 3, keywords: "fonte shell linha de comando" },
     PaneInfo { pane: Pane::Seguranca, id: "security", icon: Icon::Pref(PrefKind::Security), name: "Segurança", category: 0, keywords: "senha bloquear repouso protetor sair encerrar sessão inatividade firewall ufw proteção" },
     PaneInfo { pane: Pane::Busca, id: "search", icon: Icon::Search, name: "Busca Rápida", category: 0, keywords: "spotlight buscar procurar categorias privacidade pastas excluir resultados" },
+    PaneInfo { pane: Pane::Jogos, id: "games", icon: Icon::Chess, name: "Jogos", category: 3, keywords: "jogos jogar steam proton gamemode mangohud vkcube vulkan games" },
     PaneInfo { pane: Pane::Expose, id: "expose", icon: Icon::Pref(PrefKind::Expose), name: "Exposé e Painel", category: 0, keywords: "exposé expose cantos ativos janelas mesa painel de widgets dashboard f9 f10 f11 f12 mesas virtuais desktops workspaces" },
 ];
 
@@ -3267,6 +3270,7 @@ impl App for Prefs {
             Pane::Bluetooth => self.bluetooth.ui(ui),
             Pane::Midia => self.midia(ui),
             Pane::Atualizacao => self.atualizacao.ui(ui),
+            Pane::Jogos => jogos::ui(ui),
             Pane::Inicializacao => self.inicializacao.ui(ui),
             Pane::Fala => self.fala.ui(ui),
             Pane::Impressao => self.impressao.ui(ui),

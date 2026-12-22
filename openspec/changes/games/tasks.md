@@ -75,7 +75,8 @@
   Jogos (entre Drivers e codecs e Desenvolvimento), também em Preferências ▸ Atualização de Software ▸ Drivers,
   Codecs e Ferramentas…; o Steam liga o i386, aceita a licença e instala as bibliotecas de 32 bits (e a parte de
   32 bits do driver NVIDIA, se houver). (0.15.181 punha tudo na ISO; 0.15.182 voltou atrás, por decisão do
-  usuário: nem todo mundo joga.)
+  usuário: nem todo mundo joga.) 0.15.183: um painel próprio, Preferências ▸ Jogos (o que está instalado e
+  “Instalar Apps de Jogos…”, que abre só a tela Jogos); o botão Drivers, Codecs e Ferramentas… não mostra os jogos.
 - [x] 7.2 O tamanho da ISO não muda (nada de jogos nela).
 - [x] 7.3 Modo jogo no compositor (sem animações, avisos guardados, `gamemode`). (0.15.181: `gamemode.rs`;
   `check.sh 7`, 5 verificações.)

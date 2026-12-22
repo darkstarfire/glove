@@ -420,7 +420,7 @@ impl Atualizacao {
         ui.space(14.0);
         ui.separator();
         ui.space(8.0);
-        ui.small(tr!("Drivers de vídeo e de Wi-Fi, codecs de áudio e vídeo, jogos (Steam) e ferramentas para programar."));
+        ui.small(tr!("Drivers de vídeo e de Wi-Fi, codecs de áudio e vídeo e ferramentas para programar."));
         ui.space(4.0);
         if ui.button(tr!("Drivers, Codecs e Ferramentas…")) {
             let _ = Command::new(sibling("glove-welcome")).arg("--extras").spawn();

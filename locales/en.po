@@ -8213,9 +8213,6 @@ msgstr "Valve’s game store and app, with Proton for Windows games. Turns on th
 msgid "Deixa o processador no máximo enquanto um jogo está na frente. O modo jogo do Glove o chama sozinho."
 msgstr "Keeps the processor at full speed while a game is in front. Glove’s game mode calls it by itself."
 
-msgid "Drivers de vídeo e de Wi-Fi, codecs de áudio e vídeo, jogos (Steam) e ferramentas para programar."
-msgstr "Video and Wi-Fi drivers, audio and video codecs, games (Steam) and programming tools."
-
 msgid "MangoHud e vkcube"
 msgstr "MangoHud and vkcube"
 
@@ -8225,8 +8222,32 @@ msgstr "Shows the pace of frames, the CPU and the card over the game. vkcube and
 msgid "Neste sistema, os jogos vêm pela loja de apps dele."
 msgstr "On this system, games come from its own app store."
 
-msgid "Para jogar no Glove. Marque só se for jogar: dá para voltar aqui depois em Preferências ▸ Atualização de Software."
-msgstr "For playing on Glove. Check only if you will play: you can come back here later in Preferences ▸ Software Update."
+msgid "Para jogar no Glove. Marque só se for jogar: dá para voltar aqui depois em Preferências ▸ Jogos."
+msgstr "For playing on Glove. Check only if you will play: you can come back here later in Preferences ▸ Games."
 
 msgid "Jogos"
 msgstr "Games"
+
+msgid "A loja e o app de jogos da Valve, com o Proton para os jogos do Windows."
+msgstr "Valve’s game store and app, with Proton for Windows games."
+
+msgid "Instalar Apps de Jogos…"
+msgstr "Install Game Apps…"
+
+msgid "Não instalado"
+msgstr "Not installed"
+
+msgid "O processador no máximo enquanto um jogo está na frente."
+msgstr "The processor at full speed while a game is in front."
+
+msgid "O ritmo dos quadros por cima do jogo e o cubo de teste do Vulkan."
+msgstr "The pace of frames over the game and Vulkan’s test cube."
+
+msgid "Os apps para jogar não vêm de fábrica: instale só o que vai usar. O modo jogo do Glove (sem animações e sem balões de aviso por cima de um jogo em tela cheia) vale sempre."
+msgstr "Game apps do not come preinstalled: install only what you will use. Glove’s game mode (no animations and no notification bubbles over a fullscreen game) always applies."
+
+msgid "Pede a senha de administrador. A taxa de atualização variável fica em Monitores."
+msgstr "Asks for the administrator password. Variable refresh rate is in Displays."
+
+msgid "Ver Apps de Jogos…"
+msgstr "Show Game Apps…"
