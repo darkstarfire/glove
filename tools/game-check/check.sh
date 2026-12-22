@@ -202,12 +202,28 @@ fase5() {
     fechar
 }
 
+# A taxa variável e o page flip são do DRM: aqui, o protocolo dos rasgos e a decisão.
+fase6() {
+    global wp_tearing_control_manager_v1
+    abrir tearing
+    ctl windows
+    igual "rasgos: a dica async fica na janela" 1 "$(grep -a 'janela: glove.GameProbe' "$T/glove.log" | tail -1 | grep -c 'rasgos true')"
+    fechar
+    abrir content
+    ctl windows
+    igual "rasgos: sem a dica, vsync" 1 "$(grep -a 'janela: glove.GameProbe' "$T/glove.log" | tail -1 | grep -c 'rasgos false')"
+    fechar
+    if (cd "$G" && cargo test -q -p glove vrr >"$T/testes.log" 2>&1); then
+        echo "ok      a decisão da taxa variável (testes do compositor)"; else echo "FALHOU  testes da taxa variável"; tail "$T/testes.log"; falhas=$((falhas + 1)); fi
+}
+
 case $fase in
     1) fase1 ;;
     2) fase2 ;;
     3) fase3 ;;
     4) fase4 ;;
     5) fase5 ;;
+    6) fase6 ;;
     *) echo "fase $fase: ainda sem verificações"; exit 2 ;;
 esac
 grep -q "panicked" "$T/glove.log" && { echo "FALHOU  o Glove entrou em pânico"; falhas=$((falhas + 1)); }

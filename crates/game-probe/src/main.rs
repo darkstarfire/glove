@@ -15,6 +15,7 @@
 //!                                      ele, quase todos seriam descartados)
 //!   game-probe timing                  um quadro com hora marcada (300 ms adiante)
 //!   game-probe content [SEG]           diz que a janela é um jogo (wp_content_type)
+//!   game-probe tearing [SEG]           aceita rasgos (wp_tearing_control, dica async)
 //!
 //! O relatório vai para `$GAME_PROBE_OUT` (ou a saída padrão no fim), reescrito a cada
 //! mudança. Sem `SEG`, roda 10 segundos.
@@ -44,6 +45,7 @@ use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
     zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
 };
 use wayland_protocols::wp::commit_timing::v1::client::{wp_commit_timer_v1::WpCommitTimerV1, wp_commit_timing_manager_v1::WpCommitTimingManagerV1};
+use wayland_protocols::wp::tearing_control::v1::client::{wp_tearing_control_manager_v1::WpTearingControlManagerV1, wp_tearing_control_v1};
 use wayland_protocols::wp::content_type::v1::client::{wp_content_type_manager_v1::WpContentTypeManagerV1, wp_content_type_v1};
 use wayland_protocols::wp::fifo::v1::client::{wp_fifo_manager_v1::WpFifoManagerV1, wp_fifo_v1::WpFifoV1};
 use wayland_protocols::wp::presentation_time::client::{wp_presentation::WpPresentation, wp_presentation_feedback};
@@ -240,6 +242,7 @@ fn main() {
     let fifo_mgr: Option<WpFifoManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
     let timing_mgr: Option<WpCommitTimingManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
     let content_mgr: Option<WpContentTypeManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let tearing_mgr: Option<WpTearingControlManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
     // Os modos de quadros contam quadros, não segundos.
     let frames_mode = matches!(mode.as_str(), "present" | "fifo" | "timing");
     let nframes = if mode == "timing" { 1 } else { secs as u32 };
@@ -272,6 +275,12 @@ fn main() {
     p.r.flags_all = u32::MAX;
     let fifo = if mode == "fifo" { fifo_mgr.as_ref().map(|m| m.get_fifo(&surface, &qh, ())) } else { None };
     let timer = if mode == "timing" { timing_mgr.as_ref().map(|m| m.get_timer(&surface, &qh, ())) } else { None };
+    if mode == "tearing"
+        && let Some(m) = &tearing_mgr
+    {
+        let t = m.get_tearing_control(&surface, &qh, ());
+        t.set_presentation_hint(wp_tearing_control_v1::PresentationHint::Async);
+    }
     if mode == "content"
         && let Some(m) = &content_mgr
     {
@@ -368,6 +377,8 @@ wayland_client::delegate_noop!(Probe: ignore WpFifoV1);
 wayland_client::delegate_noop!(Probe: ignore WpCommitTimingManagerV1);
 wayland_client::delegate_noop!(Probe: ignore WpCommitTimerV1);
 wayland_client::delegate_noop!(Probe: ignore WpContentTypeManagerV1);
+wayland_client::delegate_noop!(Probe: ignore WpTearingControlManagerV1);
+wayland_client::delegate_noop!(Probe: ignore wp_tearing_control_v1::WpTearingControlV1);
 wayland_client::delegate_noop!(Probe: ignore wp_content_type_v1::WpContentTypeV1);
 
 /// A hora de agora no CLOCK_MONOTONIC (ns), o relógio do `wp_presentation` do Glove.

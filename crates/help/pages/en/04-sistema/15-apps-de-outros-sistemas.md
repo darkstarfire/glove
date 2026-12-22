@@ -39,6 +39,11 @@ Besides Glove’s apps, you can use programs made for Linux in general: GIMP, Li
 ## Fullscreen straight to the screen
 - A game or video in fullscreen goes from the app straight to the screen, without Glove putting the frame together: less delay and less work for the card. When the Exposé, the Grid, a menu or a notice opens on top, Glove puts the frame together again by itself.
 - On NVIDIA, this only works with explicit sync (driver 555 or newer); before that, Glove always puts the frame together, as before.
+## Variable refresh rate
+- With a FreeSync or G-Sync Compatible display, the screen can follow the game’s pace instead of a fixed one: no stutters when the game drops below the screen’s rate. Turn it on in Preferences ▸ Displays ▸ “Variable refresh: In fullscreen games and videos”.
+- It only applies with a fullscreen game or video in front (an app that says it is a game or video, holds the mouse, gets every key or accepts tearing). On the desktop it stays off, because animations would shake with the rate changing.
+- To know whether your display has it, run `glove --displays` in Terminal. Over HDMI, many cards and displays do not; over DisplayPort, almost always.
+- A game can ask for tearing in exchange for less delay. Glove keeps the request, but for now shows each frame whole (with vsync).
 ## AppImage
 - An AppImage is a program in a single file. Double-click it in Files or on the desktop: the “Install” window opens with the program’s icon, an arrow and the Applications folder.
 - Drag the icon to the folder, or click “Install”: the program is copied to the Applications folder of your account and starts appearing in All Apps and in Quick Search, and it can go to the Dock.

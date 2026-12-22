@@ -1902,6 +1902,25 @@ impl Prefs {
         });
         ui.form_note(LW, tr!("Maior = textos e janelas maiores. Automático segue a densidade da tela."));
         ui.space(6.0);
+        // Taxa de atualização variável: só nos jogos e vídeos em tela cheia (na mesa, as
+        // animações tremeriam com a taxa variando).
+        let names = vec![tr!("Desligada").to_string(), tr!("Em jogos e vídeos em tela cheia").to_string()];
+        let mut cur = usize::from(self.config.monitor.vrr);
+        let capable = active.vrr;
+        ui.set_enabled(capable || self.config.monitor.vrr);
+        ui.form_row(tr!("Taxa variável"), LW, |ui| {
+            if ui.popup(&mut cur, &names, 260.0) {
+                self.config.monitor.vrr = cur == 1;
+                self.save();
+            }
+        });
+        ui.set_enabled(true);
+        if capable {
+            ui.form_note(LW, tr!("FreeSync ou G-Sync Compatible: a tela acompanha o ritmo do jogo, sem tropeços."));
+        } else {
+            ui.form_note(LW, tr!("Este monitor (ou o cabo) não tem taxa de atualização variável."));
+        }
+        ui.space(6.0);
         let mut extra = self.config.monitor.menu_extra;
         ui.form_row("", LW, |ui| {
             if ui.checkbox(&mut extra, tr!("Mostrar monitores na barra de menu")) {

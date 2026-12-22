@@ -69,6 +69,10 @@ struct Head {
     direct: crate::scanout::Direct,
     /// The app shown straight from its buffer in the last frame (logged when it changes).
     direct_app: Option<String>,
+    /// Variable refresh: whether the screen can switch it without a modeset, and whether
+    /// it is on now (only for a fullscreen game or video, see `vrr`).
+    vrr: smithay::backend::drm::VrrSupport,
+    vrr_on: bool,
     /// Frames the GPU refused in the current trouble (logged and recovered from, not
     /// retried the same way forever). Not reset by one frame that goes through: a GPU that
     /// refuses most frames and takes some stutters without ever refusing many in a row.
@@ -176,6 +180,15 @@ struct Connected {
     modes: Vec<DrmMode>,
     /// Controladores (CRTC) que esse conector consegue usar.
     crtcs: Vec<crtc::Handle>,
+    /// O monitor tem taxa de atualização variável (`vrr_capable`).
+    vrr: bool,
+}
+
+/// A propriedade `vrr_capable` do conector (o monitor e o cabo aceitam taxa variável).
+fn vrr_capable(dev: &impl smithay::reexports::drm::control::Device, h: connector::Handle) -> bool {
+    let Ok(props) = dev.get_properties(h) else { return false };
+    let (ids, values) = props.as_props_and_values();
+    ids.iter().zip(values).any(|(id, v)| *v != 0 && dev.get_property(*id).is_ok_and(|p| p.name().to_bytes() == b"vrr_capable"))
 }
 
 fn connector_name(info: &connector::Info) -> String {
@@ -230,7 +243,7 @@ fn connected_on(dev: &impl smithay::reexports::drm::control::Device) -> Vec<Conn
         }
         let mut modes = info.modes().to_vec();
         modes.retain(|m| !m.flags().contains(smithay::reexports::drm::control::ModeFlags::INTERLACE));
-        out.push(Connected { handle: h, name: connector_name(&info), size_mm: info.size().unwrap_or((0, 0)), modes, crtcs });
+        out.push(Connected { handle: h, name: connector_name(&info), size_mm: info.size().unwrap_or((0, 0)), modes, crtcs, vrr: vrr_capable(dev, h) });
     }
     out
 }
@@ -381,6 +394,7 @@ pub fn probe(config: &glove_config::Config) -> Result<(), Box<dyn std::error::Er
         let pref = choose_mode(&c.modes, "").map(|m| mode_string(&m)).unwrap_or_default();
         let auto = choose_mode(&c.modes, "").map(|m| auto_scale((m.size().0 as u32, m.size().1 as u32), c.size_mm)).unwrap_or(1.0);
         println!("  {}", tr!("{}  {} mm × {} mm  recomendada {}  escala automática {}  ({} resoluções)", describe(&c.name), c.size_mm.0, c.size_mm.1, pref, auto, c.modes.len()));
+        println!("    {}", if c.vrr { tr!("Taxa de atualização variável: sim") } else { tr!("Taxa de atualização variável: não") });
     }
     let (plans, mirror) = plan(&list, &config.monitor, &[]);
     if plans.is_empty() {
@@ -509,7 +523,13 @@ impl Drm {
         };
         state.space.map_output(&output, p.pos);
         tracing::info!("monitor {} em {} (escala {}, posição {},{})", c.name, mode_string(&p.mode), p.scale, p.pos.0, p.pos.1);
-        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, cursor_plane: scanout_flags(&self.drm).0, direct: scanout_flags(&self.drm).1, direct_app: None, refusals: 0, last_refusal: None, rebuilt: None, idle: None })
+        let vrr = compositor.vrr_supported(c.handle).unwrap_or(smithay::backend::drm::VrrSupport::NotSupported);
+        match vrr {
+            smithay::backend::drm::VrrSupport::Supported => tracing::info!("{}: taxa de atualização variável disponível (em jogos e vídeos em tela cheia, se ligada nas Preferências)", c.name),
+            smithay::backend::drm::VrrSupport::RequiresModeset => tracing::info!("{}: taxa variável só refazendo o modo da tela (a tela piscaria): não usada", c.name),
+            smithay::backend::drm::VrrSupport::NotSupported => tracing::info!("{}: sem taxa de atualização variável", c.name),
+        }
+        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, cursor_plane: scanout_flags(&self.drm).0, direct: scanout_flags(&self.drm).1, direct_app: None, vrr, vrr_on: false, refusals: 0, last_refusal: None, rebuilt: None, idle: None })
     }
 
     /// The part of a screen that talks to the GPU: a surface on `crtc` (its first frame
@@ -593,6 +613,7 @@ fn write_outputs_info(list: &[Connected], heads: &[Head]) {
                 scale: head.map(|h| h.output.current_scale().fractional_scale()).unwrap_or(auto),
                 auto_scale: auto,
                 rect: head.map(|h| output_rect(&h.output)).unwrap_or_default(),
+                vrr: c.vrr,
             }
         })
         .collect();
@@ -1076,6 +1097,26 @@ pub fn render_drm(data: &mut CalloopData) {
             head.compositor.reset_buffers();
         }
         let t2 = std::time::Instant::now();
+        // Variable refresh: on only while a fullscreen game or video is on this screen.
+        if head.vrr == smithay::backend::drm::VrrSupport::Supported {
+            let app = state.wants_vrr(&head.output);
+            if app.is_some() != head.vrr_on {
+                match head.compositor.use_vrr(app.is_some()) {
+                    Ok(()) => {
+                        head.vrr_on = app.is_some();
+                        match &app {
+                            Some(a) => tracing::info!("{}: taxa variável ligada ({a})", head.name),
+                            None => tracing::info!("{}: taxa variável desligada", head.name),
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!("{}: a taxa variável não ligou ({e}); fica desligada nesta tela", head.name);
+                        head.vrr = smithay::backend::drm::VrrSupport::NotSupported;
+                    }
+                }
+            }
+        }
+        state.note_tearing(&head.output);
         let (flags, go) = crate::scanout::decide(head.cursor_plane, head.direct, state.direct_candidate(&head.output));
         let rendered = head.compositor.render_frame(renderer, &elements, [0.0, 0.0, 0.0, 1.0], flags);
         if crate::prof::on() {

@@ -9,6 +9,8 @@ mod input;
 mod frametime;
 mod scanout;
 mod syncobj;
+mod tearing;
+mod vrr;
 mod inhibit;
 mod pilha;
 mod pointer_lock;

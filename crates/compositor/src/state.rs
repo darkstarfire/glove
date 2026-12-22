@@ -63,6 +63,8 @@ pub struct Glove {
     pub dmabuf_global: Option<smithay::wayland::dmabuf::DmabufGlobal>,
     /// Sincronia explícita (só no DRM, com uma placa que a tenha).
     pub syncobj: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
+    /// Apps que já pediram rasgos (o log diz uma vez que segue com vsync).
+    pub tearing_told: std::collections::HashSet<String>,
     pub shm_state: ShmState,
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Glove>,
@@ -321,6 +323,7 @@ impl Glove {
         let inhibit = crate::inhibit::Inhibit::new(&dh);
         // The timing of frames: presentation feedback, fifo, commit timing, content type.
         crate::frametime::create_globals(&dh);
+        crate::tearing::create_global(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let xwayland_shell_state = smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh);
 
@@ -359,6 +362,7 @@ impl Glove {
             frame_pump: Default::default(),
             dmabuf_global: None,
             syncobj: None,
+            tearing_told: Default::default(),
             shm_state,
             output_manager_state,
             seat_state,
@@ -807,6 +811,7 @@ impl Glove {
                     let s = output.current_mode().map(|m| m.size).unwrap_or_default();
                     (0, 0, (s.w as f64 / scale).round() as i32, (s.h as f64 / scale).round() as i32)
                 },
+                vrr: false,
             }],
         }
         .save();

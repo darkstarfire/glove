@@ -20,6 +20,7 @@ use std::ffi::{c_char, c_int, c_void, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
+use wayland_protocols::wp::content_type::v1::client::{wp_content_type_manager_v1::WpContentTypeManagerV1, wp_content_type_v1::{self, WpContentTypeV1}};
 use wayland_protocols::wp::idle_inhibit::zv1::client::{zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1};
 use wayland_protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
 
@@ -192,6 +193,8 @@ wl::delegate_noop!(Q: WpViewporter);
 wl::delegate_noop!(Q: WpViewport);
 wl::delegate_noop!(Q: ignore WlSurface);
 wl::delegate_noop!(Q: ZwpIdleInhibitManagerV1);
+wl::delegate_noop!(Q: WpContentTypeManagerV1);
+wl::delegate_noop!(Q: WpContentTypeV1);
 wl::delegate_noop!(Q: ZwpIdleInhibitorV1);
 
 /// O mpv dentro da janela, com a imagem embaixo dela.
@@ -212,6 +215,9 @@ pub struct Embed {
     /// A tela acesa enquanto o vídeo toca (o mpv embutido não pede sozinho).
     idle: Option<ZwpIdleInhibitManagerV1>,
     awake: Option<ZwpIdleInhibitorV1>,
+    /// A janela diz que é um vídeo (`wp_content_type_v1`): em tela cheia, o Glove pode
+    /// ligar a taxa de atualização variável.
+    kind: Option<WpContentTypeV1>,
 }
 
 impl Embed {
@@ -226,6 +232,12 @@ impl Embed {
         let subc: WlSubcompositor = globals.bind(&qh, 1..=1, ()).ok()?;
         let viewporter: WpViewporter = globals.bind(&qh, 1..=1, ()).ok()?;
         let idle: Option<ZwpIdleInhibitManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+        let kind = globals.bind::<WpContentTypeManagerV1, _, _>(&qh, 1..=1, ()).ok().map(|m| {
+            let k = m.get_surface_content_type(parent, &qh, ());
+            k.set_content_type(wp_content_type_v1::Type::Video);
+            m.destroy();
+            k
+        });
         let h = unsafe { (f.create)() };
         if h.is_null() {
             return None;
@@ -288,7 +300,7 @@ impl Embed {
             })
             .ok()
         };
-        let me = Self { mpv, signal, render, events, shutdown, broken, done, queue, surface, sub, viewport, conn: conn.clone(), idle, awake: None };
+        let me = Self { mpv, signal, render, events, shutdown, broken, done, queue, surface, sub, viewport, conn: conn.clone(), idle, awake: None, kind };
         // Sem o desenho pronto, o mpv de fora (o `Drop` desfaz tudo).
         if !ready.recv_timeout(Duration::from_secs(5)).unwrap_or(false) {
             return None;
@@ -360,6 +372,9 @@ impl Drop for Embed {
         unsafe { (self.mpv.f.terminate_destroy)(self.mpv.h.0) };
         if let Some(a) = self.awake.take() {
             a.destroy();
+        }
+        if let Some(k) = self.kind.take() {
+            k.destroy();
         }
         self.viewport.destroy();
         self.sub.destroy();

@@ -60,11 +60,14 @@
 
 ## 6. VRR e tearing (uma versão)
 
-- [ ] 6.1 VRR por tela (`vrr_supported` e `use_vrr`), ligado só com jogo ou vídeo em tela cheia; a opção em
+- [x] 6.1 VRR por tela (`vrr_supported` e `use_vrr`), ligado só com jogo ou vídeo em tela cheia; a opção em
   Preferências ▸ Telas.
-- [ ] 6.2 `wp_tearing_control_manager_v1` à mão (`wayland-protocols` 0.32, `wp::tearing_control`).
+- [x] 6.2 `wp_tearing_control_manager_v1` à mão (`wayland-protocols` 0.32, `wp::tearing_control`).
 - [ ] 6.3 Page flip assíncrono com scanout, se o driver tiver a capacidade; se não tiver, ignorar a dica.
-- [ ] 6.4 Ajuda e traduções. O usuário confirma o VRR no log, se a tela dele atender. Versão publicada.
+  (0.15.180: o smithay 0.7 não tem page flip assíncrono no `DrmCompositor`; a dica é guardada, conta para a taxa
+  variável e o log diz uma vez que segue com vsync. Fica para quando o smithay tiver.)
+- [ ] 6.4 Ajuda e traduções. O usuário confirma o VRR no log, se a tela dele atender. Versão publicada (0.15.180:
+  `check.sh 6` verde; o monitor HDMI da GTX 1080 não tem `vrr_capable`, segundo `glove --displays`).
 
 ## 7. Jogos no sistema (uma versão)
 

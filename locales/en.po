@@ -8179,3 +8179,24 @@ msgstr "driver without timeline syncobj"
 
 msgid "driver sem syncobj_eventfd"
 msgstr "driver without syncobj_eventfd"
+
+msgid "Desligada"
+msgstr "Off"
+
+msgid "Em jogos e vídeos em tela cheia"
+msgstr "In fullscreen games and videos"
+
+msgid "Este monitor (ou o cabo) não tem taxa de atualização variável."
+msgstr "This display (or its cable) has no variable refresh rate."
+
+msgid "FreeSync ou G-Sync Compatible: a tela acompanha o ritmo do jogo, sem tropeços."
+msgstr "FreeSync or G-Sync Compatible: the screen follows the game’s pace, without stutters."
+
+msgid "Taxa de atualização variável: não"
+msgstr "Variable refresh rate: no"
+
+msgid "Taxa de atualização variável: sim"
+msgstr "Variable refresh rate: yes"
+
+msgid "Taxa variável"
+msgstr "Variable refresh"

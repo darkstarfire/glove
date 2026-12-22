@@ -10,6 +10,7 @@ O Vídeo toca filmes e vídeos numa janela só, no jeito do IINA: a imagem ocupa
 - O botão de tela cheia mostra as setas para fora; em tela cheia, elas apontam uma para a outra, para voltar ao tamanho de antes.
 - No fim do vídeo, Tocar começa de novo do início.
 - Enquanto o vídeo toca, a tela fica acesa: não apaga e o protetor não começa. Pausado, o tempo volta a contar.
+- Em tela cheia, com a taxa variável ligada (Preferências ▸ Monitores) e um monitor que a tenha, a tela acompanha o ritmo do vídeo.
 - Sem vídeo, a janela mostra “Abra um vídeo” no meio, com Abrir Vídeo…, Abrir Endereço… e os vídeos recentes. Parar (Ctrl+ponto) volta a ela.
 - Arrastar um vídeo para a janela abre o vídeo; arrastar uma legenda põe a legenda no vídeo aberto.
 ## Abrir um vídeo

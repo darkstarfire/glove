@@ -39,6 +39,11 @@ Além dos apps do Glove, dá para usar os programas feitos para o Linux em geral
 ## A tela cheia direto na tela
 - Um jogo ou vídeo em tela cheia vai do app direto para a tela, sem o Glove montar o quadro: menos atraso e menos trabalho da placa. Ao abrir o Exposé, a Grade, um menu ou um aviso por cima, o Glove volta a montar o quadro sozinho.
 - Na NVIDIA, isso só vale com a sincronia explícita (driver 555 ou mais novo); antes disso, o quadro é sempre montado pelo Glove, como antes.
+## A taxa de atualização variável
+- Com um monitor FreeSync ou G-Sync Compatible, a tela pode acompanhar o ritmo do jogo em vez de um ritmo fixo: sem tropeços quando o jogo cai abaixo da taxa da tela. Ligue em Preferências ▸ Monitores ▸ “Taxa variável: Em jogos e vídeos em tela cheia”.
+- Ela só vale com um jogo ou vídeo em tela cheia na frente (um app que diz ser jogo ou vídeo, prende o mouse, recebe todas as teclas ou aceita rasgos). Na mesa fica desligada, porque as animações tremeriam com a taxa variando.
+- Para saber se o seu monitor tem, rode `glove --displays` no Terminal. Pelo HDMI, muitas placas e monitores não têm; pela DisplayPort, quase sempre.
+- Um jogo pode pedir rasgos na imagem em troca de menos atraso. O Glove guarda o pedido, mas por enquanto mostra cada quadro inteiro (com vsync).
 ## AppImage
 - Um AppImage é um programa num arquivo só. Dê dois cliques nele no Arquivos ou na mesa: abre a janela “Instalar” com o ícone do programa, uma seta e a pasta Aplicativos.
 - Arraste o ícone para a pasta, ou clique em “Instalar”: o programa é copiado para a pasta Aplicativos da sua conta e passa a aparecer em Todos os Apps e na Busca Rápida, e pode ir para o Dock.
