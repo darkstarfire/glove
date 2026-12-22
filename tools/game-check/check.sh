@@ -217,6 +217,26 @@ fase6() {
         echo "ok      a decisão da taxa variável (testes do compositor)"; else echo "FALHOU  testes da taxa variável"; tail "$T/testes.log"; falhas=$((falhas + 1)); fi
 }
 
+# modo_jogo: a última linha "modo jogo:" do log.
+modo_jogo() { grep -a "modo jogo:" "$T/glove.log" | tail -1 | sed 's/.*modo jogo: //'; }
+fase7() {
+    # Uma janela que não é jogo, em tela cheia: sem modo jogo.
+    abrir inhibit-idle
+    igual "modo jogo: não com uma janela comum" "" "$(modo_jogo)"
+    fechar
+    abrir content full
+    igual "modo jogo: um jogo em tela cheia liga" "ligado (glove.GameProbe)" "$(modo_jogo)"
+    ctl "run notify-send Teste Oi" 1.5
+    ctl "key f9" 1
+    igual "modo jogo: o Exposé desliga, com o aviso guardado" 1 "$(modo_jogo | grep -c '1 avisos guardados')"
+    ctl "key esc" 1
+    ctl "move 640 380" 0.6
+    igual "modo jogo: de volta ao jogo, liga de novo" "ligado (glove.GameProbe)" "$(modo_jogo)"
+    fechar
+    sleep 0.5
+    igual "modo jogo: o jogo fechou, desliga" 1 "$(modo_jogo | grep -c '^desligado')"
+}
+
 case $fase in
     1) fase1 ;;
     2) fase2 ;;
@@ -224,6 +244,7 @@ case $fase in
     4) fase4 ;;
     5) fase5 ;;
     6) fase6 ;;
+    7) fase7 ;;
     *) echo "fase $fase: ainda sem verificações"; exit 2 ;;
 esac
 grep -q "panicked" "$T/glove.log" && { echo "FALHOU  o Glove entrou em pânico"; falhas=$((falhas + 1)); }

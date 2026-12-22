@@ -1957,6 +1957,7 @@ pub fn frames_on(state: &mut Glove, output: &smithay::output::Output) {
 
 /// Depois de cada quadro: captura de tela pedida e aviso de quadro aos apps.
 pub fn after_frame(state: &mut Glove, renderer: &mut GlesRenderer, output: &smithay::output::Output) {
+    state.update_game_mode();
     if let Some((path, area, sc)) = state.extra_shot.take() {
         match extra_screenshot(state, renderer, &path, area, sc) {
             Ok(()) => tracing::info!("captura do monitor extra em {}", path.display()),

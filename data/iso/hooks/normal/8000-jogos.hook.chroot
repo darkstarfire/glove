@@ -1,0 +1,18 @@
+#!/bin/sh
+# Jogos: o Steam (com as bibliotecas de 32 bits que ele, o Proton e os jogos antigos usam),
+# o GameMode, o MangoHud e o vkcube. Roda dentro da imagem, durante a montagem da ISO.
+# O i386 entra aqui (e não na lista de pacotes) porque o live-build instala a lista antes
+# dos ganchos.
+set -e
+dpkg --add-architecture i386
+apt-get update
+# A licença do Steam: o Glove OS mostra a mesma ao abrir o Steam pela primeira vez.
+printf 'steam-installer steam/question select I AGREE\nsteam-installer steam/license note \n' | debconf-set-selections
+# Sem as recomendações (como o resto da imagem): as que o Steam usa vão nomeadas, nas duas
+# arquiteturas (a placa de vídeo pelo Mesa, o som, os controles, o SDL e o VA-API).
+libs="libasound2-plugins libegl1 libgbm1 libgl1-mesa-dri libglx-mesa0 libglib2.0-0t64 libnm0 libsdl2-2.0-0 libusb-1.0-0 libva-drm2 libva-glx2 libxkbcommon-x11-0 libxss1 libvulkan1 mesa-vulkan-drivers libpulse0"
+i386=""
+for l in $libs; do i386="$i386 $l:i386"; done
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends steam-installer steam-devices $libs $i386
+apt-get clean
+[ -x /usr/games/steam ] || { echo "glove: o Steam não ficou na imagem" >&2; exit 1; }

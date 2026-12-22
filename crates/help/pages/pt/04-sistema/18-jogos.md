@@ -1,0 +1,47 @@
+# Jogos
+O Glove OS roda os jogos do Linux e, pelo Steam com o Proton, a maior parte dos jogos do Windows. O Glove cuida do mouse, do teclado, do ritmo dos quadros e da tela enquanto você joga.
+## Steam e Proton
+- O Glove OS traz o Steam, o GameMode, o MangoHud e o vkcube, com as bibliotecas de 32 bits que o Steam e os jogos antigos usam. Abra o Steam pela Busca Rápida (Super+espaço) ou por Todos os Apps: na primeira vez, ele baixa o resto dele (uns 300 MB) e pede para entrar na sua conta.
+- Num sistema instalado antes, o Steam vem pelo Bem-vindo: Drivers, codecs e ferramentas ▸ “Jogos: Steam, GameMode e MangoHud”.
+- Para os jogos do Windows: no Steam, Configurações ▸ Compatibilidade ▸ “Ativar o Steam Play para todos os outros títulos”. Cada jogo pode escolher a versão do Proton em Propriedades ▸ Compatibilidade.
+- O MangoHud mostra o ritmo dos quadros por cima do jogo: nas Propriedades do jogo, em Opções de inicialização, escreva mangohud %command%. No Terminal, mangohud vkcube mostra o mesmo num cubo de teste.
+## O modo jogo
+- Com um jogo em tela cheia na frente, o Glove entra no modo jogo: sem as animações do Glove, e os avisos vão direto para a central, sem balões por cima do jogo (os urgentes aparecem). Ao sair do jogo, um aviso diz quantos chegaram.
+- Com o GameMode instalado (vem no Glove OS), o Glove o chama para o jogo: o processador fica no máximo e o jogo ganha prioridade enquanto está na frente.
+- Conta como jogo uma janela que diz ser jogo, que prende o mouse, que recebe todas as teclas ou que aceita rasgos na imagem. Abrir o Exposé, a Grade ou um menu do Glove sai do modo jogo; voltar ao jogo entra de novo.
+## A placa NVIDIA
+- O driver da NVIDIA vem pelo Bem-vindo (Drivers, codecs e ferramentas ▸ “Driver de vídeo da NVIDIA”). Com os Jogos marcados junto, vem também a parte de 32 bits do driver, que o Steam precisa; se o driver já estava instalado, ela vem ao instalar os Jogos.
+- Com o driver 550 ou mais antigo, a sincronia explícita e a tela cheia direto na tela ficam desligadas, e o Glove monta cada quadro, como sempre. Do 555 em diante, as duas ligam sozinhas.
+## O mouse nos jogos
+- Jogos em primeira pessoa e de estratégia podem prender o mouse na janela: o ponteiro some ou não sai dela, e o movimento do mouse gira a câmera. Isso vale para jogos Wayland e X11.
+- A trava só vale na janela em foco. Ela se solta ao trocar de janela (Super+Tab), minimizar, abrir o Exposé ou a Grade, abrir um menu do Glove ou bloquear a tela, e volta quando o jogo fica em foco de novo.
+- Super+Esc solta o mouse a qualquer hora, e nenhum app pode tomar essa tecla. Para o jogo prender de novo, clique na janela dele.
+- Na primeira vez que um app prende o mouse, um aviso no meio da tela lembra do Super+Esc.
+## O teclado nos jogos
+- Um jogo pode pedir todas as teclas, os atalhos do Glove também: Super, Super+Tab, F9 e os outros vão para ele, e não para o Glove.
+- Em tela cheia, ele recebe todas na hora. Numa janela, um alerta pergunta antes; “Permitir” vale para aquele app até você sair da sessão, e “Não Permitir” faz o Glove não perguntar de novo nela.
+- Mesmo assim, algumas teclas ficam sempre com o Glove: Super+Esc, Forçar Encerrar (o atalho dele, Ctrl+Alt+Esc de fábrica, e também Ctrl+Alt+Delete), a troca de console (Ctrl+Alt+F1…F12) e as teclas de volume e brilho.
+- Super+Esc devolve os atalhos ao Glove (e solta o mouse, se o jogo o prendeu). Para devolver as teclas ao jogo, clique na janela dele.
+- As teclas só vão para o jogo enquanto ele está em foco; o Exposé, a Grade ou um menu do Glove abertos as pegam de volta.
+## A tela acesa
+- Um app pode pedir que a tela fique acesa: enquanto ele estiver visível e pedindo, a tela não apaga, o protetor de tela não começa e o computador não entra em repouso. É o que fazem os vídeos tocando, os navegadores com vídeo e os jogos numa cena longa.
+- Quando o app para de pedir (ou fecha), o tempo parado começa a contar de novo, do zero.
+- Um app minimizado ou numa outra mesa não segura a tela acesa.
+## O ritmo dos quadros
+- O Glove diz a cada jogo e a cada vídeo a hora exata em que cada quadro dele apareceu na tela. Com isso, o jogo acerta o próprio ritmo (menos tropeços) e o vídeo casa a imagem com o som.
+- Os jogos que usam o vsync do Mesa (Vulkan e OpenGL com placas Intel e AMD) deixam a fila dos quadros com o Glove: escondida ou minimizada, a janela não trava o jogo, que segue no ritmo da tela.
+- Um app também pode marcar a hora em que um quadro deve aparecer, e dizer se a janela é um jogo, um vídeo ou uma foto. O tipo fica guardado na janela para os próximos ajustes de jogos do Glove.
+## A sincronia explícita
+- Com uma placa que a tenha (Intel e AMD com o Mesa, NVIDIA com o driver 555 ou mais novo), o jogo diz ao Glove quando cada quadro ficou pronto e o Glove avisa quando terminou de usá-lo. Sem esperas por adivinhação, os quadros saem mais certos, principalmente nos jogos do Steam (Proton) e no Xwayland.
+- Sem ela (NVIDIA com o driver 550 ou mais antigo), tudo funciona como antes. Para saber se a sua placa tem, rode glove --displays no Terminal: a linha “Sincronia explícita” diz sim ou não, e por quê.
+## A tela cheia direto na tela
+- Um jogo ou vídeo em tela cheia vai do app direto para a tela, sem o Glove montar o quadro: menos atraso e menos trabalho da placa. Ao abrir o Exposé, a Grade, um menu ou um aviso por cima, o Glove volta a montar o quadro sozinho.
+- Na NVIDIA, isso só vale com a sincronia explícita (driver 555 ou mais novo); antes disso, o quadro é sempre montado pelo Glove, como antes.
+## A taxa de atualização variável
+- Com um monitor FreeSync ou G-Sync Compatible, a tela pode acompanhar o ritmo do jogo em vez de um ritmo fixo: sem tropeços quando o jogo cai abaixo da taxa da tela. Ligue em Preferências ▸ Monitores ▸ “Taxa variável: Em jogos e vídeos em tela cheia”.
+- Ela só vale com um jogo ou vídeo em tela cheia na frente (um app que diz ser jogo ou vídeo, prende o mouse, recebe todas as teclas ou aceita rasgos). Na mesa fica desligada, porque as animações tremeriam com a taxa variando.
+- Para saber se o seu monitor tem, rode glove --displays no Terminal. Pelo HDMI, muitas placas e monitores não têm; pela DisplayPort, quase sempre.
+- Um jogo pode pedir rasgos na imagem em troca de menos atraso. O Glove guarda o pedido, mas por enquanto mostra cada quadro inteiro (com vsync).
+## Mais
+- Para conferir a placa e o monitor, rode glove --displays no Terminal: ele diz se há sincronia explícita e taxa de atualização variável.
+- vulkaninfo --summary mostra as placas que os jogos Vulkan veem.

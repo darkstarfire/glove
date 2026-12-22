@@ -14,6 +14,7 @@ pub enum Id {
     Microcode,
     AllFirmware,
     Codecs,
+    Games,
     Build,
     GloveRust,
     Python,
@@ -51,8 +52,24 @@ tar -xpkf $d/base.txz -C / './usr/include' './usr/lib/clang' './usr/lib/*.a' './
 './usr/bin/strip' './usr/bin/objcopy' './usr/bin/objdump' './usr/bin/readelf' './usr/bin/size' './usr/bin/addr2line' './usr/bin/c++filt' './usr/bin/gcov' && \
 rm -rf $d && { freebsd-update --not-running-from-cron fetch install || true; } && cc --version >/dev/null";
 
+/// What Steam uses (the recommends of steam-libs, which the system installs without).
+pub const GAME_LIBS: [&str; 17] = [
+    "libasound2-plugins", "libegl1", "libgbm1", "libgl1-mesa-dri", "libglx-mesa0", "libglib2.0-0t64", "libnm0", "libsdl2-2.0-0", "libusb-1.0-0",
+    "libva-drm2", "libva-glx2", "libxkbcommon-x11-0", "libxss1", "libvulkan1", "mesa-vulkan-drivers", "libpulse0", "libgl1",
+];
+pub const GAME_LIBS_I386: [&str; 17] = [
+    "libasound2-plugins:i386", "libegl1:i386", "libgbm1:i386", "libgl1-mesa-dri:i386", "libglx-mesa0:i386", "libglib2.0-0t64:i386", "libnm0:i386",
+    "libsdl2-2.0-0:i386", "libusb-1.0-0:i386", "libva-drm2:i386", "libva-glx2:i386", "libxkbcommon-x11-0:i386", "libxss1:i386", "libvulkan1:i386",
+    "mesa-vulkan-drivers:i386", "libpulse0:i386", "libgl1:i386",
+];
+/// The 32-bit OpenGL and Vulkan of the NVIDIA driver (Steam and older games).
+pub const NVIDIA_I386: [&str; 2] = ["nvidia-driver-libs:i386", "nvidia-vulkan-icd:i386"];
+/// Before the list of packages is read again: dpkg takes 32-bit packages, and the license of
+/// Steam is answered (the Steam client shows it again when it first opens).
+pub const GAMES_BEFORE: &str = "dpkg --add-architecture i386 && printf 'steam-installer steam/question select I AGREE\\nsteam-installer steam/license note \\n' | debconf-set-selections";
+
 impl Id {
-    pub const ALL: [Id; 15] = [
+    pub const ALL: [Id; 16] = [
         Id::Repos,
         Id::Nvidia,
         Id::AmdGraphics,
@@ -60,6 +77,7 @@ impl Id {
         Id::Microcode,
         Id::AllFirmware,
         Id::Codecs,
+        Id::Games,
         Id::Build,
         Id::GloveRust,
         Id::Python,
@@ -74,7 +92,7 @@ impl Id {
 
     pub fn screen(self) -> Screen {
         match self {
-            Id::Repos | Id::Nvidia | Id::AmdGraphics | Id::Wireless | Id::Microcode | Id::AllFirmware | Id::Codecs => Screen::Drivers,
+            Id::Repos | Id::Nvidia | Id::AmdGraphics | Id::Wireless | Id::Microcode | Id::AllFirmware | Id::Codecs | Id::Games => Screen::Drivers,
             _ => Screen::Developer,
         }
     }
@@ -88,6 +106,7 @@ impl Id {
             Id::Microcode => tr!("Microcódigo do processador"),
             Id::AllFirmware => tr!("Todos os firmwares não livres"),
             Id::Codecs => tr!("Codecs de áudio e vídeo"),
+            Id::Games => tr!("Jogos: Steam, GameMode e MangoHud"),
             Id::Build => tr!("Ferramentas de compilação, Git e SSH"),
             Id::GloveRust => tr!("Quer instalar a suíte de desenvolvimento do Glove e do Rust?"),
             Id::Python => "Python",
@@ -117,6 +136,7 @@ impl Id {
             (Id::Microcode, _) => tr!("Correções do fabricante do processador, carregadas ao ligar."),
             (Id::AllFirmware, _) => tr!("Firmwares de outras placas e periféricos que a lista acima não cobre."),
             (Id::Codecs, _) => tr!("Para tocar MP3, AAC, H.264, HEVC e outros formatos em todos os apps."),
+            (Id::Games, _) => tr!("O Steam (com o Proton, para os jogos do Windows), as bibliotecas de 32 bits que ele usa, o GameMode e o MangoHud."),
             (Id::Build, _) => tr!("build-essential, make, cmake, ninja, meson, pkg-config, gdb, Git, Git LFS e o cliente SSH."),
             (Id::GloveRust, _) => tr!("Rust estável pelo rustup (com rustfmt, clippy e rust-analyzer) e as bibliotecas para compilar o Glove. Uns 2 GB."),
             (Id::Python, _) => tr!("Python 3 com pip, venv e pipx."),
@@ -143,12 +163,20 @@ impl Id {
             // allocator is the GBM of NVIDIA, nvidia-settings the control panel, nvcuvid the
             // video decoding of the card for the Videos app, nvidia-suspend-common the saving
             // of the memory of the card when suspending).
-            Id::Nvidia if deb => vec![
-                "linux-headers-amd64", "nvidia-kernel-dkms", "nvidia-driver", "firmware-misc-nonfree",
-                "libnvidia-encode1", "libnvidia-allocator1", "libegl-nvidia0", "libgles-nvidia1", "libgles-nvidia2",
-                "libglx-nvidia0", "libnvidia-cfg1", "libnvidia-egl-gbm1", "libnvidia-egl-wayland1",
-                "nvidia-vulkan-icd", "nvidia-persistenced", "nvidia-settings", "nvidia-smi", "nvidia-suspend-common", "libnvcuvid1",
-            ],
+            Id::Nvidia if deb => {
+                let mut p = vec![
+                    "linux-headers-amd64", "nvidia-kernel-dkms", "nvidia-driver", "firmware-misc-nonfree",
+                    "libnvidia-encode1", "libnvidia-allocator1", "libegl-nvidia0", "libgles-nvidia1", "libgles-nvidia2",
+                    "libglx-nvidia0", "libnvidia-cfg1", "libnvidia-egl-gbm1", "libnvidia-egl-wayland1",
+                    "nvidia-vulkan-icd", "nvidia-persistenced", "nvidia-settings", "nvidia-smi", "nvidia-suspend-common", "libnvcuvid1",
+                ];
+                // With 32-bit packages on (Steam): the 32-bit OpenGL and Vulkan of the
+                // driver, or the Steam client and older games find no card.
+                if sys.i386 {
+                    p.extend(NVIDIA_I386);
+                }
+                p
+            }
             Id::Nvidia => vec!["ubuntu-drivers-common"],
             Id::AmdGraphics => vec!["firmware-amd-graphics"],
             Id::Wireless => {
@@ -177,6 +205,18 @@ impl Id {
             },
             Id::AllFirmware => vec!["firmware-linux-nonfree", "firmware-misc-nonfree"],
             Id::Codecs => vec!["gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-plugins-ugly", "gstreamer1.0-libav", "libavcodec-extra", "ffmpeg"],
+            // The same as the Glove OS image (the 8000-jogos hook): Steam without the
+            // recommends, the ones it uses named in both architectures; with the NVIDIA
+            // driver, its 32-bit OpenGL and Vulkan too.
+            Id::Games => {
+                let mut p = vec!["steam-installer", "steam-devices", "gamemode", "mangohud", "vulkan-tools"];
+                p.extend(GAME_LIBS);
+                p.extend(GAME_LIBS_I386);
+                if sys.installed.contains("nvidia-driver") {
+                    p.extend(NVIDIA_I386);
+                }
+                p
+            }
             Id::Build => vec!["build-essential", "make", "cmake", "ninja-build", "meson", "pkg-config", "gdb", "git", "git-lfs", "openssh-client", "curl"],
             Id::GloveRust => vec![
                 "rustup",
@@ -207,7 +247,7 @@ impl Id {
     /// already come with the system (gpu-firmware-kmod and wifi-firmware-kmod).
     fn bsd_packages(self, sys: &SystemInfo) -> Vec<&'static str> {
         match self {
-            Id::Repos | Id::AmdGraphics | Id::Wireless | Id::AllFirmware => vec![],
+            Id::Repos | Id::AmdGraphics | Id::Wireless | Id::AllFirmware | Id::Games => vec![],
             Id::Nvidia => vec!["nvidia-driver-580", "nvidia-drm-612-kmod-580"],
             Id::Microcode => match sys.hardware.cpu_vendor.as_str() {
                 "GenuineIntel" => vec!["cpu-microcode-intel"],
@@ -251,7 +291,7 @@ impl Id {
     /// Its packages come from the third-party parts of the repository.
     pub fn needs_repos(self, family: Family) -> bool {
         match family {
-            Family::Debian => matches!(self, Id::Nvidia | Id::AmdGraphics | Id::Wireless | Id::Microcode | Id::AllFirmware),
+            Family::Debian => matches!(self, Id::Nvidia | Id::AmdGraphics | Id::Wireless | Id::Microcode | Id::AllFirmware | Id::Games),
             // universe/multiverse: the codecs, pipx, composer…
             Family::Ubuntu => !matches!(self, Id::Repos | Id::Nvidia | Id::Build),
             Family::FreeBsd | Family::Other => false,
@@ -269,7 +309,7 @@ impl Id {
         let hw = &sys.hardware;
         if sys.family == Family::FreeBsd {
             return match self {
-                Id::Repos | Id::AmdGraphics | Id::Wireless | Id::AllFirmware => false,
+                Id::Repos | Id::AmdGraphics | Id::Wireless | Id::AllFirmware | Id::Games => false,
                 Id::Nvidia => hw.video(NVIDIA),
                 Id::Microcode => !self.packages(sys).is_empty(),
                 _ => true,
@@ -282,6 +322,8 @@ impl Id {
             Id::Wireless => deb && hw.wireless(&[INTEL, REALTEK, ATHEROS, QUALCOMM, BROADCOM]),
             Id::Microcode => deb && !self.packages(sys).is_empty(),
             Id::AllFirmware => deb,
+            // The Debian packages of Steam (contrib) and the 32-bit part.
+            Id::Games => deb,
             _ => true,
         }
     }
@@ -317,7 +359,7 @@ pub mod tests {
         let d = fake_root(&format!("cat-{family:?}-{}", devs.len()), devs, cpu);
         let hardware = Hardware::read(&d);
         let _ = std::fs::remove_dir_all(&d);
-        SystemInfo { family, apt: family != Family::FreeBsd, pkg: family == Family::FreeBsd, live: false, secure_boot: false, installed: HashSet::new(), hardware, sources: vec![] }
+        SystemInfo { family, apt: family != Family::FreeBsd, pkg: family == Family::FreeBsd, live: false, secure_boot: false, installed: HashSet::new(), hardware, sources: vec![], i386: false }
     }
 
     #[test]
@@ -328,6 +370,10 @@ pub mod tests {
         assert_eq!(Id::Wireless.packages(&s), vec!["firmware-iwlwifi"]);
         assert_eq!(Id::Microcode.packages(&s), vec!["intel-microcode"]);
         assert!(Id::Nvidia.packages(&s).contains(&"nvidia-driver"));
+        assert!(!Id::Nvidia.packages(&s).contains(&"nvidia-driver-libs:i386"));
+        let mut s32 = s.clone();
+        s32.i386 = true;
+        assert!(Id::Nvidia.packages(&s32).contains(&"nvidia-driver-libs:i386"));
         assert!(Id::Nvidia.packages(&s).contains(&"libnvidia-egl-gbm1"));
         assert!(Id::Nvidia.packages(&s).contains(&"libnvidia-allocator1"));
         assert!(Id::Nvidia.packages(&s).contains(&"nvidia-settings"));

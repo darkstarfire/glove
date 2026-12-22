@@ -59,7 +59,14 @@ pub fn parse_installed(text: &str) -> HashSet<String> {
     text.lines()
         .filter_map(|l| {
             let (name, status) = l.split_once('\t')?;
-            (status.trim() == "installed").then(|| name.trim().split(':').next().unwrap_or("").to_string())
+            // The 32-bit ones keep their ":i386" (as the lists name them); the native ones
+            // go without ":amd64".
+            let name = name.trim();
+            let name = match name.split_once(':') {
+                Some((n, "amd64" | "all")) => n,
+                _ => name,
+            };
+            (status.trim() == "installed").then(|| name.to_string())
         })
         .filter(|n| !n.is_empty())
         .collect()
@@ -78,6 +85,8 @@ pub struct SystemInfo {
     pub hardware: super::hardware::Hardware,
     /// The files of the package sources (path, text) that the official lines are in.
     pub sources: Vec<(PathBuf, String)>,
+    /// dpkg also installs 32-bit (i386) packages (Glove OS turns it on for Steam).
+    pub i386: bool,
 }
 
 impl SystemInfo {
@@ -90,7 +99,7 @@ impl SystemInfo {
         let pkg = on_path("pkg") && family(&os) == Family::FreeBsd;
         let installed = if apt && root == Path::new("/") {
             std::process::Command::new("dpkg-query")
-                .args(["-W", "-f", "${Package}\t${db:Status-Status}\n"])
+                .args(["-W", "-f", "${binary:Package}\t${db:Status-Status}\n"])
                 .output()
                 .map(|o| parse_installed(&String::from_utf8_lossy(&o.stdout)))
                 .unwrap_or_default()
@@ -112,6 +121,7 @@ impl SystemInfo {
             installed,
             hardware: super::hardware::Hardware::read(root),
             sources: super::sources::files(root),
+            i386: std::fs::read_to_string(root.join("var/lib/dpkg/arch")).is_ok_and(|a| a.lines().any(|l| l.trim() == "i386")),
         }
     }
 }
@@ -141,6 +151,8 @@ mod tests {
         let s = parse_installed("git\tinstalled\nvim\tnot-installed\nlibc6:amd64\tinstalled\ncmake\tconfig-files\n");
         assert!(s.contains("git") && s.contains("libc6"));
         assert!(!s.contains("vim") && !s.contains("cmake"));
+        let s = parse_installed("nvidia-driver-libs:amd64\tinstalled\nlibgl1:i386\tinstalled\n");
+        assert!(s.contains("nvidia-driver-libs") && s.contains("libgl1:i386") && !s.contains("libgl1"));
     }
 
     #[test]

@@ -114,6 +114,14 @@ fonts-liberation2
 # Apps
 flatpak
 
+# Jogos (o Steam e as bibliotecas de 32 bits vêm pelo gancho 8000-jogos): o GameMode (o
+# modo jogo do Glove chama), o MangoHud (o tempo dos quadros na tela) e o vkcube e o
+# vulkaninfo (conferir a placa)
+gamemode
+mangohud
+vulkan-tools
+mesa-vulkan-drivers
+
 # Instalador (partições, cópia do sistema e o carregador de boot)
 fdisk
 dosfstools

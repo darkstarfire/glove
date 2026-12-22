@@ -93,6 +93,15 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
             }
         }
     }
+    // NVIDIA and Steam together: the 32-bit part of the driver too (dpkg takes i386 only
+    // in this same run).
+    if chosen.contains(&Id::Games) && chosen.contains(&Id::Nvidia) && sys.family == super::system::Family::Debian {
+        for p in super::catalog::NVIDIA_I386 {
+            if !plan.packages.contains(&p) {
+                plan.packages.push(p);
+            }
+        }
+    }
     let after: Vec<&str> = Id::ALL.iter().filter(|i| chosen.contains(i)).filter_map(|i| i.after(sys)).collect();
     let bsd = sys.family == super::system::Family::FreeBsd;
     let mut s = if bsd {
@@ -119,7 +128,15 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
     }
     if !plan.sources.is_empty() || !plan.packages.is_empty() {
         plan.parts.push(Part::Update);
-        s.push_str(&check(Part::Update, if bsd { "pkg update" } else { "apt-get update" }));
+        let games = !bsd && chosen.contains(&Id::Games);
+        let update = if bsd {
+            "pkg update".to_string()
+        } else if games {
+            format!("{} && apt-get update", super::catalog::GAMES_BEFORE)
+        } else {
+            "apt-get update".to_string()
+        };
+        s.push_str(&check(Part::Update, &update));
     }
     if !plan.packages.is_empty() {
         plan.parts.push(Part::Install);
@@ -204,6 +221,12 @@ mod tests {
         assert!(all.packages.iter().all(|p| seen.insert(*p)));
         assert!(all.packages.contains(&"nvidia-driver") && all.packages.contains(&"rustup") && all.packages.contains(&"broadcom-sta-dkms"));
         assert_eq!(all.user[0], vec!["rustup", "default", "stable"]);
+        // Steam: i386 and the license before the list is read again, then the 32-bit part
+        // (of the NVIDIA driver too, chosen together).
+        assert!(all.script.contains("dpkg --add-architecture i386 && printf 'steam-installer steam/question select I AGREE\\nsteam-installer steam/license note \\n' | debconf-set-selections && apt-get update"));
+        assert!(all.packages.contains(&"steam-installer") && all.packages.contains(&"mesa-vulkan-drivers:i386") && all.packages.contains(&"nvidia-driver-libs:i386"));
+        let alone = build(&[Id::Games], &s);
+        assert!(!alone.packages.contains(&"nvidia-driver-libs:i386"));
     }
 
     #[test]

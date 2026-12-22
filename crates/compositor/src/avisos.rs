@@ -190,7 +190,8 @@ impl Glove {
     fn add_aviso(&mut self, a: Aviso) {
         let id = a.id;
         let expire = a.expire;
-        let quiet = self.avisos.quiet && a.urgency < 2;
+        // Não perturbe ou um jogo em tela cheia: só a central (os urgentes aparecem).
+        let quiet = (self.avisos.quiet || self.game_mode_on()) && a.urgency < 2;
         match self.avisos.list.iter_mut().find(|x| x.id == id) {
             Some(old) => *old = a,
             None => {

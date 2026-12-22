@@ -8200,3 +8200,15 @@ msgstr "Variable refresh rate: yes"
 
 msgid "Taxa variável"
 msgstr "Variable refresh"
+
+msgid "1 aviso chegou durante o jogo"
+msgstr "1 notification arrived during the game"
+
+msgid "Jogos: Steam, GameMode e MangoHud"
+msgstr "Games: Steam, GameMode and MangoHud"
+
+msgid "O Steam (com o Proton, para os jogos do Windows), as bibliotecas de 32 bits que ele usa, o GameMode e o MangoHud."
+msgstr "Steam (with Proton, for Windows games), the 32-bit libraries it uses, GameMode and MangoHud."
+
+msgid "{} avisos chegaram durante o jogo"
+msgstr "{} notifications arrived during the game"

@@ -65,6 +65,8 @@ pub struct Glove {
     pub syncobj: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
     /// Apps que já pediram rasgos (o log diz uma vez que segue com vsync).
     pub tearing_told: std::collections::HashSet<String>,
+    /// O jogo em tela cheia na frente (modo jogo), se algum.
+    pub game_mode: Option<crate::gamemode::GameMode>,
     pub shm_state: ShmState,
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Glove>,
@@ -363,6 +365,7 @@ impl Glove {
             dmabuf_global: None,
             syncobj: None,
             tearing_told: Default::default(),
+            game_mode: None,
             shm_state,
             output_manager_state,
             seat_state,
@@ -593,6 +596,7 @@ impl Glove {
             return false;
         }
         let old = std::mem::replace(&mut self.config, new);
+        self.keep_game_mode_effects();
         if old.clipboard != self.config.clipboard && !self.greeter {
             self.clip_apply_prefs();
         }

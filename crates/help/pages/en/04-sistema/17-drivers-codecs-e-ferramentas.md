@@ -11,6 +11,7 @@ This screen installs what Glove OS does not bring out of the box: third-party dr
 - AMD graphics firmware, Wireless network firmware and Processor microcode: show only when the computer has the card or processor that needs each one.
 - All non-free firmware: firmware for other cards and devices.
 - Audio and video codecs: to play MP3, AAC, H.264, HEVC and other formats in every app.
+- Games: Steam, GameMode and MangoHud: Steam (with Proton, for Windows games), the 32-bit libraries it uses, GameMode and MangoHud. Turns on the system’s 32-bit (i386) packages. See Games.
 ## Development
 - Build tools, Git and SSH: build-essential, make, cmake, ninja, meson, pkg-config, gdb, Git, Git LFS, the SSH client and curl.
 - “Install the Glove and Rust development suite?”: installs stable Rust through rustup, with rustfmt, clippy and rust-analyzer, plus the libraries to build Glove. It checks the build tools along. Rust goes in your home folder; the cargo and rustc commands work in a new Terminal.

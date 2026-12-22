@@ -11,6 +11,7 @@ Esta tela instala o que o Glove OS não traz de fábrica: drivers e firmwares de
 - Firmware de vídeo da AMD, Firmware da rede sem fio e Microcódigo do processador: só aparecem quando o computador tem a placa ou o processador que pede cada um.
 - Todos os firmwares não livres: firmwares de outras placas e periféricos.
 - Codecs de áudio e vídeo: para tocar MP3, AAC, H.264, HEVC e outros formatos em todos os apps.
+- Jogos: Steam, GameMode e MangoHud: o Steam (com o Proton, para os jogos do Windows), as bibliotecas de 32 bits que ele usa, o GameMode e o MangoHud. Liga os pacotes de 32 bits (i386) do sistema. Veja Jogos.
 ## Desenvolvimento
 - Ferramentas de compilação, Git e SSH: build-essential, make, cmake, ninja, meson, pkg-config, gdb, Git, Git LFS, o cliente SSH e o curl.
 - “Quer instalar a suíte de desenvolvimento do Glove e do Rust?”: instala o Rust estável pelo rustup, com rustfmt, clippy e rust-analyzer, mais as bibliotecas para compilar o Glove. Marca junto as ferramentas de compilação. O Rust fica na sua pasta pessoal; os comandos cargo e rustc funcionam num Terminal novo.
