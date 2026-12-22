@@ -138,9 +138,48 @@ fase2() {
     igual "repouso: sem o pedido, o protetor começa" "tela acesa pedida = false, protetor = true, tela apagada = false" "$(idle_log)"
 }
 
+# conta EXPRESSÃO: verdadeiro/falso de uma conta com os campos do relatório (Python).
+conta() { python3 -c "import json,sys;d=json.load(open('$T/probe.json'));print(str(bool(eval(sys.argv[1],{},d))).lower())" "$1"; }
+# quadros MODO [N]: roda o probe até o fim (os modos de quadros terminam sozinhos).
+quadros() {
+    rm -f "$T/probe.json"
+    env -u DISPLAY WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR="$T/rt" GAME_PROBE_OUT="$T/probe.json" \
+        timeout 40 "$G/target/release/game-probe" "$@" >/dev/null 2>&1
+}
+
+fase3() {
+    global wp_presentation
+    global wp_fifo_manager_v1
+    global wp_commit_timing_manager_v1
+    global wp_content_type_manager_v1
+
+    quadros present 300
+    igual "apresentação: 300 quadros respondidos (≥ 297)" true "$(conta 'presented + discarded >= 297')"
+    igual "apresentação: quase todos apresentados" true "$(conta 'presented >= 290')"
+    igual "apresentação: as horas sempre crescem" true "$(campo times_grow)"
+    igual "apresentação: o tempo de um quadro da tela" true "$(conta 'refresh_ns > 0')"
+
+    # Sem o fifo, 60 commits de uma vez virariam um quadro só (59 descartados).
+    quadros fifo 60
+    igual "fifo: os 60 quadros saem um por um" true "$(conta 'presented >= 57')"
+    # Cada um num quadro composto seu (no winit, sem vsync, os quadros vêm mais rápido que a
+    # tela; o ritmo de 60 Hz só se vê no DRM).
+    igual "fifo: cada um no seu quadro" true "$(conta 'span_ms >= 59 * 1.0')"
+
+    # No winit não há vblank: a hora do quadro é a do fim dele, então pode vir um pouco antes.
+    quadros timing
+    igual "hora marcada: o quadro sai perto da hora pedida" true "$(conta 'timing_delay_ms is not None and -refresh_ns/1e6 <= timing_delay_ms <= 3*refresh_ns/1e6')"
+
+    abrir content
+    ctl windows
+    igual "tipo do conteúdo: a janela é um jogo" 1 "$(grep -a 'janela: glove.GameProbe' "$T/glove.log" | tail -1 | grep -c 'tipo \"jogo\"')"
+    fechar
+}
+
 case $fase in
     1) fase1 ;;
     2) fase2 ;;
+    3) fase3 ;;
     *) echo "fase $fase: ainda sem verificações"; exit 2 ;;
 esac
 grep -q "panicked" "$T/glove.log" && { echo "FALHOU  o Glove entrou em pânico"; falhas=$((falhas + 1)); }

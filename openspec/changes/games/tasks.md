@@ -33,12 +33,12 @@
 
 ## 3. Tempo dos quadros (uma versão)
 
-- [ ] 3.1 `PresentationState` (CLOCK_MONOTONIC): `presented` no vblank do DRM, com as marcas; no winit, no fim
-  do quadro; `discarded` nos que não saíram.
-- [ ] 3.2 `FifoManagerState` e `CommitTimingManagerState` com os blockers do smithay.
-- [ ] 3.3 `ContentTypeState`: guardar o tipo na janela.
-- [ ] 3.4 `check.sh 3` verde. O usuário confirma com MangoHud (`vkcube`) na máquina dele que o ritmo não piorou.
-  Versão publicada.
+- [x] 3.1 `PresentationState` (CLOCK_MONOTONIC): `presented` no vblank do DRM, com as marcas; no winit, no fim
+  do quadro; `discarded` nos que não saíram. (No DRM, o retorno vai com o quadro (`DrmCompositor<…, Option<OutputPresentationFeedback>>`) e sai no vblank; no winit, no fim do quadro, sem marcas.)
+- [x] 3.2 `FifoManagerState` e `CommitTimingManagerState` com os blockers do smithay. (`frametime.rs`: as barreiras saem a cada quadro e, sem quadros, por uma bomba no ritmo da tela, ligada pelo pré-commit de quem usa; parada, 0 de CPU.)
+- [x] 3.3 `ContentTypeState`: guardar o tipo na janela. (O `windows` do canal de teste mostra o tipo.)
+- [ ] 3.4 `check.sh 3` verde (0.15.177: 12 verificações, no winit). O usuário confirma com MangoHud (`vkcube`) na máquina dele que o ritmo não piorou.
+  Versão publicada. (Pendente: o MangoHud no DRM, na máquina do usuário.)
 
 ## 4. Sincronia explícita (uma versão)
 

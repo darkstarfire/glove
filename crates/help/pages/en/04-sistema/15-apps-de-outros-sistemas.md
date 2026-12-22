@@ -29,6 +29,10 @@ Besides Glove’s apps, you can use programs made for Linux in general: GIMP, Li
 - An app can ask for the screen to stay on: while it is visible and asking, the screen does not turn off, the screen saver does not start and the computer does not sleep. Playing videos, browsers with a video and games in a long scene do this.
 - When the app stops asking (or quits), the idle time starts counting again from zero.
 - A minimized app, or one on another desktop, does not keep the screen on.
+## The pace of frames
+- Glove tells each game and each video the exact time each of its frames reached the screen. With it, the game gets its own pace right (fewer stutters) and the video matches the picture with the sound.
+- Games that use Mesa’s vsync (Vulkan and OpenGL on Intel and AMD cards) leave the queue of frames to Glove: hidden or minimized, the window does not freeze the game, which goes on at the screen’s pace.
+- An app can also set the time a frame should show, and say whether the window is a game, a video or a photo. The kind is kept in the window for Glove’s next game settings.
 ## AppImage
 - An AppImage is a program in a single file. Double-click it in Files or on the desktop: the “Install” window opens with the program’s icon, an arrow and the Applications folder.
 - Drag the icon to the folder, or click “Install”: the program is copied to the Applications folder of your account and starts appearing in All Apps and in Quick Search, and it can go to the Dock.

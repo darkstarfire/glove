@@ -255,7 +255,7 @@ impl Glove {
             Some("windows") => {
                 for w in self.space.elements() {
                     let (title, id) = crate::shell::window_info(w);
-                    tracing::info!("janela: {id} ({:?}) “{title}” em {:?} {:?} pid {:?} ssd {}", crate::videohud::raw_app_id(w), self.space.element_location(w), w.geometry().size, self.window_pid(w), crate::shell::is_ssd(w));
+                    tracing::info!("janela: {id} ({:?}) “{title}” em {:?} {:?} pid {:?} ssd {} tipo {:?}", crate::videohud::raw_app_id(w), self.space.element_location(w), w.geometry().size, self.window_pid(w), crate::shell::is_ssd(w), crate::frametime::content_type_name(crate::frametime::content_type(w)));
                 }
                 tracing::info!("vídeo: {} pares", self.video_pins.len());
             }

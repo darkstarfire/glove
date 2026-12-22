@@ -1879,6 +1879,7 @@ pub fn render_frame(data: &mut CalloopData) {
         state.prepare_cursor();
     }
     let age = backend.buffer_age().unwrap_or(0);
+    let mut feedback = None;
     let damage = {
         let (renderer, mut fb) = match backend.bind() {
             Ok(b) => b,
@@ -1896,7 +1897,12 @@ pub fn render_frame(data: &mut CalloopData) {
             crate::prof::render(t2.elapsed());
         }
         match r {
-            Ok(r) => r.damage.cloned(),
+            Ok(r) => {
+                if r.damage.is_some_and(|d| !d.is_empty()) {
+                    feedback = Some(state.take_presentation_feedback(output, &r.states));
+                }
+                r.damage.cloned()
+            }
             Err(e) => {
                 tracing::warn!("render falhou: {e:?}");
                 None
@@ -1905,19 +1911,29 @@ pub fn render_frame(data: &mut CalloopData) {
     };
     if let Some(d) = damage {
         if !d.is_empty() {
-            if let Err(e) = backend.submit(Some(&d)) {
-                tracing::warn!("submit falhou: {e:?}");
+            match backend.submit(Some(&d)) {
+                // Na janela de outro desktop: a hora é a do fim do quadro, sem vsync.
+                Ok(()) => {
+                    if let Some(mut f) = feedback.take() {
+                        let refresh = smithay::wayland::presentation::Refresh::fixed(state.refresh_time());
+                        f.presented(crate::frametime::now(), refresh, 0, smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind::empty());
+                    }
+                }
+                Err(e) => tracing::warn!("submit falhou: {e:?}"),
             }
         }
     }
 
+    if let Some(mut f) = feedback {
+        f.discarded();
+    }
     let output = output.clone();
     after_frame(state, backend.renderer(), &output);
 }
 
 /// The screen whose frames pace a window: the one showing most of it (the main one on a tie,
 /// so with mirrors or a single screen it is always the main one; also when it is on none).
-fn frame_output(state: &Glove, w: &smithay::desktop::Window) -> Option<smithay::output::Output> {
+pub(crate) fn frame_output(state: &Glove, w: &smithay::desktop::Window) -> Option<smithay::output::Output> {
     let primary = state.primary()?.clone();
     let Some(bbox) = state.space.element_bbox(w) else { return Some(primary) };
     let area = |o: &smithay::output::Output| state.space.output_geometry(o).and_then(|g| g.intersection(bbox)).map_or(0, |r| r.size.w as i64 * r.size.h as i64);
@@ -1932,7 +1948,7 @@ fn frame_output(state: &Glove, w: &smithay::desktop::Window) -> Option<smithay::
 }
 
 /// After a frame of an extra screen (not a mirror): the windows on it hear "draw the next one".
-pub fn frames_on(state: &Glove, output: &smithay::output::Output) {
+pub fn frames_on(state: &mut Glove, output: &smithay::output::Output) {
     let time = state.start_time.elapsed();
     for w in state.space.elements().filter(|w| frame_output(state, w).is_some_and(|o| o == *output)) {
         w.send_frame(output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
@@ -1973,6 +1989,9 @@ pub fn after_frame(state: &mut Glove, renderer: &mut GlesRenderer, output: &smit
         }
     }
 
+    // The barriers of fifo and commit timing: the frame went out.
+    let refresh = output.current_mode().filter(|m| m.refresh > 0).map_or(Duration::from_micros(16_667), |m| Duration::from_secs_f64(1000.0 / m.refresh as f64));
+    state.release_frame_barriers(refresh);
     let time = state.start_time.elapsed();
     // Only the windows on this screen: those on an extra screen are told by its frames.
     for w in state.space.elements().filter(|w| frame_output(state, w).is_none_or(|o| o == *output)) {

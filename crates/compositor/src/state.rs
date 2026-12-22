@@ -58,6 +58,8 @@ pub struct Glove {
     pub pointer_lock: crate::pointer_lock::PointerLock,
     /// The keyboard of the games and the screen kept awake (`inhibit`).
     pub inhibit: crate::inhibit::Inhibit,
+    /// The frame barriers of fifo and commit-timing when no frame comes (`frametime`).
+    pub frame_pump: crate::frametime::Pump,
     pub dmabuf_global: Option<smithay::wayland::dmabuf::DmabufGlobal>,
     pub shm_state: ShmState,
     pub output_manager_state: OutputManagerState,
@@ -315,6 +317,8 @@ impl Glove {
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let mut seat_state = SeatState::new();
         let inhibit = crate::inhibit::Inhibit::new(&dh);
+        // The timing of frames: presentation feedback, fifo, commit timing, content type.
+        crate::frametime::create_globals(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let xwayland_shell_state = smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh);
 
@@ -350,6 +354,7 @@ impl Glove {
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             pointer_lock: Default::default(),
             inhibit,
+            frame_pump: Default::default(),
             dmabuf_global: None,
             shm_state,
             output_manager_state,

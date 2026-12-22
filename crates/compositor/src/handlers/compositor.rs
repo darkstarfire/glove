@@ -40,6 +40,13 @@ impl CompositorHandler for Glove {
     /// atrasava o quadro da mesa toda). Sem suporte a isso no kernel/driver (ou já
     /// pronto), segue como antes, sem esperar.
     fn new_surface(&mut self, surface: &WlSurface) {
+        // Fifo e hora do commit (jogos, vídeos): sem quadros, a bomba solta as barreiras.
+        add_pre_commit_hook::<Self, _>(surface, |state, _dh, surface| {
+            if with_states(surface, crate::frametime::wants_timing) {
+                let r = state.refresh_time();
+                state.schedule_frame_pump(r);
+            }
+        });
         add_pre_commit_hook::<Self, _>(surface, |state, _dh, surface| {
             let dmabuf = with_states(surface, |data| {
                 match data.cached_state.get::<SurfaceAttributes>().pending().buffer.as_ref() {

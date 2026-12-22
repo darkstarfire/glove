@@ -45,7 +45,8 @@ use smithay::{
 
 use crate::{render, Backend, CalloopData, Glove};
 
-type GbmDrmCompositor = DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+/// Each frame carries the presentation feedback of the apps in it, answered at its vblank.
+type GbmDrmCompositor = DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, Option<smithay::desktop::utils::OutputPresentationFeedback>, DrmDeviceFd>;
 
 /// Um monitor ligado.
 struct Head {
@@ -797,13 +798,31 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &Dis
     let handle = event_loop.handle();
 
     // Vblank: o quadro foi para a tela; desenha o próximo se algo mudou.
-    handle.insert_source(drm_notifier, |event, _, data| {
+    handle.insert_source(drm_notifier, |event, meta, data| {
         let Backend::Drm(drm) = &mut data.backend else { return };
         match event {
             DrmEvent::VBlank(crtc) => {
                 if let Some(head) = drm.heads.iter_mut().find(|h| h.crtc == crtc) {
-                    if let Err(e) = head.compositor.frame_submitted() {
-                        tracing::warn!("vblank: {e}");
+                    match head.compositor.frame_submitted() {
+                        // The apps in this frame hear when it reached the screen: the vblank's
+                        // time and sequence (or now, without a monotonic time from the driver).
+                        Ok(Some(Some(mut feedback))) => {
+                            let (time, seq) = match meta.as_ref() {
+                                Some(m) => (
+                                    match m.time {
+                                        smithay::backend::drm::DrmEventTime::Monotonic(d) if !d.is_zero() => d,
+                                        _ => Duration::from(crate::frametime::now()),
+                                    },
+                                    m.sequence as u64,
+                                ),
+                                None => (Duration::from(crate::frametime::now()), 0),
+                            };
+                            use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
+                            let refresh = smithay::wayland::presentation::Refresh::fixed(frame_time(&head.mode));
+                            feedback.presented::<_, smithay::utils::Monotonic>(time, refresh, seq, Kind::Vsync | Kind::HwClock | Kind::HwCompletion);
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("vblank: {e}"),
                     }
                     head.pending = None;
                 }
@@ -1066,7 +1085,8 @@ pub fn render_drm(data: &mut CalloopData) {
                     }
                 }
                 if !r.is_empty {
-                    match head.compositor.queue_frame(()) {
+                    let feedback = if i == 0 || !mirror { Some(state.take_presentation_feedback(&head.output, &r.states)) } else { None };
+                    match head.compositor.queue_frame(feedback) {
                         Ok(()) => {
                             presented = true;
                             head.pending = Some(Instant::now());

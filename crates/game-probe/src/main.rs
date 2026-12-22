@@ -9,6 +9,12 @@
 //!   game-probe inhibit-keys [SEG] [full] pede todas as teclas (em tela cheia, com `full`)
 //!                                      e anota as que chegam
 //!   game-probe inhibit-idle [SEG]      pede a tela acesa enquanto roda
+//!   game-probe present [N]             N quadros no ritmo dos avisos de quadro, cada um com
+//!                                      o retorno de apresentação (presented ou discarded)
+//!   game-probe fifo [N]                N quadros de uma vez, segurados pelo wp_fifo (sem
+//!                                      ele, quase todos seriam descartados)
+//!   game-probe timing                  um quadro com hora marcada (300 ms adiante)
+//!   game-probe content [SEG]           diz que a janela é um jogo (wp_content_type)
 //!
 //! O relatório vai para `$GAME_PROBE_OUT` (ou a saída padrão no fim), reescrito a cada
 //! mudança. Sem `SEG`, roda 10 segundos.
@@ -37,7 +43,12 @@ use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
     zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
     zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
 };
+use wayland_protocols::wp::commit_timing::v1::client::{wp_commit_timer_v1::WpCommitTimerV1, wp_commit_timing_manager_v1::WpCommitTimingManagerV1};
+use wayland_protocols::wp::content_type::v1::client::{wp_content_type_manager_v1::WpContentTypeManagerV1, wp_content_type_v1};
+use wayland_protocols::wp::fifo::v1::client::{wp_fifo_manager_v1::WpFifoManagerV1, wp_fifo_v1::WpFifoV1};
+use wayland_protocols::wp::presentation_time::client::{wp_presentation::WpPresentation, wp_presentation_feedback};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_client::protocol::wl_callback;
 
 const W: i32 = 480;
 const H: i32 = 320;
@@ -67,6 +78,20 @@ struct Report {
     keyboard_enter: u32,
     idle_inhibitor: bool,
     fullscreen: bool,
+    frames_sent: u32,
+    presented: u32,
+    discarded: u32,
+    /// As horas dos `presented` sempre crescem.
+    times_grow: bool,
+    first_ns: u64,
+    last_ns: u64,
+    /// As marcas de todos os `presented` (o OU delas) e as de pelo menos um.
+    flags_all: u32,
+    flags_any: u32,
+    refresh_ns: u32,
+    /// O modo `timing`: quanto depois da hora pedida o quadro apareceu (ms; negativo = antes).
+    timing_delay_ms: Option<f64>,
+    timing_target_ns: u64,
 }
 
 struct Probe {
@@ -82,6 +107,8 @@ struct Probe {
     seat: Option<wl_seat::WlSeat>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     asked: bool,
+    /// Esperando o aviso de quadro (modo `present`).
+    waiting_frame: bool,
 }
 
 impl Probe {
@@ -98,6 +125,11 @@ impl Probe {
             "keys_active": r.keys_active, "keys_active_events": r.keys_active_events,
             "keys_inactive_events": r.keys_inactive_events, "keys": r.keys, "keyboard_enter": r.keyboard_enter,
             "idle_inhibitor": r.idle_inhibitor, "fullscreen": r.fullscreen,
+            "frames_sent": r.frames_sent, "presented": r.presented, "discarded": r.discarded,
+            "times_grow": r.times_grow, "first_ns": r.first_ns, "last_ns": r.last_ns,
+            "span_ms": (r.last_ns.saturating_sub(r.first_ns)) as f64 / 1e6,
+            "flags_all": r.flags_all, "flags_any": r.flags_any, "refresh_ns": r.refresh_ns,
+            "timing_delay_ms": r.timing_delay_ms,
         })
     }
 
@@ -204,6 +236,14 @@ fn main() {
     let shortcuts: Option<ZwpKeyboardShortcutsInhibitManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
     let idle: Option<ZwpIdleInhibitManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
     let full = args.next().as_deref() == Some("full");
+    let presentation: Option<WpPresentation> = globals.bind(&qh, 1..=2, ()).ok();
+    let fifo_mgr: Option<WpFifoManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let timing_mgr: Option<WpCommitTimingManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let content_mgr: Option<WpContentTypeManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    // Os modos de quadros contam quadros, não segundos.
+    let frames_mode = matches!(mode.as_str(), "present" | "fifo" | "timing");
+    let nframes = if mode == "timing" { 1 } else { secs as u32 };
+    let secs = if frames_mode { 30.0 } else { secs };
     let surface = compositor.create_surface(&qh, ());
     let xs = wm.get_xdg_surface(&surface, &qh, ());
     let top = xs.get_toplevel(&qh, ());
@@ -226,7 +266,18 @@ fn main() {
         seat: Some(seat),
         keyboard: None,
         asked: false,
+        waiting_frame: false,
     };
+    p.r.times_grow = true;
+    p.r.flags_all = u32::MAX;
+    let fifo = if mode == "fifo" { fifo_mgr.as_ref().map(|m| m.get_fifo(&surface, &qh, ())) } else { None };
+    let timer = if mode == "timing" { timing_mgr.as_ref().map(|m| m.get_timer(&surface, &qh, ())) } else { None };
+    if mode == "content"
+        && let Some(m) = &content_mgr
+    {
+        let c = m.get_surface_content_type(&surface, &qh, ());
+        c.set_content_type(wp_content_type_v1::Type::Game);
+    }
     let buffer = gray_buffer(&shm, &qh);
     let mut attached = false;
     let end = Instant::now() + Duration::from_secs_f64(secs);
@@ -240,6 +291,44 @@ fn main() {
             attached = true;
         }
         p.ask(&qh);
+        // Os quadros com o retorno de apresentação.
+        if frames_mode
+            && attached
+            && p.r.frames_sent < nframes
+            && let Some(pres) = &presentation
+        {
+            let burst = if mode == "fifo" { nframes } else { 1 };
+            if !p.waiting_frame {
+                for _ in 0..burst {
+                    if let Some(b) = &buffer {
+                        surface.attach(Some(b), 0, 0);
+                        surface.damage_buffer(0, 0, W, H);
+                    }
+                    pres.feedback(&surface, &qh, ());
+                    if let Some(f) = &fifo {
+                        f.wait_barrier();
+                        f.set_barrier();
+                    }
+                    if let Some(t) = &timer {
+                        let target = mono_ns() + 300_000_000;
+                        p.r.timing_target_ns = target;
+                        let secs = target / 1_000_000_000;
+                        t.set_timestamp((secs >> 32) as u32, secs as u32, (target % 1_000_000_000) as u32);
+                    }
+                    if mode == "present" {
+                        surface.frame(&qh, ());
+                        p.waiting_frame = true;
+                    }
+                    surface.commit();
+                    p.r.frames_sent += 1;
+                }
+                p.changed = true;
+            }
+        }
+        // Todos os retornos chegaram: o relatório está pronto.
+        if frames_mode && p.r.frames_sent == nframes && p.r.presented + p.r.discarded >= nframes {
+            break;
+        }
         let _ = queue.flush();
         let _ = queue.dispatch_pending(&mut p);
         if let Some(guard) = queue.prepare_read() {
@@ -273,6 +362,59 @@ wayland_client::delegate_noop!(Probe: ignore wl_buffer::WlBuffer);
 wayland_client::delegate_noop!(Probe: ignore ZwpPointerConstraintsV1);
 wayland_client::delegate_noop!(Probe: ignore ZwpRelativePointerManagerV1);
 wayland_client::delegate_noop!(Probe: ignore ZwpKeyboardShortcutsInhibitManagerV1);
+wayland_client::delegate_noop!(Probe: ignore WpPresentation);
+wayland_client::delegate_noop!(Probe: ignore WpFifoManagerV1);
+wayland_client::delegate_noop!(Probe: ignore WpFifoV1);
+wayland_client::delegate_noop!(Probe: ignore WpCommitTimingManagerV1);
+wayland_client::delegate_noop!(Probe: ignore WpCommitTimerV1);
+wayland_client::delegate_noop!(Probe: ignore WpContentTypeManagerV1);
+wayland_client::delegate_noop!(Probe: ignore wp_content_type_v1::WpContentTypeV1);
+
+/// A hora de agora no CLOCK_MONOTONIC (ns), o relógio do `wp_presentation` do Glove.
+fn mono_ns() -> u64 {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t) };
+    t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64
+}
+
+impl Dispatch<wl_callback::WlCallback, ()> for Probe {
+    fn event(p: &mut Self, _: &wl_callback::WlCallback, e: wl_callback::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_callback::Event::Done { .. } = e {
+            p.waiting_frame = false;
+        }
+    }
+}
+
+impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, ()> for Probe {
+    fn event(p: &mut Self, _: &wp_presentation_feedback::WpPresentationFeedback, e: wp_presentation_feedback::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match e {
+            wp_presentation_feedback::Event::Presented { tv_sec_hi, tv_sec_lo, tv_nsec, refresh, flags, .. } => {
+                let ns = ((tv_sec_hi as u64) << 32 | tv_sec_lo as u64) * 1_000_000_000 + tv_nsec as u64;
+                let r = &mut p.r;
+                if r.presented == 0 {
+                    r.first_ns = ns;
+                } else if ns < r.last_ns {
+                    r.times_grow = false;
+                }
+                r.last_ns = ns;
+                r.presented += 1;
+                r.refresh_ns = refresh;
+                let f = match flags {
+                    WEnum::Value(f) => f.bits(),
+                    WEnum::Unknown(b) => b,
+                };
+                r.flags_all &= f;
+                r.flags_any |= f;
+                if r.timing_target_ns > 0 {
+                    r.timing_delay_ms = Some((ns as f64 - r.timing_target_ns as f64) / 1e6);
+                }
+            }
+            wp_presentation_feedback::Event::Discarded => p.r.discarded += 1,
+            _ => return,
+        }
+        p.changed = true;
+    }
+}
 wayland_client::delegate_noop!(Probe: ignore ZwpIdleInhibitManagerV1);
 wayland_client::delegate_noop!(Probe: ignore ZwpIdleInhibitorV1);
 

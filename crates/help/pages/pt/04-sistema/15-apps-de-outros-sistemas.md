@@ -29,6 +29,10 @@ Além dos apps do Glove, dá para usar os programas feitos para o Linux em geral
 - Um app pode pedir que a tela fique acesa: enquanto ele estiver visível e pedindo, a tela não apaga, o protetor de tela não começa e o computador não entra em repouso. É o que fazem os vídeos tocando, os navegadores com vídeo e os jogos numa cena longa.
 - Quando o app para de pedir (ou fecha), o tempo parado começa a contar de novo, do zero.
 - Um app minimizado ou numa outra mesa não segura a tela acesa.
+## O ritmo dos quadros
+- O Glove diz a cada jogo e a cada vídeo a hora exata em que cada quadro dele apareceu na tela. Com isso, o jogo acerta o próprio ritmo (menos tropeços) e o vídeo casa a imagem com o som.
+- Os jogos que usam o vsync do Mesa (Vulkan e OpenGL com placas Intel e AMD) deixam a fila dos quadros com o Glove: escondida ou minimizada, a janela não trava o jogo, que segue no ritmo da tela.
+- Um app também pode marcar a hora em que um quadro deve aparecer, e dizer se a janela é um jogo, um vídeo ou uma foto. O tipo fica guardado na janela para os próximos ajustes de jogos do Glove.
 ## AppImage
 - Um AppImage é um programa num arquivo só. Dê dois cliques nele no Arquivos ou na mesa: abre a janela “Instalar” com o ícone do programa, uma seta e a pasta Aplicativos.
 - Arraste o ícone para a pasta, ou clique em “Instalar”: o programa é copiado para a pasta Aplicativos da sua conta e passa a aparecer em Todos os Apps e na Busca Rápida, e pode ir para o Dock.
