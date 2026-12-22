@@ -24,6 +24,7 @@ pub enum Part {
     NvidiaRepo,
     CheckDriver,
     BackToDebian,
+    BackToStable,
 }
 
 impl Part {
@@ -39,11 +40,12 @@ impl Part {
             Part::NvidiaRepo => "nvidia-repo",
             Part::CheckDriver => "check-driver",
             Part::BackToDebian => "back-to-debian",
+            Part::BackToStable => "back-to-stable",
         }
     }
 
     pub fn from_key(k: &str) -> Option<Part> {
-        [Part::Sources, Part::Update, Part::Install, Part::After, Part::System, Part::Rust, Part::SaveDriver, Part::NvidiaRepo, Part::CheckDriver, Part::BackToDebian].into_iter().find(|p| p.key() == k)
+        [Part::Sources, Part::Update, Part::Install, Part::After, Part::System, Part::Rust, Part::SaveDriver, Part::NvidiaRepo, Part::CheckDriver, Part::BackToDebian, Part::BackToStable].into_iter().find(|p| p.key() == k)
     }
 
     pub fn label(self) -> &'static str {
@@ -58,6 +60,7 @@ impl Part {
             Part::NvidiaRepo => tr!("Ligar o repositório da NVIDIA"),
             Part::CheckDriver => tr!("Conferir o driver novo e preparar a partida"),
             Part::BackToDebian => tr!("Voltar ao driver do Debian"),
+            Part::BackToStable => tr!("Voltar às versões da estável"),
         }
     }
 }

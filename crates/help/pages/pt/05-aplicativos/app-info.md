@@ -40,6 +40,16 @@ Com uma placa NVIDIA, Gráficos mostra a origem do driver (Debian ou o repositó
 - Antes da troca, o Glove guarda os pacotes do driver de agora. Se o módulo novo não for montado para o kernel, a instalação volta sozinha ao driver do Debian. Depois de reiniciar, se o driver novo não carregar, o Glove volta ao do Debian e reinicia de novo; Gráficos mostra um aviso.
 - Reinicie o computador depois de instalar. Para desfazer, Voltar ao Debian… reinstala o driver guardado, sem precisar de internet, e tira o repositório e a regra do SHA1.
 
+## O canal do Debian
+
+Software mostra o canal do Debian: estável, ou estável + backports. Os backports são versões mais novas de alguns pacotes, feitas pelo próprio Debian para a estável.
+
+- Backports do Debian ▸ Ligar…: põe os backports nas fontes. Isso não muda nada sozinho: o apt só usa deles o que for pedido.
+- Com eles ligados, Software mostra o kernel Linux, o Mesa, os firmwares e o PipeWire que têm versão mais nova nos backports, com a versão de agora. Usar… instala a dos backports só daquele grupo; Voltar à Estável… volta à da estável. Reinicie o computador depois.
+- Com o driver da NVIDIA, um kernel novo só fica se o driver compilar para ele; se não compilar, o kernel da estável continua.
+- Voltar à estável no kernel tira os kernels dos backports, até o que está em uso: reinicie logo depois.
+- Desligar…: tudo o que veio dos backports volta à estável, e eles saem das fontes.
+
 Os dados são lidos quando a seção é aberta. Arquivo ▸ Atualizar (Ctrl+R) lê tudo de novo, por exemplo depois de conectar um pendrive.
 
 ## Atalhos

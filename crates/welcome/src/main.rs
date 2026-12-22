@@ -380,9 +380,11 @@ pub fn main() {
     let developer = args.iter().any(|a| a == "--developer");
     // `--nvidia latest|debian`: NVIDIA's own driver, or back to Debian's (System Information).
     let nvidia = args.iter().position(|a| a == "--nvidia").and_then(|i| args.get(i + 1)).cloned();
-    let extras_only = games || developer || nvidia.is_some() || install.is_some() || args.iter().any(|a| a == "--extras");
+    // `--backports on|off|use GROUP|stable GROUP`: the Debian channel (System Information).
+    let backports: Option<(String, String)> = args.iter().position(|a| a == "--backports").and_then(|i| args.get(i + 1).map(|a| (a.clone(), args.get(i + 2).cloned().unwrap_or_default())));
+    let extras_only = games || developer || nvidia.is_some() || backports.is_some() || install.is_some() || args.iter().any(|a| a == "--extras");
     let test = std::env::var_os("GLOVE_TEST").is_some();
-    let pages = if install.is_some() || nvidia.is_some() {
+    let pages = if install.is_some() || nvidia.is_some() || backports.is_some() {
         vec![Page::Install]
     } else if games {
         GAMES_ONLY.to_vec()
@@ -405,6 +407,21 @@ pub fn main() {
             extras.begin();
         }
     }
+    if let Some((what, group)) = &backports {
+        use extras::backports as bp;
+        let code = bp::codename();
+        let g = bp::Group::from_key(group);
+        extras.custom = match (what.as_str(), g) {
+            ("on", _) if !code.is_empty() => Some(extras::Custom { plan: bp::on_plan(&code), done: tr!("Pronto: os backports estão ligados. Nada mudou ainda: escolha o que usar em Software."), ask: tr!("Ligar os backports do Debian.") }),
+            ("off", _) => Some(extras::Custom { plan: bp::off_plan(), done: tr!("Pronto: tudo voltou à estável e os backports estão desligados. Reinicie o computador se o kernel mudou."), ask: tr!("Desligar os backports do Debian.") }),
+            ("use", Some(g)) if !code.is_empty() => Some(extras::Custom { plan: bp::use_plan(g, &code), done: tr!("Pronto: a versão dos backports está instalada. Reinicie o computador para usá-la."), ask: tr!("Instalar a versão nova, dos backports do Debian.") }),
+            ("stable", Some(g)) => Some(extras::Custom { plan: bp::stable_plan(g), done: tr!("Pronto: voltou à versão da estável. Reinicie o computador para usá-la."), ask: tr!("Voltar à versão da estável.") }),
+            _ => None,
+        };
+        if extras.has_work() {
+            extras.begin();
+        }
+    }
     if let Some(ids) = &install {
         for id in ids {
             extras.choose(*id);
@@ -414,7 +431,9 @@ pub fn main() {
         }
     }
     let app = Welcome { pages, step: 0, extras, extras_only, config, layout, zone: 0, zone_now: current_zone(), theme, avatar: None, note: None, test };
-    let title = if nvidia.is_some() {
+    let title = if backports.is_some() {
+        tr!("Canal do Debian")
+    } else if nvidia.is_some() {
         tr!("Driver da NVIDIA")
     } else if install.is_some() {
         tr!("Instalar")

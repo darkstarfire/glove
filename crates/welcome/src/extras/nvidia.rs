@@ -236,7 +236,7 @@ mkdir -p /etc/crypto-policies/back-ends
     let check = format!(
         r#"set -e
 want=$(dpkg-query -W -f='${{Version}}' {module} | sed 's/-.*//')
-have=$(modinfo -k "$(uname -r)" -F version nvidia 2>/dev/null || true)
+have=$(/usr/sbin/modinfo -k "$(uname -r)" -F version nvidia 2>/dev/null || true)
 if [ "$have" != "$want" ]; then
   echo "Glove: the module $want was not built for the kernel $(uname -r); back to Debian's driver."
   /bin/bash {DIR}/back.sh

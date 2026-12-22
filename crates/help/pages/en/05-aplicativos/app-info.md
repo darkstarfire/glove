@@ -40,6 +40,16 @@ With an NVIDIA card, Graphics shows where the driver comes from (Debian or NVIDI
 - Before the switch, Glove saves the packages of the current driver. If the new module is not built for the kernel, the installation goes back to Debian's driver by itself. After restarting, if the new driver does not load, Glove goes back to Debian's and restarts again; Graphics shows a warning.
 - Restart the computer after installing. To undo it, Back to Debian… reinstalls the saved driver, with no internet needed, and removes the repository and the SHA1 rule.
 
+## The Debian channel
+
+Software shows the Debian channel: stable, or stable + backports. Backports are newer versions of some packages, built by Debian itself for stable.
+
+- Debian backports ▸ Turn On…: adds backports to the sources. That changes nothing by itself: apt only takes from them what is asked.
+- With them on, Software shows the Linux kernel, Mesa, firmware and PipeWire that have a newer version in backports, with the current version. Use… installs the backports version of that group only; Back to Stable… goes back to stable's. Restart the computer afterwards.
+- With the NVIDIA driver, a new kernel stays only if the driver builds for it; if it does not, stable's kernel stays.
+- Going back to stable for the kernel removes the backports kernels, even the one in use: restart right after.
+- Turn Off…: everything that came from backports goes back to stable, and they leave the sources.
+
 The data is read when the section is opened. File ▸ Refresh (Ctrl+R) reads everything again, for example after connecting a USB drive.
 
 ## Shortcuts

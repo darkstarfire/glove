@@ -693,6 +693,10 @@ fn software() -> Rows {
     vec![
         kv(tr!("Sistema"), format!("Glove OS {}", env!("CARGO_PKG_VERSION"))),
         kv(tr!("Sistema base"), pretty),
+        kv(tr!("Canal do Debian"), {
+            let (on, _) = glove_welcome::extras::backports::state();
+            if on { tr!("estável + backports").to_string() } else { tr!("estável").to_string() }
+        }),
         kv("Kernel", cmd("uname", &["-r"]).trim().to_string()),
         kv(tr!("Sessão"), session),
         kv("Xwayland", xwayland.split(':').next_back().unwrap_or("").split('-').next().unwrap_or("").to_string()),

@@ -37,6 +37,7 @@
 - [x] 3.5 A proteção contra tela preta: a lista guardada e o serviço que volta ao driver anterior.
 - [ ] 3.6 Testado na GTX 1080 do usuário: a sincronia explícita liga e as fases 4 e 5 de "games" funcionam.
 
-## 4. O canal do Debian (depois)
+## 4. O canal do Debian (uma versão)
 
-- [ ] 4.1 Software: estável ou estável + backports, e "Usar"/"Voltar à estável" por pacote.
+- [x] 4.1 Software: estável ou estável + backports, e "Usar"/"Voltar à estável" por grupo (kernel, Mesa,
+  firmwares, PipeWire); o kernel novo com o driver da NVIDIA só fica se o módulo compilar; Desligar volta tudo.

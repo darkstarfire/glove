@@ -107,10 +107,14 @@ struct Info {
     /// The installation window that is open (`glove-welcome --install`).
     #[cfg(not(target_os = "freebsd"))]
     installing: Option<std::process::Child>,
+    /// The actions of each section, read once (the Debian channel asks apt).
+    #[cfg(not(target_os = "freebsd"))]
+    acts: Vec<Option<Vec<Action>>>,
 }
 
 /// One thing to install (or undo) under a section.
 #[cfg(not(target_os = "freebsd"))]
+#[derive(Clone)]
 struct Action {
     name: String,
     about: String,
@@ -135,6 +139,36 @@ fn section_actions(ex: &glove_welcome::extras::Extras, section: &str) -> Vec<Act
             Action { name: id.name().to_string(), about: id.about(ex.sys.family).to_string(), button: missing.then(|| (tr!("Instalar…"), vec!["--install".to_string(), id.key().to_string()])) }
         })
         .collect();
+    if section == "Software" && ex.sys.family == glove_welcome::extras::system::Family::Debian && ex.sys.apt {
+        use glove_welcome::extras::backports as bp;
+        let (on, ours) = bp::state();
+        let arg = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        if !on {
+            v.push(Action { name: tr!("Backports do Debian").into(), about: tr!("Versões mais novas do kernel, do Mesa, dos firmwares e do PipeWire, feitas para a estável. Ligar não muda nada sozinho: depois você escolhe o que usar.").into(), button: Some((tr!("Ligar…"), arg(&["--backports", "on"]))) });
+        } else {
+            for g in bp::Group::ALL {
+                let Some(st) = bp::standing(g) else { continue };
+                let what = match g {
+                    bp::Group::Kernel => tr!("Kernel Linux"),
+                    bp::Group::Mesa => "Mesa",
+                    bp::Group::Firmware => tr!("Firmwares"),
+                    bp::Group::PipeWire => "PipeWire",
+                };
+                if st.from_backports() {
+                    v.push(Action { name: format!("{what} {} ({})", bp::short(&st.installed), tr!("dos backports")), about: tr!("Em uso a versão dos backports. Voltar instala a da estável.").into(), button: Some((tr!("Voltar à Estável…"), arg(&["--backports", "stable", g.key()]))) });
+                } else if !st.backports.is_empty() {
+                    v.push(Action { name: format!("{what} {} ({})", bp::short(&st.backports), tr!("dos backports")), about: {
+                        let now = tr!("Agora: {} (da estável).").replace("{}", &bp::short(&st.installed));
+                        let nv = ["nvidia-kernel-dkms", "nvidia-kernel-open-dkms"].iter().any(|p| ex.sys.installed.contains(*p));
+                        if g == bp::Group::Kernel && nv { format!("{now} {}", tr!("Com o driver da NVIDIA, o kernel novo só fica se o driver compilar para ele.")) } else { now }
+                    }, button: Some((tr!("Usar…"), arg(&["--backports", "use", g.key()]))) });
+                }
+            }
+            if ours {
+                v.push(Action { name: tr!("Desligar os backports").into(), about: tr!("Tudo o que veio deles volta à versão da estável, e os backports saem das fontes.").into(), button: Some((tr!("Desligar…"), arg(&["--backports", "off"]))) });
+            }
+        }
+    }
     if section == "Gráficos" {
         if let Some(b) = nvidia::branch(&ex.sys) {
             if nvidia::from_nvidia() {
@@ -167,7 +201,7 @@ impl Info {
         if ex.notice().is_some() {
             return 0.0;
         }
-        let n = section_actions(ex, name).len();
+        let n = self.acts[i].get_or_insert_with(|| section_actions(ex, name)).len();
         if n == 0 { 0.0 } else { 36.0 + n as f32 * ACTION_H }
     }
 
@@ -181,6 +215,7 @@ impl Info {
                 self.installing = None;
                 self.extras = Some(glove_welcome::extras::Extras::new(false));
                 self.cache = vec![None; SECTIONS.len()];
+                self.acts = vec![None; SECTIONS.len()];
             } else {
                 ui.wake_after(std::time::Duration::from_millis(500));
             }
@@ -189,7 +224,7 @@ impl Info {
         if ex.notice().is_some() {
             return;
         }
-        let acts = section_actions(ex, SECTIONS[i]);
+        let acts = self.acts[i].clone().unwrap_or_default();
         if acts.is_empty() {
             return;
         }
@@ -252,6 +287,10 @@ impl App for Info {
         }
         if ui.keys().iter().any(|k| k.combo == "Ctrl+R") || ui.menu_actions().iter().any(|a| a == "refresh") {
             self.cache = vec![None; SECTIONS.len()];
+            #[cfg(not(target_os = "freebsd"))]
+            {
+                self.acts = vec![None; SECTIONS.len()];
+            }
         }
         let names: Vec<String> = SECTIONS.iter().map(|s| tr(s).to_string()).collect();
         ui.area(Rect::new(10.0, 10.0, 170.0, h - 20.0), |ui| {
@@ -338,7 +377,7 @@ fn linux_name(k: usize) -> &'static str {
 
 pub fn main() {
     let opts = WindowOptions { title: tr!("Informações do Sistema").into(), app_id: "glove.Info".into(), size: (760, 520), fixed: false, min_size: None };
-    if let Err(e) = run(opts, Info { sel: Some(start_section()), cache: vec![None; SECTIONS.len()], scroll: 0.0, shown: usize::MAX, #[cfg(not(target_os = "freebsd"))] extras: None, #[cfg(not(target_os = "freebsd"))] installing: None }) {
+    if let Err(e) = run(opts, Info { sel: Some(start_section()), cache: vec![None; SECTIONS.len()], scroll: 0.0, shown: usize::MAX, #[cfg(not(target_os = "freebsd"))] extras: None, #[cfg(not(target_os = "freebsd"))] installing: None, #[cfg(not(target_os = "freebsd"))] acts: vec![None; SECTIONS.len()] }) {
         eprintln!("glove-info: {e}");
     }
 }

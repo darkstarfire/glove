@@ -8536,3 +8536,78 @@ msgstr "driver {} did not load at boot and Glove went back to Debian's"
 
 msgid "repositório da NVIDIA"
 msgstr "NVIDIA's repository"
+
+msgid "Agora: {} (da estável)."
+msgstr "Now: {} (from stable)."
+
+msgid "Backports do Debian"
+msgstr "Debian backports"
+
+msgid "Canal do Debian"
+msgstr "Debian channel"
+
+msgid "Com o driver da NVIDIA, o kernel novo só fica se o driver compilar para ele."
+msgstr "With the NVIDIA driver, the new kernel stays only if the driver builds for it."
+
+msgid "Desligar os backports"
+msgstr "Turn off backports"
+
+msgid "Desligar os backports do Debian."
+msgstr "Turn off Debian backports."
+
+msgid "Em uso a versão dos backports. Voltar instala a da estável."
+msgstr "The backports version is in use. Going back installs stable's."
+
+msgid "Firmwares"
+msgstr "Firmware"
+
+msgid "Instalar a versão nova, dos backports do Debian."
+msgstr "Install the new version, from Debian backports."
+
+msgid "Kernel Linux"
+msgstr "Linux kernel"
+
+msgid "Ligar os backports do Debian."
+msgstr "Turn on Debian backports."
+
+msgid "Ligar…"
+msgstr "Turn On…"
+
+msgid "Pronto: a versão dos backports está instalada. Reinicie o computador para usá-la."
+msgstr "Done: the backports version is installed. Restart the computer to use it."
+
+msgid "Pronto: os backports estão ligados. Nada mudou ainda: escolha o que usar em Software."
+msgstr "Done: backports are on. Nothing changed yet: choose what to use in Software."
+
+msgid "Pronto: tudo voltou à estável e os backports estão desligados. Reinicie o computador se o kernel mudou."
+msgstr "Done: everything is back to stable and backports are off. Restart the computer if the kernel changed."
+
+msgid "Pronto: voltou à versão da estável. Reinicie o computador para usá-la."
+msgstr "Done: back to the stable version. Restart the computer to use it."
+
+msgid "Tudo o que veio deles volta à versão da estável, e os backports saem das fontes."
+msgstr "Everything that came from them goes back to the stable version, and backports leave the sources."
+
+msgid "Usar…"
+msgstr "Use…"
+
+msgid "Versões mais novas do kernel, do Mesa, dos firmwares e do PipeWire, feitas para a estável. Ligar não muda nada sozinho: depois você escolhe o que usar."
+msgstr "Newer versions of the kernel, Mesa, firmware and PipeWire, built for stable. Turning them on changes nothing by itself: then you choose what to use."
+
+msgid "Voltar à Estável…"
+msgstr "Back to Stable…"
+
+msgid "Voltar à versão da estável."
+msgstr "Go back to the stable version."
+
+msgid "Voltar às versões da estável"
+msgstr "Go back to the stable versions"
+
+msgid "dos backports"
+msgstr "from backports"
+
+msgid "estável"
+msgstr "stable"
+
+msgid "estável + backports"
+msgstr "stable + backports"

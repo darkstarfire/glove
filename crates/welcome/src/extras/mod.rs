@@ -3,6 +3,7 @@
 //! of Preferences ▸ Software Update).
 
 pub mod catalog;
+pub mod backports;
 pub mod hardware;
 pub mod nvidia;
 pub mod plan;
