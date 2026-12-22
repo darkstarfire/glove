@@ -859,6 +859,12 @@ impl Glove {
     }
 
     fn run_command(&self, command: &str, exec: bool) -> Option<u32> {
+        // A NVIDIA without explicit sync (driver before 555): the Xwayland apps that draw on
+        // the card may show a frame before it is done. The Steam web pages (the store, the
+        // library) came garbled: it opens with them composed without the card.
+        let nvidia_unsynced = self.syncobj.is_none() && std::path::Path::new("/sys/module/nvidia_drm").exists();
+        let quirked = app_quirks(command, nvidia_unsynced);
+        let command = quirked.as_str();
         let mut cmd = std::process::Command::new("sh");
         cmd.arg("-c")
             .arg(if exec { format!("exec {command}") } else { command.to_string() })
@@ -1263,5 +1269,35 @@ mod stored_names_tests {
         assert_eq!(portals_conf_text(false, false).lines().skip(1).collect::<Vec<_>>(), ["[preferred]", "default=*;", "org.freedesktop.impl.portal.FileChooser=glove;gtk;", "org.freedesktop.impl.portal.Settings=glove;gtk;"]);
         // What Glove writes today is never written again: from then on the file is the user's.
         assert!(!may_rewrite_portals_conf(&text));
+    }
+}
+
+/// Steam's web pages (CEF) on a NVIDIA without explicit sync come garbled (Xwayland shows
+/// them before the card has drawn them): Steam opens with `-cef-disable-gpu-compositing`.
+/// Only the program `steam` itself (`/usr/games/steam`, `steam`), with its other arguments
+/// kept; a flag already there is not added twice.
+pub fn app_quirks(command: &str, nvidia_unsynced: bool) -> String {
+    const FLAG: &str = "-cef-disable-gpu-compositing";
+    let first = command.split_whitespace().next().unwrap_or("");
+    let is_steam = first.rsplit('/').next() == Some("steam");
+    if !nvidia_unsynced || !is_steam || command.contains(FLAG) {
+        return command.to_string();
+    }
+    let rest = command[first.len()..].trim_start();
+    if rest.is_empty() { format!("{first} {FLAG}") } else { format!("{first} {FLAG} {rest}") }
+}
+
+#[cfg(test)]
+mod quirk_tests {
+    use super::app_quirks;
+
+    #[test]
+    fn steam_on_an_unsynced_nvidia_composes_its_pages_without_the_card() {
+        assert_eq!(app_quirks("/usr/games/steam", true), "/usr/games/steam -cef-disable-gpu-compositing");
+        assert_eq!(app_quirks("steam steam://open/games", true), "steam -cef-disable-gpu-compositing steam://open/games");
+        assert_eq!(app_quirks("/usr/games/steam -cef-disable-gpu-compositing", true), "/usr/games/steam -cef-disable-gpu-compositing");
+        assert_eq!(app_quirks("/usr/games/steam", false), "/usr/games/steam");
+        assert_eq!(app_quirks("steamcmd", true), "steamcmd");
+        assert_eq!(app_quirks("glove-term", true), "glove-term");
     }
 }

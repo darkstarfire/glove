@@ -35,6 +35,7 @@ Glove OS runs Linux games and, through Steam with Proton, most Windows games. Gl
 ## Explicit sync
 - With a card that has it (Intel and AMD with Mesa, NVIDIA with driver 555 or newer), the game tells Glove when each frame is ready and Glove tells it when it is done with it. With no guessing waits, frames come out more evenly, mostly in Steam games (Proton) and in Xwayland.
 - Without it (NVIDIA with driver 550 or older), everything works as before. To know whether your card has it, run glove --displays in Terminal: the “Explicit sync” line says yes or no, and why.
+- Without it, the Steam pages (the store, the library) could show garbled: Glove opens Steam with -cef-disable-gpu-compositing, which builds those pages without the card. If Steam was already open, quit it (Steam ▸ Exit) and open it again.
 ## Fullscreen straight to the screen
 - A game or video in fullscreen goes from the app straight to the screen, without Glove putting the frame together: less delay and less work for the card. When the Exposé, the Grid, a menu or a notice opens on top, Glove puts the frame together again by itself.
 - On NVIDIA, this only works with explicit sync (driver 555 or newer); before that, Glove always puts the frame together, as before.
