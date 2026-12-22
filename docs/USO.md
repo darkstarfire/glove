@@ -813,3 +813,61 @@ Claro, os do Mide Escuro no Moderno Escuro e os do Glove nas clássicas (trocar 
 (o Plymouth) também mudam: pedem a senha de administrador e podem levar um minuto (o sistema refaz
 a imagem de início). Desligada, essas telas voltam ao visual clássico.
 
+
+
+## Informações do Sistema: o lugar do hardware
+
+O botão Mais Informações… do Sobre Este Computador abre o Informações do Sistema (antes abria o
+Monitor). São 13 seções, e a área da direita rola quando os detalhes não cabem:
+
+- **Hardware**: modelo, placa-mãe, processador, arquitetura, velocidade de agora, cache,
+  virtualização, firmware com a data, UEFI ou BIOS legado e o Secure Boot.
+- **Gráficos**: uma placa por bloco, com o driver e a versão, o pacote e a origem do driver
+  (Debian ou NVIDIA), a memória de vídeo, o Vulkan, o PCIe, a temperatura, o consumo, a ventoinha,
+  a VBIOS e a sincronia explícita.
+- **Monitores**: nome, fabricante e ano lidos do próprio monitor (EDID), polegadas, resolução em
+  uso e nativa, escala, taxa variável.
+- **Armazenamento**, **Rede**, **Bluetooth**, **USB**, **Áudio**, **Entrada**, **Sensores**,
+  **Energia** e **Software** (com o Debian por baixo, o canal, a sessão, o Xwayland e o Mesa).
+- `glove-info --section graphics` (ou o nome em português) abre direto numa seção. Preferências ▸
+  Atualização de Software ▸ Drivers e Codecs… abre em Gráficos.
+
+Embaixo de Gráficos, Áudio, Rede, Hardware e Software ficam os **drivers, codecs e firmwares** que o
+computador pede, cada um com “Instalado” ou Instalar…; a instalação abre numa janela própria e a
+seção é lida de novo ao fechar. As ferramentas para programar ficam em Preferências ▸ Atualização de
+Software ▸ Ferramentas para Programar….
+
+## O driver mais novo da NVIDIA
+
+Em Informações do Sistema ▸ Gráficos, com uma placa NVIDIA, “Driver mais novo da NVIDIA” instala o
+driver pelo repositório apt da própria NVIDIA (não pelo `.run` do site):
+
+- **Maxwell, Pascal e Volta** (GTX 900 e 1000): a série 580, a última delas, pelo repositório
+  `debian12`. Ela traz a sincronia explícita que o 550 do Debian não tem. Esse repositório é
+  assinado com uma chave antiga, ligada por SHA1, que o apt do Debian 13 recusa desde 01/02/2026:
+  enquanto o driver estiver ligado, o Glove estende essa data em
+  `/etc/crypto-policies/back-ends/apt-sequoia.config` (o arquivo que o Debian indica para isso).
+- **Turing em diante** (RTX, GTX 16): a série mais nova, pelo `debian13`, com o módulo aberto.
+- A fixação da NVIDIA prende a série e a do Glove (`/etc/apt/preferences.d/glove-nvidia`) deixa
+  todo o resto no Debian. As versões novas da série chegam pela Atualização de Software.
+- Antes, o driver de agora é guardado em `/var/lib/glove/nvidia` (a lista e os .debs). Se a
+  instalação falhar ou o módulo não for montado para o kernel, volta sozinho. Na partida, o serviço
+  `glove-nvidia-guard` confere se o módulo novo carregou antes da tela de entrada; se não, volta ao
+  driver guardado e reinicia uma vez.
+- Voltar ao Debian… desfaz tudo sem internet. Se a sessão não abrir por outro motivo:
+  Ctrl+Alt+F3, entrar e `sudo bash /var/lib/glove/nvidia/back.sh`.
+
+## O canal do Debian (backports)
+
+Em Informações do Sistema ▸ Software, o canal do Debian é estável ou estável + backports:
+
+- **Backports do Debian ▸ Ligar…** põe `/etc/apt/sources.list.d/glove-backports.sources`. Nada muda
+  sozinho.
+- Depois, o kernel Linux, o Mesa, os firmwares e o PipeWire que têm versão mais nova aparecem com
+  Usar… (só aquele grupo, com a parte de 32 bits) ou Voltar à Estável…; Desligar… volta tudo.
+- **O kernel novo é testado**: o GRUB fica com o kernel de antes como padrão e entra no novo uma vez
+  só (`grub-reboot`). No kernel novo, o serviço `glove-kernel-check` espera a tela de entrada do Glove
+  ficar de pé 20 segundos (até 3 minutos); aí o kernel novo vira o padrão. Se ela não vier, reinicia;
+  se travar, um reset já cai no kernel de antes. De volta nele com o teste pendente, o Glove tira os
+  kernels dos backports e Software mostra um aviso. Com o driver da NVIDIA, o kernel novo nem fica se
+  o driver não compilar para ele.

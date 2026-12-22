@@ -112,6 +112,17 @@ Mac-like shortcuts for every program (26) have not started yet. Larger changes a
   prepares the wallpaper, the Dock, the menus, the widgets and the first page of All Apps, and
   sends it all to the GPU (see [Smoothness](#smoothness))
 
+- **Windows that fit themselves**: when the work area changes (the Dock stops hiding, changes size
+  or side), zoomed windows meet the Dock and the ones that would go under it move up; the ones that
+  come back from the Dock, from hidden or from another desk fit themselves too
+- **Games**: Steam (with Proton), GameMode and MangoHud are a choice (Preferences ▸ Games), not in
+  the ISO. **Game mode** turns on with a fullscreen game in front (by its name, such as the
+  `steam_app_*` windows and Proton's `.exe`, or by what the window asks) and holds while the same
+  window stays in front: no animations, notifications held and GameMode called. Also: the mouse held
+  and every key for the game (Super+Esc lets go), the screen kept on, frame timing, explicit sync,
+  fullscreen straight to the screen and variable refresh. On an NVIDIA card without explicit sync,
+  Steam opens with `-cef-disable-gpu-compositing` (its pages came garbled)
+
 **Session and login**
 
 - Its own login screen on greetd (`glove-login`), with session choice; a code-drawn Plymouth
@@ -121,7 +132,7 @@ Mac-like shortcuts for every program (26) have not started yet. Larger changes a
 
 | App | What it does |
 |---|---|
-| Files | The Tiger file browser: metal, sidebar, columns/list/icons, preview, copy/move with progress, Trash, Get Info, smart folders, compress, eject, color labels, Open With, Connect to Server (smb, sftp, ftp, webdav) and Network |
+| Files | The Tiger file browser: metal, sidebar (with the disks nobody mounted, in gray: a click mounts and opens), columns/list/icons, preview, copy/move with progress, Trash, Get Info, smart folders, compress, eject, color labels, Open With, Connect to Server (smb, sftp, ftp, webdav) and Network |
 | Preferences | "Show All" grid with the era's panes (Appearance, Desktop & Screen Saver, Dock, Displays, Sound, Network, Power Saving, Keyboard, Mouse, Trackpad, Date & Time, Accounts, International, Startup Items, Accessibility, Terminal…) |
 | Terminal | Alacritty core: truecolor, nvim/htop, mouse, OSC 52, themes, Nerd Font |
 | Glove Writer | A word processor: a new document starts on a grid of types (Rich Text, Markdown, OpenDocument and Word), and it opens and saves RTF, Markdown, `.odt` and `.docx`. It has fonts, paragraphs and ruler, styles, lists, tables, pictures, pages with header, footer and footnotes, an ABNT template, PDF export, plain text and Find/Replace |
@@ -136,7 +147,8 @@ Mac-like shortcuts for every program (26) have not started yet. Larger changes a
 | Font Viewer and Characters | View, install and disable fonts; character map |
 | Passwords | Passwords in the system keychain: view, copy, delete, lock and change the keychain password |
 | Network Tools | Interface info, Ping, Lookup, Traceroute, Whois, Finger and port scan |
-| System Monitor, Logs, System Information | Processes and graphs, journal logs, hardware |
+| System Monitor, Logs | Processes and graphs, journal logs |
+| System Information | The home of the hardware (More Info… in About This Computer opens it): 13 sections (Hardware, Memory, Graphics, Displays, Storage, Network, Bluetooth, USB, Audio, Input, Sensors, Power, Software) with everything the system reports, such as the card's driver and version, PCIe link and explicit sync, the monitor's name and year from its EDID and each disk's partitions. Under each section, the **drivers, codecs and firmware** the computer asks for, with Install… (in a window of its own). In Graphics, the **newest NVIDIA driver** from NVIDIA's own repository (the 580 series for Maxwell and Pascal, with apt's SHA1 rule extended while it is on; the newest for Turing onwards), saving the earlier driver and going back to it by itself if the new one does not load. In Software, the **Debian channel**: stable or stable + backports, with the kernel, Mesa, firmware and PipeWire from backports by choice; a new kernel boots once through GRUB and stays only if the login screen comes up in it. `glove-info --section NAME` opens on a section |
 | Disks | Through udisks2 (like gnome-disks): disks, images and the volume map (partitions and free space), mount, unmount and eject; **create startup disks** (UEFI) from Linux **or Windows** ISOs, without WoeUSB; formatting (disk and volume), creating, deleting and editing partitions, **resizing** (making room next to Windows), each volume's usage, check and repair, **disk health** (SMART/NVMe, short test) and disk images (create and restore) |
 | Search, Screenshot, Archive Manager | Find files, capture the screen, compress/expand |
 | Calculator, Clock, Chess, Help, About Glove | Scientific calculator, clock in the Dock, chess with 3 levels, searchable help |

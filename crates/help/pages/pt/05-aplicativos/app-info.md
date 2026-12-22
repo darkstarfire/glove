@@ -47,6 +47,7 @@ Software mostra o canal do Debian: estável, ou estável + backports. Os backpor
 - Backports do Debian ▸ Ligar…: põe os backports nas fontes. Isso não muda nada sozinho: o apt só usa deles o que for pedido.
 - Com eles ligados, Software mostra o kernel Linux, o Mesa, os firmwares e o PipeWire que têm versão mais nova nos backports, com a versão de agora. Usar… instala a dos backports só daquele grupo; Voltar à Estável… volta à da estável. Reinicie o computador depois.
 - Com o driver da NVIDIA, um kernel novo só fica se o driver compilar para ele; se não compilar, o kernel da estável continua.
+- O kernel novo é testado: o GRUB entra nele uma vez só e continua com o de antes como padrão. Se a tela de entrada do Glove abrir no kernel novo, ele vira o padrão (Software mostra “em teste” até lá). Se ela não abrir em 3 minutos, o computador reinicia; se travar, um reset já cai no kernel de antes. De volta nele, o Glove tira o kernel novo e Software mostra um aviso. Escolher o kernel de antes no GRUB durante o teste conta como falha.
 - Voltar à estável no kernel tira os kernels dos backports, até o que está em uso: reinicie logo depois.
 - Desligar…: tudo o que veio dos backports volta à estável, e eles saem das fontes.
 

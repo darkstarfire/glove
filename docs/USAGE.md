@@ -809,3 +809,60 @@ startup and shutdown
 (Plymouth) change too: they ask for the administrator password and can take a minute (the system
 rebuilds its boot image). Turned off, these screens go back to the classic look.
 
+
+
+## System Information: the home of the hardware
+
+The More Info… button of About This Computer opens System Information (it used to open System
+Monitor). There are 13 sections, and the right side scrolls when the details do not fit:
+
+- **Hardware**: model, motherboard, processor, architecture, current speed, cache, virtualization,
+  firmware with its date, UEFI or legacy BIOS and Secure Boot.
+- **Graphics**: one card per block, with the driver and its version, the driver's package and
+  source (Debian or NVIDIA), video memory, Vulkan, PCIe, temperature, power draw, fan, VBIOS and
+  explicit sync.
+- **Displays**: name, maker and year read from the monitor itself (EDID), inches, resolution in use
+  and native, scale, variable refresh.
+- **Storage**, **Network**, **Bluetooth**, **USB**, **Audio**, **Input**, **Sensors**, **Power** and
+  **Software** (with the Debian under it, the channel, the session, Xwayland and Mesa).
+- `glove-info --section graphics` opens straight on a section. Preferences ▸ Software Update ▸
+  Drivers and Codecs… opens on Graphics.
+
+Under Graphics, Audio, Network, Hardware and Software are the **drivers, codecs and firmware** the
+computer asks for, each with “Installed” or Install…; the installation opens in a window of its own
+and the section is read again when it closes. Developer tools are in Preferences ▸ Software Update ▸
+Developer Tools….
+
+## The newest NVIDIA driver
+
+In System Information ▸ Graphics, with an NVIDIA card, “Newest NVIDIA driver” installs the driver
+from NVIDIA's own apt repository (not the website's `.run`):
+
+- **Maxwell, Pascal and Volta** (GTX 900 and 1000): the 580 series, their last, from the `debian12`
+  repository. It brings the explicit sync Debian's 550 lacks. That repository is signed with an old
+  key, bound by SHA1, which Debian 13's apt refuses since 2026-02-01: while the driver is on, Glove
+  extends that date in `/etc/crypto-policies/back-ends/apt-sequoia.config` (the file Debian names for it).
+- **Turing onwards** (RTX, GTX 16): the newest series, from `debian13`, with the open module.
+- NVIDIA's pinning holds the series and Glove's (`/etc/apt/preferences.d/glove-nvidia`) keeps
+  everything else Debian's. New versions of the series arrive through Software Update.
+- First, the current driver is saved in `/var/lib/glove/nvidia` (the list and the .debs). If the
+  installation fails or the module is not built for the kernel, it goes back by itself. At boot, the
+  `glove-nvidia-guard` service checks that the new module loaded before the login screen; if not, it
+  goes back to the saved driver and restarts once.
+- Back to Debian… undoes everything with no internet. If the session does not open for another
+  reason: Ctrl+Alt+F3, log in and `sudo bash /var/lib/glove/nvidia/back.sh`.
+
+## The Debian channel (backports)
+
+In System Information ▸ Software, the Debian channel is stable or stable + backports:
+
+- **Debian backports ▸ Turn On…** adds `/etc/apt/sources.list.d/glove-backports.sources`. Nothing
+  changes by itself.
+- Then the Linux kernel, Mesa, firmware and PipeWire that have a newer version appear with Use…
+  (that group only, with the 32-bit part) or Back to Stable…; Turn Off… brings everything back.
+- **A new kernel is tested**: GRUB keeps the earlier kernel as its default and boots the new one once
+  (`grub-reboot`). In the new kernel, the `glove-kernel-check` service waits for Glove's login screen
+  to stay up 20 seconds (3 minutes at most); then the new kernel becomes the default. If it does not
+  come, it restarts; if it freezes, a reset already lands in the earlier kernel. Back in it with the
+  test pending, Glove removes the backports kernels and Software shows a warning. With the NVIDIA
+  driver, a new kernel does not even stay if the driver does not build for it.

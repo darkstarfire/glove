@@ -41,3 +41,5 @@
 
 - [x] 4.1 Software: estável ou estável + backports, e "Usar"/"Voltar à estável" por grupo (kernel, Mesa,
   firmwares, PipeWire); o kernel novo com o driver da NVIDIA só fica se o módulo compilar; Desligar volta tudo.
+- [x] 4.2 O kernel novo dos backports é testado pelo GRUB: entra uma vez (grub-reboot) e só vira o padrão
+  quando a tela de entrada do Glove fica de pé nele (glove-kernel-check); se não, volta ao de antes.

@@ -109,6 +109,17 @@ recurso: [docs/USO.md](docs/USO.md).
   prepara o papel de parede, o Dock, os menus, os widgets e a primeira página de Todos os Apps, e já
   manda tudo para a placa de vídeo (veja [Fluidez](#fluidez))
 
+- **Janelas que se ajeitam**: quando a área útil muda (o Dock deixa de se esconder, muda de tamanho
+  ou de lado), as janelas em zoom encostam no Dock e as que passariam por baixo dele sobem; as que
+  voltam do Dock, de ocultas ou de outra mesa também se ajeitam
+- **Jogos**: o Steam (com o Proton), o GameMode e o MangoHud são uma escolha (Preferências ▸ Jogos),
+  não vêm na ISO. O **modo jogo** liga com um jogo em tela cheia na frente (pelo nome, como as
+  janelas `steam_app_*` e os `.exe` do Proton, ou pelo que a janela pede) e fica enquanto a mesma
+  janela está na frente: sem animações, avisos guardados e o GameMode chamado. Também: mouse preso e
+  todas as teclas para o jogo (Super+Esc solta), a tela acesa, o ritmo dos quadros, a sincronia
+  explícita, a tela cheia direto na tela e a taxa variável. Numa NVIDIA sem a sincronia explícita, o
+  Steam abre com `-cef-disable-gpu-compositing` (as páginas dele vinham embaralhadas)
+
 **Sessão e login**
 
 - Tela de login própria pelo greetd (`glove-login`), com escolha da sessão; splash do Plymouth
@@ -118,7 +129,7 @@ recurso: [docs/USO.md](docs/USO.md).
 
 | App | O que faz |
 |---|---|
-| Arquivos | Finder do Tiger: metal, barra lateral, colunas/lista/ícones, prévia com zoom, copiar/mover com progresso, Lixo, Obter Informações, pastas inteligentes, compactar, ejetar (⏏ na barra lateral, ou arrastar o disco para o Lixo), rótulos de cor, Abrir com, Conectar ao Servidor (smb, sftp, ftp, webdav) e Rede, Preferências do Arquivos e Opções de Visualização |
+| Arquivos | Finder do Tiger: metal, barra lateral (com os discos que ninguém montou, em cinza: um clique monta e abre), colunas/lista/ícones, prévia com zoom, copiar/mover com progresso, Lixo, Obter Informações, pastas inteligentes, compactar, ejetar (⏏ na barra lateral, ou arrastar o disco para o Lixo), rótulos de cor, Abrir com, Conectar ao Servidor (smb, sftp, ftp, webdav) e Rede, Preferências do Arquivos e Opções de Visualização |
 | Preferências | Grade "Mostrar Todos" com os painéis da era (Aparência, Mesa e Protetor, Dock, Monitores, Som, Rede, Energia, Teclado, Mouse, Trackpad, Data e Hora, Contas, Internacional, Itens de Início, Acesso Universal, Terminal…) |
 | Terminal | Núcleo do Alacritty: truecolor, nvim/htop, mouse, OSC 52, temas, Nerd Font; arrastar um arquivo escreve o caminho |
 | Glove Writer | Processador de texto: um documento novo começa numa grade de tipos (Texto Rico, Markdown, OpenDocument e Word), e abre e salva RTF, Markdown, `.odt` e `.docx`. Tem fontes, parágrafos e régua, estilos, listas, tabelas, imagens, páginas com cabeçalho, rodapé e notas, modelo ABNT, exportação para PDF, texto simples e Localizar/Substituir |
@@ -133,7 +144,8 @@ recurso: [docs/USO.md](docs/USO.md).
 | Livro de Fontes e Caracteres | Ver, instalar e desativar fontes; mapa de caracteres |
 | Acesso às Chaves | Senhas guardadas no chaveiro do sistema: ver, copiar, apagar, trancar e mudar a senha do chaveiro |
 | Utilitário de Rede | Informações das interfaces, Ping, Lookup, Traceroute, Whois, Finger e varredura de portas |
-| Monitor, Registros, Informações do Sistema | Processos e gráficos, logs do journal, hardware |
+| Monitor, Registros | Processos e gráficos, logs do journal |
+| Informações do Sistema | O lugar do hardware (o Mais Informações… do Sobre Este Computador abre ele): 13 seções (Hardware, Memória, Gráficos, Monitores, Armazenamento, Rede, Bluetooth, USB, Áudio, Entrada, Sensores, Energia, Software) com tudo o que o sistema informa, como o driver e a versão, o PCIe e a sincronia explícita da placa, o nome e o ano do monitor pelo EDID e as partições de cada disco. Embaixo de cada seção, os **drivers, codecs e firmwares** que o computador pede, com Instalar… (numa janela própria). Em Gráficos, o **driver mais novo da NVIDIA** pelo repositório da própria NVIDIA (a série 580 para Maxwell e Pascal, com a regra do SHA1 do apt estendida enquanto ele estiver ligado; a mais nova para Turing em diante), guardando o driver de antes e voltando a ele sozinho se o novo não carregar. Em Software, o **canal do Debian**: estável ou estável + backports, com o kernel, o Mesa, os firmwares e o PipeWire dos backports por escolha; o kernel novo entra uma vez só pelo GRUB e só fica se a tela de entrada abrir nele. `glove-info --section NOME` abre numa seção |
 | Discos | Pelo udisks2 (como o gnome-disks): discos, imagens e o mapa dos volumes (partições e espaço livre), montar, desmontar e ejetar; **criar disco inicializável** (UEFI) com ISO de Linux ou **do Windows**, sem o WoeUSB; formatar (disco e volume), criar, apagar e editar partições, **redimensionar** (abrir espaço ao lado do Windows), o uso de cada volume, verificar e consertar, **saúde do disco** (SMART/NVMe, teste rápido) e imagem do disco (criar e restaurar) |
 | Busca, Captura, Utilitário de Arquivo | Achar arquivos, capturar a tela, compactar/expandir |
 | Calculadora, Relógio, Xadrez, Ajuda, Sobre o Glove | Calculadora científica, relógio no Dock, xadrez com 3 níveis, ajuda com busca |

@@ -8611,3 +8611,9 @@ msgstr "stable"
 
 msgid "estável + backports"
 msgstr "stable + backports"
+
+msgid "em teste: fica se a tela de entrada abrir"
+msgstr "on test: it stays if the login screen comes up"
+
+msgid "o kernel {} não abriu a tela de entrada e o Glove voltou ao anterior"
+msgstr "kernel {} did not bring up the login screen and Glove went back to the earlier one"

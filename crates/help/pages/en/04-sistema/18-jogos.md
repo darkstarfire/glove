@@ -12,6 +12,7 @@ Glove OS runs Linux games and, through Steam with Proton, most Windows games. Gl
 - A Steam game, a Windows program (through Proton or Wine) and a window that says it is a game, holds the mouse, gets every key or accepts tearing count as games. While the same window stays in front in fullscreen, the mode does not leave when the game lets the mouse go (in its menus, for example). Opening the Exposé, the Grid or a Glove menu leaves game mode; going back to the game enters it again.
 ## NVIDIA cards
 - The NVIDIA driver comes through Welcome (Drivers, codecs and tools ▸ “NVIDIA graphics driver”). With Steam chosen too, the 32-bit part of the driver that Steam needs comes along; if the driver was already installed, it comes when you install Steam.
+- The newest NVIDIA driver, from NVIDIA's own repository, is in System Information ▸ Graphics (the 580 series for GeForce GTX 900 and 1000, the newest one for RTX). It brings explicit sync; see System Information.
 - With driver 550 or older, explicit sync and fullscreen straight to the screen stay off, and Glove puts each frame together, as always. From 555 on, both turn on by themselves.
 ## The mouse in games
 - First-person and strategy games can hold the mouse in their window: the pointer hides or does not leave it, and moving the mouse turns the camera. This works for Wayland and X11 games.

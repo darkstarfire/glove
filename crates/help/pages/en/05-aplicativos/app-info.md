@@ -47,6 +47,7 @@ Software shows the Debian channel: stable, or stable + backports. Backports are 
 - Debian backports ▸ Turn On…: adds backports to the sources. That changes nothing by itself: apt only takes from them what is asked.
 - With them on, Software shows the Linux kernel, Mesa, firmware and PipeWire that have a newer version in backports, with the current version. Use… installs the backports version of that group only; Back to Stable… goes back to stable's. Restart the computer afterwards.
 - With the NVIDIA driver, a new kernel stays only if the driver builds for it; if it does not, stable's kernel stays.
+- A new kernel is tested: GRUB boots it once and keeps the earlier one as its default. If Glove's login screen comes up in the new kernel, it becomes the default (Software shows “on test” until then). If it does not come up in 3 minutes, the computer restarts; if it freezes, a reset already lands in the earlier kernel. Back in it, Glove removes the new kernel and Software shows a warning. Choosing the earlier kernel in GRUB during the test counts as a failure.
 - Going back to stable for the kernel removes the backports kernels, even the one in use: restart right after.
 - Turn Off…: everything that came from backports goes back to stable, and they leave the sources.
 

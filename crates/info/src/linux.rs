@@ -690,14 +690,18 @@ fn software() -> Rows {
     let xwayland = pkg("xwayland");
     let count = cmd("dpkg-query", &["-W", "-f", ".\n"]).lines().count();
     let session = if std::env::var_os("WAYLAND_DISPLAY").is_some() { "Glove (Wayland)" } else { "" };
-    vec![
+    let mut v = vec![
         kv(tr!("Sistema"), format!("Glove OS {}", env!("CARGO_PKG_VERSION"))),
         kv(tr!("Sistema base"), pretty),
         kv(tr!("Canal do Debian"), {
             let (on, _) = glove_welcome::extras::backports::state();
             if on { tr!("estável + backports").to_string() } else { tr!("estável").to_string() }
         }),
-        kv("Kernel", cmd("uname", &["-r"]).trim().to_string()),
+        kv("Kernel", {
+            let k = cmd("uname", &["-r"]).trim().to_string();
+            let test = read(&format!("{}/test", glove_welcome::extras::backports::KDIR));
+            if !test.is_empty() && test == k { format!("{k} ({})", tr!("em teste: fica se a tela de entrada abrir")) } else { k }
+        }),
         kv(tr!("Sessão"), session),
         kv("Xwayland", xwayland.split(':').next_back().unwrap_or("").split('-').next().unwrap_or("").to_string()),
         kv("Mesa", mesa.split('-').next().unwrap_or("").to_string()),
@@ -705,7 +709,11 @@ fn software() -> Rows {
         kv(tr!("Nome do computador"), read("/proc/sys/kernel/hostname")),
         kv(tr!("Usuário"), std::env::var("USER").unwrap_or_default()),
         kv(tr!("Ligado há"), tr!("{} h {} min", up / 3600, up / 60 % 60)),
-    ]
+    ];
+    if let Some(k) = glove_welcome::extras::backports::kernel_failed() {
+        v.push(kv(tr!("Aviso"), tr!("o kernel {} não abriu a tela de entrada e o Glove voltou ao anterior").replace("{}", &k)));
+    }
+    v
 }
 
 #[cfg(test)]

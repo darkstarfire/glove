@@ -182,6 +182,7 @@ fn to_stable(g: Group) -> String {
     };
     let mut s = String::new();
     if g == Group::Kernel {
+        s.push_str(&format!("rm -f {KDIR}/test {GRUB_DROPIN}\ngrub-editenv - unset saved_entry next_entry 2>/dev/null || true\n"));
         s.push_str("echo 'linux-base linux-base/removing-running-kernel boolean false' | debconf-set-selections\n");
     }
     s.push_str(&format!(
@@ -196,7 +197,113 @@ if [ -n "$args" ]; then {APT} --allow-downgrades install $args; fi
 "#,
         kernel = if g == Group::Kernel { 1 } else { 0 }
     ));
+    if g == Group::Kernel {
+        s.push_str("update-grub || true\n");
+    }
     s
+}
+
+/// The kernel's test: where it is kept, and GRUB's default while it lasts.
+pub const KDIR: &str = "/var/lib/glove/kernel";
+const GRUB_DROPIN: &str = "/etc/default/grub.d/glove-kernel-test.cfg";
+
+/// At each boot while a new kernel is on test: in the new kernel, waits (3 minutes at most)
+/// for Glove's login screen to stay up 20 s; then the new kernel becomes the default. If it
+/// does not, restarts: GRUB's default is still the old kernel. Booted in the old kernel with
+/// the test pending (it froze, there was a reset, or the screen did not come): the kernels of
+/// backports go and the old one stays.
+fn check_script() -> String {
+    format!(
+        r#"#!/bin/sh
+d={KDIR}
+[ -f $d/test ] || exit 0
+k=$(sed -n 1p $d/test)
+if [ "$(uname -r)" != "$k" ]; then
+  rm -f $d/test
+  echo "$k" > $d/failed
+  /bin/bash $d/back.sh > $d/back.log 2>&1
+  exit 0
+fi
+i=0
+while [ $i -lt 180 ]; do
+  if ps -eo etimes=,comm= | awk '$2=="glove" && $1>=20 {{f=1}} END {{exit !f}}'; then
+    rm -f $d/test {GRUB_DROPIN}
+    grub-editenv - unset saved_entry next_entry
+    update-grub
+    exit 0
+  fi
+  sleep 1
+  i=$((i+1))
+done
+systemctl reboot
+"#
+    )
+}
+
+const CHECK_UNIT: &str = "[Unit]
+Description=Glove: keep the new kernel only when the login screen comes up in it
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/glove/kernel/test
+
+[Service]
+Type=simple
+ExecStart=/bin/sh /var/lib/glove/kernel/check.sh
+
+[Install]
+WantedBy=multi-user.target
+";
+
+/// The shell that puts the new kernel `$k` on test: GRUB keeps the running kernel as its
+/// default and boots the new one once (grub-reboot). Without GRUB (or with a default of the
+/// person's own) there is no test: the new kernel is simply the newest.
+fn kernel_test() -> String {
+    format!(
+        r#"if command -v grub-reboot >/dev/null && [ -f /boot/grub/grub.cfg ] && grep -qE '^GRUB_DEFAULT=("?0"?|"?saved"?)$' /etc/default/grub; then
+  mkdir -p {KDIR} /etc/default/grub.d
+  echo 'GRUB_DEFAULT=saved' > {GRUB_DROPIN}
+  update-grub
+  cfg=/boot/grub/grub.cfg
+  sub=$(grep -oP "^submenu .*\\\$menuentry_id_option '\K[^']+" $cfg | head -1)
+  eid() {{ grep -oP "^\s+menuentry .*\\\$menuentry_id_option '\Kgnulinux-\Q$1\E-advanced-[^']+" $cfg | head -1; }}
+  new=$(eid "$k"); old=$(eid "$(uname -r)")
+  if [ -n "$sub" ] && [ -n "$new" ] && [ -n "$old" ]; then
+    grub-set-default "$sub>$old"
+    grub-reboot "$sub>$new"
+    printf '%s\n' "$k" > {KDIR}/test
+    rm -f {KDIR}/failed
+{back}{check}{unit}    systemctl daemon-reload
+    systemctl enable glove-kernel-check.service
+  else
+    echo "Glove: GRUB's entries were not found; the new kernel goes without the test."
+    rm -f {GRUB_DROPIN}
+    update-grub
+  fi
+fi
+"#,
+        back = write(&format!("{KDIR}/back.sh"), &format!("#!/bin/bash
+set -u
+export DEBIAN_FRONTEND=noninteractive
+apt-get update || true
+{}", to_stable(Group::Kernel))),
+        check = write(&format!("{KDIR}/check.sh"), &check_script()),
+        unit = write("/etc/systemd/system/glove-kernel-check.service", CHECK_UNIT),
+    )
+}
+
+fn write(path: &str, text: &str) -> String {
+    let mut end = String::from("GLOVE_EOF");
+    while text.lines().any(|l| l == end) {
+        end.push('_');
+    }
+    format!("cat > {} <<'{end}'
+{text}{}{end}
+", quote(path), if text.ends_with('\n') { "" } else { "\n" })
+}
+
+/// The new kernel did not bring the screen up and Glove went back to the old one (its version).
+pub fn kernel_failed() -> Option<String> {
+    std::fs::read_to_string(format!("{KDIR}/failed")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 /// Taking `group` from backports. The kernel stays only when NVIDIA's module (DKMS) was
@@ -218,6 +325,7 @@ fi
 "#,
             stable = to_stable(Group::Kernel).replace('\n', "\n    ")
         ));
+        body.push_str(&kernel_test());
     }
     let mut s = String::from(HEAD);
     s.push_str(&part(Part::Update, "apt-get update"));
@@ -245,6 +353,17 @@ pub fn off_plan() -> Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grub_entries_of_the_kernels() {
+        let cfg = std::env::temp_dir().join(format!("glove-grub-{}.cfg", std::process::id()));
+        std::fs::write(&cfg, "submenu 'Opções avançadas' $menuentry_id_option 'gnulinux-advanced-ab12' {\n\tmenuentry 'Linux 7.3.4+deb13-amd64' --class os $menuentry_id_option 'gnulinux-7.3.4+deb13-amd64-advanced-ab12' {\n\t}\n\tmenuentry 'Linux 7.3.4+deb13-amd64 (recovery mode)' $menuentry_id_option 'gnulinux-7.3.4+deb13-amd64-recovery-ab12' {\n\t}\n\tmenuentry 'Linux 6.12.122+deb13-amd64' $menuentry_id_option 'gnulinux-6.12.122+deb13-amd64-advanced-ab12' {\n\t}\n}\n").unwrap();
+        let t = kernel_test();
+        let lines: Vec<&str> = t.lines().filter(|l| l.trim_start().starts_with("sub=") || l.trim_start().starts_with("eid()")).collect();
+        let script = format!("cfg={}\n{}\necho \"$sub|$(eid 7.3.4+deb13-amd64)|$(eid 6.12.122+deb13-amd64)|$(eid 6.12.12+deb13-amd64)\"", cfg.display(), lines.join("\n"));
+        let out = std::process::Command::new("bash").arg("-c").arg(&script).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "gnulinux-advanced-ab12|gnulinux-7.3.4+deb13-amd64-advanced-ab12|gnulinux-6.12.122+deb13-amd64-advanced-ab12|");
+    }
 
     #[test]
     fn madison_lines() {
