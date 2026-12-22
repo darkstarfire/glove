@@ -9,7 +9,7 @@ O Glove OS roda os jogos do Linux e, pelo Steam com o Proton, a maior parte dos 
 ## O modo jogo
 - Com um jogo em tela cheia na frente, o Glove entra no modo jogo: sem as animações do Glove, e os avisos vão direto para a central, sem balões por cima do jogo (os urgentes aparecem). Ao sair do jogo, um aviso diz quantos chegaram.
 - Com o GameMode instalado, o Glove o chama para o jogo: o processador fica no máximo e o jogo ganha prioridade enquanto está na frente.
-- Conta como jogo uma janela que diz ser jogo, que prende o mouse, que recebe todas as teclas ou que aceita rasgos na imagem. Abrir o Exposé, a Grade ou um menu do Glove sai do modo jogo; voltar ao jogo entra de novo.
+- Conta como jogo um jogo do Steam, um programa do Windows (pelo Proton ou pelo Wine) e uma janela que diz ser jogo, que prende o mouse, que recebe todas as teclas ou que aceita rasgos na imagem. Enquanto a mesma janela continua na frente em tela cheia, o modo não sai quando o jogo solta o mouse (nos menus, por exemplo). Abrir o Exposé, a Grade ou um menu do Glove sai do modo jogo; voltar ao jogo entra de novo.
 ## A placa NVIDIA
 - O driver da NVIDIA vem pelo Bem-vindo (Drivers, codecs e ferramentas ▸ “Driver de vídeo da NVIDIA”). Com o Steam marcado junto, vem também a parte de 32 bits do driver, que o Steam precisa; se o driver já estava instalado, ela vem ao instalar o Steam.
 - Com o driver 550 ou mais antigo, a sincronia explícita e a tela cheia direto na tela ficam desligadas, e o Glove monta cada quadro, como sempre. Do 555 em diante, as duas ligam sozinhas.

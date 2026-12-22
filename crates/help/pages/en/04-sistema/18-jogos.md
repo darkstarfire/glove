@@ -9,7 +9,7 @@ Glove OS runs Linux games and, through Steam with Proton, most Windows games. Gl
 ## Game mode
 - With a fullscreen game in front, Glove enters game mode: no Glove animations, and notifications go straight to the center, with no bubbles over the game (urgent ones show). When you leave the game, a notice says how many arrived.
 - With GameMode installed, Glove calls it for the game: the processor runs at full speed and the game gets priority while it is in front.
-- A window counts as a game when it says it is one, holds the mouse, gets every key or accepts tearing. Opening the Exposé, the Grid or a Glove menu leaves game mode; going back to the game enters it again.
+- A Steam game, a Windows program (through Proton or Wine) and a window that says it is a game, holds the mouse, gets every key or accepts tearing count as games. While the same window stays in front in fullscreen, the mode does not leave when the game lets the mouse go (in its menus, for example). Opening the Exposé, the Grid or a Glove menu leaves game mode; going back to the game enters it again.
 ## NVIDIA cards
 - The NVIDIA driver comes through Welcome (Drivers, codecs and tools ▸ “NVIDIA graphics driver”). With Steam chosen too, the 32-bit part of the driver that Steam needs comes along; if the driver was already installed, it comes when you install Steam.
 - With driver 550 or older, explicit sync and fullscreen straight to the screen stay off, and Glove puts each frame together, as always. From 555 on, both turn on by themselves.

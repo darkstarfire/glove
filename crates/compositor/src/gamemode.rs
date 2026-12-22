@@ -15,6 +15,8 @@ use glove_config::tr;
 pub struct GameMode {
     pub app: String,
     pid: Option<i32>,
+    /// The window of the game (the mode holds while it stays in front, in fullscreen).
+    window: Option<smithay::desktop::Window>,
     since: Instant,
     /// Avisos não lidos ao entrar (os que chegarem depois foram guardados).
     unread: u32,
@@ -27,8 +29,21 @@ impl Glove {
             return None;
         }
         let w = self.focused_window().filter(crate::shell::is_fullscreen)?;
-        let game = crate::vrr::game_like(crate::frametime::content_type(&w), crate::tearing::wants_tearing(&w), self.pointer_constrained(), self.keys_inhibited());
-        game.then(|| (crate::shell::window_info(&w).1, self.window_pid(&w).map(|p| p as i32)))
+        self.is_game(&w).then(|| (crate::shell::window_info(&w).1, self.window_pid(&w).map(|p| p as i32)))
+    }
+
+    /// A focused fullscreen window counts as a game: by who it is (a Steam game, a Windows
+    /// program under Wine or Proton), by what it asks (the content type, tearing, the
+    /// mouse held, every key), or because it already was one and is still the same window
+    /// in front (a game lets the mouse go in its menus: the mode does not flip with it).
+    pub fn is_game(&self, w: &smithay::desktop::Window) -> bool {
+        if known_game(&crate::shell::window_info(w).1) {
+            return true;
+        }
+        if self.game_mode.as_ref().is_some_and(|g| g.window.as_ref() == Some(w)) {
+            return true;
+        }
+        crate::vrr::game_like(crate::frametime::content_type(w), crate::tearing::wants_tearing(w), self.pointer_constrained(), self.keys_inhibited())
     }
 
     /// Os avisos seguram os balões no modo jogo.
@@ -64,7 +79,8 @@ impl Glove {
                 gamemode_call("RegisterGame", pid);
             }
             glove_config::set_reduce_effects(true);
-            self.game_mode = Some(GameMode { app, pid, since: Instant::now(), unread: self.avisos.unread });
+            let window = self.focused_window();
+            self.game_mode = Some(GameMode { app, pid, window, since: Instant::now(), unread: self.avisos.unread });
         }
     }
 
@@ -73,6 +89,26 @@ impl Glove {
         if self.game_mode.is_some() {
             glove_config::set_reduce_effects(true);
         }
+    }
+}
+
+/// The app id (or X11 class) of a game: Steam names its games' windows `steam_app_<id>`,
+/// and Wine (Proton, Lutris, Heroic) names a Windows program by its `.exe`.
+pub fn known_game(app: &str) -> bool {
+    let a = app.to_ascii_lowercase();
+    a.starts_with("steam_app_") || (a.ends_with(".exe") && a != "explorer.exe" && !a.starts_with("steam"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn steam_and_wine_games_by_name() {
+        assert!(super::known_game("steam_app_1332010"));
+        assert!(super::known_game("Stray-Win64-Shipping.exe"));
+        assert!(!super::known_game("explorer.exe"));
+        assert!(!super::known_game("steamwebhelper.exe"));
+        assert!(!super::known_game("steam"));
+        assert!(!super::known_game("firefox-esr"));
     }
 }
 

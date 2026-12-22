@@ -23,8 +23,7 @@ impl Glove {
         if crate::render::frame_output(self, &w).as_ref() != Some(output) {
             return None;
         }
-        let game = game_like(crate::frametime::content_type(&w), crate::tearing::wants_tearing(&w), self.pointer_constrained(), self.keys_inhibited());
-        game.then(|| crate::shell::window_info(&w).1)
+        self.is_game(&w).then(|| crate::shell::window_info(&w).1)
     }
 
     /// Um app em tela cheia pediu rasgos: o Glove ainda não troca o quadro fora do vblank
