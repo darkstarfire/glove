@@ -26,3 +26,4 @@ Each menu shows only the programs that are installed.
 - “Browser” is the browser used by the Glove Browser app. “Automatic (by memory)” lets Glove choose according to the computer’s memory; this is how it comes.
 - “Trash opens in” sets the file manager that shows the Dock’s Trash. It comes at “Files (Glove)”.
 - “Open X11 apps (Xwayland, about 20 MB more)” allows opening old apps made for X11, at the cost of about 20 MB of memory. It comes on. X11 apps turn on or off at the next session.
+- “X11 apps and games at the screen's real resolution”: with the screen scaled, X11 apps and Wine and Proton games see the monitor in its true pixels, and Steam follows the scale. It comes on and takes effect in the next session.

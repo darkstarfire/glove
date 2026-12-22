@@ -26,3 +26,4 @@ Cada menu mostra só os programas que estão instalados.
 - “Navegador” é o navegador usado pelo app Navegador do Glove. “Automático (pela memória)” deixa o Glove escolher conforme a memória do computador; é como vem.
 - “Lixeira abre no” define o gerenciador de arquivos que mostra a Lixeira do Dock. Vem em “Arquivos (Glove)”.
 - “Abrir apps X11 (Xwayland, uns 20 MB a mais)” permite abrir apps antigos, feitos para X11, ao custo de uns 20 MB de memória. Vem ligado. Os apps X11 ligam ou desligam na próxima sessão.
+- “Apps X11 e jogos na resolução real da tela”: com a tela em escala, os apps X11 e os jogos do Wine e do Proton veem o monitor nos pixels de verdade, e o Steam acompanha a escala. Vem ligado e vale na próxima sessão.

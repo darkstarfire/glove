@@ -3069,6 +3069,16 @@ impl Prefs {
             }
         });
         ui.form_note(LW, tr!("Os apps X11 ligam ou desligam na próxima sessão."));
+        let mut native = self.config.x11_native;
+        ui.set_enabled(x11);
+        ui.form_row("", LW, |ui| {
+            if ui.checkbox(&mut native, tr!("Apps X11 e jogos na resolução real da tela")) {
+                self.config.x11_native = native;
+                self.save();
+            }
+        });
+        ui.set_enabled(true);
+        ui.form_note(LW, tr!("Com a tela em escala (1,5× numa tela 4K), os jogos do Wine e do Proton oferecem a resolução de verdade do monitor, e o Steam acompanha a escala. Vale na próxima sessão."));
     }
 
     fn terminal(&mut self, ui: &mut Ui) {

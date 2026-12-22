@@ -8620,3 +8620,9 @@ msgstr "kernel {} did not bring up the login screen and Glove went back to the e
 
 msgid "Digite a senha da rede “{}” na janela Autenticação."
 msgstr "Type the password of the network “{}” in the Authentication window."
+
+msgid "Apps X11 e jogos na resolução real da tela"
+msgstr "X11 apps and games at the screen's real resolution"
+
+msgid "Com a tela em escala (1,5× numa tela 4K), os jogos do Wine e do Proton oferecem a resolução de verdade do monitor, e o Steam acompanha a escala. Vale na próxima sessão."
+msgstr "With the screen scaled (1.5× on a 4K screen), Wine and Proton games offer the monitor's true resolution, and Steam follows the scale. Takes effect in the next session."

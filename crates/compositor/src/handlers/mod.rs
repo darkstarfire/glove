@@ -246,6 +246,7 @@ delegate_viewporter!(Glove);
 impl Glove {
     /// Avisa todos os apps quando a escala da tela muda.
     pub fn update_client_scales(&mut self) {
+        self.update_xwayland_scale();
         let scale = self.scale();
         let windows: Vec<_> = self.space.elements().cloned().chain(self.stashed().cloned()).collect();
         for w in windows {

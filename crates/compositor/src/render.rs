@@ -612,7 +612,7 @@ impl Glove {
         if !covered {
             for w in self.x11_overlays.iter().rev() {
                 let Some(x) = w.x11_surface() else { continue };
-                let g = x.geometry();
+                let g = self.x11_geometry(x);
                 if g.overlaps(area) {
                     out.extend(w.render_elements::<GloveElement>(renderer, (g.loc - origin).to_physical_precise_round(sc), Scale::from(sc), 1.0));
                 }
@@ -1188,7 +1188,7 @@ impl Glove {
         // Menus e dicas de apps X11: por cima das janelas, na posição que o app escolheu.
         for w in self.x11_overlays.iter().rev() {
             let Some(x) = w.x11_surface() else { continue };
-            let loc = x.geometry().loc;
+            let loc = self.x11_geometry(x).loc;
             out.extend(w.render_elements::<GloveElement>(renderer, loc.to_physical_precise_round(sc), Scale::from(sc), 1.0));
         }
         // Janelas indo para o Dock ou voltando e as miniaturas das minimizadas deste monitor
@@ -1750,6 +1750,12 @@ impl Glove {
         if self.typing_hide {
             return;
         }
+        // The mouse held in place by an app (a game reading only how it moves): the arrow
+        // would stand still in the middle of the game, so none — whatever cursor the game
+        // asked for (a game under Wine can leave the system's arrow on).
+        if self.pointer_constrained_locked() {
+            return;
+        }
         let pos = self.pointer_pos - origin.to_f64();
         // App sem responder sob o mouse: cursor de espera, girando.
         if self.wait_cursor.shown {
@@ -2187,7 +2193,8 @@ fn screenshot(state: &Glove, renderer: &mut GlesRenderer, path: &std::path::Path
         let Some(area) = c.intersection(geo) else { return Err("área fora dos monitores".into()) };
         let (w, h) = ((area.size.w as f64 * sc).round() as i32, (area.size.h as f64 * sc).round() as i32);
         let mut tex: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (w, h).into())?;
-        let elements = state.build_area_elements(renderer, area, sc, false);
+        // GLOVE_SHOT_CURSOR (tests): the mouse in the picture too.
+        let elements = state.build_area_elements(renderer, area, sc, std::env::var_os("GLOVE_SHOT_CURSOR").is_some());
         let mut fb = renderer.bind(&mut tex)?;
         let mut dt = OutputDamageTracker::new((w, h), sc, Transform::Normal);
         dt.render_output(renderer, &mut fb, 0, &elements, [0.0, 0.0, 0.0, 1.0])?;
@@ -2273,7 +2280,8 @@ pub fn start_theme_fade(state: &mut Glove, renderer: &mut GlesRenderer) {
     for (i, (area, sc)) in areas.into_iter().enumerate() {
         let (w, h) = ((area.size.w as f64 * sc).round() as i32, (area.size.h as f64 * sc).round() as i32);
         let Ok(mut tex) = renderer.create_buffer(Fourcc::Abgr8888, (w, h).into()) else { continue };
-        let elements = if i == 0 { state.build_elements(renderer, false) } else { state.build_area_elements(renderer, area, sc, false) };
+        let cur = std::env::var_os("GLOVE_SHOT_CURSOR").is_some();
+        let elements = if i == 0 { state.build_elements(renderer, cur) } else { state.build_area_elements(renderer, area, sc, cur) };
         let ok = renderer.bind(&mut tex).ok().and_then(|mut fb| {
             let mut dt = OutputDamageTracker::new((w, h), sc, Transform::Normal);
             dt.render_output(renderer, &mut fb, 0, &elements, [0.0, 0.0, 0.0, 1.0]).is_ok().then_some(())

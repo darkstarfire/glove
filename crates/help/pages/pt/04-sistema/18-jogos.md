@@ -19,6 +19,12 @@ O Glove OS roda os jogos do Linux e, pelo Steam com o Proton, a maior parte dos 
 - A trava só vale na janela em foco. Ela se solta ao trocar de janela (Super+Tab), minimizar, abrir o Exposé ou a Grade, abrir um menu do Glove ou bloquear a tela, e volta quando o jogo fica em foco de novo.
 - Super+Esc solta o mouse a qualquer hora, e nenhum app pode tomar essa tecla. Para o jogo prender de novo, clique na janela dele.
 - Na primeira vez que um app prende o mouse, um aviso no meio da tela lembra do Super+Esc.
+- Com o mouse preso, a seta do Glove não aparece, mesmo que o jogo deixe o cursor do sistema ligado: ela ficaria parada no meio do jogo.
+
+## A resolução nos jogos
+- Com a tela em escala (1,5× numa tela 4K, por exemplo), os jogos do Wine e do Proton e os outros apps X11 veem o monitor na resolução de verdade (3840 × 2160), e não na reduzida pela escala (2560 × 1440). O jogo oferece então a resolução real do monitor.
+- O Steam acompanha a escala da tela, e o cursor dos apps X11 também.
+- Isso fica em Preferências ▸ Aplicativos Padrão ▸ “Apps X11 e jogos na resolução real da tela”, que vem ligado. Desligado, os apps X11 são desenhados pequenos e ampliados pelo Glove (ficam um pouco borrados, e o jogo só vê a resolução reduzida). A mudança vale na próxima sessão.
 ## O teclado nos jogos
 - Um jogo pode pedir todas as teclas, os atalhos do Glove também: Super, Super+Tab, F9 e os outros vão para ele, e não para o Glove.
 - Em tela cheia, ele recebe todas na hora. Numa janela, um alerta pergunta antes; “Permitir” vale para aquele app até você sair da sessão, e “Não Permitir” faz o Glove não perguntar de novo nela.

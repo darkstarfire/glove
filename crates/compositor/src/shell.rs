@@ -1001,7 +1001,7 @@ impl Glove {
         }
         for w in self.x11_overlays.iter().rev() {
             if let Some(x) = w.x11_surface() {
-                if x.geometry().to_f64().contains(pos) {
+                if self.x11_geometry(x).to_f64().contains(pos) {
                     return Hit::Client(w.clone());
                 }
             }

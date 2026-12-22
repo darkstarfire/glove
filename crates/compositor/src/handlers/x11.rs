@@ -60,6 +60,8 @@ impl Glove {
                     Ok(wm) => {
                         data.state.xwm = Some(wm);
                         data.state.xdisplay = Some(display_number);
+                        data.state.xwayland_client = Some(client.clone());
+                        data.state.update_xwayland_scale();
                         tracing::info!("apps X11 no display :{display_number}");
                         if !data.state.nested && !data.state.greeter {
                             crate::state::export_session_env(&data.state.socket_name, Some(display_number));
@@ -72,6 +74,55 @@ impl Glove {
         });
         if let Err(e) = res {
             tracing::warn!("Xwayland: {e}");
+        }
+    }
+
+    /// The scale of the X11 apps: with `x11_native`, the screen's (Xwayland sees the monitor
+    /// in its real pixels, and so do the games: 3840 × 2160 at 1.5×, not 2560 × 1440); without
+    /// it, 1 (the X11 apps drawn small and enlarged by Glove). The outputs are sent again, in
+    /// the new size.
+    pub fn update_xwayland_scale(&mut self) {
+        let Some(client) = &self.xwayland_client else { return };
+        let Some(data) = client.get_data::<smithay::xwayland::XWaylandClientData>() else { return };
+        let want = self.x11_scale();
+        if (data.compositor_state.client_scale() - want).abs() < 1e-6 {
+            return;
+        }
+        data.compositor_state.set_client_scale(want);
+        tracing::info!("apps X11: escala {want}");
+        let outputs: Vec<_> = self.space.outputs().cloned().collect();
+        for o in outputs {
+            o.change_current_state(None, None, None, None);
+        }
+        // The X11 windows: their places and sizes in the new units.
+        let windows: Vec<_> = self.space.elements().filter(|w| w.x11_surface().is_some()).cloned().collect();
+        for w in windows {
+            self.sync_x11(&w);
+        }
+    }
+
+    /// A geometry as Smithay 0.7 gives it when an X11 window is born, in the screen's units:
+    /// there it is turned into them with the scale of the X11 apps cut to a whole number (1.5
+    /// becomes 1, `Rectangle::to_logical(scale as i32)`), and everywhere else with the scale
+    /// itself.
+    pub fn born_geometry(&self, g: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+        let s = self.x11_scale();
+        let cut = (s as i32).max(1) as f64;
+        if (s - cut).abs() < 1e-6 {
+            return g;
+        }
+        let k = cut / s;
+        let f = |v: i32| (v as f64 * k).round() as i32;
+        Rectangle::new((f(g.loc.x), f(g.loc.y)).into(), (f(g.size.w), f(g.size.h)).into())
+    }
+
+    /// Where a menu or tooltip of an X11 app is: its geometry, set right when it was born and
+    /// not moved since (`born_geometry`).
+    pub fn x11_geometry(&self, x: &X11Surface) -> Rectangle<i32, Logical> {
+        let g = x.geometry();
+        match self.x11_born.get(&x.window_id()) {
+            Some(born) if *born == g => self.born_geometry(g),
+            _ => g,
         }
     }
 
@@ -93,7 +144,15 @@ impl XwmHandler for Glove {
         self.xwm.as_mut().expect("X11Wm")
     }
 
-    fn new_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
+    /// A new X11 window: its geometry in the units of the screen (`born_geometry`).
+    fn new_window(&mut self, _xwm: XwmId, window: X11Surface) {
+        let g = window.geometry();
+        let fixed = self.born_geometry(g);
+        if fixed != g {
+            // The same pixels for the app; only the size Glove keeps changes.
+            let _ = window.configure(fixed);
+        }
+    }
 
     /// The clipboard between the X11 and the Wayland apps (Glove keeps both sides).
     fn allow_selection_access(&mut self, _xwm: XwmId, _selection: smithay::wayland::selection::SelectionTarget) -> bool {
@@ -114,7 +173,11 @@ impl XwmHandler for Glove {
             self.clip_x11_cleared();
         }
     }
-    fn new_override_redirect_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
+    fn new_override_redirect_window(&mut self, _xwm: XwmId, window: X11Surface) {
+        // A menu cannot be configured: Glove keeps where it was born, and draws it in the
+        // right place until the app moves it (`x11_geometry`).
+        self.x11_born.insert(window.window_id(), window.geometry());
+    }
 
     fn map_window_request(&mut self, _xwm: XwmId, window: X11Surface) {
         if window.set_mapped(true).is_err() {
@@ -163,6 +226,7 @@ impl XwmHandler for Glove {
     }
 
     fn destroyed_window(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.x11_born.remove(&window.window_id());
         if let Some(i) = self.x11_overlay_index(&window) {
             self.x11_overlays.remove(i);
         }
@@ -198,6 +262,8 @@ impl XwmHandler for Glove {
     }
 
     fn configure_notify(&mut self, _xwm: XwmId, window: X11Surface, _geometry: Rectangle<i32, Logical>, _above: Option<u32>) {
+        // Smithay has the geometry right from here on.
+        self.x11_born.remove(&window.window_id());
         // Menus e dicas se posicionam sozinhos: só redesenha.
         if window.is_override_redirect() {
             self.dirty = true;

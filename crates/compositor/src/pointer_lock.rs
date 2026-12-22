@@ -151,7 +151,7 @@ impl Glove {
         self.expose_active() || self.grade_active() || self.dashboard_active() || self.locked() || self.switcher.is_some() || self.chrome.menu.is_some() || self.region.is_some() || self.greeter
     }
 
-        fn pointer_constrained_locked(&self) -> bool {
+    pub fn pointer_constrained_locked(&self) -> bool {
         matches!(self.active_constraint(), Some((_, _, Kind::Locked)))
     }
 

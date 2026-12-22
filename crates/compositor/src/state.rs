@@ -272,6 +272,10 @@ pub struct Glove {
     /// Apps X11: o gerenciador de janelas do Xwayland e o número do display (:N).
     pub xwm: Option<smithay::xwayland::X11Wm>,
     pub xdisplay: Option<u32>,
+    /// The Xwayland client (its scale: the X11 apps in the screen's real pixels).
+    pub xwayland_client: Option<smithay::reexports::wayland_server::Client>,
+    /// The menus and tooltips of X11 apps with the geometry they were born with (`x11_geometry`).
+    pub x11_born: std::collections::HashMap<u32, Rectangle<i32, Logical>>,
     pub xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState,
     /// Janelas X11 que se posicionam sozinhas (menus, dicas): fora do espaço das janelas.
     pub x11_overlays: Vec<Window>,
@@ -475,6 +479,8 @@ impl Glove {
             menu_socket: None,
             recent: crate::recent::Recent::load(),
             xwm: None,
+            xwayland_client: None,
+            x11_born: std::collections::HashMap::new(),
             xdisplay: None,
             xwayland_shell_state,
             x11_overlays: Vec::new(),
@@ -524,7 +530,7 @@ impl Glove {
                 // Menus X11 ficam fora do espaço das janelas: a posição é a deles.
                 let loc = match self.space.element_location(&window) {
                     Some(l) => l,
-                    None => window.x11_surface()?.geometry().loc,
+                    None => self.x11_geometry(window.x11_surface()?).loc,
                 } - window.geometry().loc;
                 window
                     .surface_under(pos - loc.to_f64(), WindowSurfaceType::ALL)
@@ -859,6 +865,12 @@ impl Glove {
         self.run_command(&command, true)
     }
 
+    /// The scale the X11 apps are in (`update_xwayland_scale`): the screen's with `x11_native`,
+    /// else 1.
+    pub fn x11_scale(&self) -> f64 {
+        if self.config.x11_native && self.config.x11_apps { self.scale().max(1.0) } else { 1.0 }
+    }
+
     fn run_command(&self, command: &str, exec: bool) -> Option<u32> {
         // A NVIDIA without explicit sync (driver before 555): the Xwayland apps that draw on
         // the card may show a frame before it is done. The Steam web pages (the store, the
@@ -886,8 +898,16 @@ impl Glove {
         // with the option on; a theme the user set in the environment stays.
         if self.config.appearance.app_theming && !self.greeter && std::env::var_os("XCURSOR_THEME").is_none() {
             cmd.env("XCURSOR_THEME", glove_apptheme::cursors::THEME);
-            let size = (24.0 * self.config.access.cursor_size.clamp(1.0, 4.0)).round() as u32;
+            // The X11 apps in the screen's real pixels (`x11_native`): the arrow as big as the
+            // screen's.
+            let size = (24.0 * self.config.access.cursor_size.clamp(1.0, 4.0) * self.x11_scale() as f32).round() as u32;
             cmd.env("XCURSOR_SIZE", size.to_string());
+        }
+        // Steam in the screen's real pixels: its own scale follows the screen's (a value of the
+        // user's own stays).
+        let x11 = self.x11_scale();
+        if x11 > 1.0 && std::env::var_os("STEAM_FORCE_DESKTOPUI_SCALING").is_none() {
+            cmd.env("STEAM_FORCE_DESKTOPUI_SCALING", format!("{x11}"));
         }
         // The login app: the wallpaper behind is drawn here, on every monitor.
         if self.greeter {

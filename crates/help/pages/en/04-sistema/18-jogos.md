@@ -19,6 +19,12 @@ Glove OS runs Linux games and, through Steam with Proton, most Windows games. Gl
 - The hold only applies to the window in focus. It lets go when you switch windows (Super+Tab), minimize, open Exposé or the grid, open a Glove menu or lock the screen, and comes back when the game is in focus again.
 - Super+Esc frees the mouse at any time, and no app can take that key. To let the game hold it again, click its window.
 - The first time an app holds the mouse, a notice in the middle of the screen reminds you of Super+Esc.
+- With the mouse held, Glove's arrow does not show, even if the game leaves the system cursor on: it would stand still in the middle of the game.
+
+## The resolution in games
+- With the screen scaled (1.5× on a 4K screen, for example), Wine and Proton games and the other X11 apps see the monitor at its true resolution (3840 × 2160), not the one reduced by the scale (2560 × 1440). The game then offers the monitor's real resolution.
+- Steam follows the screen's scale, and so does the cursor of X11 apps.
+- This is in Preferences ▸ Default Apps ▸ “X11 apps and games at the screen's real resolution”, which comes on. Off, X11 apps are drawn small and enlarged by Glove (a little blurry, and the game only sees the reduced resolution). The change takes effect in the next session.
 ## The keyboard in games
 - A game can ask for every key, the Glove shortcuts too: Super, Super+Tab, F9 and the others go to it, not to Glove.
 - In full screen, it gets them all right away. In a window, an alert asks first; “Allow” holds for that app until you log out, and “Don’t Allow” stops Glove from asking again in this session.
