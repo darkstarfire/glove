@@ -36,6 +36,7 @@
 - [x] 3.4 "Voltar ao driver do Debian": tira o repositório e a fixação e reinstala o driver do Debian.
 - [x] 3.5 A proteção contra tela preta: a lista guardada e o serviço que volta ao driver anterior.
 - [ ] 3.6 Testado na GTX 1080 do usuário: a sincronia explícita liga e as fases 4 e 5 de "games" funcionam.
+  - 2026-12-22: o 580.196.11 instalado pelo Informações do Sistema carrega na partida (v0.15.194: o link do glx-alternative-nvidia saiu) e a sessão do Glove sobe com `explicit_sync = true`. A tela de entrada ficava no modo texto (o nvidia-drm do 580 tomava o console no meio da troca do greetd para o vt 7): corrigido na v0.15.195. Falta conferir as fases 4 e 5 de "games" com o 580.
 
 ## 4. O canal do Debian (uma versão)
 

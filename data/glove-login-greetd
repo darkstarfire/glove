@@ -31,4 +31,28 @@ user = "$auto"
 END
     fi
 fi
+# The NVIDIA driver (above all the one from NVIDIA, which takes longer) still loading when
+# greetd starts: nvidia-drm takes over the text console in the middle of greetd's switch to
+# its terminal (vt 7), the switch is lost and greetd waits forever on the text screen. So
+# the whole driver first (its screen part included), the devices settled, and only then
+# greetd.
+for dev in /sys/bus/pci/devices/*; do
+    if [ "$(cat $dev/vendor 2>/dev/null)" = 0x10de ] && case "$(cat $dev/class 2>/dev/null)" in 0x03*) true;; *) false;; esac; then
+        modprobe nvidia-drm 2>/dev/null
+        break
+    fi
+done
+udevadm settle --timeout=15 2>/dev/null
+# And at the first start of this boot, the switch done again if it was lost all the same
+# (only then: after it, the user may be on a text terminal on purpose).
+if [ ! -e /run/glove/greetd-vt ] && command -v chvt >/dev/null 2>&1; then
+    : > /run/glove/greetd-vt
+    (
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+            sleep 1
+            [ "$(cat /sys/class/tty/tty0/active 2>/dev/null)" = tty7 ] && exit 0
+        done
+        chvt 7
+    ) &
+fi
 exec greetd --config /run/glove/greetd.toml

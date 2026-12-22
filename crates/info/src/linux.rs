@@ -20,6 +20,13 @@ fn cmd(c: &str, args: &[&str]) -> String {
     Command::new(c).args(args).env("LC_ALL", "C").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
 }
 
+/// The output of a command only when it worked: nvidia-smi writes its errors ("Failed to
+/// initialize NVML: Driver/library version mismatch", between an update of the driver and the
+/// restart) where its answer goes.
+fn cmd_ok(c: &str, args: &[&str]) -> String {
+    Command::new(c).args(args).env("LC_ALL", "C").output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+}
+
 fn kv(k: &str, v: impl Into<String>) -> (String, String) {
     let v = v.into();
     (k.to_string(), if v.trim().is_empty() { "—".into() } else { v })
@@ -195,7 +202,7 @@ fn graphics() -> Rows {
         let slot = std::fs::read_link(&dev).ok().and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned())).unwrap_or_default();
         let module = std::fs::read_link(format!("{dev}/driver")).ok().and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned())).unwrap_or_default();
         let nvidia = module == "nvidia";
-        let smi = if nvidia { cmd("nvidia-smi", &["--query-gpu=name,memory.total,temperature.gpu,power.draw,fan.speed,vbios_version", "--format=csv,noheader,nounits"]) } else { String::new() };
+        let smi = if nvidia { cmd_ok("nvidia-smi", &["--query-gpu=name,memory.total,temperature.gpu,power.draw,fan.speed,vbios_version", "--format=csv,noheader,nounits"]) } else { String::new() };
         let smi: Vec<String> = smi.lines().next().unwrap_or("").split(',').map(|s| s.trim().to_string()).collect();
         let smi = |i: usize| smi.get(i).filter(|s| !s.is_empty() && !s.contains("N/A") && !s.contains("Not Supported")).cloned().unwrap_or_default();
         let lspci = cmd("lspci", &["-s", &slot]);

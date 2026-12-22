@@ -240,9 +240,17 @@ impl Info {
         y += 14.0;
         let busy = self.installing.is_some();
         let mut start: Option<Vec<String>> = None;
+        // The column of the buttons as wide as the widest of them (as glove-ui measures a
+        // button: its text at 13 points and 32 around), so none goes past the right edge.
+        let bw = acts
+            .iter()
+            .filter_map(|a| a.button.as_ref().map(|(l, _)| *l))
+            .chain([tr!("Aguarde…")])
+            .map(|l| (ui.text_width(l, 13.0, false) + 32.0).ceil())
+            .fold(130.0f32, f32::max)
+            .min(w * 0.5);
         for act in acts {
             if y >= top && y + ACTION_H - 6.0 <= bottom {
-                let bw = 130.0;
                 let name = ui.fonts.ellipsize(&act.name, 12.0, false, w - bw - 16.0);
                 ui.fonts.draw(ui.c, &name, x, y + 14.0, 12.0, false, ink);
                 let a = ui.fonts.ellipsize(&act.about, 10.5, false, w - bw - 16.0);
