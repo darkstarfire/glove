@@ -44,6 +44,21 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - Alt+← and Alt+→ go back and forward through the places visited.
 - Ctrl+Tab and Ctrl+Page Down go to the next tab; Ctrl+Shift+Tab and Ctrl+Page Up, to the previous one.
 
+## Programming with the language server
+
+- For Java, TypeScript, JavaScript, CSS, HTML, JSON, YAML, Python, Bash and others, Glove Code uses the language server (LSP), the same as VS Code: it suggests as you type, marks the errors and knows the whole project.
+- The first time a file of the language opens, the status bar offers Install the Java server (or the server of the file's language). One click installs it in your folder, with no password: for Java, the Eclipse JDT (jdtls), with Lombok and, when the system Java is older than 25, a Java of its own just to run the server (the project keeps using the system JDK). The npm servers (TypeScript, CSS, HTML, JSON, YAML, Pyright, Bash) need Node.js. Rust, Go and C come from the system (rustup, go install, apt).
+- After that the server starts by itself when the project opens; what it is doing (Importing Maven project…) shows in the status bar.
+- Completion: the list opens as you type (and after a dot). ↑ and ↓ choose, Enter or Tab accept, Esc closes; Ctrl+Space opens the list at any time. The item's documentation shows at its side. In Java, accepting a class adds its import at the top of the file, and a method comes in with its arguments, the first one selected.
+- The method signature shows above the line when the parentheses open, with the current parameter highlighted (Ctrl+Shift+Space shows it again).
+- Errors are underlined in red and warnings in yellow; the status bar counts the file's (a click goes to the next) and shows the one of the cursor line. F8 and Shift+F8 go to the next and the previous; Ctrl+Shift+M (View ▸ Problems) lists those of every file in the sidebar.
+- Resting the mouse on a name shows its documentation and type, with the errors at that place.
+- Ctrl+click (or F12, or Go ▸ Go to Definition) opens the definition. A class of a library opens in a read-only tab, with the code the server shows. Shift+F12 lists the references in the sidebar; Ctrl+F12 goes to the implementations. In Glove F12 opens the Dashboard; use Ctrl+click or the Go menu.
+- Ctrl+. opens the quick fixes of the line: import the missing class, create the method, add the types, and the server's others.
+- Shift+Alt+O organizes the imports (removes the unused ones, adds the missing ones, in order). Ctrl+Shift+I (or Shift+Alt+F) formats the file; with Format on save (format_on_save in settings.json) Ctrl+S formats before saving.
+- F2 renames the name under the cursor in the whole project.
+- Command palette ▸ Restart the Language Server, when the server gets lost. In settings.json, enable_language_server, hover_popover_enabled and show_completions_on_input turn on and off the server, the documentation when the mouse rests and the list as you type.
+
 ## Find and replace
 
 - Ctrl+F opens the find bar of the file, at the top right, with the selected word already in it. The places found are marked in the text and the bar shows “3 de 12”. Enter goes to the next and Shift+Enter to the previous; F3 and Shift+F3 too, with the bar closed.

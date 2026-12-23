@@ -4,6 +4,7 @@
 
 pub mod commands;
 mod findbar;
+mod ide;
 mod palette;
 mod prefs;
 mod tree;
@@ -61,13 +62,19 @@ struct Tab {
     conflict: bool,
     /// A line to center when the editor is drawn (its height is known then).
     center: Option<usize>,
+    /// The language server that follows this file, and whether it was looked for.
+    lsp: Option<usize>,
+    lsp_tried: bool,
+    /// A class of a library opened from the server (read only): its title.
+    virt: Option<String>,
 }
 
 impl Tab {
     fn title(&self) -> String {
-        let name = match &self.path {
-            Some(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-            None => tr!("Sem título-{}", self.untitled).to_string(),
+        let name = match (&self.path, &self.virt) {
+            (_, Some(v)) => return v.clone(),
+            (Some(p), _) => p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            (None, _) => tr!("Sem título-{}", self.untitled).to_string(),
         };
         if self.doc.modified() {
             format!("● {name}")
@@ -216,6 +223,8 @@ pub struct CodeApp {
     /// Commands asked from the Preferences window, run in the main one.
     run_main: Vec<&'static str>,
     redraw_main: bool,
+    /// The language servers and what they show.
+    ide: ide::Ide,
 }
 
 fn mtime(p: &Path) -> Option<SystemTime> {
@@ -260,6 +269,8 @@ struct Deco<'a> {
     dark: bool,
     matches: &'a [(usize, usize)],
     match_bg: Color,
+    diags: &'a [crate::core::lsp::Diagnostic],
+    utf8: bool,
 }
 
 impl Decorate for Deco<'_> {
@@ -281,6 +292,9 @@ impl Decorate for Deco<'_> {
                 }
                 st.backgrounds.push((a.max(ls) - ls, b.min(le) - ls, self.match_bg));
             }
+        }
+        if self.diags.iter().any(|d| d.start.0 as usize <= line && d.end.0 as usize >= line) {
+            ide::diag_underlines(self.diags, line, &doc.line_text(line), self.utf8, self.dark, &mut st);
         }
         st
     }
@@ -392,6 +406,7 @@ impl CodeApp {
             prefs: None,
             run_main: Vec::new(),
             redraw_main: false,
+            ide: ide::Ide::default(),
             s,
         };
         let empty = req.folder.is_none() && req.files.is_empty() && req.diff.is_none();
@@ -447,7 +462,7 @@ impl CodeApp {
         let mut doc = CodeDoc::new("");
         doc.tab_size = self.s.tab_size;
         doc.soft_tabs = !self.s.hard_tabs;
-        let tab = Tab { id: self.next_id, path: None, untitled: self.untitled, doc, view: focused_view(), lang: lang::plain(), spans: Vec::new(), colored: u64::MAX, asked: None, crlf: false, mtime: None, waiters: Vec::new(), conflict: false, center: None };
+        let tab = Tab { id: self.next_id, path: None, untitled: self.untitled, doc, view: focused_view(), lang: lang::plain(), spans: Vec::new(), colored: u64::MAX, asked: None, crlf: false, mtime: None, waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: false, virt: None };
         self.next_id += 1;
         let at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
         self.tabs.insert(at, tab);
@@ -518,7 +533,7 @@ impl CodeApp {
             self.tabs.clear();
         }
         self.push_history();
-        let tab = Tab { id: self.next_id, path: Some(path.clone()), untitled: 0, doc, view: focused_view(), lang, spans: Vec::new(), colored: u64::MAX, asked: None, crlf, mtime: mtime(&path), waiters: Vec::new(), conflict: false, center: None };
+        let tab = Tab { id: self.next_id, path: Some(path.clone()), untitled: 0, doc, view: focused_view(), lang, spans: Vec::new(), colored: u64::MAX, asked: None, crlf, mtime: mtime(&path), waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: false, virt: None };
         self.next_id += 1;
         let at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
         self.tabs.insert(at, tab);
@@ -582,6 +597,10 @@ impl CodeApp {
 
     fn save(&mut self, i: usize) -> bool {
         let Some(t) = self.tabs.get_mut(i) else { return false };
+        if t.virt.is_some() {
+            self.say(tr!("Esta classe é de uma biblioteca: só para ler.").to_string());
+            return false;
+        }
         let Some(path) = t.path.clone() else {
             let id = t.id;
             self.sheet = Some((FileBrowser::save(self.root.clone(), &t.title()), SheetFor::SaveAs(id, false)));
@@ -614,6 +633,8 @@ impl CodeApp {
                 t.doc.mark_saved();
                 t.mtime = mtime(&path);
                 t.conflict = false;
+                self.sync_tab(i);
+                self.lsp_saved(i);
                 // The settings and the keymap count as soon as they are saved.
                 if path == settings::path() || path == settings::keymap_path() {
                     self.reload_settings();
@@ -629,6 +650,7 @@ impl CodeApp {
 
     fn save_as(&mut self, id: u64, path: PathBuf, then_close: bool) {
         let Some(i) = self.tab_index(id) else { return };
+        self.lsp_forget(i);
         let t = &mut self.tabs[i];
         t.path = Some(path.clone());
         t.lang = lang::detect(&path, &t.doc.line_text(0));
@@ -644,7 +666,7 @@ impl CodeApp {
         if i >= self.tabs.len() {
             return;
         }
-        if self.tabs[i].doc.modified() {
+        if self.tabs[i].doc.modified() && self.tabs[i].virt.is_none() {
             self.active = i;
             self.ask = Some(Ask::CloseTab(self.tabs[i].id));
             return;
@@ -653,6 +675,7 @@ impl CodeApp {
     }
 
     fn close_tab_now(&mut self, i: usize) {
+        self.lsp_forget(i);
         let mut t = self.tabs.remove(i);
         for mut w in t.waiters.drain(..) {
             let _ = w.write_all(b"closed\n");
@@ -858,7 +881,10 @@ impl CodeApp {
             "file.open" => self.sheet = Some((FileBrowser::open(self.root.clone(), &[]), SheetFor::OpenFile)),
             "file.open_folder" => self.sheet = Some((FileBrowser::folder(self.root.clone()), SheetFor::OpenFolder)),
             "file.save" if has_tab => {
-                self.save(self.active);
+                let i = self.active;
+                if !self.format_then_save(i) {
+                    self.save(i);
+                }
             }
             "file.save_as" if has_tab => {
                 let t = &self.tabs[self.active];
@@ -1011,6 +1037,7 @@ impl CodeApp {
             "help" => {
                 let _ = std::process::Command::new("glove-help").arg("app-code").spawn();
             }
+            c if c.starts_with("lsp.") => self.lsp_command(c),
             _ => {}
         }
     }
@@ -1023,6 +1050,7 @@ impl CodeApp {
         }
         self.session_dirty = true;
         self.save_session();
+        self.lsp_shutdown();
         ui.close = true;
     }
 
@@ -1616,9 +1644,10 @@ impl CodeApp {
         ui.c.hline(r.x, r.y, r.w, ch.border);
         let base = r.y + 15.0;
         // Left: the message, or the folder.
+        let (line_problem, lsp_items) = self.lsp_status();
         let left = match &self.status {
             Some((m, t)) if t.elapsed() < Duration::from_secs(8) => m.clone(),
-            _ => self.settings_error.clone().unwrap_or_else(|| self.root.as_ref().map(|p| p.display().to_string()).unwrap_or_default()),
+            _ => self.settings_error.clone().or(line_problem).unwrap_or_else(|| self.root.as_ref().map(|p| p.display().to_string()).unwrap_or_default()),
         };
         let Some(t) = self.tabs.get(self.active) else {
             ui.fonts.draw(ui.c, &left, r.x + 10.0, base, 11.5, false, ch.status_text);
@@ -1627,7 +1656,7 @@ impl CodeApp {
         let p = t.doc.primary_sel();
         let line = t.doc.line_of(p.head);
         let col = t.doc.col_of(p.head) + 1;
-        let mut items: Vec<(String, &str)> = Vec::new();
+        let mut items: Vec<(String, &str)> = lsp_items;
         let mut pos = tr!("Ln {}, Col {}", line + 1, col).to_string();
         let selected: usize = t.doc.sels().iter().map(|s| s.end() - s.start()).sum();
         if t.doc.sels().len() > 1 {
@@ -1665,24 +1694,18 @@ impl CodeApp {
         }
     }
 
-    fn editor(&mut self, ui: &mut Ui, r: Rect, taken: &[String], modal: bool, inactive: bool) {
+    fn editor(&mut self, ui: &mut Ui, r: Rect, taken: &[String], modal: bool, inactive: bool) -> Option<glove_ui::CodeResponse> {
         let dark = self.dark();
         let Some(i) = (!self.tabs.is_empty()).then_some(self.active) else {
             let msg = tr!("Nenhum arquivo aberto — Ctrl+P para achar um, Ctrl+N para um novo");
             let w = ui.fonts.measure(&msg, 13.0, false);
             ui.fonts.draw(ui.c, &msg, r.x + (r.w - w) / 2.0, r.y + r.h / 2.0, 13.0, false, rgba(140, 144, 150, 255));
-            return;
+            return None;
         };
         // The colors: ask for the new version, at most every 40 ms while typing.
+        self.sync_tab(i);
         {
             let t = &mut self.tabs[i];
-            let changes = t.doc.take_changes();
-            if !changes.is_empty() {
-                let shifts = changes_to_line_shifts(&t.doc, &changes);
-                shift_spans(&mut t.spans, &shifts);
-                self.last_edit = Some(Instant::now());
-                self.activity = Instant::now();
-            }
             // Big files wait longer between colorings while typing (all the text is colored
             // again each time; the incremental one comes with tree-sitter).
             let pause = Duration::from_millis(40 + (t.doc.len() / 50_000) as u64);
@@ -1712,17 +1735,21 @@ impl CodeApp {
             Some(f) if f.computed_for(tab_id) => &f.matches,
             _ => &empty,
         };
+        let utf8 = self.tabs[i].lsp.and_then(|s| self.ide_utf8(s)).unwrap_or(false);
+        let no_diags = Vec::new();
+        let diags = self.tabs[i].path.as_ref().and_then(|p| self.ide.diags.get(p)).unwrap_or(&no_diags);
         let t = &mut self.tabs[i];
         t.view.inactive = inactive;
         if let Some(l) = t.center.take() {
             t.view.center_line(l, (look.px * look.line_height).round(), r.h);
         }
-        let mut deco = Deco { spans: &t.spans, dark, matches, match_bg };
+        let mut deco = Deco { spans: &t.spans, dark, matches, match_bg, diags, utf8 };
         let skip = |k: &glove_ui::ui::KeyPress| modal || taken.iter().any(|c| c == &k.combo);
         let resp = scoped(ui, "gcode-editor", |ui| ui.code_view(&mut t.doc, &mut t.view, &look, &mut deco, &skip, r));
         if resp.moved {
             self.activity = Instant::now();
         }
+        Some(resp)
     }
 
     fn tabs_ui(&mut self, ui: &mut Ui, r: Rect) {
@@ -1902,6 +1929,8 @@ impl glove_ui::App for CodeApp {
                 }
             }
         }
+        // What the language servers said (and the edits they follow).
+        self.lsp_poll();
         let dark = self.dark();
         let ch = Chrome::new(dark, ui.theme.highlight);
         let (w, h) = (ui.c.w, ui.c.h);
@@ -1910,8 +1939,14 @@ impl glove_ui::App for CodeApp {
         let modal = self.sheet.is_some() || self.ask.is_some();
         let mut taken: Vec<String> = Vec::new();
         let mut acts: Vec<&'static str> = Vec::new();
+        if !modal && self.palette.is_none() && !self.term_focus {
+            self.lsp_keys(ui, &mut taken);
+        }
         if !modal {
             for k in ui.keys().to_vec() {
+                if taken.contains(&k.combo) {
+                    continue;
+                }
                 if let Some(cmd) = self.keymap.get(&k.combo).copied() {
                     if self.palette.is_some() && !matches!(cmd, "palette" | "quick_open" | "go.line") {
                         continue;
@@ -1938,7 +1973,7 @@ impl glove_ui::App for CodeApp {
             self.run(ui, a);
         }
         // Escape closes the find bar from the editor too.
-        if self.find.is_some() && self.palette.is_none() && ui.keys().iter().any(|k| k.combo == "Escape") {
+        if self.find.is_some() && self.palette.is_none() && !taken.iter().any(|k| k == "Escape") && ui.keys().iter().any(|k| k.combo == "Escape") {
             self.find = None;
             taken.push("Escape".into());
             if let Some(t) = self.tabs.get_mut(self.active) {
@@ -1984,7 +2019,16 @@ impl glove_ui::App for CodeApp {
             // The typing goes to the shell, not to a field or the editor.
             ui.drop_focus();
         }
-        self.editor(ui, editor_r, &taken, overlay_open || modal || term_keys, term_keys && !overlay_open && !modal);
+        // The popups of the language servers keep the mouse where they are.
+        for r in self.ide.reserved.clone() {
+            ui.reserve(r);
+        }
+        let lsp_modal = self.lsp_modal();
+        let resp = self.editor(ui, editor_r, &taken, overlay_open || modal || term_keys || lsp_modal, term_keys && !overlay_open && !modal);
+        ui.unreserved(|_| ());
+        if let Some(resp) = resp.filter(|_| !overlay_open && !modal) {
+            self.after_editor(ui, &resp, editor_r);
+        }
         self.tabs_ui(ui, tabs_r);
         if term_h > 0.0 {
             let tr_ = Rect::new(main.x, main.y + main.h - term_h, main.w, term_h);
@@ -2013,6 +2057,12 @@ impl glove_ui::App for CodeApp {
                 }
                 findbar::Action::None => {}
             }
+        }
+
+        if !overlay_open && !modal && !term_keys {
+            scoped(ui, "gcode-lsp", |ui| self.lsp_popups(ui, ch, dark));
+        } else {
+            self.ide.reserved.clear();
         }
 
         // ---- The command box ----
@@ -2057,6 +2107,8 @@ impl glove_ui::App for CodeApp {
                             self.goto(l, c);
                         }
                         Pick::Language(id) => {
+                            let a = self.active;
+                            self.lsp_forget(a);
                             if let (Some(t), Some(l)) = (self.tabs.get_mut(self.active), lang::by_id(id)) {
                                 t.lang = l;
                                 t.colored = u64::MAX;
@@ -2104,6 +2156,9 @@ impl glove_ui::App for CodeApp {
         if colors_due || (matches!(self.s.autosave, Autosave::AfterDelay(_)) && self.last_edit.is_some()) {
             return Some(Duration::from_millis(50));
         }
+        if self.ide.waiting() {
+            return Some(Duration::from_millis(100));
+        }
         if self.s.cursor_blink && !self.tabs.is_empty() {
             return Some(BLINK);
         }
@@ -2145,6 +2200,7 @@ impl glove_ui::App for CodeApp {
         }
         self.session_dirty = true;
         self.save_session();
+        self.lsp_shutdown();
         true
     }
 
@@ -2189,6 +2245,12 @@ impl glove_ui::App for CodeApp {
                     item("replace", tr!("Substituir")),
                     item("search.project", tr!("Buscar no Projeto")),
                     MenuItem::Separator,
+                    item("lsp.complete", tr!("Sugerir")),
+                    item("lsp.actions", tr!("Correção Rápida…")),
+                    item("lsp.rename", tr!("Renomear o Símbolo…")),
+                    item("lsp.organize_imports", tr!("Organizar os Imports")),
+                    item("lsp.format", tr!("Formatar o Documento")),
+                    MenuItem::Separator,
                     item("edit.comment", tr!("Comentar a Linha")),
                     item("edit.indent", tr!("Recuar")),
                     item("edit.outdent", tr!("Desfazer o Recuo")),
@@ -2220,6 +2282,7 @@ impl glove_ui::App for CodeApp {
                     item("view.explorer", tr!("Arquivos")),
                     item("view.sidebar", tr!("Barra Lateral")),
                     item("view.terminal", tr!("Terminal")),
+                    item("lsp.problems", tr!("Problemas")),
                     MenuItem::Separator,
                     item("view.zoom_in", tr!("Aumentar a Fonte")),
                     item("view.zoom_out", tr!("Diminuir a Fonte")),
@@ -2237,6 +2300,14 @@ impl glove_ui::App for CodeApp {
                     MenuItem::Separator,
                     item("go.back", tr!("Voltar")),
                     item("go.forward", tr!("Avançar")),
+                    MenuItem::Separator,
+                    item("lsp.definition", tr!("Ir para a Definição")),
+                    item("lsp.type_definition", tr!("Ir para a Definição do Tipo")),
+                    item("lsp.implementation", tr!("Ir para as Implementações")),
+                    item("lsp.references", tr!("Achar Todas as Referências")),
+                    MenuItem::Separator,
+                    item("lsp.next_problem", tr!("Próximo Problema")),
+                    item("lsp.prev_problem", tr!("Problema Anterior")),
                     MenuItem::Separator,
                     item("tab.next", tr!("Próxima Aba")),
                     item("tab.prev", tr!("Aba Anterior")),

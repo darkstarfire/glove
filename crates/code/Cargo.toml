@@ -22,3 +22,5 @@ toml = "1.1.8"
 libc = "0.2"
 # Find and replace with regular expressions (Ctrl+F, Ctrl+Shift+F).
 regex = "1"
+# The text as the language server has it (the same rope as the editor).
+ropey = "1.6"

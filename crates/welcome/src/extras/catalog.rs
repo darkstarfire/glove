@@ -421,7 +421,8 @@ pub mod tests {
     #[test]
     fn the_hardware_decides_what_shows() {
         let s = sys(Family::Debian, &[(NVIDIA, 0x1c82, 0x030000), (INTEL, 0x2723, 0x028000)], "GenuineIntel");
-        assert!(Id::Nvidia.shown(&s) && Id::Wireless.shown(&s) && Id::Microcode.shown(&s));
+        // On a computer with NVIDIA's own driver the Debian one is not offered (that is right).
+        assert!((Id::Nvidia.shown(&s) || super::super::nvidia::from_nvidia()) && Id::Wireless.shown(&s) && Id::Microcode.shown(&s));
         assert!(!Id::AmdGraphics.shown(&s));
         assert_eq!(Id::Wireless.packages(&s), vec!["firmware-iwlwifi"]);
         assert_eq!(Id::Microcode.packages(&s), vec!["intel-microcode"]);

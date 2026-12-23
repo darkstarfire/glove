@@ -51,6 +51,12 @@ pub struct Settings {
     /// A trailing line break is added on save.
     pub ensure_final_newline: bool,
     pub trim_trailing_whitespace: bool,
+    /// The language servers (completion, errors, go to definition…).
+    pub lsp: bool,
+    /// The documentation under the mouse.
+    pub hover: bool,
+    /// The completion list opens by itself as you type.
+    pub suggest_on_type: bool,
 }
 
 impl Default for Settings {
@@ -66,6 +72,9 @@ impl Default for Settings {
             show_whitespace: false,
             rulers: Vec::new(),
             cursor_blink: true,
+            lsp: true,
+            hover: true,
+            suggest_on_type: true,
             autosave: Autosave::Off,
             format_on_save: false,
             theme: ThemeMode::System,
@@ -152,6 +161,15 @@ impl Settings {
         if let Some(b) = v.get("cursor_blink").and_then(Value::as_bool) {
             s.cursor_blink = b;
         }
+        if let Some(b) = v.get("enable_language_server").and_then(Value::as_bool) {
+            s.lsp = b;
+        }
+        if let Some(b) = v.get("hover_popover_enabled").and_then(Value::as_bool) {
+            s.hover = b;
+        }
+        if let Some(b) = v.get("show_completions_on_input").and_then(Value::as_bool) {
+            s.suggest_on_type = b;
+        }
         match v.get("autosave") {
             Some(Value::String(k)) if k == "on_focus_change" || k == "on_window_change" => s.autosave = Autosave::OnFocusChange,
             Some(Value::String(k)) if k == "off" => s.autosave = Autosave::Off,
@@ -214,7 +232,7 @@ impl Settings {
         json!({
             "buffer_font_family": self.font_family,
             "buffer_font_size": self.font_size,
-            "buffer_line_height": { "custom": self.line_height },
+            "buffer_line_height": { "custom": ((self.line_height as f64) * 100.0).round() / 100.0 },
             "tab_size": self.tab_size,
             "hard_tabs": self.hard_tabs,
             "gutter": { "line_numbers": self.line_numbers },
@@ -222,6 +240,9 @@ impl Settings {
             "show_whitespaces": if self.show_whitespace { "all" } else { "selection" },
             "wrap_guides": self.rulers,
             "cursor_blink": self.cursor_blink,
+            "enable_language_server": self.lsp,
+            "hover_popover_enabled": self.hover,
+            "show_completions_on_input": self.suggest_on_type,
             "autosave": autosave,
             "format_on_save": if self.format_on_save { "on" } else { "off" },
             "theme": theme,
@@ -329,6 +350,12 @@ pub fn from_vscode(v: &Value) -> Value {
     }
     if let Some(k) = get("editor.cursorBlinking").and_then(Value::as_str) {
         out.insert("cursor_blink".into(), json!(k != "solid"));
+    }
+    if let Some(b) = get("editor.hover.enabled").and_then(Value::as_bool) {
+        out.insert("hover_popover_enabled".into(), json!(b));
+    }
+    if let Some(b) = get("editor.quickSuggestions").and_then(Value::as_bool) {
+        out.insert("show_completions_on_input".into(), json!(b));
     }
     if let Some(b) = get("editor.formatOnSave").and_then(Value::as_bool) {
         out.insert("format_on_save".into(), json!(if b { "on" } else { "off" }));

@@ -1,0 +1,1884 @@
+//! What makes the editor an IDE: the language servers (LSP) of each project and what they
+//! give as you type: the completion list (with the `import` the item needs), the errors
+//! underlined, the signature of the call, the hover, going to the definition (F12 and
+//! Ctrl+click), the references (Shift+F12), the quick fixes (Ctrl+.), organizing the imports
+//! (Shift+Alt+O), formatting (Ctrl+Shift+I) and renaming (F2).
+//!
+//! The servers start by themselves when a file of their language opens; the ones Glove Code
+//! can install (jdtls for Java, the npm ones) are offered in the status bar.
+
+use glove_config::tr;
+use super::*;
+use crate::core::lsp::{self, CodeAction, Completion, Diagnostic, Event, Location, Severity, Signature, WorkspaceEdit};
+use crate::core::servers::{self, Spec};
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
+
+/// The most items of a completion list on screen.
+const ROWS: usize = 10;
+/// The rest of the mouse before the hover is asked.
+const HOVER_WAIT: Duration = Duration::from_millis(500);
+
+pub(super) struct Server {
+    spec: &'static Spec,
+    root: PathBuf,
+    client: lsp::Client,
+    /// Work going on (token → text).
+    progress: Vec<(String, String)>,
+    dead: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Pending {
+    Hover,
+    Definition,
+    References,
+    Actions { auto: bool },
+    ResolveAction,
+    Format,
+    /// Format, then save (`format_on_save`).
+    FormatSave,
+    Rename,
+    Signature,
+    ClassFile,
+}
+
+pub(super) struct CompletionList {
+    server: usize,
+    tab: u64,
+    /// Where the word being completed starts.
+    start: usize,
+    items: Vec<Completion>,
+    shown: Vec<usize>,
+    sel: usize,
+    top: usize,
+    req: u64,
+    incomplete: bool,
+    /// Asked to have its documentation: (request, item).
+    resolving: Option<(u64, usize)>,
+    resolved: Vec<bool>,
+}
+
+struct Accepting {
+    server: usize,
+    req: u64,
+    tab: u64,
+    start: usize,
+    item: Completion,
+    at: Instant,
+}
+
+pub(super) struct HoverBox {
+    tab: u64,
+    /// The word under the mouse.
+    range: (usize, usize),
+    at: (f32, f32),
+    text: String,
+}
+
+pub(super) struct ActionList {
+    server: usize,
+    tab: u64,
+    items: Vec<CodeAction>,
+    sel: usize,
+    top: usize,
+}
+
+pub(super) struct RenameBox {
+    tab: u64,
+    pos: usize,
+    name: String,
+    fresh: bool,
+}
+
+struct Installing {
+    spec: &'static Spec,
+    msg: Arc<Mutex<String>>,
+    done: Receiver<Result<(), String>>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Caret {
+    xy: (f32, f32),
+    lh: f32,
+    cw: f32,
+    r: Rect,
+}
+
+#[derive(Default)]
+pub(super) struct Ide {
+    servers: Vec<Server>,
+    pub diags: HashMap<PathBuf, Vec<Diagnostic>>,
+    pending: HashMap<(usize, u64), (Pending, u64)>,
+    completion: Option<CompletionList>,
+    accepting: Option<Accepting>,
+    signature: Option<(u64, Signature)>,
+    hover: Option<HoverBox>,
+    /// (tab, position, since, mouse) while the mouse rests on a word.
+    hover_wait: Option<(u64, usize, Instant, (f32, f32))>,
+    actions: Option<ActionList>,
+    rename: Option<RenameBox>,
+    installing: Option<Installing>,
+    caret: Option<Caret>,
+    /// Where the popups were drawn in the last frame (the editor leaves the mouse there).
+    pub reserved: Vec<Rect>,
+    /// A `jdt://` location being opened: its title.
+    class_title: HashMap<(usize, u64), (String, Location)>,
+    /// A save waiting for the format (tab, since).
+    format_save: Option<(u64, Instant)>,
+    /// Whether the server of each kind is installed (asked once, again after an install).
+    installed: std::cell::RefCell<HashMap<&'static str, bool>>,
+}
+
+impl Ide {
+    fn installed(&self, spec: &'static Spec) -> bool {
+        *self.installed.borrow_mut().entry(spec.id).or_insert_with(|| servers::installed(spec))
+    }
+
+    /// Something waits for time to pass (the hover, an answer that may not come).
+    pub fn waiting(&self) -> bool {
+        self.hover_wait.is_some() || self.accepting.is_some() || self.installing.is_some() || self.format_save.is_some()
+    }
+}
+
+fn ident(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '$'
+}
+
+/// The language id LSP expects for a file.
+fn lsp_language(path: &Path, lang: &Language) -> String {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("tsx") => "typescriptreact".into(),
+        Some("jsx") => "javascriptreact".into(),
+        _ => lang.id.to_string(),
+    }
+}
+
+/// The folder of the project of a file: the open folder when it is inside, else the nearest
+/// folder with a build file or a Git repository, else its own folder.
+fn project_root(open: Option<&Path>, file: &Path) -> PathBuf {
+    if let Some(r) = open.filter(|r| file.starts_with(r)) {
+        return r.to_path_buf();
+    }
+    const MARKS: &[&str] = &["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "package.json", "Cargo.toml", "go.mod", "pyproject.toml", ".git"];
+    let mut d = file.parent();
+    while let Some(dir) = d {
+        if MARKS.iter().any(|m| dir.join(m).exists()) {
+            return dir.to_path_buf();
+        }
+        d = dir.parent();
+    }
+    file.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// Ranks the completion items for what was typed: the ones that start with it first (with
+/// the same case before), then the ones that have its letters in order; the server's order
+/// (`sortText`) breaks the ties.
+pub(super) fn rank(items: &[Completion], prefix: &str) -> Vec<usize> {
+    let p: Vec<char> = prefix.to_lowercase().chars().collect();
+    let mut scored: Vec<(i32, usize)> = Vec::new();
+    for (i, it) in items.iter().enumerate() {
+        let f = if it.filter.is_empty() { &it.label } else { &it.filter };
+        let score = if p.is_empty() {
+            Some(0)
+        } else if f == prefix {
+            Some(3500)
+        } else if f.starts_with(prefix) {
+            Some(3000)
+        } else if f.to_lowercase().starts_with(&prefix.to_lowercase()) {
+            Some(2000)
+        } else {
+            // Letters in order; a letter at the start of a word (camelCase, _) counts more.
+            let fc: Vec<char> = f.chars().collect();
+            let mut j = 0;
+            let mut score = 1000;
+            let mut prev_at = 0usize;
+            for (k, c) in fc.iter().enumerate() {
+                if j < p.len() && c.to_lowercase().next() == Some(p[j]) {
+                    let hump = k == 0 || c.is_uppercase() || fc[k - 1] == '_';
+                    score += if hump { 10 } else { 0 } - (k - prev_at) as i32;
+                    prev_at = k;
+                    j += 1;
+                }
+            }
+            (j == p.len()).then_some(score)
+        };
+        if let Some(s) = score {
+            scored.push((s - if it.deprecated { 500 } else { 0 }, i));
+        }
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| items[a.1].sort.cmp(&items[b.1].sort)));
+    scored.into_iter().map(|(_, i)| i).collect()
+}
+
+/// The lines of a documentation in Markdown: (text, is code).
+pub(super) fn md_lines(text: &str) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    let mut code = false;
+    for line in text.lines() {
+        let t = line.trim_end();
+        if t.trim_start().starts_with("```") {
+            code = !code;
+            continue;
+        }
+        if code {
+            out.push((t.replace('\t', "    "), true));
+            continue;
+        }
+        if t.trim() == "---" || t.trim() == "* * *" {
+            out.push((String::new(), false));
+            continue;
+        }
+        // Links show their text; marks of emphasis and code go away; quotes lose their `>`.
+        let mut s = String::new();
+        let mut t = t;
+        while let Some(rest) = t.trim_start().strip_prefix('>') {
+            t = rest;
+        }
+        let chars: Vec<char> = t.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            if c == '[' {
+                if let Some(close) = chars[i..].iter().position(|x| *x == ']') {
+                    let close = i + close;
+                    if chars.get(close + 1) == Some(&'(') {
+                        if let Some(end) = chars[close..].iter().position(|x| *x == ')') {
+                            s.extend(&chars[i + 1..close]);
+                            i = close + end + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+            if c == '\\' && i + 1 < chars.len() && chars[i + 1].is_ascii_punctuation() {
+                s.push(chars[i + 1]);
+                i += 2;
+                continue;
+            }
+            if c == '`' || (c == '*' && chars.get(i + 1) == Some(&'*')) {
+                i += if c == '*' { 2 } else { 1 };
+                continue;
+            }
+            s.push(c);
+            i += 1;
+        }
+        let heading = s.starts_with('#');
+        let s = s.trim_start_matches('#').trim_start().to_string();
+        let s = s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+        // Single `*` or `_` around a word mark emphasis (a list item keeps its `* `).
+        let item = s.starts_with("* ") || s.starts_with("- ") || s.starts_with("+ ") || s.split_once(". ").is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        let s = if item { format!("• {}", strip_emphasis(&s[2..])) } else { strip_emphasis(&s) };
+        // A line that goes on the paragraph before (Markdown joins them).
+        let joins = !item && !heading && !s.is_empty() && out.last().is_some_and(|p: &(String, bool)| !p.1 && !p.0.is_empty()) && !t.starts_with(' ');
+        if joins {
+            let last = out.last_mut().unwrap();
+            last.0.push(' ');
+            last.0.push_str(&s);
+        } else {
+            out.push((s, false));
+        }
+    }
+    // No empty lines at the ends, nor two in a row.
+    let mut clean: Vec<(String, bool)> = Vec::new();
+    for l in out {
+        if l.0.is_empty() && !l.1 && clean.last().is_none_or(|p: &(String, bool)| p.0.is_empty() && !p.1) {
+            continue;
+        }
+        clean.push(l);
+    }
+    while clean.last().is_some_and(|l| l.0.is_empty()) {
+        clean.pop();
+    }
+    clean
+}
+
+fn strip_emphasis(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if c == '*' || c == '_' {
+            let before = if i == 0 { ' ' } else { chars[i - 1] };
+            let after = chars.get(i + 1).copied().unwrap_or(' ');
+            let opens = !before.is_alphanumeric() && !after.is_whitespace();
+            let closes = !before.is_whitespace() && !after.is_alphanumeric();
+            if (opens || closes) && !(c == '_' && before.is_alphanumeric() && after.is_alphanumeric()) {
+                continue;
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Breaks a text in lines of at most `w` points.
+fn wrap(fonts: &Fonts, text: &str, px: f32, w: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut cur = String::new();
+    for word in text.split(' ') {
+        let try_ = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+        if fonts.measure(&try_, px, false) > w && !cur.is_empty() {
+            lines.push(std::mem::take(&mut cur));
+            cur = word.to_string();
+        } else {
+            cur = try_;
+        }
+    }
+    lines.push(cur);
+    lines
+}
+
+fn severity_color(s: Severity, dark: bool) -> Color {
+    match (s, dark) {
+        (Severity::Error, true) => rgba(244, 90, 90, 255),
+        (Severity::Error, false) => rgba(220, 40, 40, 255),
+        (Severity::Warning, true) => rgba(230, 180, 60, 255),
+        (Severity::Warning, false) => rgba(200, 140, 0, 255),
+        (Severity::Info, _) => rgba(70, 150, 230, 255),
+        (Severity::Hint, _) => rgba(140, 140, 140, 200),
+    }
+}
+
+/// The underlines of the diagnostics of one line.
+pub(super) fn diag_underlines(diags: &[Diagnostic], line: usize, text: &str, utf8: bool, dark: bool, st: &mut LineStyle) {
+    let l = line as u32;
+    let len = text.chars().count();
+    for d in diags {
+        if d.start.0 > l || d.end.0 < l {
+            continue;
+        }
+        let mut a = if d.start.0 == l { lsp::col_to_char(text, d.start.1, utf8) } else { 0 };
+        let mut b = if d.end.0 == l { lsp::col_to_char(text, d.end.1, utf8) } else { len };
+        if a >= b {
+            // An empty range: the char there (or the one before at the end of the line).
+            if a >= len {
+                a = len.saturating_sub(1);
+            }
+            b = (a + 1).min(len.max(1));
+        }
+        let style = if d.severity == Severity::Hint { glove_ui::Underline::Dotted } else { glove_ui::Underline::Wavy };
+        st.underlines.push((a, b, severity_color(d.severity, dark), style));
+    }
+}
+
+fn kind_badge(kind: u8) -> (char, Color) {
+    match kind {
+        2..=4 => ('m', rgba(178, 128, 230, 255)),
+        5 | 10 => ('f', rgba(80, 160, 235, 255)),
+        6 => ('v', rgba(70, 180, 190, 255)),
+        7 | 22 => ('C', rgba(235, 150, 60, 255)),
+        8 => ('I', rgba(90, 190, 140, 255)),
+        9 | 19 => ('M', rgba(150, 150, 160, 255)),
+        13 | 20 => ('E', rgba(220, 170, 60, 255)),
+        14 => ('k', rgba(120, 140, 200, 255)),
+        15 => ('s', rgba(140, 140, 150, 255)),
+        21 => ('c', rgba(80, 160, 235, 255)),
+        25 => ('T', rgba(235, 150, 60, 255)),
+        _ => ('·', rgba(140, 140, 150, 255)),
+    }
+}
+
+/// A box with a shadow and a border (the popups over the editor).
+fn panel(ui: &mut Ui, r: Rect, ch: Chrome, dark: bool) {
+    let bg = if dark { rgba(37, 38, 42, 252) } else { rgba(252, 252, 253, 252) };
+    ui.c.fill(rrect(r.x - 1.0, r.y + 2.0, r.w + 2.0, r.h + 2.0, 6.0), &solid(rgba(0, 0, 0, 45)));
+    ui.c.fill(rrect(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0, 6.0), &solid(ch.border));
+    ui.c.fill(rrect(r.x, r.y, r.w, r.h, 5.0), &solid(bg));
+}
+
+impl CodeApp {
+    // ------------------------------------------------------------------
+    // Servers and the text they follow
+    // ------------------------------------------------------------------
+
+    fn server(&self, i: usize) -> Option<&Server> {
+        self.ide.servers.get(i).filter(|s| s.dead.is_none())
+    }
+
+    fn server_mut(&mut self, i: usize) -> Option<&mut Server> {
+        self.ide.servers.get_mut(i).filter(|s| s.dead.is_none())
+    }
+
+    pub(super) fn ide_utf8(&self, i: usize) -> Option<bool> {
+        self.ide.servers.get(i).map(|s| s.client.utf8)
+    }
+
+    fn utf8_of(&self, i: usize) -> bool {
+        self.ide.servers.get(i).is_some_and(|s| s.client.utf8)
+    }
+
+    /// Takes the edits of a tab: the colors follow them, and its server gets them. Also
+    /// starts the server of its language the first time.
+    pub(super) fn sync_tab(&mut self, i: usize) {
+        let Some(t) = self.tabs.get_mut(i) else { return };
+        let changes = t.doc.take_changes();
+        if !changes.is_empty() {
+            let shifts = changes_to_line_shifts(&t.doc, &changes);
+            shift_spans(&mut t.spans, &shifts);
+            if t.virt.is_none() {
+                self.last_edit = Some(Instant::now());
+            }
+            self.activity = Instant::now();
+            if let (Some(s), Some(p)) = (t.lsp, t.path.clone()) {
+                if let Some(srv) = self.ide.servers.get_mut(s).filter(|s| s.dead.is_none()) {
+                    srv.client.did_change(&p, &changes);
+                }
+            }
+        }
+        self.ensure_lsp(i);
+    }
+
+    pub(super) fn sync_all(&mut self) {
+        for i in 0..self.tabs.len() {
+            self.sync_tab(i);
+        }
+    }
+
+    fn ensure_lsp(&mut self, i: usize) {
+        let t = &mut self.tabs[i];
+        if t.lsp.is_some() || t.lsp_tried || !self.s.lsp {
+            return;
+        }
+        let Some(path) = t.path.clone() else { return };
+        t.lsp_tried = true;
+        let Some(spec) = servers::for_lang(t.lang.id) else { return };
+        let root = project_root(self.root.as_deref(), &path);
+        let idx = match self.ide.servers.iter().position(|s| s.spec.id == spec.id && s.root == root && s.dead.is_none()) {
+            Some(x) => x,
+            None => {
+                if !self.ide.installed(spec) {
+                    return;
+                }
+                let Some(l) = servers::launch(spec, &root) else { return };
+                match lsp::Client::start(&l.program, &l.args, &root, &l.env, l.init, l.settings, self.waker.handle()) {
+                    Ok(client) => {
+                        self.ide.servers.push(Server { spec, root, client, progress: Vec::new(), dead: None });
+                        self.ide.servers.len() - 1
+                    }
+                    Err(e) => {
+                        self.say(tr!("Não deu para iniciar {}: {}", spec.name, e).to_string());
+                        return;
+                    }
+                }
+            }
+        };
+        let t = &mut self.tabs[i];
+        let language = lsp_language(&path, t.lang);
+        self.ide.servers[idx].client.did_open(&path, &language, t.doc.rope());
+        t.lsp = Some(idx);
+    }
+
+    /// The tab is going away (closed, renamed, another language).
+    pub(super) fn lsp_forget(&mut self, i: usize) {
+        let Some(t) = self.tabs.get_mut(i) else { return };
+        if let (Some(s), Some(p)) = (t.lsp.take(), t.path.clone()) {
+            if let Some(srv) = self.ide.servers.get_mut(s) {
+                srv.client.did_close(&p);
+            }
+        }
+        t.lsp_tried = false;
+        let id = t.id;
+        if self.ide.completion.as_ref().is_some_and(|c| c.tab == id) {
+            self.ide.completion = None;
+        }
+    }
+
+    pub(super) fn lsp_saved(&mut self, i: usize) {
+        let Some(t) = self.tabs.get(i) else { return };
+        if let (Some(s), Some(p)) = (t.lsp, t.path.clone()) {
+            if let Some(srv) = self.server_mut(s) {
+                srv.client.did_save(&p);
+            }
+        }
+    }
+
+    /// Ends every server (the window closes).
+    pub(super) fn lsp_shutdown(&mut self) {
+        for s in &mut self.ide.servers {
+            if s.dead.is_none() {
+                s.client.kill();
+                s.dead = Some(String::new());
+            }
+        }
+    }
+
+    /// The tab shown and its server, with its edits sent.
+    fn current(&mut self) -> Option<(usize, usize)> {
+        let i = self.active;
+        if i >= self.tabs.len() {
+            return None;
+        }
+        self.sync_tab(i);
+        let s = self.tabs[i].lsp?;
+        self.server(s)?;
+        Some((i, s))
+    }
+
+    // ------------------------------------------------------------------
+    // What the servers say
+    // ------------------------------------------------------------------
+
+    pub(super) fn lsp_poll(&mut self) {
+        // The edits first: the answers count in the text the server has.
+        self.sync_all();
+        let mut events = Vec::new();
+        for (i, s) in self.ide.servers.iter_mut().enumerate() {
+            if s.dead.is_some() {
+                continue;
+            }
+            for e in s.client.poll() {
+                events.push((i, e));
+            }
+        }
+        for (s, e) in events {
+            self.lsp_event(s, e);
+        }
+        // A completion whose details did not come: it goes in as it is.
+        if self.ide.accepting.as_ref().is_some_and(|a| a.at.elapsed() > Duration::from_millis(1500)) {
+            let a = self.ide.accepting.take().unwrap();
+            self.apply_completion(a.server, a.tab, a.start, &a.item);
+        }
+        // A format that did not come in time: the file is saved as it is.
+        if let Some((tab, _)) = self.ide.format_save.filter(|(_, at)| at.elapsed() > Duration::from_millis(1500)) {
+            self.finish_format_save(tab);
+        }
+        // The installer.
+        let finished = self.ide.installing.as_ref().and_then(|ins| ins.done.try_recv().ok().map(|r| (ins.spec, r)));
+        if let Some((spec, r)) = finished {
+            self.ide.installing = None;
+            self.ide.installed.borrow_mut().clear();
+            match r {
+                Ok(()) => {
+                    self.say(tr!("{} instalado.", spec.name).to_string());
+                    for t in &mut self.tabs {
+                        if t.lsp.is_none() {
+                            t.lsp_tried = false;
+                        }
+                    }
+                    self.sync_all();
+                }
+                Err(e) => self.say(tr!("Não deu para instalar {}: {}", spec.name, e).to_string()),
+            }
+        }
+    }
+
+    fn lsp_event(&mut self, s: usize, e: Event) {
+        match e {
+            Event::Ready => {}
+            Event::Diagnostics { path, items } => {
+                if items.is_empty() {
+                    self.ide.diags.remove(&path);
+                } else {
+                    self.ide.diags.insert(path, items);
+                }
+            }
+            Event::Completions { id, items, incomplete } => {
+                let Some(list) = self.ide.completion.as_mut().filter(|l| l.req == id && l.server == s) else { return };
+                list.resolved = vec![false; items.len()];
+                list.items = items;
+                list.incomplete = incomplete;
+                list.resolving = None;
+                self.completion_follow(true);
+            }
+            Event::Resolved { id, item } => {
+                if let Some(a) = self.ide.accepting.take() {
+                    if a.req == id && a.server == s {
+                        let mut it = a.item.clone();
+                        merge_resolved(&mut it, item);
+                        self.apply_completion(a.server, a.tab, a.start, &it);
+                        return;
+                    }
+                    self.ide.accepting = Some(a);
+                }
+                if let Some(list) = self.ide.completion.as_mut() {
+                    if let Some((req, idx)) = list.resolving {
+                        if req == id && list.server == s {
+                            if let Some(it) = list.items.get_mut(idx) {
+                                merge_resolved(it, item);
+                                list.resolved[idx] = true;
+                            }
+                            list.resolving = None;
+                        }
+                    }
+                }
+            }
+            other => {
+                let id = match &other {
+                    Event::Hover { id, .. } | Event::Locations { id, .. } | Event::Signature { id, .. } | Event::Actions { id, .. } | Event::ActionResolved { id, .. } | Event::Edit { id, .. } | Event::Symbols { id, .. } | Event::ClassFile { id, .. } => *id,
+                    _ => 0,
+                };
+                let pending = self.ide.pending.remove(&(s, id));
+                match (other, pending) {
+                    (Event::Hover { text, .. }, Some((Pending::Hover, tab))) => {
+                        if let Some(h) = self.ide.hover.as_mut().filter(|h| h.tab == tab) {
+                            if !text.trim().is_empty() {
+                                if !h.text.is_empty() {
+                                    h.text.push_str("\n\n---\n\n");
+                                }
+                                h.text.push_str(&text);
+                            }
+                            if h.text.is_empty() {
+                                self.ide.hover = None;
+                            }
+                        }
+                    }
+                    (Event::Locations { items, .. }, Some((Pending::Definition, _))) => match items.first() {
+                        Some(l) => self.goto_location(s, l.clone()),
+                        None => self.say(tr!("Nenhuma definição encontrada.").to_string()),
+                    },
+                    (Event::Locations { items, .. }, Some((Pending::References, _))) => self.show_references(s, &items),
+                    (Event::Signature { sig, .. }, Some((Pending::Signature, tab))) => {
+                        self.ide.signature = sig.map(|g| (tab, g));
+                    }
+                    (Event::Actions { items, .. }, Some((Pending::Actions { auto }, tab))) => {
+                        if auto {
+                            match items.into_iter().next() {
+                                Some(a) => self.run_action(s, tab, a),
+                                None => self.say(tr!("Os imports já estão em ordem.").to_string()),
+                            }
+                        } else if items.is_empty() {
+                            self.say(tr!("Nenhuma ação aqui.").to_string());
+                        } else {
+                            self.ide.actions = Some(ActionList { server: s, tab, items, sel: 0, top: 0 });
+                        }
+                    }
+                    (Event::ActionResolved { action, .. }, Some((Pending::ResolveAction, tab))) => {
+                        if let Some(edit) = action.edit {
+                            self.apply_workspace_edit(s, edit, Some(tab));
+                        }
+                        if let Some(c) = action.command {
+                            self.run_server_command(s, &c);
+                        }
+                    }
+                    (Event::Edit { edit, .. }, Some((Pending::Format, tab))) => self.apply_workspace_edit(s, edit, Some(tab)),
+                    (Event::Edit { edit, .. }, Some((Pending::FormatSave, tab))) => {
+                        self.apply_workspace_edit(s, edit, Some(tab));
+                        self.finish_format_save(tab);
+                    }
+                    (Event::Edit { edit, .. }, Some((Pending::Rename, tab))) => self.apply_workspace_edit(s, edit, Some(tab)),
+                    // Edits the server sends by itself (a command it ran).
+                    (Event::Edit { id: 0, edit }, None) => self.apply_workspace_edit(s, edit, None),
+                    (Event::ClassFile { text, .. }, Some((Pending::ClassFile, _))) => {
+                        if let Some((title, loc)) = self.ide.class_title.remove(&(s, id)) {
+                            self.open_class(s, title, text, loc);
+                        }
+                    }
+                    (Event::Message { text, .. }, _) => self.say(text),
+                    (Event::Progress { token, text }, _) => {
+                        if let Some(srv) = self.ide.servers.get_mut(s) {
+                            srv.progress.retain(|(t, _)| *t != token);
+                            if let Some(t) = text.filter(|t| !t.is_empty()) {
+                                srv.progress.push((token, t));
+                            }
+                        }
+                    }
+                    (Event::Exited(tail), _) => {
+                        let name = self.ide.servers[s].spec.name;
+                        self.ide.servers[s].dead = Some(tail.clone());
+                        self.ide.servers[s].progress.clear();
+                        for t in &mut self.tabs {
+                            if t.lsp == Some(s) {
+                                t.lsp = None;
+                            }
+                        }
+                        let msg = if tail.trim().is_empty() { tr!("O servidor {} parou.", name).to_string() } else { tr!("O servidor {} parou: {}", name, tail.trim()).to_string() };
+                        self.say(msg);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Edits from the servers
+    // ------------------------------------------------------------------
+
+    /// The tab of a file, opened behind the one shown when needed.
+    fn tab_for(&mut self, path: &Path) -> Option<usize> {
+        if let Some(i) = self.tabs.iter().position(|t| t.path.as_deref() == Some(path)) {
+            return Some(i);
+        }
+        let shown = self.tabs.get(self.active).map(|t| t.id);
+        if !self.open_file(path, None) {
+            return None;
+        }
+        let opened = self.tabs[self.active].id;
+        if let Some(i) = shown.and_then(|id| self.tab_index(id)) {
+            self.active = i;
+            self.tabs[i].view.take_focus = true;
+        }
+        self.tab_index(opened)
+    }
+
+    fn apply_workspace_edit(&mut self, s: usize, edit: WorkspaceEdit, tab: Option<u64>) {
+        let utf8 = self.utf8_of(s);
+        for (path, edits) in edit {
+            if edits.is_empty() {
+                continue;
+            }
+            let i = if path.as_os_str().is_empty() { tab.and_then(|id| self.tab_index(id)) } else { self.tab_for(&path) };
+            let Some(i) = i else { continue };
+            self.sync_tab(i);
+            let t = &mut self.tabs[i];
+            let ch = lsp::to_fine_edits(t.doc.rope(), &edits, utf8);
+            t.doc.apply_edits(ch);
+            self.sync_tab(i);
+        }
+    }
+
+    fn run_server_command(&mut self, s: usize, c: &serde_json::Value) {
+        let name = c["command"].as_str().unwrap_or("");
+        if name == "editor.action.triggerParameterHints" {
+            self.request_signature();
+            return;
+        }
+        if name == "editor.action.triggerSuggest" {
+            self.request_completion(None);
+            return;
+        }
+        if let Some(srv) = self.server_mut(s) {
+            if srv.client.runs(name) {
+                srv.client.execute_command(c);
+            }
+        }
+    }
+
+    fn run_action(&mut self, s: usize, tab: u64, a: CodeAction) {
+        if let Some(edit) = a.edit.clone() {
+            self.apply_workspace_edit(s, edit, Some(tab));
+            if let Some(c) = a.command {
+                self.run_server_command(s, &c);
+            }
+            return;
+        }
+        if let Some(c) = &a.command {
+            self.run_server_command(s, c);
+            return;
+        }
+        if let Some(srv) = self.server_mut(s) {
+            if srv.client.can_resolve_actions() {
+                let id = srv.client.resolve_action(&a.raw);
+                self.ide.pending.insert((s, id), (Pending::ResolveAction, tab));
+            }
+        }
+    }
+
+    /// Saving with `format_on_save`: asks the format first (the save comes with its answer).
+    /// False when there is nothing to format with (save now).
+    pub(super) fn format_then_save(&mut self, i: usize) -> bool {
+        if !self.s.format_on_save || self.ide.format_save.is_some() || self.tabs.get(i).is_none_or(|t| t.path.is_none() || t.virt.is_some()) {
+            return false;
+        }
+        self.sync_tab(i);
+        let t = &self.tabs[i];
+        let Some(s) = t.lsp.filter(|s| self.server(*s).is_some_and(|x| x.client.ready && x.client.can("documentFormattingProvider"))) else { return false };
+        let (tab, path, size, spaces) = (t.id, t.path.clone().unwrap_or_default(), t.doc.tab_size, t.doc.soft_tabs);
+        let id = self.ide.servers[s].client.formatting(&path, size, spaces);
+        self.ide.pending.insert((s, id), (Pending::FormatSave, tab));
+        self.ide.format_save = Some((tab, Instant::now()));
+        true
+    }
+
+    fn finish_format_save(&mut self, tab: u64) {
+        if self.ide.format_save.is_some_and(|(t, _)| t == tab) {
+            self.ide.format_save = None;
+            if let Some(i) = self.tab_index(tab) {
+                self.save(i);
+            }
+        }
+    }
+
+    /// The problems of every file (Ctrl+Shift+M), in the panel at the left: errors first.
+    fn show_problems(&mut self) {
+        let mut hits = Vec::new();
+        let mut paths: Vec<&PathBuf> = self.ide.diags.keys().collect();
+        paths.sort();
+        let mut all: Vec<(Severity, crate::core::search::Hit)> = Vec::new();
+        for p in paths {
+            let rel = self.root.as_ref().and_then(|r| p.strip_prefix(r).ok()).map(Path::to_path_buf).unwrap_or_else(|| p.clone());
+            for d in &self.ide.diags[p] {
+                if d.severity > Severity::Warning {
+                    continue;
+                }
+                let kind = if d.severity == Severity::Error { tr!("Erro") } else { tr!("Aviso") };
+                let text = format!("{kind}: {}", d.message.lines().next().unwrap_or(""));
+                all.push((d.severity, crate::core::search::Hit { path: rel.clone(), line: d.start.0 as usize + 1, col: d.start.1 as usize + 1, text: text.chars().take(200).collect() }));
+            }
+        }
+        all.sort_by(|a, b| a.1.path.cmp(&b.1.path).then_with(|| a.0.cmp(&b.0)).then_with(|| a.1.line.cmp(&b.1.line)));
+        hits.extend(all.into_iter().map(|(_, h)| h));
+        self.side = Side::Search;
+        self.side_visible = true;
+        self.search.query.clear();
+        self.search.searched.clear();
+        self.search.message = Some(if hits.is_empty() { tr!("Nenhum problema.").to_string() } else { tr!("{} problema(s)", hits.len()).to_string() });
+        self.search.hits = hits;
+        self.search.scroll = 0.0;
+    }
+
+    // ------------------------------------------------------------------
+    // Completion
+    // ------------------------------------------------------------------
+
+    /// Asks for the completion at the cursor (Ctrl+Space, or as you type).
+    fn request_completion(&mut self, trigger: Option<char>) {
+        let Some((i, s)) = self.current() else { return };
+        let t = &self.tabs[i];
+        if t.doc.sels().len() > 1 {
+            return;
+        }
+        let head = t.doc.primary_sel().head;
+        let rope = t.doc.rope();
+        let mut start = head;
+        while start > 0 && ident(rope.char(start - 1)) {
+            start -= 1;
+        }
+        let (tab, path) = (t.id, t.path.clone().unwrap_or_default());
+        let req = self.ide.servers[s].client.completion(&path, head, trigger);
+        match self.ide.completion.as_mut().filter(|l| l.tab == tab && l.start == start) {
+            Some(l) => l.req = req,
+            None => self.ide.completion = Some(CompletionList { server: s, tab, start, items: Vec::new(), shown: Vec::new(), sel: 0, top: 0, req, incomplete: false, resolving: None, resolved: Vec::new() }),
+        }
+    }
+
+    /// The list follows the typing: filtered by the word, closed when the cursor leaves it.
+    fn completion_follow(&mut self, arrived: bool) {
+        let Some(list) = self.ide.completion.as_mut() else { return };
+        let Some(t) = self.tabs.iter().find(|t| t.id == list.tab) else {
+            self.ide.completion = None;
+            return;
+        };
+        let head = t.doc.primary_sel().head;
+        if head < list.start || t.doc.line_of(head) != t.doc.line_of(list.start.min(t.doc.len())) || t.doc.sels().len() > 1 {
+            self.ide.completion = None;
+            return;
+        }
+        let prefix: String = t.doc.rope().slice(list.start..head).to_string();
+        if !prefix.chars().all(ident) {
+            self.ide.completion = None;
+            return;
+        }
+        let before = list.shown.get(list.sel).copied();
+        list.shown = rank(&list.items, &prefix);
+        list.sel = before.and_then(|b| list.shown.iter().position(|x| *x == b)).filter(|_| !arrived).unwrap_or(0);
+        list.top = list.sel.saturating_sub(ROWS - 1).min(list.top.max(list.sel.saturating_sub(ROWS - 1)));
+        if arrived && list.items.is_empty() {
+            self.ide.completion = None;
+            return;
+        }
+        // An incomplete list is asked again as the word grows.
+        if !arrived && list.incomplete {
+            self.request_completion(None);
+        }
+    }
+
+    fn completion_visible(&self) -> bool {
+        self.ide.completion.as_ref().is_some_and(|l| !l.shown.is_empty())
+    }
+
+    fn resolve_selected(&mut self) {
+        let Some(list) = self.ide.completion.as_mut() else { return };
+        let Some(&idx) = list.shown.get(list.sel) else { return };
+        if list.resolved.get(idx).copied().unwrap_or(true) || list.resolving.is_some() {
+            return;
+        }
+        let raw = list.items[idx].raw.clone();
+        let s = list.server;
+        let Some(srv) = self.ide.servers.get_mut(s).filter(|s| s.dead.is_none()) else { return };
+        if let Some(req) = srv.client.resolve(&raw) {
+            let list = self.ide.completion.as_mut().unwrap();
+            list.resolving = Some((req, idx));
+        } else {
+            let list = self.ide.completion.as_mut().unwrap();
+            list.resolved[idx] = true;
+        }
+    }
+
+    fn accept_completion(&mut self) {
+        let Some(list) = self.ide.completion.take() else { return };
+        let Some(&idx) = list.shown.get(list.sel) else { return };
+        let item = list.items[idx].clone();
+        // The import and the final text may come only with the details (jdtls).
+        if !list.resolved.get(idx).copied().unwrap_or(true) {
+            if let Some(srv) = self.ide.servers.get_mut(list.server).filter(|s| s.dead.is_none()) {
+                if let Some(req) = srv.client.resolve(&item.raw) {
+                    self.ide.accepting = Some(Accepting { server: list.server, req, tab: list.tab, start: list.start, item, at: Instant::now() });
+                    return;
+                }
+            }
+        }
+        self.apply_completion(list.server, list.tab, list.start, &item);
+    }
+
+    fn apply_completion(&mut self, s: usize, tab: u64, start: usize, item: &Completion) {
+        let Some(i) = self.tab_index(tab) else { return };
+        self.sync_tab(i);
+        let utf8 = self.utf8_of(s);
+        let t = &mut self.tabs[i];
+        let head = t.doc.primary_sel().head;
+        let rope = t.doc.rope();
+        let (mut a, b) = match item.range {
+            Some((rs, re)) => (lsp::char_at(rope, rs, utf8), lsp::char_at(rope, re, utf8).max(head)),
+            None => (start, head),
+        };
+        if a > head {
+            a = start.min(head);
+        }
+        let (text, stop) = if item.snippet { lsp::expand_snippet(&item.insert) } else { (item.insert.clone(), None) };
+        let mut edits = vec![(a, b, text.clone())];
+        let mut shift: isize = 0;
+        for e in lsp::to_char_edits(rope, &item.extra, utf8) {
+            if e.1 <= a {
+                shift += e.2.chars().count() as isize - (e.1 - e.0) as isize;
+                edits.push(e);
+            } else if e.0 >= b {
+                edits.push(e);
+            }
+        }
+        let base = (a as isize + shift).max(0) as usize;
+        let (off, len) = stop.unwrap_or((text.chars().count(), 0));
+        let sel = Sel::new(base + off, base + off + len);
+        t.doc.break_undo();
+        t.doc.apply_edits_then(edits, vec![sel]);
+        t.doc.break_undo();
+        self.sync_tab(i);
+        if let Some(c) = &item.command {
+            self.run_server_command(s, c);
+        }
+        // A method call: its signature.
+        if text.ends_with("()") || text.contains('(') {
+            self.request_signature();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Typing, the mouse, the commands
+    // ------------------------------------------------------------------
+
+    /// After the editor drew: what was typed opens or filters the list, the mouse resting
+    /// asks for the hover, Ctrl+click goes to the definition.
+    pub(super) fn after_editor(&mut self, ui: &mut Ui, resp: &glove_ui::CodeResponse, r: Rect) {
+        self.ide.caret = Some(Caret { xy: resp.cursor_xy, lh: resp.line_h, cw: resp.char_w, r });
+        let i = self.active;
+        if i >= self.tabs.len() {
+            return;
+        }
+        if resp.changed {
+            self.sync_tab(i);
+            self.ide.hover = None;
+            self.ide.hover_wait = None;
+        }
+        if resp.moved {
+            self.ide.actions = None;
+            self.ide.hover = None;
+            self.completion_follow(false);
+            if let Some((tab, _)) = &self.ide.signature {
+                let t = &self.tabs[i];
+                if *tab != t.id {
+                    self.ide.signature = None;
+                }
+            }
+        }
+        if let Some(c) = resp.typed.chars().last() {
+            self.typed(c);
+        }
+        // The hover: the mouse rests on a word.
+        let tab = self.tabs[i].id;
+        match resp.hover.filter(|_| !ui.mouse_down() && self.s.hover) {
+            Some(p) => {
+                let (wa, wb) = self.tabs[i].doc.word_at(p);
+                let keep = self.ide.hover.as_ref().is_some_and(|h| h.tab == tab && p >= h.range.0 && p <= h.range.1);
+                if !keep {
+                    self.ide.hover = None;
+                    let same = self.ide.hover_wait.as_ref().is_some_and(|w| w.0 == tab && w.1 >= wa && w.1 <= wb);
+                    if !same {
+                        self.ide.hover_wait = Some((tab, p, Instant::now(), ui.pointer()));
+                    }
+                }
+            }
+            None => {
+                let over_box = self.ide.hover.is_some() && self.ide.reserved.iter().any(|b| b.contains(ui.pointer()));
+                if !over_box {
+                    self.ide.hover = None;
+                }
+                self.ide.hover_wait = None;
+            }
+        }
+        if let Some((wt, p, since, at)) = self.ide.hover_wait {
+            if since.elapsed() >= HOVER_WAIT {
+                self.ide.hover_wait = None;
+                if wt == tab {
+                    self.request_hover(p, at);
+                }
+            }
+        }
+        if let Some(p) = resp.ctrl_click {
+            self.request_locations("textDocument/definition", Some(p));
+        }
+    }
+
+    fn typed(&mut self, c: char) {
+        let Some((i, s)) = self.current() else { return };
+        if self.tabs[i].doc.sels().len() > 1 {
+            return;
+        }
+        let (triggers, sig_triggers) = {
+            let cl = &self.ide.servers[s].client;
+            (cl.completion_triggers(), cl.signature_triggers())
+        };
+        if triggers.contains(&c) && !c.is_whitespace() || (c == ' ' && triggers.contains(&' ') && self.word_before_is("new")) {
+            self.ide.completion = None;
+            self.request_completion(Some(c));
+        } else if ident(c) && self.ide.completion.is_none() && self.s.suggest_on_type {
+            self.request_completion(None);
+        }
+        if sig_triggers.contains(&c) {
+            self.request_signature();
+        } else if c == ')' {
+            self.ide.signature = None;
+        } else if self.ide.signature.is_some() && (c == ',' || c == '(') {
+            self.request_signature();
+        }
+    }
+
+    fn word_before_is(&self, w: &str) -> bool {
+        let Some(t) = self.tabs.get(self.active) else { return false };
+        let head = t.doc.primary_sel().head;
+        let ls = t.doc.line_start(t.doc.line_of(head));
+        let before: String = t.doc.rope().slice(ls..head).to_string();
+        before.trim_end().rsplit(|c: char| !ident(c)).next() == Some(w)
+    }
+
+    fn request_signature(&mut self) {
+        let Some((i, s)) = self.current() else { return };
+        if !self.ide.servers[s].client.can("signatureHelpProvider") {
+            return;
+        }
+        let t = &self.tabs[i];
+        let (tab, path, head) = (t.id, t.path.clone().unwrap_or_default(), t.doc.primary_sel().head);
+        let id = self.ide.servers[s].client.signature_help(&path, head);
+        self.ide.pending.insert((s, id), (Pending::Signature, tab));
+    }
+
+    fn request_hover(&mut self, p: usize, at: (f32, f32)) {
+        let i = self.active;
+        let Some(t) = self.tabs.get(i) else { return };
+        let tab = t.id;
+        let range = t.doc.word_at(p);
+        // The problems there come first.
+        let line = t.doc.line_of(p);
+        let col = p - t.doc.line_start(line);
+        let text = t.doc.line_text(line);
+        let utf8 = t.lsp.map(|s| self.utf8_of(s)).unwrap_or(false);
+        let mut msgs = Vec::new();
+        if let Some(ds) = t.path.as_ref().and_then(|p| self.ide.diags.get(p)) {
+            for d in ds {
+                let (a, b) = (d.start.0 as usize, d.end.0 as usize);
+                if line < a || line > b {
+                    continue;
+                }
+                let ca = if line == a { lsp::col_to_char(&text, d.start.1, utf8) } else { 0 };
+                let cb = if line == b { lsp::col_to_char(&text, d.end.1, utf8) } else { usize::MAX };
+                if col >= ca && col <= cb.max(ca + 1) {
+                    let src = if d.source.is_empty() { String::new() } else { format!(" ({})", d.source) };
+                    msgs.push(format!("{}{src}", d.message));
+                }
+            }
+        }
+        self.ide.hover = Some(HoverBox { tab, range, at, text: msgs.join("\n\n") });
+        match self.current() {
+            Some((i, s)) if self.ide.servers[s].client.can("hoverProvider") => {
+                let path = self.tabs[i].path.clone().unwrap_or_default();
+                let id = self.ide.servers[s].client.hover(&path, p);
+                self.ide.pending.insert((s, id), (Pending::Hover, tab));
+            }
+            _ => {
+                if self.ide.hover.as_ref().is_some_and(|h| h.text.is_empty()) {
+                    self.ide.hover = None;
+                }
+            }
+        }
+    }
+
+    fn request_locations(&mut self, method: &str, at: Option<usize>) {
+        let Some((i, s)) = self.current() else {
+            self.no_server();
+            return;
+        };
+        let t = &self.tabs[i];
+        let (tab, path) = (t.id, t.path.clone().unwrap_or_default());
+        let p = at.unwrap_or(t.doc.primary_sel().head);
+        let id = self.ide.servers[s].client.locations(method, &path, p);
+        let kind = if method == "textDocument/references" { Pending::References } else { Pending::Definition };
+        self.ide.pending.insert((s, id), (kind, tab));
+    }
+
+    fn no_server(&mut self) {
+        let Some(t) = self.tabs.get(self.active) else { return };
+        let msg = match servers::for_lang(t.lang.id) {
+            Some(spec) if !self.ide.installed(spec) => tr!("O servidor de {} não está instalado (veja a barra de status).", t.lang.label()).to_string(),
+            Some(_) if t.path.is_none() => tr!("Salve o arquivo para usar o servidor da linguagem.").to_string(),
+            Some(spec) => tr!("O servidor {} ainda está começando.", spec.name).to_string(),
+            None => tr!("Não há servidor para {}.", t.lang.label()).to_string(),
+        };
+        self.say(msg);
+    }
+
+    fn goto_location(&mut self, s: usize, l: Location) {
+        let Some(path) = l.path.clone() else {
+            // A class of a library: its source comes from the server.
+            if l.uri.starts_with("jdt://") {
+                if let Some(srv) = self.server_mut(s) {
+                    let id = srv.client.class_file(&l.uri);
+                    let name = l.uri.split('/').next_back().unwrap_or("").split('?').next().unwrap_or("").replace("%24", "$");
+                    let name = name.trim_end_matches(".class").to_string();
+                    self.ide.pending.insert((s, id), (Pending::ClassFile, 0));
+                    self.ide.class_title.insert((s, id), (format!("{name}.class"), l));
+                }
+            }
+            return;
+        };
+        self.push_history();
+        if !self.open_file(&path, None) {
+            return;
+        }
+        let utf8 = self.utf8_of(s);
+        let t = &mut self.tabs[self.active];
+        let p = lsp::char_at(t.doc.rope(), l.start, utf8);
+        t.doc.set_cursor(p, false);
+        t.center = Some(t.doc.line_of(p));
+        t.view.take_focus = true;
+    }
+
+    /// The source of a library class, in a tab of its own (read only).
+    fn open_class(&mut self, s: usize, title: String, text: String, l: Location) {
+        if text.is_empty() {
+            self.say(tr!("O código desta classe não está disponível.").to_string());
+            return;
+        }
+        let i = match self.tabs.iter().position(|t| t.virt.as_deref() == Some(title.as_str())) {
+            Some(i) => i,
+            None => {
+                self.new_file();
+                let i = self.active;
+                let t = &mut self.tabs[i];
+                t.doc.replace_all(&text);
+                t.doc.take_changes();
+                t.doc.mark_saved();
+                t.lang = lang::by_id("java").unwrap_or(t.lang);
+                t.virt = Some(title);
+                t.lsp_tried = true;
+                i
+            }
+        };
+        self.push_history();
+        self.active = i;
+        let utf8 = self.utf8_of(s);
+        let t = &mut self.tabs[i];
+        let p = lsp::char_at(t.doc.rope(), l.start, utf8);
+        t.doc.set_cursor(p, false);
+        t.center = Some(t.doc.line_of(p));
+        t.view.take_focus = true;
+    }
+
+    fn show_references(&mut self, s: usize, items: &[Location]) {
+        let utf8 = self.utf8_of(s);
+        let mut hits = Vec::new();
+        let mut cache: HashMap<PathBuf, Vec<String>> = HashMap::new();
+        for l in items {
+            let Some(p) = &l.path else { continue };
+            let lines = cache.entry(p.clone()).or_insert_with(|| match self.tabs.iter().find(|t| t.path.as_deref() == Some(p.as_path())) {
+                Some(t) => t.doc.text().lines().map(str::to_string).collect(),
+                None => std::fs::read_to_string(p).map(|t| t.lines().map(str::to_string).collect()).unwrap_or_default(),
+            });
+            let text = lines.get(l.start.0 as usize).cloned().unwrap_or_default();
+            let col = lsp::col_to_char(&text, l.start.1, utf8) + 1;
+            let rel = self.root.as_ref().and_then(|r| p.strip_prefix(r).ok()).map(Path::to_path_buf).unwrap_or_else(|| p.clone());
+            hits.push(crate::core::search::Hit { path: rel, line: l.start.0 as usize + 1, col, text: text.trim().chars().take(200).collect() });
+        }
+        let word = self.tabs.get(self.active).map(|t| {
+            let (a, b) = t.doc.word_at(t.doc.primary_sel().head);
+            t.doc.rope().slice(a..b).to_string()
+        });
+        let word = word.unwrap_or_default();
+        self.side = Side::Search;
+        self.side_visible = true;
+        self.search.query = word.clone();
+        self.search.searched = word;
+        self.search.message = Some(tr!("{} referência(s)", hits.len()).to_string());
+        self.search.hits = hits;
+        self.search.scroll = 0.0;
+    }
+
+    pub(super) fn lsp_command(&mut self, cmd: &str) {
+        match cmd {
+            "lsp.complete" => {
+                if self.current().is_none() {
+                    self.no_server();
+                    return;
+                }
+                self.ide.completion = None;
+                self.request_completion(None);
+            }
+            "lsp.definition" => self.request_locations("textDocument/definition", None),
+            "lsp.implementation" => self.request_locations("textDocument/implementation", None),
+            "lsp.type_definition" => self.request_locations("textDocument/typeDefinition", None),
+            "lsp.references" => self.request_locations("textDocument/references", None),
+            "lsp.signature" => self.request_signature(),
+            "lsp.hover" => {
+                let (Some(t), Some(c)) = (self.tabs.get(self.active), self.ide.caret) else { return };
+                let p = t.doc.primary_sel().head;
+                self.request_hover(p, (c.xy.0, c.xy.1));
+            }
+            "lsp.actions" | "lsp.organize_imports" => {
+                let Some((i, s)) = self.current() else {
+                    self.no_server();
+                    return;
+                };
+                let utf8 = self.utf8_of(s);
+                let t = &self.tabs[i];
+                let sel = t.doc.primary_sel();
+                let (from, to) = if sel.is_empty() {
+                    let l = t.doc.line_of(sel.head);
+                    (sel.head, sel.head.max(t.doc.line_start(l)))
+                } else {
+                    (sel.start(), sel.end())
+                };
+                let line = t.doc.line_of(sel.head) as u32;
+                let diags: Vec<Diagnostic> = t.path.as_ref().and_then(|p| self.ide.diags.get(p)).map(|v| v.iter().filter(|d| d.start.0 <= line && d.end.0 >= line).cloned().collect()).unwrap_or_default();
+                let _ = utf8;
+                let (tab, path) = (t.id, t.path.clone().unwrap_or_default());
+                let organize = cmd == "lsp.organize_imports";
+                let id = self.ide.servers[s].client.code_actions(&path, from, to, &diags, organize.then_some("source.organizeImports"));
+                self.ide.pending.insert((s, id), (Pending::Actions { auto: organize }, tab));
+            }
+            "lsp.format" => {
+                let Some((i, s)) = self.current() else {
+                    self.no_server();
+                    return;
+                };
+                if !self.ide.servers[s].client.can("documentFormattingProvider") {
+                    self.say(tr!("Este servidor não formata.").to_string());
+                    return;
+                }
+                let t = &self.tabs[i];
+                let (tab, path, size, spaces) = (t.id, t.path.clone().unwrap_or_default(), t.doc.tab_size, t.doc.soft_tabs);
+                let id = self.ide.servers[s].client.formatting(&path, size, spaces);
+                self.ide.pending.insert((s, id), (Pending::Format, tab));
+            }
+            "lsp.rename" => {
+                if self.current().is_none() {
+                    self.no_server();
+                    return;
+                }
+                let t = &self.tabs[self.active];
+                let p = t.doc.primary_sel().head;
+                let (a, b) = t.doc.word_at(p);
+                let name: String = t.doc.rope().slice(a..b).to_string();
+                if name.is_empty() {
+                    return;
+                }
+                self.ide.rename = Some(RenameBox { tab: t.id, pos: a, name, fresh: true });
+            }
+            "lsp.next_problem" | "lsp.prev_problem" => {
+                let Some(t) = self.tabs.get(self.active) else { return };
+                let Some(ds) = t.path.as_ref().and_then(|p| self.ide.diags.get(p)) else { return };
+                let mut lines: Vec<(u32, u32)> = ds.iter().map(|d| d.start).collect();
+                lines.sort();
+                let head = t.doc.primary_sel().head;
+                let l = t.doc.line_of(head) as u32;
+                let c = (head - t.doc.line_start(l as usize)) as u32;
+                let next = if cmd == "lsp.next_problem" { lines.iter().find(|p| **p > (l, c)).or(lines.first()) } else { lines.iter().rev().find(|p| **p < (l, c)).or(lines.last()) };
+                let utf8 = t.lsp.map(|s| self.utf8_of(s)).unwrap_or(false);
+                if let Some(&(line, col)) = next {
+                    self.push_history();
+                    let t = &mut self.tabs[self.active];
+                    let p = lsp::char_at(t.doc.rope(), (line, col), utf8);
+                    t.doc.set_cursor(p, false);
+                    t.center = Some(line as usize);
+                }
+            }
+            "lsp.restart" => {
+                let Some(t) = self.tabs.get(self.active) else { return };
+                let Some(spec) = servers::for_lang(t.lang.id) else { return };
+                for s in &mut self.ide.servers {
+                    if s.spec.id == spec.id && s.dead.is_none() {
+                        s.client.kill();
+                        s.dead = Some(String::new());
+                    }
+                }
+                for t in &mut self.tabs {
+                    if servers::for_lang(t.lang.id).is_some_and(|x| x.id == spec.id) {
+                        t.lsp = None;
+                        t.lsp_tried = false;
+                    }
+                }
+                self.ide.diags.clear();
+                self.say(tr!("Reiniciando {}…", spec.name).to_string());
+            }
+            "lsp.install" => self.install_server(),
+            "lsp.problems" => self.show_problems(),
+            _ => {}
+        }
+    }
+
+    fn install_server(&mut self) {
+        let Some(t) = self.tabs.get(self.active) else { return };
+        let Some(spec) = servers::for_lang(t.lang.id) else {
+            self.say(tr!("Não há servidor para {}.", t.lang.label()).to_string());
+            return;
+        };
+        if self.ide.installing.is_some() {
+            return;
+        }
+        let msg = Arc::new(Mutex::new(tr!("Instalando {}…", spec.name).to_string()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (m, wake) = (msg.clone(), self.waker.handle());
+        std::thread::spawn(move || {
+            let say = |s: String| {
+                *m.lock().unwrap() = s;
+                wake.wake();
+            };
+            let r = servers::install(spec, &say);
+            let _ = tx.send(r);
+            wake.wake();
+        });
+        self.ide.installing = Some(Installing { spec, msg, done: rx });
+    }
+
+    // ------------------------------------------------------------------
+    // Keys of the popups
+    // ------------------------------------------------------------------
+
+    /// The popups take their keys before the editor (the arrows, Enter, Tab, Escape).
+    pub(super) fn lsp_keys(&mut self, ui: &mut Ui, taken: &mut Vec<String>) {
+        let keys: Vec<String> = ui.keys().iter().map(|k| k.combo.clone()).collect();
+        for k in keys {
+            if self.completion_visible() {
+                let list = self.ide.completion.as_mut().unwrap();
+                let n = list.shown.len();
+                let took = match k.as_str() {
+                    "Down" => {
+                        list.sel = (list.sel + 1) % n;
+                        true
+                    }
+                    "Up" => {
+                        list.sel = (list.sel + n - 1) % n;
+                        true
+                    }
+                    "Page_Down" | "Next" => {
+                        list.sel = (list.sel + ROWS).min(n - 1);
+                        true
+                    }
+                    "Page_Up" | "Prior" => {
+                        list.sel = list.sel.saturating_sub(ROWS);
+                        true
+                    }
+                    "Return" | "Tab" | "KP_Enter" => {
+                        self.accept_completion();
+                        true
+                    }
+                    "Escape" => {
+                        self.ide.completion = None;
+                        true
+                    }
+                    _ => false,
+                };
+                if took {
+                    if let Some(list) = self.ide.completion.as_mut() {
+                        if list.sel < list.top {
+                            list.top = list.sel;
+                        } else if list.sel >= list.top + ROWS {
+                            list.top = list.sel + 1 - ROWS;
+                        }
+                    }
+                    taken.push(k);
+                    continue;
+                }
+            }
+            if let Some(a) = self.ide.actions.as_mut() {
+                let n = a.items.len();
+                let took = match k.as_str() {
+                    "Down" => {
+                        a.sel = (a.sel + 1) % n;
+                        true
+                    }
+                    "Up" => {
+                        a.sel = (a.sel + n - 1) % n;
+                        true
+                    }
+                    "Return" | "KP_Enter" => {
+                        let a = self.ide.actions.take().unwrap();
+                        let (s, tab) = (a.server, a.tab);
+                        if let Some(x) = a.items.into_iter().nth(a.sel) {
+                            self.run_action(s, tab, x);
+                        }
+                        true
+                    }
+                    "Escape" => {
+                        self.ide.actions = None;
+                        true
+                    }
+                    _ => false,
+                };
+                if took {
+                    taken.push(k);
+                    continue;
+                }
+            }
+            if k == "Escape" && (self.ide.hover.is_some() || self.ide.signature.is_some()) {
+                self.ide.hover = None;
+                self.ide.signature = None;
+                taken.push(k);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Drawing
+    // ------------------------------------------------------------------
+
+    pub(super) fn lsp_popups(&mut self, ui: &mut Ui, ch: Chrome, dark: bool) {
+        self.ide.reserved.clear();
+        let Some(c) = self.ide.caret else { return };
+        let tab = self.tabs.get(self.active).map(|t| t.id);
+        if self.ide.signature.as_ref().is_some_and(|s| Some(s.0) == tab) {
+            ui.unreserved(|ui| self.draw_signature(ui, c, ch, dark));
+        }
+        if self.ide.hover.as_ref().is_some_and(|h| Some(h.tab) == tab) {
+            ui.unreserved(|ui| self.draw_hover(ui, c, ch, dark));
+        }
+        if self.completion_visible() && self.ide.completion.as_ref().map(|l| l.tab) == tab {
+            self.resolve_selected();
+            ui.unreserved(|ui| self.draw_completion(ui, c, ch, dark));
+        }
+        if self.ide.actions.as_ref().is_some_and(|a| Some(a.tab) == tab) {
+            ui.unreserved(|ui| self.draw_actions(ui, c, ch, dark));
+        }
+        if self.ide.rename.is_some() {
+            ui.unreserved(|ui| self.draw_rename(ui, c, ch, dark));
+        }
+    }
+
+    fn draw_completion(&mut self, ui: &mut Ui, c: Caret, ch: Chrome, dark: bool) {
+        let px = (self.font_size * 0.95).max(11.0);
+        let row = (px * 1.65).round();
+        let (head, start) = {
+            let list = self.ide.completion.as_ref().unwrap();
+            let t = &self.tabs[self.active];
+            (t.doc.primary_sel().head, list.start)
+        };
+        let list = self.ide.completion.as_ref().unwrap();
+        let n = list.shown.len().min(ROWS);
+        let mut label_w: f32 = 0.0;
+        let mut detail_w: f32 = 0.0;
+        for &idx in list.shown.iter().take(60) {
+            let it = &list.items[idx];
+            label_w = label_w.max(self.mono.measure(&it.label, px, false));
+            detail_w = detail_w.max(ui.fonts.measure(&it.detail, 11.5, false).min(220.0));
+        }
+        let w = (label_w + detail_w + 64.0).clamp(280.0, 640.0);
+        let h = n as f32 * row + 6.0;
+        let (win_w, win_h) = (ui.c.w, ui.c.h);
+        let mut x = c.xy.0 - head.saturating_sub(start) as f32 * c.cw - 30.0;
+        x = x.clamp(0.0, (win_w - w - 4.0).max(0.0));
+        let mut y = c.xy.1 + c.lh + 2.0;
+        if y + h > win_h - STATUS_H && c.xy.1 - h - 2.0 > c.r.y {
+            y = c.xy.1 - h - 2.0;
+        }
+        let r = Rect::new(x, y, w, h);
+        panel(ui, r, ch, dark);
+        self.ide.reserved.push(r);
+        let sel_bg = if dark { rgba(4, 57, 94, 255) } else { rgba(214, 232, 252, 255) };
+        let mut clicked = None;
+        let (top, sel) = (list.top, list.sel);
+        let rows: Vec<(usize, Completion)> = list.shown.iter().enumerate().skip(top).take(n).map(|(k, &idx)| (k, list.items[idx].clone())).collect();
+        for (row_i, (k, it)) in rows.iter().enumerate() {
+            let ry = y + 3.0 + row_i as f32 * row;
+            let rr = Rect::new(x + 3.0, ry, w - 6.0, row);
+            let hit = ui.hit(rr);
+            if *k == sel {
+                ui.c.fill(rrect(rr.x, rr.y, rr.w, rr.h, 4.0), &solid(sel_bg));
+            } else if hit.hover {
+                ui.c.fill(rrect(rr.x, rr.y, rr.w, rr.h, 4.0), &solid(ch.row_hover));
+            }
+            if hit.clicked {
+                clicked = Some(*k);
+            }
+            let (letter, color) = kind_badge(it.kind);
+            let bs = (row - 6.0).min(16.0);
+            let by = ry + (row - bs) / 2.0;
+            ui.c.fill(rrect(x + 9.0, by, bs, bs, 3.0), &solid(color));
+            let lw = ui.fonts.measure(&letter.to_string(), 10.5, true);
+            ui.fonts.draw(ui.c, &letter.to_string(), x + 9.0 + (bs - lw) / 2.0, by + bs - 4.0, 10.5, true, rgba(255, 255, 255, 255));
+            let base = ry + row / 2.0 + px * 0.35;
+            let text_col = if it.deprecated { ch.dim } else { ch.text };
+            let detail = ui.fonts.ellipsize(&it.detail, 11.5, false, (w - label_w - 70.0).clamp(0.0, 240.0));
+            let dw = ui.fonts.measure(&detail, 11.5, false);
+            let label = self.mono.ellipsize(&it.label, px, false, w - 44.0 - dw - 12.0);
+            self.mono.draw(ui.c, &label, x + 32.0, base, px, false, text_col);
+            if it.deprecated {
+                let lw = self.mono.measure(&label, px, false);
+                ui.c.fill_rect(x + 32.0, base - px * 0.3, lw, 1.0, &solid(ch.dim));
+            }
+            ui.fonts.draw(ui.c, &detail, x + w - 10.0 - dw, base, 11.5, false, ch.dim);
+        }
+        // The documentation of the chosen one, at its side.
+        let doc = list.shown.get(sel).map(|&i| {
+            let it = &list.items[i];
+            let mut d = String::new();
+            if !it.detail.is_empty() && it.detail.chars().count() > 30 {
+                d.push_str(&format!("```\n{}\n```\n", it.detail));
+            }
+            d.push_str(&it.doc);
+            d
+        });
+        if let Some(doc) = doc.filter(|d| !d.trim().is_empty()) {
+            let dw = 380.0;
+            // At the side of the list when it fits; else under it (or over it).
+            let (dx, dy) = if x + w + dw + 8.0 < win_w {
+                (x + w + 6.0, y)
+            } else if x - dw - 6.0 >= 0.0 {
+                (x - dw - 6.0, y)
+            } else if y > c.xy.1 && y + h + 6.0 + 60.0 < win_h - STATUS_H {
+                (x, y + h + 6.0)
+            } else {
+                (-1.0, 0.0)
+            };
+            // No room that leaves the list and the line free: no documentation.
+            if dx >= 0.0 {
+                let room = if dy > y { ((win_h - STATUS_H - dy - 14.0) / 17.0) as usize } else { 14 };
+                let rect = self.draw_doc(ui, &doc, dx, dy, dw, room.clamp(2, 14), ch, dark);
+                self.ide.reserved.push(rect);
+            }
+        }
+        if let Some(k) = clicked {
+            if let Some(l) = self.ide.completion.as_mut() {
+                l.sel = k;
+            }
+            self.accept_completion();
+            if let Some(t) = self.tabs.get_mut(self.active) {
+                t.view.take_focus = true;
+            }
+        }
+    }
+
+    /// A box with a documentation in Markdown (code in the editor's font). Returns its place.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_doc(&mut self, ui: &mut Ui, text: &str, x: f32, y: f32, w: f32, max_lines: usize, ch: Chrome, dark: bool) -> Rect {
+        let px = 12.0;
+        let mpx = (self.font_size * 0.9).max(11.0);
+        let mut lines: Vec<(String, bool)> = Vec::new();
+        for (l, code) in md_lines(text) {
+            if code {
+                lines.push((self.mono.ellipsize(&l, mpx, false, w - 20.0), true));
+            } else if l.is_empty() {
+                lines.push((String::new(), false));
+            } else {
+                for part in wrap(ui.fonts, &l, px, w - 20.0) {
+                    lines.push((part, false));
+                }
+            }
+            if lines.len() >= max_lines {
+                break;
+            }
+        }
+        lines.truncate(max_lines);
+        let lh = 17.0;
+        let h = lines.len() as f32 * lh + 14.0;
+        let r = Rect::new(x, y, w, h);
+        panel(ui, r, ch, dark);
+        let code_col = if dark { rgba(220, 200, 150, 255) } else { rgba(120, 60, 20, 255) };
+        for (k, (l, code)) in lines.iter().enumerate() {
+            let base = y + 7.0 + k as f32 * lh + 12.5;
+            if *code {
+                self.mono.draw(ui.c, l, x + 10.0, base, mpx, false, code_col);
+            } else {
+                ui.fonts.draw(ui.c, l, x + 10.0, base, px, false, ch.text);
+            }
+        }
+        r
+    }
+
+    fn draw_hover(&mut self, ui: &mut Ui, c: Caret, ch: Chrome, dark: bool) {
+        let Some(h) = &self.ide.hover else { return };
+        if h.text.trim().is_empty() {
+            return;
+        }
+        let (text, at) = (h.text.clone(), h.at);
+        let mpx = (self.font_size * 0.9).max(11.0);
+        let natural = md_lines(&text).iter().map(|(l, code)| if *code { self.mono.measure(l, mpx, false) } else { ui.fonts.measure(l, 12.0, false) }).fold(120.0_f32, f32::max) + 22.0;
+        let w = natural.min(560.0).min(ui.c.w - 8.0);
+        let lines = md_lines(&text).len().min(18) as f32;
+        let est_h = lines * 17.0 + 14.0;
+        let line_top = c.r.y + (((at.1 - c.r.y) / c.lh).floor() * c.lh);
+        let x = (at.0 - 20.0).clamp(0.0, (ui.c.w - w - 4.0).max(0.0));
+        let y = if line_top - est_h - 4.0 > c.r.y { line_top - est_h - 4.0 } else { line_top + c.lh + 4.0 };
+        let r = self.draw_doc(ui, &text, x, y, w, 18, ch, dark);
+        self.ide.reserved.push(r);
+    }
+
+    fn draw_signature(&mut self, ui: &mut Ui, c: Caret, ch: Chrome, dark: bool) {
+        let Some((_, sig)) = &self.ide.signature else { return };
+        let sig = sig.clone();
+        let px = (self.font_size * 0.9).max(11.0);
+        let chars: Vec<char> = sig.label.chars().collect();
+        let (a, b) = sig.active.unwrap_or((0, 0));
+        let pre: String = chars[..a.min(chars.len())].iter().collect();
+        let act: String = chars[a.min(chars.len())..b.min(chars.len())].iter().collect();
+        let post: String = chars[b.min(chars.len())..].iter().collect();
+        let full_w = self.mono.measure(&sig.label, px, false);
+        let w = (full_w + 20.0).min(ui.c.w - 8.0);
+        let doc_line = md_lines(&sig.doc).into_iter().find(|l| !l.0.is_empty()).map(|l| l.0);
+        let h = if doc_line.is_some() { 46.0 } else { 26.0 };
+        let x = (c.xy.0 - 20.0).clamp(0.0, (ui.c.w - w - 4.0).max(0.0));
+        let y = if c.xy.1 - h - 4.0 > c.r.y { c.xy.1 - h - 4.0 } else { c.xy.1 + c.lh + 4.0 };
+        let r = Rect::new(x, y, w, h);
+        panel(ui, r, ch, dark);
+        self.ide.reserved.push(r);
+        let base = y + 17.5;
+        let mut cx = x + 10.0;
+        self.mono.draw(ui.c, &pre, cx, base, px, false, ch.text);
+        cx += self.mono.measure(&pre, px, false);
+        let accent = if dark { rgba(110, 170, 255, 255) } else { rgba(0, 92, 197, 255) };
+        self.mono.draw(ui.c, &act, cx, base, px, true, accent);
+        cx += self.mono.measure(&act, px, true);
+        self.mono.draw(ui.c, &post, cx, base, px, false, ch.text);
+        if let Some(d) = doc_line {
+            let d = ui.fonts.ellipsize(&d, 11.5, false, w - 20.0);
+            ui.fonts.draw(ui.c, &d, x + 10.0, y + 37.0, 11.5, false, ch.dim);
+        }
+    }
+
+    fn draw_actions(&mut self, ui: &mut Ui, c: Caret, ch: Chrome, dark: bool) {
+        let row = 24.0;
+        // Below the line, or over it when there is more room there; never on it.
+        let below = ui.c.h - STATUS_H - (c.xy.1 + c.lh + 2.0) - 4.0;
+        let above = c.xy.1 - 2.0 - 4.0;
+        let space = below.max(above);
+        let fit = (((space - 6.0) / row) as usize).clamp(1, 14);
+        let Some(a) = self.ide.actions.as_mut() else { return };
+        if a.sel < a.top {
+            a.top = a.sel;
+        } else if a.sel >= a.top + fit {
+            a.top = a.sel + 1 - fit;
+        }
+        let titles: Vec<(String, bool)> = a.items.iter().map(|x| (x.title.clone(), x.preferred)).collect();
+        let (sel, top) = (a.sel, a.top);
+        let w = titles.iter().map(|t| ui.fonts.measure(&t.0, 12.5, false)).fold(200.0_f32, f32::max).min(560.0) + 40.0;
+        let n = titles.len().min(fit);
+        let h = n as f32 * row + 6.0;
+        let x = c.xy.0.clamp(0.0, (ui.c.w - w - 4.0).max(0.0));
+        let y = if below >= h || below >= above { c.xy.1 + c.lh + 2.0 } else { c.xy.1 - h - 2.0 };
+        let r = Rect::new(x, y, w, h);
+        panel(ui, r, ch, dark);
+        self.ide.reserved.push(r);
+        let sel_bg = if dark { rgba(4, 57, 94, 255) } else { rgba(214, 232, 252, 255) };
+        let mut chosen = None;
+        for (k, (title, preferred)) in titles.iter().enumerate().skip(top).take(n) {
+            let rr = Rect::new(x + 3.0, y + 3.0 + (k - top) as f32 * row, w - 6.0, row);
+            let hit = ui.hit(rr);
+            if k == sel {
+                ui.c.fill(rrect(rr.x, rr.y, rr.w, rr.h, 4.0), &solid(sel_bg));
+            } else if hit.hover {
+                ui.c.fill(rrect(rr.x, rr.y, rr.w, rr.h, 4.0), &solid(ch.row_hover));
+            }
+            if hit.clicked {
+                chosen = Some(k);
+            }
+            if *preferred {
+                ui.fonts.draw(ui.c, "★", rr.x + 7.0, rr.y + 16.5, 11.0, false, rgba(230, 180, 60, 255));
+            }
+            let t = ui.fonts.ellipsize(title, 12.5, false, w - 40.0);
+            ui.fonts.draw(ui.c, &t, rr.x + 24.0, rr.y + 16.5, 12.5, false, ch.text);
+        }
+        if let Some(k) = chosen {
+            let a = self.ide.actions.take().unwrap();
+            let (s, tab) = (a.server, a.tab);
+            if let Some(x) = a.items.into_iter().nth(k) {
+                self.run_action(s, tab, x);
+            }
+        }
+    }
+
+    fn draw_rename(&mut self, ui: &mut Ui, c: Caret, ch: Chrome, dark: bool) {
+        let w = 300.0;
+        let x = (c.xy.0 - 10.0).clamp(0.0, (ui.c.w - w - 4.0).max(0.0));
+        let y = c.xy.1 + c.lh + 4.0;
+        let r = Rect::new(x, y, w, 50.0);
+        panel(ui, r, ch, dark);
+        self.ide.reserved.push(r);
+        ui.fonts.draw(ui.c, tr!("Renomear (Enter confirma, Esc cancela)"), x + 10.0, y + 15.0, 11.0, false, ch.dim);
+        let Some(rb) = self.ide.rename.as_mut() else { return };
+        let fresh = std::mem::take(&mut rb.fresh);
+        let n = rb.name.chars().count();
+        let (_, enter) = if fresh { ui.text_field_in_selected(Rect::new(x + 8.0, y + 21.0, w - 16.0, 22.0), &mut rb.name, true, 0..n) } else { ui.text_field_in(Rect::new(x + 8.0, y + 21.0, w - 16.0, 22.0), &mut rb.name, false) };
+        let escape = ui.keys().iter().any(|k| k.combo == "Escape");
+        if escape || enter {
+            let rb = self.ide.rename.take().unwrap();
+            if let Some(t) = self.tabs.get_mut(self.active) {
+                t.view.take_focus = true;
+            }
+            if enter && !rb.name.trim().is_empty() {
+                if let Some(i) = self.tab_index(rb.tab) {
+                    self.sync_tab(i);
+                    if let (Some(s), Some(p)) = (self.tabs[i].lsp, self.tabs[i].path.clone()) {
+                        if let Some(srv) = self.server_mut(s) {
+                            let id = srv.client.rename(&p, rb.pos, rb.name.trim());
+                            self.ide.pending.insert((s, id), (Pending::Rename, rb.tab));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The rename box has the keyboard (the editor must not take the typing).
+    pub(super) fn lsp_modal(&self) -> bool {
+        self.ide.rename.is_some()
+    }
+
+    // ------------------------------------------------------------------
+    // Status bar
+    // ------------------------------------------------------------------
+
+    /// What the status bar shows of the servers: the problem of the cursor line (left), and
+    /// the items (the problems of the file, the work of the server, the install offer).
+    pub(super) fn lsp_status(&self) -> (Option<String>, Vec<(String, &'static str)>) {
+        let mut items = Vec::new();
+        let Some(t) = self.tabs.get(self.active) else { return (None, items) };
+        let mut line_msg = None;
+        if let Some(ds) = t.path.as_ref().and_then(|p| self.ide.diags.get(p)) {
+            let errors = ds.iter().filter(|d| d.severity == Severity::Error).count();
+            let warnings = ds.iter().filter(|d| d.severity == Severity::Warning).count();
+            if errors + warnings > 0 {
+                let mut parts = Vec::new();
+                if errors > 0 {
+                    parts.push(tr!("{} erro(s)", errors).to_string());
+                }
+                if warnings > 0 {
+                    parts.push(tr!("{} aviso(s)", warnings).to_string());
+                }
+                items.push((parts.join(" · "), "lsp.next_problem"));
+            }
+            let line = t.doc.line_of(t.doc.primary_sel().head) as u32;
+            line_msg = ds.iter().filter(|d| d.start.0 <= line && d.end.0 >= line).min_by_key(|d| d.severity).map(|d| d.message.lines().next().unwrap_or("").to_string());
+        }
+        if let Some(ins) = &self.ide.installing {
+            items.push((ins.msg.lock().map(|m| m.clone()).unwrap_or_default(), ""));
+        } else if let Some(spec) = servers::for_lang(t.lang.id).filter(|_| t.path.is_some() && t.virt.is_none() && self.s.lsp) {
+            match t.lsp.and_then(|s| self.server(s)) {
+                Some(srv) => {
+                    if let Some((_, p)) = srv.progress.last() {
+                        let p: String = p.chars().take(60).collect();
+                        items.push((p, ""));
+                    }
+                }
+                None if !self.ide.installed(spec) => {
+                    let label = if matches!(spec.install, servers::Install::Manual(_)) { tr!("{}: sem servidor", t.lang.label()).to_string() } else { tr!("Instalar o servidor de {}", t.lang.label()).to_string() };
+                    items.push((label, "lsp.install"));
+                }
+                None => {}
+            }
+        }
+        (line_msg, items)
+    }
+}
+
+/// The details that came with `completionItem/resolve` over the item of the list.
+fn merge_resolved(it: &mut Completion, r: Completion) {
+    if !r.doc.is_empty() {
+        it.doc = r.doc;
+    }
+    if !r.detail.is_empty() {
+        it.detail = r.detail;
+    }
+    if !r.extra.is_empty() {
+        it.extra = r.extra;
+    }
+    if r.range.is_some() {
+        it.range = r.range;
+        it.insert = r.insert;
+        it.snippet = r.snippet;
+    } else if r.insert != r.label && !r.insert.is_empty() {
+        it.insert = r.insert;
+        it.snippet = r.snippet;
+    }
+    if r.command.is_some() {
+        it.command = r.command;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(label: &str, sort: &str) -> Completion {
+        Completion { label: label.into(), filter: label.into(), sort: sort.into(), insert: label.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn ranking() {
+        let items = vec![item("toString", "3"), item("ArrayList", "2"), item("arrayCopy", "1"), item("asList", "4"), item("forEach", "5")];
+        let exact = vec![item("Listener", "1"), item("List", "2")];
+        assert_eq!(rank(&exact, "List"), vec![1, 0]);
+        let r = rank(&items, "arr");
+        assert_eq!(r, vec![2, 1]);
+        let r = rank(&items, "Arr");
+        assert_eq!(r, vec![1, 2]);
+        // Letters in order, at the start of the words.
+        let r = rank(&items, "aL");
+        assert_eq!(items[r[0]].label, "asList");
+        // Nothing typed (after a dot): the server's order.
+        assert_eq!(rank(&items, ""), vec![2, 1, 0, 3, 4]);
+    }
+
+    #[test]
+    fn markdown_of_the_docs() {
+        let l = md_lines("```java\nString s\n```\n\n---\n\nReturns the **length** of [this](http://x) `string`.\n\n\n");
+        assert_eq!(l, vec![("String s".into(), true), ("".into(), false), ("Returns the length of this string.".into(), false)]);
+        let l = md_lines("An ordered collection. More\nformally, lists.\n\nSource: *Java 21*\n* **Parameters:**\n  item");
+        assert_eq!(l[0].0, "An ordered collection. More formally, lists.");
+        assert_eq!(l[2].0, "Source: Java 21");
+        assert_eq!(l[3].0, "• Parameters:");
+        assert_eq!(strip_emphasis("snake_case and _it_"), "snake_case and it");
+    }
+
+    #[test]
+    fn roots() {
+        let d = std::env::temp_dir().join(format!("glove-code-root-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("app/src/main/java")).unwrap();
+        std::fs::write(d.join("app/pom.xml"), "").unwrap();
+        let f = d.join("app/src/main/java/A.java");
+        assert_eq!(project_root(None, &f), d.join("app"));
+        assert_eq!(project_root(Some(&d), &f), d);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn underlines() {
+        let d = Diagnostic { start: (2, 4), end: (2, 8), severity: Severity::Error, message: String::new(), source: String::new(), code: String::new(), raw: serde_json::Value::Null };
+        let mut st = LineStyle::default();
+        diag_underlines(&[d.clone()], 2, "    List x;", false, true, &mut st);
+        assert_eq!((st.underlines[0].0, st.underlines[0].1), (4, 8));
+        let mut st = LineStyle::default();
+        let empty = Diagnostic { start: (0, 11), end: (0, 11), ..d };
+        diag_underlines(&[empty], 0, "int x = 10;", false, true, &mut st);
+        assert_eq!((st.underlines[0].0, st.underlines[0].1), (10, 11));
+    }
+}
+
+#[cfg(test)]
+mod edit_tests {
+    use glove_ui::code::CodeDoc;
+
+    #[test]
+    fn a_rename_keeps_the_cursor_on_its_line() {
+        let mut d = CodeDoc::new("String nome = 1;\nf(nome);\n");
+        d.set_cursor(9, false);
+        d.apply_edits(vec![(7, 11, "texto".into()), (19, 23, "texto".into())]);
+        assert_eq!(d.text(), "String texto = 1;\nf(texto);\n");
+        assert_eq!(d.line_of(d.primary_sel().head), 0);
+    }
+}

@@ -9367,3 +9367,138 @@ msgstr "{} is a binary file."
 msgid "“{}” mudou no disco"
 msgstr "“{}” changed on disk"
 
+msgid "Achar Todas as Referências"
+msgstr "Find All References"
+
+msgid "Correção Rápida…"
+msgstr "Quick Fix…"
+
+msgid "Esta classe é de uma biblioteca: só para ler."
+msgstr "This class is from a library: read only."
+
+msgid "Este servidor não formata."
+msgstr "This server does not format."
+
+msgid "Formatar o Documento"
+msgstr "Format Document"
+
+msgid "Instalar o Servidor da Linguagem"
+msgstr "Install the Language Server"
+
+msgid "Instalar o servidor de {}"
+msgstr "Install the {} server"
+
+msgid "Ir para a Definição"
+msgstr "Go to Definition"
+
+msgid "Ir para a Definição do Tipo"
+msgstr "Go to Type Definition"
+
+msgid "Ir para as Implementações"
+msgstr "Go to Implementations"
+
+msgid "Ir para o Problema Anterior"
+msgstr "Go to Previous Problem"
+
+msgid "Ir para o Próximo Problema"
+msgstr "Go to Next Problem"
+
+msgid "Mostrar a Assinatura"
+msgstr "Show Signature"
+
+msgid "Mostrar a Documentação"
+msgstr "Show Documentation"
+
+msgid "Nenhum problema."
+msgstr "No problems."
+
+msgid "Nenhuma ação aqui."
+msgstr "No actions here."
+
+msgid "Nenhuma definição encontrada."
+msgstr "No definition found."
+
+msgid "Não deu para iniciar {}: {}"
+msgstr "Could not start {}: {}"
+
+msgid "Não deu para instalar {}: {}"
+msgstr "Could not install {}: {}"
+
+msgid "Não há servidor para {}."
+msgstr "There is no server for {}."
+
+msgid "O código desta classe não está disponível."
+msgstr "The code of this class is not available."
+
+msgid "O servidor de {} não está instalado (veja a barra de status)."
+msgstr "The {} server is not installed (see the status bar)."
+
+msgid "O servidor {} ainda está começando."
+msgstr "The {} server is still starting."
+
+msgid "O servidor {} parou."
+msgstr "The {} server stopped."
+
+msgid "O servidor {} parou: {}"
+msgstr "The {} server stopped: {}"
+
+msgid "Organizar os Imports"
+msgstr "Organize Imports"
+
+msgid "Os imports já estão em ordem."
+msgstr "The imports are already in order."
+
+msgid "Problema Anterior"
+msgstr "Previous Problem"
+
+msgid "Problemas"
+msgstr "Problems"
+
+msgid "Próximo Problema"
+msgstr "Next Problem"
+
+msgid "Reiniciando {}…"
+msgstr "Restarting {}…"
+
+msgid "Reiniciar o Servidor da Linguagem"
+msgstr "Restart the Language Server"
+
+msgid "Renomear (Enter confirma, Esc cancela)"
+msgstr "Rename (Enter confirms, Esc cancels)"
+
+msgid "Renomear o Símbolo"
+msgstr "Rename Symbol"
+
+msgid "Renomear o Símbolo…"
+msgstr "Rename Symbol…"
+
+msgid "Salve o arquivo para usar o servidor da linguagem."
+msgstr "Save the file to use the language server."
+
+msgid "Sugerir"
+msgstr "Suggest"
+
+msgid "Sugerir (Completar o Código)"
+msgstr "Suggest (Code Completion)"
+
+msgid "Ver: Problemas"
+msgstr "View: Problems"
+
+msgid "{} aviso(s)"
+msgstr "{} warning(s)"
+
+msgid "{} erro(s)"
+msgstr "{} error(s)"
+
+msgid "{} instalado."
+msgstr "{} installed."
+
+msgid "{} problema(s)"
+msgstr "{} problem(s)"
+
+msgid "{} referência(s)"
+msgstr "{} reference(s)"
+
+msgid "{}: sem servidor"
+msgstr "{}: no server"
+

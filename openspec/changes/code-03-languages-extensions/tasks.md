@@ -6,13 +6,13 @@
       quadro.
 
 ## 2. LSP
-- [ ] 2.1 Do mide `src/code/lsp.rs`: o cliente, os tipos e os testes. Trocar o envio do texto inteiro
+- [x] 2.1 Do mide `src/code/lsp.rs`: o cliente, os tipos e os testes. Trocar o envio do texto inteiro
       pelo incremental (`TextDocumentSyncKind::Incremental`), a partir das edições do rope.
 - [ ] 2.2 Do mide `bin/mide-code/lsp_ui.rs` (só a referência de comportamento): a lista do completar com
       os ícones de tipo (`icons.rs`), o painel da documentação sempre à direita, a assinatura só dentro da
       chamada, os diagnósticos alinhados à direita (as correções da revisão do mide de 03/11/2026, em
       `docs/code-revisao-2026-11-03.md` do mide).
-- [ ] 2.3 Referências, implementação, definição de tipo e o painel Referências.
+- [x] 2.3 Referências, implementação, definição de tipo e o painel Referências.
 - [ ] 2.4 Símbolos do projeto (Ctrl+T), semantic tokens, folding e selection ranges (alimentam a
       mudança 2).
 - [ ] 2.5 Hierarquia de chamadas e de tipos.
@@ -47,7 +47,27 @@
 - [ ] 5.3 A faixa "Instalar o servidor de X", o painel de estado dos servidores e o registro de cada um.
 
 ## 6. Painéis
-- [ ] 6.1 Problemas (Ctrl+Shift+M), Estrutura e o estado na barra de status.
+- [x] 6.1 Problemas (Ctrl+Shift+M), Estrutura e o estado na barra de status.
 
 ## 7. Fim
 - [ ] 7.1 Corpus, testes, `code-bench`, as três extensões reais, Ajuda, traduções, versão do Glove OS.
+
+## Feito em 0.15.212
+- Cliente LSP (`core/lsp.rs`): o texto segue por mudanças (`Incremental`, o texto inteiro antes do
+  `initialize`), posições em UTF-8 ou UTF-16, snippets, `applyEdit`, `configuration`, `executeCommand`,
+  `$/progress`, `language/status` do jdtls, as edições dos servidores reduzidas ao que muda (`refine`: o
+  rename do jdtls manda as duas linhas numa edição só) e o registro `GLOVE_CODE_LSP_TRACE=arquivo`.
+- Tabela dos servidores (`core/servers.rs`): jdtls, TypeScript, CSS, HTML, JSON, YAML, Bash, Pyright,
+  Dockerfile (npm com prefixo próprio), Rust, Go, clangd, Kotlin, lemminx (do sistema). Instalar pela
+  barra de status, sem senha.
+- No app (`app/ide.rs`): a lista do completar com os ícones de tipo, filtro e ordem (o nome igual ao
+  digitado primeiro), a documentação ao lado (pedida com `completionItem/resolve`), os imports que o
+  item traz; a assinatura com o parâmetro atual; os diagnósticos sublinhados, contados na barra de
+  status, F8/Shift+F8 e o painel Problemas (Ctrl+Shift+M); o hover depois de 500 ms parado; definição
+  (Ctrl+clique, F12), definição do tipo, implementações, referências na barra lateral; correção rápida
+  (Ctrl+.), organizar imports (Shift+Alt+O), formatar (Ctrl+Shift+I) e ao salvar, renomear (F2).
+- Medido: com o jdtls parado, o gcode gasta 0,3% de um núcleo (o cursor piscando) e o jdtls 0%.
+- Ficam: o 1 (servidor falso por roteiro além do teste do cliente, corpus, `code-bench`), 2.2 (o
+  painel da documentação "sempre à direita": hoje à direita, à esquerda, embaixo ou nenhum), 2.4–2.6,
+  2.7 (`didChangeWatchedFiles`, vários servidores por arquivo), 3, 4, 5.1 (eslint, tailwind, emmet,
+  angular, svelte, vue), 5.2 (atualizar e remover), 5.3 (o painel de estado dos servidores).

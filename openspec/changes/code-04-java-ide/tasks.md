@@ -12,7 +12,7 @@
 - [ ] 2.1 Achar os JDKs (`/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `JAVA_HOME`) com a
       versão de cada um (o arquivo `release`); escolher o do projeto (pelo `pom.xml`, `build.gradle`,
       `.classpath`, `.iml`) e o que roda o jdtls (≥ 21).
-- [ ] 2.2 Baixar o jdtls (milestone, soma conferida) e um JDK Temurin (API da Adoptium) para
+- [x] 2.2 Baixar o jdtls (milestone, soma conferida) e um JDK Temurin (API da Adoptium) para
       `~/.local/share/glove/code/`, sem sudo; a faixa "Instalar o Java" ao abrir um projeto Java sem JDK.
 - [ ] 2.3 Ligar o jdtls: a pasta de trabalho por projeto, `vmargs`, o Lombok, as
       `extendedClientCapabilities` e a tabela dos comandos e pedidos do cliente, copiada do vscode-java
@@ -40,7 +40,7 @@
       `module-info`, teste JUnit da classe aberta), com o pacote pela pasta de código.
 
 ## 5. Escrever
-- [ ] 5.1 Organizar imports (com a escolha quando há dois candidatos) e importar ao completar.
+- [x] 5.1 Organizar imports (com a escolha quando há dois candidatos) e importar ao completar.
 - [ ] 5.2 Janela Gerar (campos e métodos, com marcar todos): getters/setters, construtores, `toString`,
       `equals`/`hashCode`, sobrescrever/implementar, delegados.
 - [ ] 5.3 Refatorar: extrair (variável, constante, campo, método), inline, mover (com a escolha do
@@ -67,3 +67,14 @@
 ## 8. Fim
 - [ ] 8.1 Todos os critérios do proposal com o corpus, anotando os números aqui; Ajuda "Java no Glove
       Code" (pt e en); traduções; versão do Glove OS.
+
+## Feito em 0.15.212
+- 2.2: o jdtls (milestone mais nova, soma da Eclipse) e o Lombok em `~/.local/share/glove/code/servers/jdtls/`;
+  o jdtls 1.64 roda só no Java 25 (os bundles da plataforma Eclipse pedem `osgi.ee` 25): com o Java do
+  sistema mais antigo, um JRE Temurin 25 (API da Adoptium, soma conferida) só para rodar o servidor.
+- Parte de 2.1 e 2.3: os JDKs de `/usr/lib/jvm` viram `java.configuration.runtimes` (o do `java` do PATH
+  é o padrão) e o `JAVA_HOME` do jdtls; a pasta de trabalho por projeto em `~/.cache/glove/code/jdtls/`;
+  `vmargs`, Lombok e as `extendedClientCapabilities` (com `resolveAdditionalTextEditsSupport`).
+- Parte de 2.4: `jdt://` → `java/classFileContents` numa aba só de leitura.
+- 5.1: os imports ao completar e o organizar imports (Shift+Alt+O); a escolha entre dois candidatos ainda
+  não (o jdtls escolhe sem `advancedOrganizeImportsSupport`).

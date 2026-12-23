@@ -1,0 +1,477 @@
+//! The language servers Glove Code knows: how to find each one, how to start it (with the
+//! options it needs) and how to install it in the user's folder
+//! (`~/.local/share/glove/code/servers/`), without the administrator password.
+//!
+//! The Java one (jdtls, from the Eclipse) starts with `java` directly, with a workspace of its
+//! own per project in `~/.cache/glove/code/jdtls/` and the Lombok agent (Spring projects use it).
+
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Install {
+    /// An npm package (installed with its own prefix).
+    Npm(&'static str),
+    /// The Eclipse JDT language server, with Lombok.
+    Jdtls,
+    /// Only by hand (the hint says how).
+    Manual(&'static str),
+}
+
+pub struct Spec {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub langs: &'static [&'static str],
+    /// The program, by name (found in the PATH or in the folder of the servers).
+    pub program: &'static str,
+    pub args: &'static [&'static str],
+    pub install: Install,
+}
+
+pub const KNOWN: &[Spec] = &[
+    Spec { id: "jdtls", name: "Eclipse JDT (Java)", langs: &["java"], program: "java", args: &[], install: Install::Jdtls },
+    Spec { id: "typescript", name: "TypeScript e JavaScript", langs: &["typescript", "javascript"], program: "typescript-language-server", args: &["--stdio"], install: Install::Npm("typescript-language-server typescript") },
+    Spec { id: "css", name: "CSS", langs: &["css"], program: "vscode-css-language-server", args: &["--stdio"], install: Install::Npm("vscode-langservers-extracted") },
+    Spec { id: "html", name: "HTML", langs: &["html"], program: "vscode-html-language-server", args: &["--stdio"], install: Install::Npm("vscode-langservers-extracted") },
+    Spec { id: "json", name: "JSON", langs: &["json", "jsonc"], program: "vscode-json-language-server", args: &["--stdio"], install: Install::Npm("vscode-langservers-extracted") },
+    Spec { id: "yaml", name: "YAML", langs: &["yaml"], program: "yaml-language-server", args: &["--stdio"], install: Install::Npm("yaml-language-server") },
+    Spec { id: "bash", name: "Bash", langs: &["shellscript"], program: "bash-language-server", args: &["start"], install: Install::Npm("bash-language-server") },
+    Spec { id: "python", name: "Python (Pyright)", langs: &["python"], program: "pyright-langserver", args: &["--stdio"], install: Install::Npm("pyright") },
+    Spec { id: "rust", name: "Rust", langs: &["rust"], program: "rust-analyzer", args: &[], install: Install::Manual("rustup component add rust-analyzer") },
+    Spec { id: "go", name: "Go", langs: &["go"], program: "gopls", args: &[], install: Install::Manual("go install golang.org/x/tools/gopls@latest") },
+    Spec { id: "clangd", name: "C e C++", langs: &["c", "cpp"], program: "clangd", args: &[], install: Install::Manual("apt install clangd") },
+    Spec { id: "kotlin", name: "Kotlin", langs: &["kotlin"], program: "kotlin-language-server", args: &[], install: Install::Manual("") },
+    Spec { id: "lemminx", name: "XML", langs: &["xml"], program: "lemminx", args: &[], install: Install::Manual("") },
+    Spec { id: "dockerfile", name: "Dockerfile", langs: &["dockerfile"], program: "docker-langserver", args: &["--stdio"], install: Install::Npm("dockerfile-language-server-nodejs") },
+];
+
+pub fn for_lang(lang: &str) -> Option<&'static Spec> {
+    KNOWN.iter().find(|s| s.langs.contains(&lang))
+}
+
+pub fn by_id(id: &str) -> Option<&'static Spec> {
+    KNOWN.iter().find(|s| s.id == id)
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+}
+
+/// `~/.local/share/glove/code/servers`.
+pub fn servers_dir() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share")).join("glove/code/servers")
+}
+
+fn cache_dir() -> PathBuf {
+    std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".cache")).join("glove/code")
+}
+
+/// The folders where programs are looked for: the npm prefix of the servers, then the PATH
+/// and the usual places of the tools (cargo, go, ~/.local/bin).
+fn search_path() -> Vec<PathBuf> {
+    let mut v = vec![servers_dir().join("npm/bin")];
+    if let Some(p) = std::env::var_os("PATH") {
+        v.extend(std::env::split_paths(&p));
+    }
+    let h = home();
+    v.extend([h.join(".local/bin"), h.join(".cargo/bin"), h.join("go/bin"), PathBuf::from("/usr/local/bin"), PathBuf::from("/usr/bin")]);
+    v
+}
+
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    if name.contains('/') {
+        let p = PathBuf::from(name);
+        return p.is_file().then_some(p);
+    }
+    search_path().into_iter().map(|d| d.join(name)).find(|p| p.is_file())
+}
+
+/// PATH for the servers (npm servers run with `node`, found there too).
+fn server_path_env() -> String {
+    std::env::join_paths(search_path()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// How to start a server.
+pub struct Launch {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub init: Value,
+    pub settings: Value,
+}
+
+/// The jdtls installed by Glove Code (the newest folder), or one in the system.
+pub fn jdtls_home() -> Option<PathBuf> {
+    let base = servers_dir().join("jdtls");
+    let cur = base.join("current");
+    if cur.join("plugins").is_dir() {
+        return Some(cur);
+    }
+    for sys in ["/usr/share/java/jdtls", "/opt/jdtls", "/usr/lib/jdtls"] {
+        let p = PathBuf::from(sys);
+        if p.join("plugins").is_dir() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// The Java version jdtls needs to run (its bundles of the Eclipse platform ask for it).
+pub const JDTLS_JAVA: u32 = 25;
+
+/// The major version of a `java` (`java -version` says `version "21.0.5"`), once per path.
+pub fn java_major(java: &Path) -> Option<u32> {
+    use std::sync::Mutex;
+    static CACHE: Mutex<Vec<(PathBuf, Option<u32>)>> = Mutex::new(Vec::new());
+    if let Some((_, v)) = CACHE.lock().ok()?.iter().find(|(p, _)| p == java) {
+        return *v;
+    }
+    let out = std::process::Command::new(java).arg("-version").output().ok();
+    let v = out.and_then(|o| {
+        let text = String::from_utf8_lossy(&o.stderr).into_owned();
+        let q = text.split('"').nth(1)?.to_string();
+        let mut parts = q.split(['.', '-', '+']);
+        let first: u32 = parts.next()?.parse().ok()?;
+        // "1.8.0" is Java 8.
+        if first == 1 { parts.next()?.parse().ok() } else { Some(first) }
+    });
+    if let Ok(mut c) = CACHE.lock() {
+        c.push((java.to_path_buf(), v));
+    }
+    v
+}
+
+/// The Java that runs jdtls: the one Glove Code installed with it, or the system's when it
+/// is new enough.
+pub fn jdtls_java() -> Option<PathBuf> {
+    let own = servers_dir().join("jdtls/jre/bin/java");
+    if own.is_file() {
+        return Some(own);
+    }
+    find_program("java").filter(|j| java_major(j).is_some_and(|v| v >= JDTLS_JAVA))
+}
+
+/// The JDKs of the system (`/usr/lib/jvm`), for the projects to build with: (major, folder),
+/// the one of the `java` in the PATH first.
+pub fn system_jdks() -> Vec<(u32, PathBuf)> {
+    let mut out: Vec<(u32, PathBuf)> = Vec::new();
+    let default = find_program("java").and_then(|j| std::fs::canonicalize(j).ok()).and_then(|j| j.parent()?.parent().map(Path::to_path_buf));
+    let Ok(rd) = std::fs::read_dir("/usr/lib/jvm") else { return out };
+    for e in rd.flatten() {
+        let Ok(dir) = std::fs::canonicalize(e.path()) else { continue };
+        if out.iter().any(|(_, d)| *d == dir) || !dir.join("bin/javac").is_file() {
+            continue;
+        }
+        let release = std::fs::read_to_string(dir.join("release")).unwrap_or_default();
+        let Some(v) = release.lines().find_map(|l| l.strip_prefix("JAVA_VERSION=")) else { continue };
+        let v = v.trim_matches('"');
+        let major = v.split('.').next().and_then(|x| x.parse::<u32>().ok()).map(|m| if m == 1 { v.split('.').nth(1).and_then(|x| x.parse().ok()).unwrap_or(m) } else { m });
+        if let Some(m) = major {
+            out.push((m, dir));
+        }
+    }
+    out.sort_by_key(|(m, d)| (Some(d) != default.as_ref(), std::cmp::Reverse(*m)));
+    out
+}
+
+fn launcher_jar(home: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(home.join("plugins")).ok()?.flatten().map(|e| e.path()).find(|p| {
+        let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        n.starts_with("org.eclipse.equinox.launcher_") && n.ends_with(".jar")
+    })
+}
+
+/// A short name of the project folder for its jdtls workspace (the folder name and a hash).
+fn workspace_for(root: &Path) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    root.hash(&mut h);
+    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "root".into());
+    cache_dir().join("jdtls").join(format!("{name}-{:016x}", h.finish()))
+}
+
+/// The options of jdtls as the VS Code extension sends them (`java.*`).
+pub fn java_settings() -> Value {
+    let jdks = system_jdks();
+    let runtimes: Vec<Value> = jdks.iter().enumerate().map(|(i, (m, d))| json!({ "name": if *m <= 8 { format!("JavaSE-1.{m}") } else { format!("JavaSE-{m}") }, "path": d, "default": i == 0 })).collect();
+    let mut v = java_settings_base();
+    v["java"]["configuration"]["runtimes"] = Value::Array(runtimes);
+    if let Some((_, d)) = jdks.first() {
+        v["java"]["jdt"]["ls"]["java"]["home"] = json!(d);
+    }
+    v
+}
+
+fn java_settings_base() -> Value {
+    json!({
+        "java": {
+            "import": { "maven": { "enabled": true }, "gradle": { "enabled": true, "wrapper": { "enabled": true } }, "exclusions": ["**/node_modules/**", "**/.metadata/**", "**/archetype-resources/**", "**/META-INF/maven/**"] },
+            "configuration": { "updateBuildConfiguration": "automatic" },
+            "autobuild": { "enabled": true },
+            "maven": { "downloadSources": true },
+            "eclipse": { "downloadSources": true },
+            "referencesCodeLens": { "enabled": false },
+            "implementationsCodeLens": { "enabled": false },
+            "signatureHelp": { "enabled": true, "description": { "enabled": true } },
+            "contentProvider": { "preferred": "fernflower" },
+            "format": { "enabled": true, "insertSpaces": true, "tabSize": 4 },
+            "saveActions": { "organizeImports": false },
+            "sources": { "organizeImports": { "starThreshold": 99, "staticStarThreshold": 99 } },
+            "completion": {
+                "enabled": true,
+                "guessMethodArguments": "insertBestGuessedArguments",
+                "importOrder": ["#", "java", "javax", "org", "com", ""],
+                "favoriteStaticMembers": [
+                    "org.junit.Assert.*", "org.junit.Assume.*", "org.junit.jupiter.api.Assertions.*", "org.junit.jupiter.api.Assumptions.*",
+                    "org.junit.jupiter.api.DynamicContainer.*", "org.junit.jupiter.api.DynamicTest.*", "org.mockito.Mockito.*", "org.mockito.ArgumentMatchers.*",
+                    "org.mockito.Answers.*", "org.hamcrest.Matchers.*", "org.assertj.core.api.Assertions.*",
+                    "org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*", "org.springframework.test.web.servlet.result.MockMvcResultMatchers.*"
+                ],
+                "filteredTypes": ["java.awt.*", "com.sun.*", "sun.*", "jdk.*", "org.graalvm.*", "io.micrometer.shaded.*"],
+                "postfix": { "enabled": true },
+                "chain": { "enabled": false },
+                "matchCase": "firstLetter",
+                "lazyResolveTextEdit": { "enabled": true }
+            },
+            "inlayHints": { "parameterNames": { "enabled": "literals" } },
+            "codeGeneration": { "generateComments": false, "useBlocks": true, "hashCodeEquals": { "useJava7Objects": true }, "toString": { "codeStyle": "STRING_CONCATENATION" } },
+            "errors": { "incompleteClasspath": { "severity": "warning" } },
+            "symbols": { "includeSourceMethodDeclarations": true },
+            "edit": { "validateAllOpenBuffersOnChanges": true }
+        }
+    })
+}
+
+pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
+    let mut env = vec![("PATH".to_string(), server_path_env())];
+    // The projects build with the JDK of the system (jdtls may run on its own Java).
+    if spec.install == Install::Jdtls {
+        if let Some((_, d)) = system_jdks().first() {
+            env.push(("JAVA_HOME".to_string(), d.display().to_string()));
+        }
+    }
+    if spec.install == Install::Jdtls {
+        let home = jdtls_home()?;
+        let java = jdtls_java()?;
+        let jar = launcher_jar(&home)?;
+        let ws = workspace_for(root);
+        let _ = std::fs::create_dir_all(&ws);
+        // The configuration folder is written by jdtls: a copy of its own per user install.
+        let config = home.join("config_linux");
+        let mut args = vec![
+            "-Declipse.application=org.eclipse.jdt.ls.core.id1".to_string(),
+            "-Dosgi.bundles.defaultStartLevel=4".into(),
+            "-Declipse.product=org.eclipse.jdt.ls.core.product".into(),
+            "-Dosgi.checkConfiguration=true".into(),
+            "-Dlog.level=ERROR".into(),
+            "-Xms256m".into(),
+            "-Xmx2G".into(),
+            "-XX:+UseParallelGC".into(),
+            "-XX:GCTimeRatio=4".into(),
+            "-XX:AdaptiveSizePolicyWeight=90".into(),
+            "-Dsun.zip.disableMemoryMapping=true".into(),
+        ];
+        let lombok = servers_dir().join("jdtls/lombok.jar");
+        if lombok.is_file() {
+            args.push(format!("-javaagent:{}", lombok.display()));
+        }
+        args.extend(["--add-modules=ALL-SYSTEM".to_string(), "--add-opens".into(), "java.base/java.util=ALL-UNNAMED".into(), "--add-opens".into(), "java.base/java.lang=ALL-UNNAMED".into()]);
+        args.extend(["-jar".to_string(), jar.display().to_string(), "-configuration".into(), config.display().to_string(), "-data".into(), ws.display().to_string()]);
+        let settings = java_settings();
+        let init = json!({
+            "bundles": [],
+            "workspaceFolders": [super::lsp::uri(root)],
+            "settings": settings,
+            "extendedClientCapabilities": {
+                "progressReportProvider": false,
+                "classFileContentsSupport": true,
+                "overrideMethodsPromptSupport": false,
+                "hashCodeEqualsPromptSupport": false,
+                "advancedOrganizeImportsSupport": false,
+                "generateToStringPromptSupport": false,
+                "advancedGenerateAccessorsSupport": false,
+                "generateConstructorsPromptSupport": false,
+                "generateDelegateMethodsPromptSupport": false,
+                "advancedExtractRefactoringSupport": false,
+                "moveRefactoringSupport": false,
+                "clientHoverProvider": false,
+                "clientDocumentSymbolProvider": false,
+                "gradleChecksumWrapperPromptSupport": false,
+                "resolveAdditionalTextEditsSupport": true,
+                "inferSelectionSupport": [],
+                "onCompletionItemSelectedCommand": null
+            },
+            "triggerFiles": []
+        });
+        return Some(Launch { program: java, args, env, init, settings });
+    }
+    let program = find_program(spec.program)?;
+    Some(Launch { program, args: spec.args.iter().map(|a| a.to_string()).collect(), env, init: Value::Null, settings: Value::Null })
+}
+
+pub fn installed(spec: &Spec) -> bool {
+    match spec.install {
+        Install::Jdtls => jdtls_home().is_some() && jdtls_java().is_some(),
+        _ => find_program(spec.program).is_some(),
+    }
+}
+
+/// Runs a command and gives its error output when it fails.
+fn run(cmd: &mut std::process::Command) -> Result<(), String> {
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        Err(err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").to_string())
+    }
+}
+
+fn fetch(url: &str) -> Result<String, String> {
+    let out = std::process::Command::new("curl").args(["-fsSL", "--max-time", "60", url]).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!("{url}: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The newest version of the milestones of jdtls (as "1.64.0"), from the list of the folder.
+pub fn newest_version(listing: &str) -> Option<String> {
+    let mut best: Option<(Vec<u32>, String)> = None;
+    for part in listing.split(['"', '\'', '>', '<', '/']) {
+        let nums: Vec<u32> = part.split('.').map(|x| x.parse().unwrap_or(u32::MAX)).collect();
+        if nums.len() == 3 && nums.iter().all(|n| *n != u32::MAX) && best.as_ref().is_none_or(|b| nums > b.0) {
+            best = Some((nums, part.to_string()));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// Installs the server (blocking: call it in a thread). `say` tells how it goes.
+pub fn install(spec: &Spec, say: &dyn Fn(String)) -> Result<(), String> {
+    match spec.install {
+        Install::Manual(hint) => Err(if hint.is_empty() { format!("{}: instale pelo gerenciador de pacotes", spec.name) } else { hint.to_string() }),
+        Install::Npm(pkgs) => {
+            let npm = find_program("npm").ok_or("npm não encontrado (instale o Node.js)")?;
+            let prefix = servers_dir().join("npm");
+            std::fs::create_dir_all(&prefix).map_err(|e| e.to_string())?;
+            say(format!("npm install {pkgs}"));
+            run(std::process::Command::new(npm).arg("install").arg("-g").arg("--prefix").arg(&prefix).args(pkgs.split_whitespace()).env("PATH", server_path_env()))
+        }
+        Install::Jdtls => {
+            let base = "https://download.eclipse.org/jdtls/milestones/";
+            say("Procurando a versão mais nova do jdtls…".into());
+            let version = newest_version(&fetch(base)?).ok_or("não achei as versões do jdtls")?;
+            let dir = servers_dir().join("jdtls");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            if !dir.join(&version).join("plugins").is_dir() {
+                let listing = fetch(&format!("{base}{version}/"))?;
+                let tar = listing.split(['"', '\'', '>', '<']).find(|p| p.starts_with("jdt-language-server-") && p.ends_with(".tar.gz")).ok_or("não achei o arquivo do jdtls")?.to_string();
+                let sum = fetch(&format!("{base}{version}/{tar}.sha256"))?;
+                let sum = sum.split_whitespace().next().unwrap_or("").to_lowercase();
+                let file = dir.join(&tar);
+                say(format!("Baixando o jdtls {version} (50 MB)…"));
+                run(std::process::Command::new("curl").args(["-fsSL", "--max-time", "900", "-o"]).arg(&file).arg(format!("{base}{version}/{tar}")))?;
+                let got = std::process::Command::new("sha256sum").arg(&file).output().map_err(|e| e.to_string())?;
+                let got = String::from_utf8_lossy(&got.stdout).split_whitespace().next().unwrap_or("").to_string();
+                if sum.len() == 64 && got != sum {
+                    let _ = std::fs::remove_file(&file);
+                    return Err("o arquivo baixado do jdtls não confere com a soma da Eclipse".into());
+                }
+                say("Descompactando…".into());
+                let dest = dir.join(&version);
+                let _ = std::fs::remove_dir_all(&dest);
+                std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+                run(std::process::Command::new("tar").arg("xzf").arg(&file).arg("-C").arg(&dest))?;
+                let _ = std::fs::remove_file(&file);
+                let cur = dir.join("current");
+                let _ = std::fs::remove_file(&cur);
+                std::os::unix::fs::symlink(&version, &cur).map_err(|e| e.to_string())?;
+            }
+            // jdtls runs on a recent Java: when the system's is older, a JRE of its own.
+            let system_ok = find_program("java").is_some_and(|j| java_major(&j).is_some_and(|v| v >= JDTLS_JAVA));
+            if !system_ok && !dir.join("jre/bin/java").is_file() {
+                install_jre(&dir, say)?;
+            }
+            say("Baixando o Lombok…".into());
+            let part = dir.join("lombok.jar.part");
+            match run(std::process::Command::new("curl").args(["-fsSL", "--max-time", "300", "-o"]).arg(&part).arg("https://projectlombok.org/downloads/lombok.jar")) {
+                Ok(()) => {
+                    let _ = std::fs::rename(&part, dir.join("lombok.jar"));
+                }
+                Err(_) => {
+                    let _ = std::fs::remove_file(&part);
+                }
+            }
+            // Old versions go away.
+            if let Ok(rd) = std::fs::read_dir(&dir) {
+                for e in rd.flatten() {
+                    let n = e.file_name().to_string_lossy().into_owned();
+                    if n != version && n != "current" && n != "lombok.jar" && n != "jre" && e.path().is_dir() {
+                        let _ = std::fs::remove_dir_all(e.path());
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+/// A Temurin JRE (Adoptium) in `dir/jre`, checked by its sum.
+fn install_jre(dir: &Path, say: &dyn Fn(String)) -> Result<(), String> {
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "aarch64",
+        a => return Err(format!("sem Java {JDTLS_JAVA} para {a}")),
+    };
+    say(format!("Procurando o Java {JDTLS_JAVA} (Temurin) para o jdtls…"));
+    let api = format!("https://api.adoptium.net/v3/assets/latest/{JDTLS_JAVA}/hotspot?os=linux&architecture={arch}&image_type=jre&vendor=eclipse");
+    let v: Value = serde_json::from_str(&fetch(&api)?).map_err(|e| e.to_string())?;
+    let pkg = &v[0]["binary"]["package"];
+    let (Some(link), Some(sum)) = (pkg["link"].as_str(), pkg["checksum"].as_str()) else { return Err("a Adoptium não deu o Java".into()) };
+    let mb = pkg["size"].as_u64().unwrap_or(0) / 1_048_576;
+    let file = dir.join("jre.tar.gz");
+    say(format!("Baixando o Java {JDTLS_JAVA} ({mb} MB)…"));
+    run(std::process::Command::new("curl").args(["-fsSL", "--max-time", "1200", "-o"]).arg(&file).arg(link))?;
+    let got = std::process::Command::new("sha256sum").arg(&file).output().map_err(|e| e.to_string())?;
+    let got = String::from_utf8_lossy(&got.stdout).split_whitespace().next().unwrap_or("").to_string();
+    if got != sum.to_lowercase() {
+        let _ = std::fs::remove_file(&file);
+        return Err("o Java baixado não confere com a soma da Adoptium".into());
+    }
+    say("Descompactando o Java…".into());
+    let dest = dir.join("jre");
+    let _ = std::fs::remove_dir_all(&dest);
+    std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+    let r = run(std::process::Command::new("tar").arg("xzf").arg(&file).arg("-C").arg(&dest).arg("--strip-components=1"));
+    let _ = std::fs::remove_file(&file);
+    r?;
+    if !dest.join("bin/java").is_file() {
+        return Err("o Java baixado veio sem bin/java".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_milestone() {
+        let html = "<a href='1.9.0/'>1.9.0/</a> <a href='1.64.0/'>1.64.0/</a> <a href='1.62.0/'>1.62.0</a> <a href='latest.txt'>";
+        assert_eq!(newest_version(html).as_deref(), Some("1.64.0"));
+    }
+
+    #[test]
+    fn every_language_has_one_server() {
+        assert_eq!(for_lang("java").unwrap().id, "jdtls");
+        assert_eq!(for_lang("javascript").unwrap().id, "typescript");
+        let mut seen = std::collections::HashSet::new();
+        for s in KNOWN {
+            assert!(seen.insert(s.id));
+            for l in s.langs {
+                assert!(crate::core::lang::by_id(l).is_some(), "{l} is not a language");
+            }
+        }
+    }
+}

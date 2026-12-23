@@ -70,6 +70,22 @@ pub fn all() -> Vec<Cmd> {
         c("edit.indentation", tr!("Editar: Trocar o Recuo (Espaços ou Tabulação)"), &[], &[]),
         c("edit.line_endings", tr!("Editar: Trocar o Fim de Linha (LF ou CRLF)"), &[], &[]),
         c("language.choose", tr!("Mudar a Linguagem do Arquivo…"), &[], &["language_selector::Toggle"]),
+        c("lsp.complete", tr!("Sugerir (Completar o Código)"), &["Ctrl+space"], &["editor::ShowCompletions"]),
+        c("lsp.signature", tr!("Mostrar a Assinatura"), &["Ctrl+Shift+space"], &["editor::ShowSignatureHelp"]),
+        c("lsp.hover", tr!("Mostrar a Documentação"), &[], &["editor::Hover"]),
+        c("lsp.definition", tr!("Ir para a Definição"), &["F12"], &["editor::GoToDefinition"]),
+        c("lsp.type_definition", tr!("Ir para a Definição do Tipo"), &[], &["editor::GoToTypeDefinition"]),
+        c("lsp.implementation", tr!("Ir para as Implementações"), &["Ctrl+F12"], &["editor::GoToImplementation"]),
+        c("lsp.references", tr!("Achar Todas as Referências"), &["Shift+F12", "Alt+Shift+F12"], &["editor::FindAllReferences"]),
+        c("lsp.actions", tr!("Correção Rápida…"), &["Ctrl+period"], &["editor::ToggleCodeActions"]),
+        c("lsp.organize_imports", tr!("Organizar os Imports"), &["Alt+Shift+O"], &["editor::OrganizeImports"]),
+        c("lsp.format", tr!("Formatar o Documento"), &["Ctrl+Shift+I", "Alt+Shift+F"], &["editor::Format"]),
+        c("lsp.rename", tr!("Renomear o Símbolo"), &["F2"], &["editor::Rename"]),
+        c("lsp.next_problem", tr!("Ir para o Próximo Problema"), &["F8"], &["editor::GoToDiagnostic"]),
+        c("lsp.prev_problem", tr!("Ir para o Problema Anterior"), &["Shift+F8"], &["editor::GoToPreviousDiagnostic"]),
+        c("lsp.problems", tr!("Ver: Problemas"), &["Ctrl+Shift+M"], &["diagnostics::Deploy"]),
+        c("lsp.restart", tr!("Reiniciar o Servidor da Linguagem"), &[], &["editor::RestartLanguageServer"]),
+        c("lsp.install", tr!("Instalar o Servidor da Linguagem"), &[], &[]),
         c("help", tr!("Ajuda do Glove Code"), &[], &[]),
     ]
 }
@@ -81,25 +97,39 @@ pub fn keymap(user: &[(String, String)]) -> HashMap<String, &'static str> {
     let mut map = HashMap::new();
     for c in &cmds {
         for k in c.keys {
-            map.insert((*k).to_string(), c.id);
+            map.insert(canonical(k), c.id);
         }
     }
     for (combo, action) in user {
+        let combo = canonical(combo);
         if action.is_empty() {
-            map.remove(combo);
+            map.remove(&combo);
             continue;
         }
         if let Some(c) = cmds.iter().find(|c| c.id == action || c.zed.contains(&action.as_str())) {
-            map.insert(combo.clone(), c.id);
+            map.insert(combo, c.id);
         }
     }
     map
 }
 
+/// A shortcut with its modifiers in the order the window gives them (Ctrl, Alt, Shift,
+/// Super): "Shift+Alt+O" is "Alt+Shift+O".
+pub fn canonical(combo: &str) -> String {
+    let parts: Vec<&str> = combo.split('+').collect();
+    if parts.len() < 2 {
+        return combo.to_string();
+    }
+    let (mods, key) = parts.split_at(parts.len() - 1);
+    let mut out: Vec<&str> = ["Ctrl", "Alt", "Shift", "Super"].into_iter().filter(|m| mods.iter().any(|x| x.eq_ignore_ascii_case(m))).collect();
+    out.push(key[0]);
+    out.join("+")
+}
+
 /// The first shortcut of a command, to show in the menus and in the palette.
 pub fn shortcut_of(map: &HashMap<String, &'static str>, id: &str) -> String {
     let cmd = all().into_iter().find(|c| c.id == id);
-    if let Some(k) = cmd.as_ref().and_then(|c| c.keys.iter().find(|k| map.get(**k) == Some(&id))) {
+    if let Some(k) = cmd.as_ref().and_then(|c| c.keys.iter().find(|k| map.get(&canonical(k)) == Some(&id))) {
         return (*k).to_string();
     }
     let mut ks: Vec<&String> = map.iter().filter(|(_, v)| **v == id).map(|(k, _)| k).collect();
@@ -150,5 +180,8 @@ mod tests {
         assert_eq!(m.get("Ctrl+P"), None);
         assert_eq!(shortcut_of(&m, "quick_open"), "Ctrl+E");
         assert_eq!(pretty("Ctrl+slash"), "Ctrl+/");
+        // The order of the modifiers does not matter.
+        assert_eq!(m.get("Alt+Shift+Down"), Some(&"edit.copy_down"));
+        assert_eq!(canonical("Shift+Ctrl+K"), "Ctrl+Shift+K");
     }
 }
