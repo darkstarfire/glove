@@ -1098,6 +1098,7 @@ impl Disks {
         match hit {
             Some("fdisk") => self.open_format_disk(),
             Some("boot") => self.ask_image(),
+            Some("at-boot") => self.toggle_at_boot(),
             Some("eject") => self.eject(),
             Some("mount") => self.mount(),
             Some("unmount") => self.unmount(),
@@ -1142,7 +1143,7 @@ impl Disks {
                     // Mounted when the computer starts (the system's volume always is).
                     if !self.is_system_volume(bi) && !b.uuid.is_empty() && b.loop_file.is_none() {
                         let label = if b.at_boot { tr!("Não Montar ao Ligar") } else { tr!("Montar ao Ligar") };
-                        use_.push(Act::new("boot", label, !busy));
+                        use_.push(Act::new("at-boot", label, !busy));
                     }
                     use_.push(Act::new("check", tr!("Verificar"), changeable));
                 }
@@ -1284,7 +1285,7 @@ impl App for Disks {
             match a.as_str() {
                 "open" => self.open(),
                 "mount" => self.mount(),
-                "boot" => self.toggle_at_boot(),
+                "at-boot" => self.toggle_at_boot(),
                 "unmount" => self.unmount(),
                 "eject" => self.eject(),
                 "bootable" => self.ask_image(),
@@ -1462,6 +1463,8 @@ impl App for Disks {
                     MenuItem::new("open", tr!("Abrir"), "Ctrl+O").enabled(b.is_some_and(|b| b.mounted().is_some())),
                     MenuItem::new("mount", tr!("Montar"), "").enabled(!busy && b.is_some_and(|b| b.has_fs() && b.mounted().is_none())),
                     MenuItem::new("unmount", tr!("Desmontar"), "").enabled(!busy && b.is_some_and(|b| b.mounted().is_some())),
+                    MenuItem::new("at-boot", if b.is_some_and(|b| b.at_boot) { tr!("Não Montar ao Ligar") } else { tr!("Montar ao Ligar") }, "")
+                        .enabled(!busy && self.picked_block().is_some_and(|bi| !self.is_system_volume(bi)) && b.is_some_and(|b| b.has_fs() && !b.uuid.is_empty() && b.loop_file.is_none())),
                     MenuItem::Separator,
                     MenuItem::new("new-part", tr!("Criar Partição…"), "").enabled(!busy && matches!(self.pick, Some(Pick::Free(_)))),
                     MenuItem::new("format", tr!("Formatar…"), "").enabled(!busy && self.can_change_volume().is_some()),
