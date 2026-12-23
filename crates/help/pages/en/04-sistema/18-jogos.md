@@ -8,6 +8,7 @@ Glove OS runs Linux games and, through Steam with Proton, most Windows games. Gl
 - MangoHud (if installed) shows the pace of frames over the game: in the game’s Properties, under Launch Options, write mangohud %command%. In Terminal, mangohud vkcube shows the same on a test cube.
 ## Game mode
 - With a fullscreen game in front, Glove enters game mode: no Glove animations, and notifications go straight to the center, with no bubbles over the game (urgent ones show). When you leave the game, a notice says how many arrived.
+- In game mode, the arrow hides when you enter the game and shows only when you move the mouse; after 3 seconds still, it hides again (clicking or scrolling does not bring it back). The arrow is the game's own: Glove does not put its own in its place, nor the waiting one while the game loads.
 - With GameMode installed, Glove calls it for the game: the processor runs at full speed and the game gets priority while it is in front.
 - A Steam game, a Windows program (through Proton or Wine) and a window that says it is a game, holds the mouse, gets every key or accepts tearing count as games. While the same window stays in front in fullscreen, the mode does not leave when the game lets the mouse go (in its menus, for example). Opening the Exposé, the Grid or a Glove menu leaves game mode; going back to the game enters it again.
 ## NVIDIA cards

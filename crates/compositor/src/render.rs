@@ -1761,7 +1761,7 @@ impl Glove {
     fn cursor_elements_at(&self, renderer: &mut GlesRenderer, sc: f64, origin: Point<i32, Logical>, out: &mut Vec<GloveElement>) {
         use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
         // Hidden while typing (`typing_hide`).
-        if self.typing_hide {
+        if self.typing_hide || self.game_cursor_hidden {
             return;
         }
         // The mouse held in place by an app (a game reading only how it moves): the arrow
@@ -1772,7 +1772,10 @@ impl Glove {
         }
         let pos = self.pointer_pos - origin.to_f64();
         // App sem responder sob o mouse: cursor de espera, girando.
-        if self.wait_cursor.shown {
+        // Over a game, its own arrow stays: no Glove arrows in its place (a game loading
+        // does not answer for a while; it is not hung).
+        let game = self.game_mode_on();
+        if self.wait_cursor.shown && !game {
             if let Some(t) = &self.wait_cursor.tex {
                 let half = glove_paint::chrome::WAIT_CURSOR_SIZE as f64 / 2.0;
                 let loc = Point::<f64, Logical>::from((pos.x - half, pos.y - half));
@@ -1794,7 +1797,7 @@ impl Glove {
         }
         // Na borda de uma janela (ou redimensionando): a seta de duas pontas, no
         // lugar do cursor que o app tiver pedido.
-        if let Some(t) = self.resize_cursor().and_then(|i| self.resize_cursors[i].as_ref()) {
+        if let Some(t) = self.resize_cursor().filter(|_| !game).and_then(|i| self.resize_cursors[i].as_ref()) {
             let k = self.config.access.cursor_size.clamp(1.0, 4.0) as f64;
             let half = glove_paint::cursors::SIDE as f64 * k / 2.0;
             let loc = Point::<f64, Logical>::from((pos.x - half, pos.y - half));

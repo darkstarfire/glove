@@ -8,6 +8,7 @@ O Glove OS roda os jogos do Linux e, pelo Steam com o Proton, a maior parte dos 
 - O MangoHud (se instalado) mostra o ritmo dos quadros por cima do jogo: nas Propriedades do jogo, em Opções de inicialização, escreva mangohud %command%. No Terminal, mangohud vkcube mostra o mesmo num cubo de teste.
 ## O modo jogo
 - Com um jogo em tela cheia na frente, o Glove entra no modo jogo: sem as animações do Glove, e os avisos vão direto para a central, sem balões por cima do jogo (os urgentes aparecem). Ao sair do jogo, um aviso diz quantos chegaram.
+- No modo jogo, a seta some ao entrar no jogo e só aparece quando você mexe o mouse; parado por 3 segundos, ela some de novo (clicar ou rolar não a traz de volta). A seta é a do jogo: o Glove não troca pela dele, nem pela de espera enquanto o jogo carrega.
 - Com o GameMode instalado, o Glove o chama para o jogo: o processador fica no máximo e o jogo ganha prioridade enquanto está na frente.
 - Conta como jogo um jogo do Steam, um programa do Windows (pelo Proton ou pelo Wine) e uma janela que diz ser jogo, que prende o mouse, que recebe todas as teclas ou que aceita rasgos na imagem. Enquanto a mesma janela continua na frente em tela cheia, o modo não sai quando o jogo solta o mouse (nos menus, por exemplo). Abrir o Exposé, a Grade ou um menu do Glove sai do modo jogo; voltar ao jogo entra de novo.
 ## A placa NVIDIA

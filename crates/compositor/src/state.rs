@@ -185,6 +185,11 @@ pub struct Glove {
     pub typing_hide: bool,
     pub last_typed: std::time::Instant,
     pub typing_timer: bool,
+    /// The arrow hidden over a game (game mode): gone on entering it, back while the mouse
+    /// moves, gone again a while after it stops. Clicks and scrolls leave it hidden.
+    pub game_cursor_hidden: bool,
+    pub last_game_motion: std::time::Instant,
+    pub game_cursor_timer: bool,
     /// Volume, bateria, controle de volume e aviso na tela.
     pub extras: crate::extras::Extras,
     /// Tela bloqueada (painel de senha).
@@ -429,6 +434,9 @@ impl Glove {
             typing_hide: false,
             last_typed: std::time::Instant::now(),
             typing_timer: false,
+            game_cursor_hidden: false,
+            last_game_motion: std::time::Instant::now(),
+            game_cursor_timer: false,
             extras: Default::default(),
             lock: None,
             sleep_hold: None,

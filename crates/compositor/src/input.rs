@@ -24,6 +24,8 @@ use crate::{
 const BTN_LEFT: u32 = 0x110;
 /// The arrow hidden while typing comes back this long after the last key.
 const TYPING_HIDE: std::time::Duration = std::time::Duration::from_secs(3);
+/// Over a game, the arrow goes away this long after the mouse stops.
+const GAME_CURSOR_IDLE: std::time::Duration = std::time::Duration::from_secs(3);
 const BTN_RIGHT: u32 = 0x111;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -531,7 +533,7 @@ impl Glove {
             InputEvent::PointerMotion { event, .. } => {
                 // Hidden while typing: a real move brings the arrow back, not the jitter of a
                 // finger resting on the touchpad.
-                if self.typing_hide {
+                if self.typing_hide || self.game_cursor_hidden {
                     let d = event.delta();
                     let moved = TYPING_MOVED.get() + (d.x * d.x + d.y * d.y).sqrt();
                     TYPING_MOVED.set(moved);
@@ -1334,6 +1336,43 @@ impl Glove {
         pointer.frame(self);
     }
 
+    /// Over a game the mouse moved: the arrow back, and gone again once it stands still.
+    fn game_mouse_moved(&mut self) {
+        self.last_game_motion = std::time::Instant::now();
+        TYPING_MOVED.set(0.0);
+        if self.game_cursor_hidden {
+            self.game_cursor_hidden = false;
+            self.dirty = true;
+        }
+        if !self.game_cursor_timer {
+            self.game_cursor_timer = true;
+            use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+            let _ = self.loop_handle.insert_source(Timer::from_duration(GAME_CURSOR_IDLE), |_, _, data| {
+                let st = &mut data.state;
+                if !st.game_mode_on() {
+                    st.game_cursor_timer = false;
+                    return TimeoutAction::Drop;
+                }
+                let left = GAME_CURSOR_IDLE.saturating_sub(st.last_game_motion.elapsed());
+                if !left.is_zero() || st.pointer_held() {
+                    return TimeoutAction::ToDuration(left.max(std::time::Duration::from_millis(200)));
+                }
+                st.game_cursor_timer = false;
+                st.hide_game_cursor(true);
+                TimeoutAction::Drop
+            });
+        }
+    }
+
+    /// Into a game (or out of it): the arrow goes away (or comes back).
+    pub fn hide_game_cursor(&mut self, hide: bool) {
+        if self.game_cursor_hidden != hide {
+            self.game_cursor_hidden = hide;
+            TYPING_MOVED.set(0.0);
+            self.dirty = true;
+        }
+    }
+
     /// The arrow back (the mouse moved, a click or a scroll, or the time ran out).
     pub fn show_after_typing(&mut self) {
         if self.typing_hide {
@@ -1364,6 +1403,9 @@ impl Glove {
     fn on_motion(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.note_input();
         self.show_after_typing();
+        if self.game_mode_on() {
+            self.game_mouse_moved();
+        }
         // Into another monitor with the login or the lock screen: they go there now.
         if (self.greeter || self.lock.is_some()) && self.output_rect_at(pos) != self.output_rect_at(self.pointer_pos) {
             self.dirty = true;

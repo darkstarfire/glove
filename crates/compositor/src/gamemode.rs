@@ -69,6 +69,7 @@ impl Glove {
                 gamemode_call("UnregisterGame", pid);
             }
             glove_config::set_reduce_effects(self.config.appearance.reduce_effects);
+            self.hide_game_cursor(false);
             if held > 0 && now.is_none() {
                 self.show_text_notice(if held == 1 { tr!("1 aviso chegou durante o jogo").to_string() } else { tr!("{} avisos chegaram durante o jogo", held) });
             }
@@ -79,6 +80,8 @@ impl Glove {
                 gamemode_call("RegisterGame", pid);
             }
             glove_config::set_reduce_effects(true);
+            // The arrow goes away until the mouse moves (it stood in the middle of the game).
+            self.hide_game_cursor(true);
             let window = self.focused_window();
             self.game_mode = Some(GameMode { app, pid, window, since: Instant::now(), unread: self.avisos.unread });
         }
