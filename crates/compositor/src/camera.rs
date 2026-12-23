@@ -65,7 +65,7 @@ impl Feed {
     fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(pid) = *self.pid.lock().unwrap_or_else(|e| e.into_inner()) {
-            // The compositor reaps its children (`waitpid(-1)`).
+            // Let go when it started: the main loop takes it back (`reap`).
             unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
         }
     }
@@ -125,6 +125,8 @@ fn ler(device: String, quadro: Arc<Mutex<Quadro>>, pid: Arc<Mutex<Option<u32>>>,
             return;
         };
         *pid.lock().unwrap_or_else(|e| e.into_inner()) = Some(child.id());
+        // Killed and let go when the bubble closes: the main loop takes it back.
+        crate::reap::detach(child.id());
         let Some(mut out) = child.stdout.take() else { return };
         let mut buf = vec![0u8; W * H * 4];
         let mut quadros = 0u64;

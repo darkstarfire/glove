@@ -2269,7 +2269,8 @@ impl Glove {
                 let _ = std::process::Command::new("xdg-open")
                     .arg(p)
                     .env("WAYLAND_DISPLAY", &self.socket_name)
-                    .spawn();
+                    .spawn()
+                    .map(crate::reap::detached);
             }
             MenuAction::ClearRecent => self.recent.clear(),
             MenuAction::ForceQuit => self.open_force_quit(),

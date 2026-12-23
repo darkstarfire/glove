@@ -145,23 +145,70 @@ pub struct Extras {
     pub outputs: Vec<Port>,
     outputs_reading: bool,
     audio_tx: Option<Sender<AudioMsg>>,
+    /// `nmcli monitor` started (`watch_network`).
+    network_watched: bool,
 }
 
-/// Estado do Wi-Fi para o ícone da barra (lê o NetworkManager).
-pub(crate) fn read_wifi() -> Option<(bool, Option<u8>)> {
+/// Estado do Wi-Fi para o ícone da barra (lê o NetworkManager): `Some(None)` sem Wi-Fi,
+/// `None` when it could not be read (nmcli slow or failing while the network starts): the
+/// icon keeps what it showed, instead of going away or turning gray.
+pub(crate) fn read_wifi() -> Option<Option<(bool, Option<u8>)>> {
     let devs = glove_config::rede::devices()?;
-    if !devs.iter().any(|d| d.kind == "wifi") {
-        return None;
+    let Some(dev) = devs.iter().find(|d| d.kind == "wifi") else { return Some(None) };
+    let on = glove_config::rede::wifi_enabled()?;
+    if !on {
+        return Some(Some((false, None)));
     }
-    let on = glove_config::rede::wifi_enabled().unwrap_or(false);
-    let signal = if on { glove_config::rede::wifi_list(false).into_iter().find(|w| w.in_use).map(|w| w.signal) } else { None };
-    Some((on, signal))
+    if !dev.connected() {
+        return Some(Some((true, None)));
+    }
+    // Connected: the signal of the network in use (not found: read again later).
+    let signal = glove_config::rede::wifi_list(false).into_iter().find(|w| w.in_use).map(|w| w.signal)?;
+    Some(Some((true, Some(signal))))
+}
+
+/// Reads the Wi-Fi and the cable and sends what could be read.
+fn send_network(tx: &Sender<AudioMsg>) {
+    if let Some(w) = read_wifi() {
+        let _ = tx.send(AudioMsg::Wifi(w));
+    }
+    if let Some(w) = read_wired() {
+        let _ = tx.send(AudioMsg::Wired(w));
+    }
+}
+
+/// Follows the NetworkManager (`nmcli monitor`): the Wi-Fi icon changes when the network
+/// does (connected after the session starts, signal, cable), not only once a minute.
+fn watch_network(tx: Sender<AudioMsg>) {
+    use std::io::BufRead;
+    loop {
+        let child = std::process::Command::new("nmcli").arg("monitor").stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn();
+        let Ok(mut child) = child else { return };
+        let Some(out) = child.stdout.take() else { return };
+        // Lines arrive in bursts (a connection: a dozen): read once the burst is over.
+        let (ltx, lrx) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            for _ in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                if ltx.send(()).is_err() {
+                    break;
+                }
+            }
+        });
+        while lrx.recv().is_ok() {
+            while lrx.recv_timeout(std::time::Duration::from_millis(700)).is_ok() {}
+            send_network(&tx);
+        }
+        let _ = child.wait();
+        // The NetworkManager restarted (or is not there yet): again in a while.
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        send_network(&tx);
+    }
 }
 
 /// A network cable connected? (an Ethernet interface up; the containers' virtual ones are
 /// not managed by the NetworkManager and do not count).
-pub(crate) fn read_wired() -> bool {
-    glove_config::rede::devices().is_some_and(|d| d.iter().any(|i| i.kind == "ethernet" && i.connected()))
+pub(crate) fn read_wired() -> Option<bool> {
+    glove_config::rede::devices().map(|d| d.iter().any(|i| i.kind == "ethernet" && i.connected()))
 }
 
 /// O aviso fica 1,2 s e some em 0,3 s.
@@ -198,7 +245,7 @@ pub(crate) fn read_volume() -> Option<(f32, bool)> {
 
 /// Changes the volume or the mute of the default output without waiting.
 fn change_volume(change: glove_config::audio::Change) {
-    let _ = glove_config::audio::change_command(glove_config::audio::Direction::Output, change).spawn();
+    let _ = glove_config::audio::change_command(glove_config::audio::Direction::Output, change).spawn().map(crate::reap::detached);
 }
 
 fn read_num(p: &Path) -> Option<f64> {
@@ -209,12 +256,12 @@ fn read_num(p: &Path) -> Option<f64> {
 /// deixa /dev/backlight/* com o grupo video, onde a conta está).
 pub(crate) fn set_backlight(name: &str, raw: u32) {
     if cfg!(target_os = "freebsd") {
-        let _ = Command::new("backlight").args(["-f", &format!("/dev/backlight/{name}"), &raw.to_string()]).spawn();
+        let _ = Command::new("backlight").args(["-f", &format!("/dev/backlight/{name}"), &raw.to_string()]).spawn().map(crate::reap::detached);
         return;
     }
     let _ = Command::new("busctl")
         .args(["call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", name, &raw.to_string()])
-        .spawn();
+        .spawn().map(crate::reap::detached);
 }
 
 /// Luz do teclado (`/sys/class/leds/*::kbd_backlight`; no Chromebook,
@@ -314,11 +361,15 @@ impl Glove {
     pub fn refresh_extras(&mut self) {
         let tx = self.audio_sender();
         let greeter = self.greeter;
+        if !greeter && !self.extras.network_watched {
+            self.extras.network_watched = true;
+            let tx = tx.clone();
+            std::thread::spawn(move || watch_network(tx));
+        }
         std::thread::spawn(move || {
             let _ = tx.send(AudioMsg::Volume(read_volume()));
             if !greeter {
-                let _ = tx.send(AudioMsg::Wifi(read_wifi()));
-                let _ = tx.send(AudioMsg::Wired(read_wired()));
+                send_network(&tx);
             }
         });
         let bat = glove_power::read();
@@ -463,10 +514,7 @@ impl Glove {
             ExtraKind::Wifi => {
                 // Read again in another thread (`nmcli`); the menu opens with what is known.
                 let tx = self.audio_sender();
-                std::thread::spawn(move || {
-                    let _ = tx.send(AudioMsg::Wifi(read_wifi()));
-                    let _ = tx.send(AudioMsg::Wired(read_wired()));
-                });
+                std::thread::spawn(move || send_network(&tx));
                 let nodes = self.wifi_menu();
                 self.show_menu(BarTarget::Extra(k), nodes);
             }
@@ -527,11 +575,11 @@ impl Glove {
         self.lock_screen();
         let has = |cmd: &str| std::process::Command::new("sh").arg("-c").arg(format!("command -v {cmd}")).output().is_ok_and(|o| o.status.success());
         if has("dm-tool") {
-            let _ = std::process::Command::new("dm-tool").arg("switch-to-greeter").spawn();
+            let _ = std::process::Command::new("dm-tool").arg("switch-to-greeter").spawn().map(crate::reap::detached);
             return;
         }
         if has("gdmflexiserver") {
-            let _ = std::process::Command::new("gdmflexiserver").spawn();
+            let _ = std::process::Command::new("gdmflexiserver").spawn().map(crate::reap::detached);
             return;
         }
         // Um console livre (o systemd abre a tela de "login:" nele).

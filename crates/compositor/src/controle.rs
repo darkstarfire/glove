@@ -74,7 +74,7 @@ fn wifi_name() -> String {
 
 /// Wi-Fi, Bluetooth e volume, pelos comandos de fora (demora; só numa linha à parte).
 fn read_slow() -> SlowInfo {
-    let wifi = crate::extras::read_wifi().map(|(on, _)| (on, if on { wifi_name() } else { String::new() }));
+    let wifi = crate::extras::read_wifi().flatten().map(|(on, _)| (on, if on { wifi_name() } else { String::new() }));
     SlowInfo { wifi, bluetooth: read_bluetooth(), volume: crate::extras::read_volume() }
 }
 

@@ -919,7 +919,10 @@ impl Glove {
             None => cmd.env_remove("DISPLAY"),
         };
         match cmd.spawn() {
-            Ok(c) => Some(c.id()),
+            Ok(c) => {
+                crate::reap::detach(c.id());
+                Some(c.id())
+            }
             Err(e) => {
                 tracing::warn!("não consegui abrir '{command}': {e}");
                 None

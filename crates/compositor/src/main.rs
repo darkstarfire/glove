@@ -1,5 +1,6 @@
 //! Glove: ambiente gráfico leve com visual da era "gel".
 
+mod reap;
 mod registro;
 mod prof;
 mod grabs;
@@ -396,18 +397,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     event_loop.run(None, &mut data, |data| {
         // Recolhe apps que terminaram (sem zumbis). Não usamos SIGCHLD = SIG_IGN:
         // ele impede esperar por comandos (wpctl, systemctl) e passaria para os apps.
-        loop {
-            let mut status: libc::c_int = 0;
-            let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
-            if pid <= 0 {
-                break;
-            }
-            // O ffmpeg da gravação também cai aqui: o status vai para o recorder, que o lê.
-            glove_recorder::registrar_saida(pid as u32, status);
+        // Only the programs Glove let go (`reap`): the ones it waits for, it takes back itself.
+        let mut ended = Vec::new();
+        reap::reap(|pid, status| ended.push((pid, status)));
+        for (pid, status) in ended {
             // O alerta "permitir todas as teclas": a resposta é o código de saída.
-            data.state.key_alert_done(pid as u32, status);
+            data.state.key_alert_done(pid, status);
             // Tela de login: o app de login terminou (sessão iniciada ou erro).
-            if data.state.greeter_child == Some(pid as u32) {
+            if data.state.greeter_child == Some(pid) {
                 tracing::info!("app de login terminou");
                 data.state.loop_signal.stop();
             }

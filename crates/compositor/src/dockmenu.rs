@@ -153,7 +153,7 @@ impl Glove {
             std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(first)).find(|p| p.is_file())).unwrap_or_default()
         };
         if let Some(dir) = path.parent().filter(|d| d.is_dir()) {
-            let _ = std::process::Command::new(crate::shell::sibling_binary("glove-files")).arg(dir).env("WAYLAND_DISPLAY", &self.socket_name).spawn();
+            let _ = std::process::Command::new(crate::shell::sibling_binary("glove-files")).arg(dir).env("WAYLAND_DISPLAY", &self.socket_name).spawn().map(crate::reap::detached);
         }
     }
 

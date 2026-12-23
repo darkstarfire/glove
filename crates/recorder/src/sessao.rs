@@ -92,9 +92,9 @@ pub struct ActiveRecording {
     pub config: EncoderConfig,
 }
 
-/// Status (bruto, como do `waitpid`) dos processos que o compositor recolheu. Quando o
-/// compositor faz `waitpid(-1)`, ele tira o ffmpeg antes da gravação ler o status; por
-/// isso ele registra aqui, e a gravação lê daqui antes de perguntar ao sistema.
+/// Status (bruto, como do `waitpid`) dos processos que outro recolheu e registrou aqui; a
+/// gravação lê daqui antes de perguntar ao sistema. (The compositor now takes back only the
+/// programs it lets go, not this ffmpeg: it is waited for here.)
 static SAIDAS: Mutex<Vec<(u32, i32)>> = Mutex::new(Vec::new());
 
 /// Chamado pelo compositor ao recolher um filho (`waitpid`) com o status dele.
@@ -637,8 +637,7 @@ fn reescrever(caminho: &Path, mut cmd: Command, o_que: &str) -> bool {
             return false;
         }
     };
-    // The compositor reaps its children itself (`waitpid(-1)`): the status may come from
-    // its record, as with the recording's ffmpeg.
+    // The status may come from the record (`registrar_saida`), as with the recording's ffmpeg.
     // Reaped but not yet in the record (an error from `try_wait`): a little more time.
     let mut sem_status = 0;
     let ok = loop {

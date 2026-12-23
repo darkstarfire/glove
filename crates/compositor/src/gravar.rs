@@ -441,9 +441,9 @@ fn notificar_gravacao(caminho: PathBuf, titulo: &str, extra: &str) {
         let saida = Command::new("notify-send").args(["-a", "Glove", "-w", "-A", &acao, &titulo, &corpo]).output();
         let Ok(saida) = saida else { return };
         if String::from_utf8_lossy(&saida.stdout).lines().any(|l| l.trim() == "abrir") {
-            let abriu = Command::new("glove-video").arg(&caminho).spawn();
+            let abriu = Command::new("glove-video").arg(&caminho).spawn().map(crate::reap::detached);
             if abriu.is_err() {
-                let _ = Command::new("mpv").arg(&caminho).spawn();
+                let _ = Command::new("mpv").arg(&caminho).spawn().map(crate::reap::detached);
             }
         }
     });
