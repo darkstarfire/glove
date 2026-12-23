@@ -1,0 +1,69 @@
+## 1. Medição
+- [ ] 1.1 `tools/java-corpus.sh`: baixa (clone raso, numa pasta de cache) o spring-petclinic e o
+      gs-rest-service; os projetos de teste ficam em `crates/code/tests/java/`:
+      - o Eclipse com `lib/*.jar`;
+      - o só IntelliJ com `.iml`, biblioteca e testes;
+      - o com Lombok;
+      - a classe-teste para gerar código, com os textos esperados.
+- [ ] 1.2 Teste de integração (pulado sem JDK/jdtls) que importa cada projeto do corpus e conta os erros
+      de classpath; passo do `code-bench` para o tempo do completar no petclinic.
+
+## 2. JDK e jdtls
+- [ ] 2.1 Achar os JDKs (`/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `JAVA_HOME`) com a
+      versão de cada um (o arquivo `release`); escolher o do projeto (pelo `pom.xml`, `build.gradle`,
+      `.classpath`, `.iml`) e o que roda o jdtls (≥ 21).
+- [ ] 2.2 Baixar o jdtls (milestone, soma conferida) e um JDK Temurin (API da Adoptium) para
+      `~/.local/share/glove/code/`, sem sudo; a faixa "Instalar o Java" ao abrir um projeto Java sem JDK.
+- [ ] 2.3 Ligar o jdtls: a pasta de trabalho por projeto, `vmargs`, o Lombok, as
+      `extendedClientCapabilities` e a tabela dos comandos e pedidos do cliente, copiada do vscode-java
+      (design, decisão 1).
+- [ ] 2.4 `jdt://` → `java/classFileContents` em aba só leitura; baixar as fontes; a barra "Fonte não
+      encontrada: código descompilado".
+
+## 3. Abrir projetos
+- [ ] 3.1 Eclipse, Maven, Gradle e vários módulos pelo jdtls; recarregar ao salvar o
+      `pom.xml`/`build.gradle` (`java/projectConfigurationUpdate`); o estado da importação na barra.
+- [ ] 3.2 Importar IntelliJ (`.idea/`, `.iml`, `libraries/*.xml`, `misc.xml`) para as opções de projeto
+      não gerenciado; decidir com o corpus se os vários módulos pedem a reserva do design (decisão 3);
+      testes do leitor de `.iml`.
+- [ ] 3.3 Explorador Java: pacotes, Bibliotecas (do `java.project.getClasspaths`), JDK; abrir a classe de
+      um `.jar`.
+
+## 4. Criar
+- [ ] 4.1 Janela Novo Projeto (própria): Java simples (Eclipse), Maven, Gradle, Spring Boot.
+- [ ] 4.2 Java simples e Maven escritos pelo gcode; testes do formato (`.project`, `.classpath`,
+      `pom.xml`).
+- [ ] 4.3 Gradle (`gradle init` ou a distribuição baixada).
+- [ ] 4.4 Spring Initializr: `GET /metadata/client` (versões, linguagens, dependências com busca),
+      `GET /starter.zip`, extrair e abrir; sem rede, uma mensagem clara.
+- [ ] 4.5 Novo arquivo Java (classe, interface, enum, record, anotação, pacote, `package-info`,
+      `module-info`, teste JUnit da classe aberta), com o pacote pela pasta de código.
+
+## 5. Escrever
+- [ ] 5.1 Organizar imports (com a escolha quando há dois candidatos) e importar ao completar.
+- [ ] 5.2 Janela Gerar (campos e métodos, com marcar todos): getters/setters, construtores, `toString`,
+      `equals`/`hashCode`, sobrescrever/implementar, delegados.
+- [ ] 5.3 Refatorar: extrair (variável, constante, campo, método), inline, mover (com a escolha do
+      pacote), mudar a assinatura, renomear com o arquivo.
+- [ ] 5.4 Hierarquia de tipos e de chamadas (mudança 3) com os pedidos próprios do jdtls; Javadoc no
+      hover.
+
+## 6. Rodar e testar
+- [ ] 6.1 Code lens "Rodar | Testar"; rodar com o classpath do jdtls num terminal do painel; links das
+      pilhas.
+- [ ] 6.2 Configurações de execução (argumentos, variáveis, JDK, perfil do Spring) em
+      `.glove/code/run.json` e lidas do `.vscode/launch.json` (só os campos de rodar); janela própria.
+- [ ] 6.3 Explorador de Testes: o JUnit Console Standalone, o relatório XML, a árvore, rodar de novo os
+      que falharam, ir para a linha do erro.
+- [ ] 6.4 Painel Maven/Gradle: fases do Maven, `gradlew tasks --all`, rodar no terminal do painel.
+
+## 7. Spring Boot
+- [ ] 7.1 Completar, hover e validar o `application.properties`/`.yml` pelos metadados dos `.jar`; os
+      perfis (`application-<perfil>.properties`).
+- [ ] 7.2 Painel Spring: aplicações (rodar, parar, a porta lida da saída, "Abrir no navegador"),
+      endpoints e beans.
+- [ ] 7.3 Spring Tools LS como extra opcional (instalar e ligar).
+
+## 8. Fim
+- [ ] 8.1 Todos os critérios do proposal com o corpus, anotando os números aqui; Ajuda "Java no Glove
+      Code" (pt e en); traduções; versão do Glove OS.

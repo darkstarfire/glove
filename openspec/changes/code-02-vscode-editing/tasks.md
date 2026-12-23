@@ -1,0 +1,42 @@
+## 1. Medição
+- [ ] 1.1 `crates/code/tests/vscode_behaviour.rs`: a tabela de casos (texto com marcas `|` para os
+      cursores e `[..]` para a seleção, teclas, resultado esperado) e o executor. Os casos vêm da
+      documentação do VS Code (resources.md).
+- [ ] 1.2 Tabela do Emmet (40 abreviações → texto esperado), conferida uma vez com o Emmet de referência.
+
+## 2. Pares e Tab Out
+- [ ] 2.1 Fechar, pular e apagar pares; envolver a seleção; por linguagem (`autoclose_before`, aspas
+      dentro de palavra não fecham). Casos na tabela.
+- [ ] 2.2 Tab Out (`"tab_out"`), com os 12 casos; Shift+Tab volta para antes do par.
+- [ ] 2.3 Fechar tag e renomear o par da tag (HTML, JSX/TSX, Vue, Svelte, XML).
+
+## 3. Seleção e linhas
+- [ ] 3.1 Ctrl+D, Ctrl+Shift+L, Ctrl+K Ctrl+D, Ctrl+U.
+- [ ] 3.2 Expandir e encolher a seleção (palavra, aspas, colchetes, linha, bloco; pelo tree-sitter na
+      mudança 3).
+- [ ] 3.3 Linhas: do mide `src/code/edit.rs` (comentar, duplicar, mover), mais apagar, juntar,
+      ordenar, maiúsculas e minúsculas, espaço final, nova linha acima e abaixo, comentário de bloco.
+- [ ] 3.4 Recuo automático, ao colar, e detectar o recuo do arquivo.
+
+## 4. Ver o código (glove-ui `code_view`)
+- [ ] 4.1 Dobrar por recuo; a API para o LSP e o tree-sitter darem as faixas; ícones na margem.
+- [ ] 4.2 Guias de recuo, pares coloridos, destacar o par e as ocorrências.
+- [ ] 4.3 Sticky scroll.
+- [ ] 4.4 Minimapa (desenhado pela GPU a partir das cores das linhas, em escala).
+- [ ] 4.5 Quebra de linha, espaços visíveis, réguas, modo Zen e breadcrumbs.
+- [ ] 4.6 Medir com o `code-bench` (metas da mudança 1).
+
+## 5. Escrever mais rápido
+- [ ] 5.1 Trechos: do mide `src/code/snippets.rs` e o `expand_snippet` do `lsp.rs`; pular entre os
+      campos com Tab, escolhas e variáveis (`$TM_FILENAME`, `$CURRENT_YEAR`…).
+- [ ] 5.2 Emmet: `crates/code/src/core/emmet.rs`, o analisador de abreviações e a saída HTML/JSX/CSS.
+      Tabela da tarefa 1.2.
+
+## 6. Arquivo e navegação
+- [ ] 6.1 `.editorconfig` e salvar automático.
+- [ ] 6.2 O mecanismo de formatar (documento, seleção, ao salvar, ao colar), chamando quem a linguagem
+      tiver (o LSP na mudança 3).
+- [ ] 6.3 Voltar e avançar, ir para o par, marcadores.
+
+## 7. Fim
+- [ ] 7.1 Ajuda (a tabela de atalhos, pt e en), traduções, testes, `code-bench`, versão do Glove OS.

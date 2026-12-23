@@ -12,3 +12,8 @@ As changes abaixo são propostas futuras independentes. A ordem sugerida está n
 ## Regra de execução
 
 A presença destas propostas não significa que estejam aprovadas para implementação imediata. O mantenedor deve selecionar uma change por vez. O agente deve inspecionar o repositório e atualizar a proposta antes de codificar se o estado real tiver divergido.
+
+## Glove Code (`gcode`)
+
+O editor de código e a IDE do Glove OS têm roteiro próprio em `openspec/ROADMAP-GLOVE-CODE.md`: as changes
+`code-01-core-editor` a `code-07-git`, feitas em ordem.
