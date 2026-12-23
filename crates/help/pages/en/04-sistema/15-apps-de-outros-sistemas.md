@@ -14,10 +14,13 @@ Besides Glove’s apps, you can use programs made for Linux in general: GIMP, Li
 ## X11 apps
 - Older programs, made for the X11 graphics system, open normally.
 - Preferences ▸ Default Apps ▸ “Open X11 apps (Xwayland, about 20 MB more)” turns this support on and off. It comes on; turning it off saves memory if you don’t use any. The change takes effect in the next session.
-## AppImage
-- An AppImage is a program in a single file. Double-click it in Files or on the desktop: the “Install” window opens with the program’s icon, an arrow and the Applications folder.
-- Drag the icon to the folder, or click “Install”: the program is copied to the Applications folder of your account and starts appearing in All Apps and in Quick Search, and it can go to the Dock.
-- “Open Without Installing” only runs the program this time. Once installed, the button becomes “Open”.
+## AppImage, .deb and .rpm
+- Double-click an AppImage, a Debian package (.deb) or an RPM package in Files or on the desktop: the “Install” window opens, with the program’s icon, an arrow and the Applications folder.
+- Drag the icon onto the folder to install. A bar shows the progress, and at the end the program already shows in All Apps and Quick Search, outside the folders, and can go to the Dock.
+- AppImage: copied into your account’s Applications folder, no password. “Open Without Installing” only runs the program this once; once installed, the button becomes “Open”.
+- .deb: installed in the system by apt, with what it needs from the Debian repositories, asking the administrator password once. Only install packages from people you trust: the package runs as administrator while installing.
+- .rpm: made for other distributions (Fedora, openSUSE). Glove converts it to .deb with alien (installed right then, if missing) and installs it; not every RPM package works this way.
+
 ## Browser
 - The Browser icon in the Dock opens Firefox, Glove OS’s default browser, with your usual profile. Jangada, Glove’s browser, comes installed alongside.
 - On computers with less than 1 GB of memory, it opens NetSurf, which is lighter.

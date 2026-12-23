@@ -8686,3 +8686,27 @@ msgstr "Part of an installed app: opens without asking."
 
 msgid "“{}” é um programa (em {}). Ele pode fazer tudo o que a sua conta faz: abra só se você confia de onde ele veio."
 msgstr "“{}” is a program (in {}). It can do everything your account can: open it only if you trust where it came from."
+
+msgid "Convertendo o pacote para o Debian…"
+msgstr "Converting the package to Debian…"
+
+msgid "Copiando para Aplicativos…"
+msgstr "Copying to Applications…"
+
+msgid "Instalado. Ele já aparece em Todos os Apps."
+msgstr "Installed. It already shows in All Apps."
+
+msgid "Instalar um pacote no sistema pede uma conta de administrador."
+msgstr "Installing a package in the system needs an administrator account."
+
+msgid "Instalar “{}” no sistema."
+msgstr "Install “{}” in the system."
+
+msgid "Pacote RPM, de outra distribuição: é convertido e pode não funcionar."
+msgstr "RPM package, from another distribution: it is converted and may not work."
+
+msgid "Pede a senha de administrador: o pacote instala no sistema."
+msgstr "Asks for the administrator password: the package installs in the system."
+
+msgid "o instalador parou."
+msgstr "the installer stopped."

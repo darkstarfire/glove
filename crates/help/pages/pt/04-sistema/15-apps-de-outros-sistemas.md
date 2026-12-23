@@ -14,10 +14,13 @@ Além dos apps do Glove, dá para usar os programas feitos para o Linux em geral
 ## Apps X11
 - Programas mais antigos, feitos para o sistema gráfico X11, abrem normalmente.
 - Preferências ▸ Aplicativos Padrão ▸ “Abrir apps X11 (Xwayland, uns 20 MB a mais)” liga e desliga esse suporte. Vem ligado; desligar economiza memória se você não usa nenhum. A mudança vale na próxima sessão.
-## AppImage
-- Um AppImage é um programa num arquivo só. Dê dois cliques nele no Arquivos ou na mesa: abre a janela “Instalar” com o ícone do programa, uma seta e a pasta Aplicativos.
-- Arraste o ícone para a pasta, ou clique em “Instalar”: o programa é copiado para a pasta Aplicativos da sua conta e passa a aparecer em Todos os Apps e na Busca Rápida, e pode ir para o Dock.
-- “Abrir sem Instalar” só roda o programa desta vez. Depois de instalado, o botão vira “Abrir”.
+## AppImage, .deb e .rpm
+- Dê dois cliques num AppImage, num pacote do Debian (.deb) ou num pacote RPM no Arquivos ou na mesa: abre a janela “Instalar”, com o ícone do programa, uma seta e a pasta Aplicativos.
+- Arraste o ícone até a pasta para instalar. Uma barra mostra o andamento, e no fim o programa já aparece em Todos os Apps e na Busca Rápida, fora das pastas, e pode ir para o Dock.
+- AppImage: é copiado para a pasta Aplicativos da sua conta, sem senha. “Abrir sem Instalar” só roda o programa desta vez; depois de instalado, o botão vira “Abrir”.
+- .deb: instala no sistema pelo apt, com o que ele precisa dos repositórios do Debian, e pede a senha de administrador uma vez. Instale só pacotes de quem você confia: o pacote roda como administrador ao instalar.
+- .rpm: é feito para outras distribuições (Fedora, openSUSE). O Glove o converte para .deb com o alien (instalado na hora, se faltar) e instala; nem todo pacote RPM funciona assim.
+
 ## Navegador
 - O ícone Navegador do Dock abre o Firefox, o navegador padrão do Glove OS, com o seu perfil de sempre. A Jangada, o navegador do Glove, vem instalada junto.
 - Em computadores com menos de 1 GB de memória, abre o NetSurf, que é mais leve.

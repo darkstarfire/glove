@@ -5,6 +5,7 @@ mod appimage;
 mod abas;
 mod apps;
 mod info;
+mod installer;
 mod morph;
 mod places;
 mod new_folder;
@@ -597,9 +598,9 @@ fn open_file(e: &Entry) {
         let _ = launch(Command::new(sibling("glove-archive")).arg("expand").arg(&e.path));
         return;
     }
-    // AppImage: a janela de abrir ou instalar (arrastando para Aplicativos).
-    if appimage::is_appimage(&e.path) {
-        let _ = launch(Command::new(sibling("glove-files")).arg("--appimage").arg(&e.path));
+    // AppImage, .deb, .rpm: the install window (dropping on Applications).
+    if appimage::is_appimage(&e.path) || installer::package_kind(&e.path).is_some() {
+        let _ = launch(Command::new(sibling("glove-files")).arg("--install").arg(&e.path));
         return;
     }
     // A program or an app launcher: the question (when it came from outside) is a window
@@ -3643,8 +3644,8 @@ pub fn main() {
     // "Open With" lists the Glove apps of this version (without waiting for a new session).
     glove_config::register_file_apps_here();
     let args: Vec<String> = std::env::args().collect();
-    if let Some(p) = args.iter().position(|a| a == "--appimage").and_then(|i| args.get(i + 1)) {
-        appimage::main(PathBuf::from(p));
+    if let Some(p) = args.iter().position(|a| a == "--install" || a == "--appimage").and_then(|i| args.get(i + 1)) {
+        installer::main(PathBuf::from(p));
         return;
     }
     if let Some(i) = args.iter().position(|a| a == "--info") {

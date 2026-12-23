@@ -9,11 +9,11 @@
 
 ## 2. O instalador (uma versão)
 
-- [ ] 2.1 A janela sem o nome embaixo do ícone e sem Instalar/Fechar; soltar instala; a barra de progresso.
-- [ ] 2.2 AppImage: só "Abrir sem Instalar"; as categorias de dentro sem as de utilitário.
-- [ ] 2.3 `.deb`: dpkg-deb -f, a senha, `apt-get install` com o progresso; `.rpm` pelo `alien`.
-- [ ] 2.4 O dois cliques num `.deb`/`.rpm` abre o instalador; o tipo registrado para "Abrir com".
-- [ ] 2.5 Testes; sessão oculta; Ajuda; inglês.
+- [x] 2.1 A janela sem o nome embaixo do ícone e sem Instalar/Fechar; soltar instala; a barra de progresso.
+- [x] 2.2 AppImage: só "Abrir sem Instalar"; as categorias de dentro sem as de utilitário.
+- [x] 2.3 `.deb`: dpkg-deb -f, a senha, `apt-get install` com o progresso; `.rpm` pelo `alien`.
+- [x] 2.4 O dois cliques num `.deb`/`.rpm` abre o instalador; o tipo registrado para "Abrir com".
+- [x] 2.5 Testes; sessão oculta; Ajuda; inglês.
 
 ## 3. Desinstalar (uma versão)
 
