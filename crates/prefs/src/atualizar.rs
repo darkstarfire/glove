@@ -346,16 +346,15 @@ fn avisar(titulo: String, texto: String) {
 }
 
 /// O verificador de fundo: 2 minutos depois de entrar e depois de hora em hora. O
-/// Glove vem do repositório dele (a cada 6 horas, avisa uma vez por versão); o resto do
+/// Glove vem do repositório dele (a cada hora, avisa uma vez por versão; a cada 6 horas, uma versão nova que saía logo depois da outra não era vista); o resto do
 /// sistema, da lista do apt (avisa quando aparece algo que ainda não foi avisado).
 pub fn verificar_em_segundo_plano() {
     if let Some(dir) = avisada_path().parent() {
         move_old_notified(dir);
     }
     std::thread::sleep(Duration::from_secs(120));
-    let mut volta = 0u32;
     loop {
-        if volta % 6 == 0 {
+        {
             if let Ok(n) = buscar() {
                 let avisada = std::fs::read_to_string(avisada_path()).unwrap_or_default();
                 if mais_nova(&n.versao, &instalada()) && avisada.trim() != n.versao {
@@ -382,7 +381,6 @@ pub fn verificar_em_segundo_plano() {
             }
             avisar(titulo, texto);
         }
-        volta += 1;
         std::thread::sleep(Duration::from_secs(3600));
     }
 }

@@ -4,6 +4,10 @@ Mostra o que há para atualizar no computador, o Glove e os pacotes do sistema, 
 
 No alto do painel aparece a versão do Glove instalada, como “Glove OS” seguido do número.
 
+## Os avisos
+
+Dois minutos depois de entrar na sessão, e depois a cada hora, o Glove confere sozinho se há uma versão nova dele ou atualizações do sistema. Quando há, aparece um aviso (o balão e a central de Avisos na barra de menus), uma vez por versão do Glove e uma vez por pacote do sistema. “Ver” abre este painel.
+
 ## A lista
 
 Ao abrir o painel, a busca roda sozinha e sem senha: enquanto ela dura, aparece “Procurando atualizações…”. Depois, o painel mostra “Tudo em dia.” ou quantas atualizações há disponíveis, com a lista delas.

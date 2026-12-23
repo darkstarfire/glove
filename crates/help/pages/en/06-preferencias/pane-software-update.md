@@ -4,6 +4,10 @@ Shows what there is to update on the computer, Glove and the system packages, in
 
 At the top of the pane appears the installed Glove version, as “Glove OS” followed by the number.
 
+## The notifications
+
+Two minutes after you log in, and then every hour, Glove checks by itself whether there is a new version of it or system updates. When there is, a notification appears (the bubble and the Notifications center in the menu bar), once per Glove version and once per system package. “View” opens this pane.
+
 ## The list
 
 When you open the pane, the search runs by itself and without a password: while it lasts, “Checking for updates…” appears. Then the pane shows “Everything is up to date.” or how many updates are available, with their list.
