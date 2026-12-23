@@ -574,6 +574,8 @@ struct Video {
     hud_title: String,
     /// O painel do vídeo vazio está no tamanho dele (`Some(true)`) ou no da barra.
     empty_shown: Option<bool>,
+    /// When the panel last asked for its size (asked again while it has not taken it).
+    sized_at: Option<Instant>,
     /// A janela do Abrir Endereço já foi pedida.
     url_open: bool,
     /// A imagem dentro da janela (a libmpv), e não o mpv de fora.
@@ -1463,8 +1465,17 @@ impl App for Video {
         } else {
             let video = self.has_video();
             // O tamanho do painel: a barra com um vídeo, o painel do meio sem.
-            if self.empty_shown != Some(!video) {
+            // Asked again while the panel has not taken its size: a request can be lost (the
+            // panel stayed in the big size of the empty one, dark and without the controls).
+            let want_h = if video { HUD_H as f32 } else { EMPTY_SIZE.1 };
+            let wrong = (h - want_h).abs() > 2.0;
+            let again = wrong && self.sized_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(500));
+            if wrong {
+                ui.wake_after(Duration::from_millis(500));
+            }
+            if self.empty_shown != Some(!video) || again {
                 self.empty_shown = Some(!video);
+                self.sized_at = Some(Instant::now());
                 if video {
                     ui.set_window_size(w.max(340.0), HUD_H as f32, false);
                 } else {
@@ -1477,10 +1488,11 @@ impl App for Video {
             // os cantos).
             ui.c.fill_rect(0.0, 0.0, w, h, &vgrad(0.0, h, &[(0.0, rgba(58, 58, 64, 230)), (1.0, rgba(20, 20, 24, 230))]));
             ui.c.fill_rect(0.0, 0.0, w, 1.0, &solid(rgba(255, 255, 255, 60)));
-            if video && h <= 100.0 {
+            // The controls with a video, whatever size the panel has right now.
+            if video {
                 let full = self.state.lock().unwrap().fullscreen;
-                self.bar_ui(ui, &mut acts, Rect::new(0.0, 0.0, w, h), full);
-            } else if !video {
+                self.bar_ui(ui, &mut acts, Rect::new(0.0, 0.0, w, h.min(HUD_H as f32)), full);
+            } else {
                 self.empty_ui(ui, &mut acts);
             }
             // Enquanto toca, o Glove pode esconder os controles (o sinal no fim do título).
@@ -1688,6 +1700,7 @@ pub fn main() {
         note: None,
         hud_title: String::new(),
         empty_shown: None,
+        sized_at: None,
         url_open: false,
         embedded,
         host: None,
