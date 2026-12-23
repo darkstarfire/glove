@@ -28,7 +28,7 @@ Estas opções aparecem com dois ou mais monitores ligados ao computador.
 - Monitor principal (barra de menu): “Automático” (o padrão) ou um dos monitores.
 - Com mais monitores: “Estender a mesa” (o padrão), “Espelhar (a mesma imagem)” ou “Usar só o principal”. Espelhando, os monitores usam a maior resolução que todos aceitam.
 - Ajustar o monitor: estendendo a mesa, escolhe de qual monitor são a resolução, a taxa e o tamanho da interface mostrados no painel. O principal aparece marcado com “(principal)”.
-- Os outros ficam: “À direita do principal” (o padrão), “À esquerda do principal” ou “Abaixo do principal”.
+- Este monitor fica: para o monitor escolhido em “Ajustar o monitor”, “À direita do principal” (o padrão), “À esquerda do principal”, “Acima do principal” ou “Abaixo do principal”. “Usar como Principal” faz dele o principal, e o que era o principal vai para o lado oposto.
 - Barra de menu em todos os monitores: vem ligado.
 - Dock em todos os monitores: vem ligado.
 - Esmaecer a barra dos monitores sem a janela ativa: vem ligado; só pode ser mudado com a barra de menu em todos os monitores.

@@ -28,7 +28,7 @@ These options appear with two or more displays connected to the computer.
 - Main display (menu bar): “Automatic” (the default) or one of the displays.
 - With more displays: “Extend the desktop” (the default), “Mirror (the same picture)” or “Use only the main display”. When mirroring, the displays use the highest resolution that all of them accept.
 - Adjust the display: when extending the desktop, chooses which display’s resolution, rate and interface size are shown in the pane. The main one is marked “(main)”.
-- The others go: “Right of the main display” (the default), “Left of the main display” or “Below the main display”.
+- This display goes: for the display chosen in “Adjust the display”, “Right of the main display” (the default), “Left of the main display”, “Above the main display” or “Below the main display”. “Use as Main” makes it the main display, and the former main display goes to the opposite side.
 - Menu bar on every display: it comes on.
 - Dock on every display: it comes on.
 - Dim the menu bar on displays without the active window: it comes on; it can only be changed with the menu bar on every display.

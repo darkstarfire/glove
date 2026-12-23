@@ -8821,3 +8821,51 @@ msgstr "{} frames that took more than twice the usual time"
 msgid "{}% dos quadros (sem o Glove compor)"
 msgstr "{}% of the frames (without Glove composing)"
 
+msgid "Acima do principal"
+msgstr "Above the main display"
+
+msgid "Espelhar o principal"
+msgstr "Mirror the main display"
+
+msgid "Este monitor"
+msgstr "This display"
+
+msgid "Este monitor fica"
+msgstr "This display goes"
+
+msgid "Monitor Novo"
+msgstr "New Display"
+
+msgid "O principal tem a barra de menu e o Dock."
+msgstr "The main display has the menu bar and the Dock."
+
+msgid "Onde ele fica? A mesa muda na hora; OK guarda, Cancelar volta ao que estava."
+msgstr "Where does it go? The desktop changes at once; OK keeps it, Cancel goes back to what it was."
+
+msgid "Os dois (espelhados)"
+msgstr "Both (mirrored)"
+
+msgid "Um monitor novo foi conectado: {}"
+msgstr "A new display was connected: {}"
+
+msgid "Usar como Principal"
+msgstr "Use as Main"
+
+msgid "Usar este monitor como principal"
+msgstr "Use this display as the main one"
+
+msgid "{} fica abaixo"
+msgstr "{} goes below"
+
+msgid "{} fica acima"
+msgstr "{} goes above"
+
+msgid "{} fica à direita"
+msgstr "{} goes to the right"
+
+msgid "{} fica à esquerda"
+msgstr "{} goes to the left"
+
+msgid "É o principal (barra de menu e Dock)"
+msgstr "It is the main display (menu bar and Dock)"
+

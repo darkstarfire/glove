@@ -182,6 +182,45 @@ struct Connected {
     crtcs: Vec<crtc::Handle>,
     /// O monitor tem taxa de atualização variável (`vrr_capable`).
     vrr: bool,
+    /// Who the monitor is (EDID: maker, model, serial; the connector without one) and its
+    /// own name.
+    id: String,
+    model: String,
+}
+
+/// The EDID of the connector, if the monitor gave one.
+fn edid_of(dev: &impl smithay::reexports::drm::control::Device, h: connector::Handle) -> Option<Vec<u8>> {
+    let props = dev.get_properties(h).ok()?;
+    let (ids, values) = props.as_props_and_values();
+    let (_, v) = ids.iter().zip(values).find(|(id, _)| dev.get_property(**id).is_ok_and(|p| p.name().to_bytes() == b"EDID"))?;
+    if *v == 0 {
+        return None;
+    }
+    dev.get_property_blob(*v).ok()
+}
+
+/// (id, name) from an EDID block: the maker's three letters, the product code and the
+/// serial (the number, or the serial text when the number is zero), and the name in its
+/// descriptor. `None` when it is not an EDID.
+pub fn edid_identity(e: &[u8]) -> Option<(String, String)> {
+    if e.len() < 128 || e[..8] != [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00] {
+        return None;
+    }
+    let m = u16::from_be_bytes([e[8], e[9]]);
+    let letter = |v: u16| (b'A' + (v & 0x1f) as u8 - 1) as char;
+    let maker: String = [letter(m >> 10), letter(m >> 5), letter(m)].iter().collect();
+    let product = u16::from_le_bytes([e[10], e[11]]);
+    let serial = u32::from_le_bytes([e[12], e[13], e[14], e[15]]);
+    // The descriptors: 0xFC the name, 0xFF the serial text.
+    let text = |tag: u8| {
+        (0..4).map(|i| 54 + i * 18).find_map(|o| {
+            let d = &e[o..o + 18];
+            (d[0] == 0 && d[1] == 0 && d[3] == tag).then(|| String::from_utf8_lossy(&d[5..18]).split('\n').next().unwrap_or("").trim().to_string())
+        })
+    };
+    let name = text(0xfc).unwrap_or_default();
+    let serial = if serial != 0 { serial.to_string() } else { text(0xff).unwrap_or_default() };
+    Some((format!("{maker}-{product:04x}-{serial}"), name))
 }
 
 /// A propriedade `vrr_capable` do conector (o monitor e o cabo aceitam taxa variável).
@@ -243,7 +282,9 @@ fn connected_on(dev: &impl smithay::reexports::drm::control::Device) -> Vec<Conn
         }
         let mut modes = info.modes().to_vec();
         modes.retain(|m| !m.flags().contains(smithay::reexports::drm::control::ModeFlags::INTERLACE));
-        out.push(Connected { handle: h, name: connector_name(&info), size_mm: info.size().unwrap_or((0, 0)), modes, crtcs, vrr: vrr_capable(dev, h) });
+        let name = connector_name(&info);
+        let (id, model) = edid_of(dev, h).and_then(|e| edid_identity(&e)).unwrap_or_else(|| (name.clone(), String::new()));
+        out.push(Connected { handle: h, name, size_mm: info.size().unwrap_or((0, 0)), modes, crtcs, vrr: vrr_capable(dev, h), id, model });
     }
     out
 }
@@ -256,27 +297,29 @@ pub fn common_size(lists: &[Vec<(u16, u16)>]) -> Option<(u16, u16)> {
     ok.first().copied()
 }
 
-/// Posição (lógica) dos monitores extras, ao lado do principal (que fica em 0,0).
-pub fn place_extra(primary: (i32, i32), extras: &[(i32, i32)], side: &str) -> Vec<(i32, i32)> {
+/// Posição (lógica) dos monitores extras, cada um no lado dele do principal (que fica em
+/// 0,0): à direita, à esquerda, acima ou abaixo. Vários do mesmo lado ficam um depois do
+/// outro, para fora.
+pub fn place_extra(primary: (i32, i32), extras: &[((i32, i32), &str)]) -> Vec<(i32, i32)> {
     let mut out = Vec::new();
-    let (mut x, mut y) = match side {
-        "left" => (0, 0),
-        "below" => (0, primary.1),
-        _ => (primary.0, 0),
-    };
-    for (w, h) in extras {
+    let (mut right, mut left, mut above, mut below) = (primary.0, 0, 0, primary.1);
+    for &((w, h), side) in extras {
         match side {
             "left" => {
-                x -= w;
-                out.push((x, 0));
+                left -= w;
+                out.push((left, 0));
+            }
+            "above" => {
+                above -= h;
+                out.push((0, above));
             }
             "below" => {
-                out.push((0, y));
-                y += h;
+                out.push((0, below));
+                below += h;
             }
             _ => {
-                out.push((x, 0));
-                x += w;
+                out.push((right, 0));
+                right += w;
             }
         }
     }
@@ -313,7 +356,12 @@ pub fn login_rules(cfg: &glove_config::Monitor) -> glove_config::Monitor {
     let mut m = cfg.clone();
     m.mode.clear();
     m.scale = 0.0;
-    m.others.clear();
+    // Each monitor's side stays (where it is on the desk); its resolution and scale go.
+    m.others.retain(|_, o| !o.side.is_empty());
+    for o in m.others.values_mut() {
+        o.mode.clear();
+        o.scale = 0.0;
+    }
     m
 }
 
@@ -370,8 +418,8 @@ fn plan(list: &[Connected], cfg: &glove_config::Monitor, keep: &[(connector::Han
     if let Some(first) = plans.first() {
         let logical = |p: &Plan| ((p.mode.size().0 as f64 / p.scale).round() as i32, (p.mode.size().1 as f64 / p.scale).round() as i32);
         let primary = logical(first);
-        let extras: Vec<(i32, i32)> = plans.iter().skip(1).map(logical).collect();
-        let pos = place_extra(primary, &extras, &cfg.side);
+        let extras: Vec<((i32, i32), &str)> = plans.iter().skip(1).map(|p| (logical(p), cfg.side_of(&p.c.name))).collect();
+        let pos = place_extra(primary, &extras);
         for (p, xy) in plans.iter_mut().skip(1).zip(pos) {
             p.pos = xy;
         }
@@ -499,6 +547,8 @@ impl Drm {
         state.keep_pointer_inside();
         state.dirty = true;
         write_outputs_info(&list, &self.heads, state.syncobj.is_some());
+        let ids: Vec<(String, String)> = list.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+        state.ask_new_monitors(&ids);
     }
 
     /// Liga um monitor novo.
@@ -603,6 +653,8 @@ fn write_outputs_info(list: &[Connected], heads: &[Head], explicit_sync: bool) {
             let auto = choose_mode(&c.modes, "").map(|m| auto_scale((m.size().0 as u32, m.size().1 as u32), c.size_mm)).unwrap_or(1.0);
             OutputInfo {
                 name: c.name.clone(),
+                id: c.id.clone(),
+                model: c.model.clone(),
                 description: describe(&c.name),
                 size_mm: c.size_mm,
                 active,
@@ -1026,6 +1078,57 @@ pub fn config_changed(data: &mut CalloopData) {
     }
 }
 
+/// What to do about the monitors connected now, by their (id, connector): `Seen` the ones
+/// to note without asking, `Ask` the one to ask about.
+#[derive(Debug, PartialEq)]
+pub enum NewMonitors {
+    Nothing,
+    /// Noted as seen, no question: the first session that keeps the list, or a monitor
+    /// connected alone (there is nothing to place it next to).
+    Seen(Vec<String>),
+    /// This connector (a monitor never seen) is asked about.
+    Ask(String),
+}
+
+pub fn new_monitors(seen: &[String], asked: &[String], connected: &[(String, String)]) -> NewMonitors {
+    let unseen: Vec<&(String, String)> = connected.iter().filter(|(id, _)| !seen.contains(id)).collect();
+    if unseen.is_empty() {
+        return NewMonitors::Nothing;
+    }
+    if seen.is_empty() || connected.len() < 2 {
+        return NewMonitors::Seen(unseen.iter().map(|(id, _)| id.clone()).collect());
+    }
+    match unseen.iter().find(|(id, _)| !asked.contains(id)) {
+        Some((_, name)) => NewMonitors::Ask(name.clone()),
+        None => NewMonitors::Nothing,
+    }
+}
+
+impl Glove {
+    /// A monitor never seen, connected next to others: the question of where it goes
+    /// (`glove-prefs --new-monitor`), in a window of its own. Not on the login screen.
+    pub fn ask_new_monitors(&mut self, connected: &[(String, String)]) {
+        if self.greeter {
+            return;
+        }
+        let asked: Vec<String> = self.asked_monitors.clone();
+        match new_monitors(&self.config.monitor.seen, &asked, connected) {
+            NewMonitors::Nothing => {}
+            NewMonitors::Seen(ids) => {
+                self.config.monitor.seen.extend(ids);
+                let _ = self.config.save();
+            }
+            NewMonitors::Ask(name) => {
+                if let Some((id, _)) = connected.iter().find(|(_, n)| *n == name) {
+                    self.asked_monitors.push(id.clone());
+                }
+                tracing::info!("monitor novo ({name}): perguntando onde ele fica");
+                self.spawn(&format!("glove-prefs --new-monitor {name}"));
+            }
+        }
+    }
+}
+
 /// Desenha um quadro em cada tela livre (sem quadro esperando o vblank) que precise.
 pub fn render_drm(data: &mut CalloopData) {
     let CalloopData { state, backend, display_handle: data_dh, .. } = data;
@@ -1380,13 +1483,50 @@ mod tests {
         let mut m = glove_config::Monitor { output: "eDP-1".into(), mode: "1920x1080@60".into(), scale: 1.25, ..Default::default() };
         assert_eq!(super::wanted_for(&m, "eDP-1", true), ("1920x1080@60".to_string(), 1.25));
         assert_eq!(super::wanted_for(&m, "HDMI-A-1", true), (String::new(), 0.0));
-        m.others.insert("HDMI-A-1".into(), glove_config::OtherMonitor { mode: "2560x1440@60".into(), scale: 1.0 });
+        m.others.insert("HDMI-A-1".into(), glove_config::OtherMonitor { mode: "2560x1440@60".into(), scale: 1.0, side: String::new() });
         assert_eq!(super::wanted_for(&m, "HDMI-A-1", true), ("2560x1440@60".to_string(), 1.0));
         m.output.clear();
         assert_eq!(super::wanted_for(&m, "HDMI-A-1", true), ("1920x1080@60".to_string(), 1.25));
         // The login screen: native resolution and automatic scale on every monitor.
         let l = super::login_rules(&m);
         assert_eq!((l.mode.as_str(), l.scale, l.others.len()), ("", 0.0, 0));
+    }
+
+    /// A monitor never seen asks where it goes; the first session and a monitor alone
+    /// only note it; one already asked in this session is not asked again.
+    #[test]
+    fn new_monitors_ask_once() {
+        use super::{new_monitors, NewMonitors};
+        let c = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let two = c(&[("DEL-a0c4-1", "DP-1"), ("SAM-0f00-9", "HDMI-A-1")]);
+        assert_eq!(new_monitors(&[], &[], &two), NewMonitors::Seen(vec!["DEL-a0c4-1".into(), "SAM-0f00-9".into()]));
+        let seen = vec!["DEL-a0c4-1".to_string()];
+        assert_eq!(new_monitors(&seen, &[], &two), NewMonitors::Ask("HDMI-A-1".into()));
+        assert_eq!(new_monitors(&seen, &["SAM-0f00-9".into()], &two), NewMonitors::Nothing);
+        assert_eq!(new_monitors(&seen, &[], &c(&[("SAM-0f00-9", "HDMI-A-1")])), NewMonitors::Seen(vec!["SAM-0f00-9".into()]));
+        assert_eq!(new_monitors(&["DEL-a0c4-1".into(), "SAM-0f00-9".into()], &[], &two), NewMonitors::Nothing);
+    }
+
+    /// An EDID says who the monitor is: maker, product, serial and its name.
+    #[test]
+    fn edid_identity() {
+        let mut e = vec![0u8; 128];
+        e[..8].copy_from_slice(&[0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00]);
+        e[8..10].copy_from_slice(&0x10acu16.to_be_bytes());
+        e[10..12].copy_from_slice(&0xa0c4u16.to_le_bytes());
+        let desc = |e: &mut Vec<u8>, at: usize, tag: u8, text: &str| {
+            e[at + 3] = tag;
+            let mut t = text.as_bytes().to_vec();
+            t.push(b'\n');
+            t.resize(13, b' ');
+            e[at + 5..at + 18].copy_from_slice(&t);
+        };
+        desc(&mut e, 54, 0xff, "ABC123");
+        desc(&mut e, 72, 0xfc, "DELL U2720Q");
+        assert_eq!(super::edid_identity(&e), Some(("DEL-a0c4-ABC123".to_string(), "DELL U2720Q".to_string())));
+        e[12] = 7;
+        assert_eq!(super::edid_identity(&e).unwrap().0, "DEL-a0c4-7");
+        assert_eq!(super::edid_identity(&[0u8; 128]), None);
     }
 
     /// Tampa fechada e o monitor externo saiu: apaga e bloqueia (uma vez só).
@@ -1465,8 +1605,10 @@ mod tests {
 
     #[test]
     fn posicao_dos_extras() {
-        assert_eq!(place_extra((1280, 800), &[(1920, 1080)], "right"), vec![(1280, 0)]);
-        assert_eq!(place_extra((1280, 800), &[(1920, 1080), (800, 600)], "left"), vec![(-1920, 0), (-2720, 0)]);
-        assert_eq!(place_extra((1280, 800), &[(1920, 1080)], "below"), vec![(0, 800)]);
+        assert_eq!(place_extra((1280, 800), &[((1920, 1080), "right")]), vec![(1280, 0)]);
+        assert_eq!(place_extra((1280, 800), &[((1920, 1080), "left"), ((800, 600), "left")]), vec![(-1920, 0), (-2720, 0)]);
+        assert_eq!(place_extra((1280, 800), &[((1920, 1080), "below")]), vec![(0, 800)]);
+        // Each on its own side; above goes up from the top of the main one.
+        assert_eq!(place_extra((1280, 800), &[((1920, 1080), "above"), ((800, 600), "right"), ((640, 480), "above")]), vec![(0, -1080), (1280, 0), (0, -1560)]);
     }
 }

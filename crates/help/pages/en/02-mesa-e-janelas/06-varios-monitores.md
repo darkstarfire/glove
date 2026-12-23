@@ -5,7 +5,8 @@ In Preferences ▸ Displays, “With more displays”:
 - Extend the desktop: each display is a piece of the desktop, and windows move from one to the other.
 - Mirror (the same picture): all of them show the same thing, at the highest resolution they all support.
 - Use only the main display.
-- “The others go” says where the other displays are: Right of the main display, Left of the main display or Below the main display.
+- Each display has its own place next to the main one: right, left, above or below. Several on the same side go one after the other.
+- When you connect a display Glove does not know yet, a window asks where it goes (right, left, above or below the main display), whether it mirrors the main display and whether it becomes the main display; then it asks where the former main display goes. The desktop changes at once with each choice; OK keeps it, Cancel goes back to what it was. Glove knows the display by its model and serial number, so it does not ask again when the same display comes back, even on another port. A display connected alone asks nothing.
 - “Main display (menu bar)” chooses the main display.
 - The resolution, the refresh rate and the interface size are also there. When you change the resolution, Glove asks whether to keep it; with no answer, it goes back to the previous one in a few seconds.
 ## Menu bar and Dock on every display

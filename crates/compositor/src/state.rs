@@ -309,6 +309,9 @@ pub struct Glove {
     pub video_timer: bool,
     /// Os monitores precisam ser reorganizados (a tampa abriu ou fechou).
     pub reconfigure_outputs: bool,
+    /// The monitors asked about in this session (the question is open or was answered):
+    /// asked once, not at every change of the settings.
+    pub asked_monitors: Vec<String>,
     /// Depuração: capturar a imagem que um monitor extra mostraria (arquivo, área, escala).
     pub extra_shot: Option<(std::path::PathBuf, smithay::utils::Rectangle<i32, Logical>, f64)>,
 }
@@ -510,6 +513,7 @@ impl Glove {
             video_pins: Vec::new(),
             video_timer: false,
             reconfigure_outputs: false,
+            asked_monitors: Vec::new(),
             extra_shot: None,
         }
     }
@@ -840,6 +844,7 @@ impl Glove {
                     (0, 0, (s.w as f64 / scale).round() as i32, (s.h as f64 / scale).round() as i32)
                 },
                 vrr: false,
+                ..Default::default()
             }],
         }
         .save();

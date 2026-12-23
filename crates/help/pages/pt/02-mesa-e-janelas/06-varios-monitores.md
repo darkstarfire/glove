@@ -5,7 +5,8 @@ Em Preferências ▸ Monitores, “Com mais monitores”:
 - Estender a mesa: cada monitor é um pedaço da mesa, e as janelas passam de um para o outro.
 - Espelhar (a mesma imagem): todos mostram a mesma coisa, na maior resolução que todos aceitam.
 - Usar só o principal.
-- “Os outros ficam” diz onde os outros monitores estão: À direita do principal, À esquerda do principal ou Abaixo do principal.
+- Cada monitor tem o seu lugar em relação ao principal: à direita, à esquerda, acima ou abaixo. Vários do mesmo lado ficam um depois do outro.
+- Ao conectar um monitor que o Glove ainda não conhece, uma janela pergunta onde ele fica (à direita, à esquerda, acima ou abaixo do principal), se ele espelha o principal e se ele passa a ser o principal; nesse caso, ela pergunta onde fica o que era o principal. A mesa muda na hora a cada escolha; OK guarda, Cancelar volta ao que estava. O Glove reconhece o monitor pelo modelo e pelo número de série, então ele não pergunta de novo quando o mesmo monitor volta, mesmo em outra porta. Um monitor conectado sozinho não pergunta nada.
 - “Monitor principal (barra de menu)” escolhe o monitor principal.
 - A resolução, a taxa de atualização e o tamanho da interface também ficam ali. Ao trocar a resolução, o Glove pergunta se é para manter; sem resposta, volta à anterior em alguns segundos.
 ## Barra de menus e Dock em todos os monitores

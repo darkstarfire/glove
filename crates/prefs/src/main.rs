@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use glove_config::KEYBOARD_LAYOUTS as LAYOUTS;
 
 use glove_ui::admin;
+mod novo_monitor;
 mod atualizar;
 mod bluetooth;
 mod compart;
@@ -1859,7 +1860,7 @@ impl Prefs {
             // Organização: mais de um monitor ligado ao computador.
             if outputs.outputs.len() > 1 {
                 let arr: [(&str, &str); 3] = [("extend", tr!("Estender a mesa")), ("mirror", tr!("Espelhar (a mesma imagem)")), ("single", tr!("Usar só o principal"))];
-                let sides: [(&str, &str); 3] = [("right", tr!("À direita do principal")), ("left", tr!("À esquerda do principal")), ("below", tr!("Abaixo do principal"))];
+                let sides: [(&str, &str); 4] = [("right", tr!("À direita do principal")), ("left", tr!("À esquerda do principal")), ("above", tr!("Acima do principal")), ("below", tr!("Abaixo do principal"))];
                 let names: Vec<String> = arr.iter().map(|a| a.1.to_string()).collect();
                 let mut cur = arr.iter().position(|a| a.0 == self.config.monitor.arrangement).unwrap_or(0);
                 ui.form_row(tr!("Com mais monitores"), LW, |ui| {
@@ -1870,14 +1871,39 @@ impl Prefs {
                     }
                 });
                 if self.config.monitor.arrangement == "extend" {
-                    let names: Vec<String> = sides.iter().map(|a| a.1.to_string()).collect();
-                    let mut cur = sides.iter().position(|a| a.0 == self.config.monitor.side).unwrap_or(0);
-                    ui.form_row(tr!("Os outros ficam"), LW, |ui| {
-                        if ui.popup(&mut cur, &names, 220.0) {
-                            self.config.monitor.side = sides[cur].0.into();
+                    // Where the monitor being set is (each has its own side), or that it is
+                    // the main one; and to make it the main one.
+                    if active.name == primary.name {
+                        ui.form_row(tr!("Este monitor"), LW, |ui| {
+                            ui.label(tr!("É o principal (barra de menu e Dock)"));
+                        });
+                    } else {
+                        let names: Vec<String> = sides.iter().map(|a| a.1.to_string()).collect();
+                        let mut cur = sides.iter().position(|a| a.0 == self.config.monitor.side_of(&active.name)).unwrap_or(0);
+                        let mut make_main = false;
+                        ui.form_row(tr!("Este monitor fica"), LW, |ui| {
+                            ui.horizontal(|ui| {
+                                if ui.popup(&mut cur, &names, 220.0) {
+                                    self.config.monitor.others.entry(active.name.clone()).or_default().side = sides[cur].0.into();
+                                    self.save();
+                                }
+                                ui.space(8.0);
+                                make_main = ui.small_button(tr!("Usar como Principal"));
+                            });
+                        });
+                        if make_main {
+                            // The old main one goes to the opposite side, seen from the new.
+                            let back = match self.config.monitor.side_of(&active.name) {
+                                "left" => "right",
+                                "above" => "below",
+                                "below" => "above",
+                                _ => "left",
+                            };
+                            self.config.monitor = novo_monitor::arrange(&self.config.monitor, &active.name, &primary.name, back, false, true);
+                            self.mon_target = active.name.clone();
                             self.save();
                         }
-                    });
+                    }
                     // A barra de menu e o Dock em todos os monitores (ou só no principal), e a
                     // barra dos monitores sem o foco esmaecida.
                     let m = &mut self.config.monitor;
@@ -3560,6 +3586,11 @@ pub fn main() {
             eprintln!("{e}");
             std::process::exit(1);
         }
+        return;
+    }
+    // A monitor never seen was connected: where it goes (opened by the compositor).
+    if let Some(i) = args.iter().position(|a| a == "--new-monitor") {
+        novo_monitor::main(args.get(i + 1).map(String::as_str).unwrap_or(""));
         return;
     }
     let opts = WindowOptions { title: tr!("Preferências").into(), app_id: "glove.Preferences".into(), size: (W, H), fixed: false, min_size: Some((W, 240)) };
