@@ -8776,3 +8776,9 @@ msgstr "the program stopped."
 
 msgid "“{}” foi excluído."
 msgstr "“{}” was deleted."
+
+msgid "O Glove reabriu depois de um erro"
+msgstr "Glove reopened after an error"
+
+msgid "Os apps que estavam abertos fecharam. O que aconteceu fica no registro da sessão (Console)."
+msgstr "The apps that were open closed. What happened is in the session log (Console)."

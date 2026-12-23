@@ -155,6 +155,26 @@ impl Glove {
                 data.state.avisos_msg(m);
             }
         });
+        // Opened again by glove-session after a crash: a notice that says so.
+        if std::env::var_os("GLOVE_RESTARTED").is_some() {
+            let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(3)), |_, _, data| {
+                let n = crate::shell::local_now();
+                let a = Aviso {
+                    id: u32::MAX - 1,
+                    app: "Glove".into(),
+                    icon: "dialog-warning".into(),
+                    summary: tr!("O Glove reabriu depois de um erro").into(),
+                    body: tr!("Os apps que estavam abertos fecharam. O que aconteceu fica no registro da sessão (Console).").into(),
+                    actions: Vec::new(),
+                    urgency: 1,
+                    expire: None,
+                    time: format!("{:02}:{:02}", n.4, n.5),
+                    live: false,
+                };
+                data.state.add_aviso(a);
+                TimeoutAction::Drop
+            });
+        }
         std::thread::spawn(move || {
             let server = Server { tx: tx.clone(), next: Arc::new(AtomicU32::new(1)) };
             let built = zbus::blocking::connection::Builder::session().and_then(|b| b.name("org.freedesktop.Notifications")).and_then(|b| b.serve_at(PATH, server)).and_then(|b| b.build());

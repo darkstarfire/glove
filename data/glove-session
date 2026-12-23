@@ -70,6 +70,33 @@ fifo="$state_dir/session.fifo"
 rm -f "$fifo"
 if mkfifo -m 600 "$fifo" 2>/dev/null; then
     "$glove" --log "$log" "$fifo" <"$fifo" &
-    exec "$glove" --session >"$fifo" 2>&1
+    # The script's own end of the FIFO: the log lasts while the compositor starts again.
+    exec 3>"$fifo"
+else
+    exec 3>"$log"
 fi
-exec "$glove" --session >"$log" 2>&1
+
+# A crash of the compositor (an error that aborts it, a segmentation fault) opens it again
+# instead of ending the session: the apps that were open close with it, the session stays.
+# Up to 3 times in 5 minutes; past that (or when it ends on its own, or the system ends the
+# session with SIGTERM, SIGKILL, SIGHUP, SIGINT), the session ends as before.
+crashes=""
+while :; do
+    "$glove" --session >&3 2>&1
+    status=$?
+    case $status in
+        132|133|134|135|136|139) ;;
+        *) exit "$status" ;;
+    esac
+    now=$(date +%s)
+    recent=""
+    for t in $crashes; do
+        [ $((now - t)) -lt 300 ] && recent="$recent $t"
+    done
+    crashes="$recent $now"
+    set -- $crashes
+    [ $# -gt 3 ] && exit "$status"
+    echo "glove-session: o compositor caiu (status $status); abrindo de novo" >&3
+    export GLOVE_RESTARTED=$status
+    sleep 1
+done

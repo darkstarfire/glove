@@ -25,6 +25,6 @@
 
 ## 4. O resto da auditoria (uma versão ou mais)
 
-- [ ] 4.1 A CPU do compositor com a tela parada (sem terminal nem navegador animando).
-- [ ] 4.2 Um erro (panic) numa parte do compositor não derruba a sessão inteira.
-- [ ] 4.3 Revisão dos apps grandes: Editor, Mail, Navegador.
+- [x] 4.1 A CPU do compositor com a tela parada (sem terminal nem navegador animando).
+- [x] 4.2 Um erro (panic) numa parte do compositor não derruba a sessão inteira.
+- [x] 4.3 Revisão dos apps grandes: Editor, Mail, Navegador.

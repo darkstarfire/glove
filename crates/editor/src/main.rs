@@ -294,9 +294,7 @@ fn documents_dir() -> PathBuf {
 
 /// Grava de forma segura: arquivo temporário ao lado + renomear.
 fn save_file(path: &Path, text: &str) -> std::io::Result<()> {
-    let tmp = path.with_extension(format!("{}.glove-tmp", path.extension().and_then(|e| e.to_str()).unwrap_or("")));
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    save_bytes(path, text.as_bytes())
 }
 
 impl Editor {
@@ -1558,11 +1556,53 @@ fn ext_of(p: &Path) -> Option<String> {
     p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase())
 }
 
-/// Grava bytes de forma segura (temporário + renomear).
+/// Grava bytes de forma segura: um temporário ao lado, gravado no disco, e renomear. Um
+/// atalho (link) continua atalho: grava no arquivo para onde ele aponta. O arquivo guarda as
+/// permissões que tinha (um script continua executável, um arquivo privado continua privado).
 fn save_bytes(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("glove-tmp");
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, path)
+    use std::io::Write;
+    let path = if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) { std::fs::canonicalize(path)? } else { path.to_path_buf() };
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.glove-tmp"));
+    let r = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        if let Ok(m) = std::fs::metadata(&path) {
+            f.set_permissions(m.permissions())?;
+        }
+        f.sync_all()?;
+        std::fs::rename(&tmp, &path)
+    })();
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
+}
+
+#[cfg(test)]
+mod save_tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn saving_keeps_the_permissions_and_the_link() {
+        let d = std::env::temp_dir().join(format!("glove-edit-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let script = d.join("rodar.sh");
+        std::fs::write(&script, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o750)).unwrap();
+        super::save_file(&script, "#!/bin/sh\necho oi\n").unwrap();
+        assert_eq!(std::fs::metadata(&script).unwrap().permissions().mode() & 0o777, 0o750);
+        assert_eq!(std::fs::read_to_string(&script).unwrap(), "#!/bin/sh\necho oi\n");
+        let link = d.join("atalho.sh");
+        std::os::unix::fs::symlink(&script, &link).unwrap();
+        super::save_file(&link, "novo\n").unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(&script).unwrap(), "novo\n");
+        // Nothing is left beside it.
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
 
 thread_local! {
