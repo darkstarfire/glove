@@ -361,6 +361,8 @@ mod tests {
         let folder = |app: &str| match app {
             "glove-edit" => "editor".to_string(),
             "glove-view" => "viewer".to_string(),
+            // The short name of the Glove Code (as the code of the VS Code).
+            "gcode" => "code".to_string(),
             a => a.trim_start_matches("glove-").to_string(),
         };
         for app in list.split(',').map(|a| a.trim().trim_matches('"')).filter(|a| !a.is_empty() && !NOT_APPS.contains(a)) {

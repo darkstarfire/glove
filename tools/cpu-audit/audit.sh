@@ -22,12 +22,12 @@ B=$TARGET/release
 # Apps that do something on their own when opened (record, take a picture, end the
 # session, ask for a password, install), only run as part of the session, hand the request
 # to the one already open (Notes, Appearance) or need a file (Archive) or are another
-# program (the browser, Jangada).
-SKIP=" glove-shot glove-logout glove-auth glove-login glove-installer glove-screenrec glove-voicerec glove-notes glove-apptheme glove-archive glove-browser "
+# program (the browser, Jangada). gcode is another name of glove-code.
+SKIP=" gcode glove-shot glove-logout glove-auth glove-login glove-installer glove-screenrec glove-voicerec glove-notes glove-apptheme glove-archive glove-browser "
 if [ $# -gt 0 ]; then
     APPS="$*"
 else
-    APPS=$(sed -n 's/^pub const APPS: &\[&str\] = &\[\(.*\)\];/\1/p' "$ROOT/crates/apps/src/main.rs" | tr -d '", ' | tr ',' ' ' | sed 's/glove-/ glove-/g')
+    APPS=$(sed -n 's/^pub const APPS: &\[&str\] = &\[\(.*\)\];/\1/p' "$ROOT/crates/apps/src/main.rs" | tr -d '" ' | tr ',' ' ')
 fi
 for app in $APPS; do
     case "$SKIP" in *" $app "*) continue ;; esac

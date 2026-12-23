@@ -37,6 +37,7 @@ glove-dictionary = { path = "../dictionary" }
 glove-disks = { path = "../disks" }
 glove-auth = { path = "../auth" }
 glove-edit = { path = "../editor" }
+glove-code = { path = "../code" }
 glove-files = { path = "../files" }
 glove-find = { path = "../find" }
 glove-fonts = { path = "../fonts" }

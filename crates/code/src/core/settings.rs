@@ -1,0 +1,533 @@
+//! The settings of the Glove Code: `~/.config/glove/code/settings.json`, JSON with comments,
+//! with the keys of the Zed when it has the option (so a piece of one can be copied to the
+//! other). The Preferences window writes the same file; what is written by hand counts as
+//! soon as it is saved. The settings of the Zed and of the VS Code can be imported.
+
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+
+/// When the files are saved by themselves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Autosave {
+    Off,
+    /// When the window or the tab loses the focus.
+    OnFocusChange,
+    /// A while after the last change (milliseconds).
+    AfterDelay(u64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeMode {
+    /// Follows the Glove (light or dark appearance).
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub font_family: String,
+    pub font_size: f32,
+    /// Line height as a factor of the font size.
+    pub line_height: f32,
+    pub tab_size: usize,
+    pub hard_tabs: bool,
+    pub line_numbers: bool,
+    pub highlight_line: bool,
+    pub show_whitespace: bool,
+    pub rulers: Vec<usize>,
+    pub cursor_blink: bool,
+    pub autosave: Autosave,
+    pub format_on_save: bool,
+    pub theme: ThemeMode,
+    pub terminal_font_size: f32,
+    /// Height of the terminal panel (points).
+    pub terminal_height: f32,
+    /// Width of the file tree (points).
+    pub tree_width: f32,
+    pub restore_session: bool,
+    /// Folders and files left out of the tree and of Go to File.
+    pub exclude: Vec<String>,
+    /// A trailing line break is added on save.
+    pub ensure_final_newline: bool,
+    pub trim_trailing_whitespace: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            font_family: "DejaVu Sans Mono".into(),
+            font_size: 13.0,
+            line_height: 1.45,
+            tab_size: 4,
+            hard_tabs: false,
+            line_numbers: true,
+            highlight_line: true,
+            show_whitespace: false,
+            rulers: Vec::new(),
+            cursor_blink: true,
+            autosave: Autosave::Off,
+            format_on_save: false,
+            theme: ThemeMode::System,
+            terminal_font_size: 12.0,
+            terminal_height: 240.0,
+            tree_width: 240.0,
+            restore_session: true,
+            exclude: vec![".git".into(), "node_modules".into(), "target".into(), ".gradle".into()],
+            ensure_final_newline: true,
+            trim_trailing_whitespace: false,
+        }
+    }
+}
+
+pub fn path() -> PathBuf {
+    super::config_dir().join("settings.json")
+}
+/// The folder of the settings, with ~ for the home (to show).
+pub fn config_dir_display() -> String {
+    let d = super::config_dir().display().to_string();
+    match std::env::var("HOME") {
+        Ok(h) if !h.is_empty() && d.starts_with(&h) => format!("~{}", &d[h.len()..]),
+        _ => d,
+    }
+}
+
+pub fn keymap_path() -> PathBuf {
+    super::config_dir().join("keymap.json")
+}
+
+fn num(v: &Value) -> Option<f64> {
+    v.as_f64()
+}
+
+impl Settings {
+    /// The settings from the file (the defaults for what is missing or wrong).
+    pub fn load() -> (Self, Option<String>) {
+        match std::fs::read_to_string(path()) {
+            Ok(t) => match super::jsonc::parse(&t) {
+                Some(v) => (Self::from_json(&v), None),
+                None => (Self::default(), Some(glove_config::tr!("O settings.json tem um erro de JSON; valem os padrões.").to_string())),
+            },
+            Err(_) => (Self::default(), None),
+        }
+    }
+
+    /// Reads the keys it knows; the rest keeps the default.
+    pub fn from_json(v: &Value) -> Self {
+        let mut s = Self::default();
+        if let Some(f) = v.get("buffer_font_family").and_then(Value::as_str) {
+            s.font_family = f.into();
+        }
+        if let Some(n) = v.get("buffer_font_size").and_then(num) {
+            s.font_size = (n as f32).clamp(6.0, 72.0);
+        }
+        match v.get("buffer_line_height") {
+            Some(Value::String(k)) if k == "standard" => s.line_height = 1.3,
+            Some(Value::String(k)) if k == "comfortable" => s.line_height = 1.6,
+            Some(Value::Object(o)) => {
+                if let Some(n) = o.get("custom").and_then(num) {
+                    s.line_height = (n as f32).clamp(1.0, 3.0);
+                }
+            }
+            _ => {}
+        }
+        if let Some(n) = v.get("tab_size").and_then(Value::as_u64) {
+            s.tab_size = (n as usize).clamp(1, 16);
+        }
+        if let Some(b) = v.get("hard_tabs").and_then(Value::as_bool) {
+            s.hard_tabs = b;
+        }
+        if let Some(b) = v.pointer("/gutter/line_numbers").and_then(Value::as_bool) {
+            s.line_numbers = b;
+        }
+        if let Some(k) = v.get("current_line_highlight").and_then(Value::as_str) {
+            s.highlight_line = k != "none";
+        }
+        if let Some(k) = v.get("show_whitespaces").and_then(Value::as_str) {
+            s.show_whitespace = k == "all";
+        }
+        if let Some(a) = v.get("wrap_guides").and_then(Value::as_array) {
+            s.rulers = a.iter().filter_map(Value::as_u64).map(|n| n as usize).collect();
+        }
+        if let Some(b) = v.get("cursor_blink").and_then(Value::as_bool) {
+            s.cursor_blink = b;
+        }
+        match v.get("autosave") {
+            Some(Value::String(k)) if k == "on_focus_change" || k == "on_window_change" => s.autosave = Autosave::OnFocusChange,
+            Some(Value::String(k)) if k == "off" => s.autosave = Autosave::Off,
+            Some(Value::Object(o)) => {
+                if let Some(ms) = o.get("after_delay").and_then(|d| d.get("milliseconds")).and_then(Value::as_u64) {
+                    s.autosave = Autosave::AfterDelay(ms.max(100));
+                }
+            }
+            _ => {}
+        }
+        match v.get("format_on_save") {
+            Some(Value::Bool(b)) => s.format_on_save = *b,
+            Some(Value::String(k)) => s.format_on_save = k == "on",
+            _ => {}
+        }
+        if let Some(t) = v.get("theme") {
+            let mode = t.as_str().map(str::to_string).or_else(|| t.get("mode").and_then(Value::as_str).map(str::to_string)).unwrap_or_default();
+            s.theme = match mode.as_str() {
+                "light" => ThemeMode::Light,
+                "dark" => ThemeMode::Dark,
+                _ => ThemeMode::System,
+            };
+        }
+        if let Some(n) = v.pointer("/terminal/font_size").and_then(num) {
+            s.terminal_font_size = (n as f32).clamp(6.0, 48.0);
+        }
+        if let Some(n) = v.pointer("/terminal/default_height").and_then(num) {
+            s.terminal_height = (n as f32).clamp(80.0, 2000.0);
+        }
+        if let Some(n) = v.pointer("/project_panel/default_width").and_then(num) {
+            s.tree_width = (n as f32).clamp(120.0, 800.0);
+        }
+        if let Some(b) = v.get("restore_on_startup").and_then(Value::as_str) {
+            s.restore_session = b != "none";
+        }
+        if let Some(a) = v.get("file_scan_exclusions").and_then(Value::as_array) {
+            s.exclude = a.iter().filter_map(Value::as_str).map(|p| p.trim_start_matches("**/").trim_end_matches("/**").to_string()).collect();
+        }
+        if let Some(b) = v.get("ensure_final_newline_on_save").and_then(Value::as_bool) {
+            s.ensure_final_newline = b;
+        }
+        if let Some(b) = v.get("remove_trailing_whitespace_on_save").and_then(Value::as_bool) {
+            s.trim_trailing_whitespace = b;
+        }
+        s
+    }
+
+    /// The settings as JSON, with the keys of the Zed.
+    pub fn to_json(&self) -> Value {
+        let autosave = match self.autosave {
+            Autosave::Off => json!("off"),
+            Autosave::OnFocusChange => json!("on_focus_change"),
+            Autosave::AfterDelay(ms) => json!({ "after_delay": { "milliseconds": ms } }),
+        };
+        let theme = match self.theme {
+            ThemeMode::System => "system",
+            ThemeMode::Light => "light",
+            ThemeMode::Dark => "dark",
+        };
+        json!({
+            "buffer_font_family": self.font_family,
+            "buffer_font_size": self.font_size,
+            "buffer_line_height": { "custom": self.line_height },
+            "tab_size": self.tab_size,
+            "hard_tabs": self.hard_tabs,
+            "gutter": { "line_numbers": self.line_numbers },
+            "current_line_highlight": if self.highlight_line { "all" } else { "none" },
+            "show_whitespaces": if self.show_whitespace { "all" } else { "selection" },
+            "wrap_guides": self.rulers,
+            "cursor_blink": self.cursor_blink,
+            "autosave": autosave,
+            "format_on_save": if self.format_on_save { "on" } else { "off" },
+            "theme": theme,
+            "terminal": { "font_size": self.terminal_font_size, "default_height": self.terminal_height },
+            "project_panel": { "default_width": self.tree_width },
+            "restore_on_startup": if self.restore_session { "last_session" } else { "none" },
+            "file_scan_exclusions": self.exclude,
+            "ensure_final_newline_on_save": self.ensure_final_newline,
+            "remove_trailing_whitespace_on_save": self.trim_trailing_whitespace,
+        })
+    }
+
+    /// The file text: a comment on top, then every option with its value.
+    pub fn file_text(&self) -> String {
+        let body = serde_json::to_string_pretty(&self.to_json()).unwrap_or_else(|_| "{}".into());
+        format!(
+            "// {}\n// {}\n{body}\n",
+            glove_config::tr!("Configurações do Glove Code (as chaves do Zed). Salvar aplica na hora."),
+            glove_config::tr!("Os atalhos ficam no keymap.json, ao lado deste arquivo.")
+        )
+    }
+
+    /// Writes the file, keeping the keys it does not know (the language servers, later).
+    pub fn save(&self) -> std::io::Result<()> {
+        let p = path();
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let mut v = std::fs::read_to_string(&p).ok().and_then(|t| super::jsonc::parse(&t)).unwrap_or_else(|| json!({}));
+        if let (Some(obj), Value::Object(new)) = (v.as_object_mut(), self.to_json()) {
+            for (k, val) in new {
+                obj.insert(k, val);
+            }
+        }
+        let body = serde_json::to_string_pretty(&v).unwrap_or_else(|_| "{}".into());
+        let text = format!("// {}\n{body}\n", glove_config::tr!("Configurações do Glove Code (as chaves do Zed). Salvar aplica na hora."));
+        super::write_atomic(&p, text.as_bytes())
+    }
+
+    /// Creates the file with every option, if it is not there yet.
+    pub fn ensure_file(&self) -> std::io::Result<PathBuf> {
+        let p = path();
+        if !p.exists() {
+            if let Some(d) = p.parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            super::write_atomic(&p, self.file_text().as_bytes())?;
+        }
+        Ok(p)
+    }
+}
+
+/// The settings of the Zed (`~/.config/zed/settings.json`), already in the same keys.
+pub fn zed_settings() -> Option<Value> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    super::jsonc::parse(&std::fs::read_to_string(base.join("zed").join("settings.json")).ok()?)
+}
+
+/// The settings of the VS Code (`~/.config/Code/User/settings.json`, or VSCodium), turned
+/// into the keys of the Zed (only the ones with an equivalent).
+pub fn vscode_settings() -> Option<Value> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    let file = ["Code", "VSCodium", "Code - OSS"].iter().map(|d| base.join(d).join("User").join("settings.json")).find(|p| p.is_file())?;
+    Some(from_vscode(&super::jsonc::parse(&std::fs::read_to_string(file).ok()?)?))
+}
+
+/// The keys of the VS Code that have an equivalent, in the keys of the Zed.
+pub fn from_vscode(v: &Value) -> Value {
+    let mut out = Map::new();
+    let get = |k: &str| v.get(k);
+    if let Some(f) = get("editor.fontFamily").and_then(Value::as_str) {
+        // The first font of the list.
+        let first = f.split(',').next().unwrap_or(f).trim().trim_matches(|c| c == '\'' || c == '"');
+        out.insert("buffer_font_family".into(), json!(first));
+    }
+    if let Some(n) = get("editor.fontSize").and_then(Value::as_f64) {
+        out.insert("buffer_font_size".into(), json!(n));
+    }
+    if let (Some(lh), Some(fs)) = (get("editor.lineHeight").and_then(Value::as_f64), get("editor.fontSize").and_then(Value::as_f64).or(Some(14.0))) {
+        if lh > 0.0 {
+            let factor = if lh < 8.0 { lh } else { lh / fs };
+            out.insert("buffer_line_height".into(), json!({ "custom": factor }));
+        }
+    }
+    if let Some(n) = get("editor.tabSize").and_then(Value::as_u64) {
+        out.insert("tab_size".into(), json!(n));
+    }
+    if let Some(b) = get("editor.insertSpaces").and_then(Value::as_bool) {
+        out.insert("hard_tabs".into(), json!(!b));
+    }
+    if let Some(k) = get("editor.lineNumbers").and_then(Value::as_str) {
+        out.insert("gutter".into(), json!({ "line_numbers": k != "off" }));
+    }
+    if let Some(k) = get("editor.renderWhitespace").and_then(Value::as_str) {
+        out.insert("show_whitespaces".into(), json!(if k == "all" { "all" } else { "selection" }));
+    }
+    if let Some(k) = get("editor.renderLineHighlight").and_then(Value::as_str) {
+        out.insert("current_line_highlight".into(), json!(if k == "none" { "none" } else { "all" }));
+    }
+    if let Some(a) = get("editor.rulers").and_then(Value::as_array) {
+        let cols: Vec<u64> = a.iter().filter_map(|r| r.as_u64().or_else(|| r.get("column").and_then(Value::as_u64))).collect();
+        out.insert("wrap_guides".into(), json!(cols));
+    }
+    if let Some(k) = get("editor.cursorBlinking").and_then(Value::as_str) {
+        out.insert("cursor_blink".into(), json!(k != "solid"));
+    }
+    if let Some(b) = get("editor.formatOnSave").and_then(Value::as_bool) {
+        out.insert("format_on_save".into(), json!(if b { "on" } else { "off" }));
+    }
+    match get("files.autoSave").and_then(Value::as_str) {
+        Some("afterDelay") => {
+            let ms = get("files.autoSaveDelay").and_then(Value::as_u64).unwrap_or(1000);
+            out.insert("autosave".into(), json!({ "after_delay": { "milliseconds": ms } }));
+        }
+        Some("onFocusChange") | Some("onWindowChange") => {
+            out.insert("autosave".into(), json!("on_focus_change"));
+        }
+        Some("off") => {
+            out.insert("autosave".into(), json!("off"));
+        }
+        _ => {}
+    }
+    if let Some(b) = get("files.insertFinalNewline").and_then(Value::as_bool) {
+        out.insert("ensure_final_newline_on_save".into(), json!(b));
+    }
+    if let Some(b) = get("files.trimTrailingWhitespace").and_then(Value::as_bool) {
+        out.insert("remove_trailing_whitespace_on_save".into(), json!(b));
+    }
+    if let Some(n) = get("terminal.integrated.fontSize").and_then(Value::as_f64) {
+        out.insert("terminal".into(), json!({ "font_size": n }));
+    }
+    if let Some(k) = get("workbench.colorTheme").and_then(Value::as_str) {
+        let dark = k.to_lowercase().contains("dark") || k.to_lowercase().contains("night");
+        out.insert("theme".into(), json!(if dark { "dark" } else { "light" }));
+    }
+    Value::Object(out)
+}
+
+/// Merges imported settings into the file (the imported keys win).
+pub fn import(v: &Value) -> std::io::Result<Settings> {
+    let mut cur = std::fs::read_to_string(path()).ok().and_then(|t| super::jsonc::parse(&t)).unwrap_or_else(|| Settings::default().to_json());
+    if let (Some(obj), Some(new)) = (cur.as_object_mut(), v.as_object()) {
+        for (k, val) in new {
+            obj.insert(k.clone(), val.clone());
+        }
+    }
+    let s = Settings::from_json(&cur);
+    let p = path();
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let body = serde_json::to_string_pretty(&cur).unwrap_or_else(|_| "{}".into());
+    super::write_atomic(&p, format!("// {}\n{body}\n", glove_config::tr!("Configurações do Glove Code (as chaves do Zed). Salvar aplica na hora.")).as_bytes())?;
+    Ok(s)
+}
+
+/// Whether a path is one the settings leave out.
+pub fn excluded(s: &Settings, name: &str) -> bool {
+    s.exclude.iter().any(|e| e == name)
+}
+
+/// The keymap: (combo of the Glove, command) pairs from `keymap.json` in the format of the
+/// Zed (`[{ "context": "Editor", "bindings": { "ctrl-shift-p": "command_palette::Toggle" } }]`).
+pub fn load_keymap(file: &Path) -> Vec<(String, String)> {
+    let Some(v) = std::fs::read_to_string(file).ok().and_then(|t| super::jsonc::parse(&t)) else { return Vec::new() };
+    let mut out = Vec::new();
+    for block in v.as_array().into_iter().flatten() {
+        let Some(b) = block.get("bindings").and_then(Value::as_object) else { continue };
+        for (keys, action) in b {
+            let action = match action {
+                Value::String(a) => a.clone(),
+                Value::Array(a) => a.first().and_then(Value::as_str).unwrap_or("").to_string(),
+                Value::Null => String::new(),
+                _ => continue,
+            };
+            if let Some(combo) = zed_combo(keys) {
+                out.push((combo, action));
+            }
+        }
+    }
+    out
+}
+
+/// "ctrl-shift-p" → "Ctrl+Shift+P" (the combos of the Glove: Ctrl, Alt, Shift, Super, then the
+/// key name of XKB). A sequence ("ctrl-k ctrl-d") is not supported yet.
+pub fn zed_combo(keys: &str) -> Option<String> {
+    if keys.contains(' ') {
+        return None;
+    }
+    let parts: Vec<&str> = keys.split('-').collect();
+    let (mods, key) = parts.split_at(parts.len().checked_sub(1)?);
+    let key = key[0];
+    let (mut ctrl, mut alt, mut shift, mut sup) = (false, false, false, false);
+    for m in mods {
+        match *m {
+            "ctrl" | "secondary" => ctrl = true,
+            "alt" => alt = true,
+            "shift" => shift = true,
+            "super" | "cmd" | "win" => sup = true,
+            _ => return None,
+        }
+    }
+    let name = match key {
+        "" => return None,
+        "enter" => "Return".to_string(),
+        "escape" => "Escape".to_string(),
+        "tab" => "Tab".to_string(),
+        "backspace" => "BackSpace".to_string(),
+        "delete" => "Delete".to_string(),
+        "space" => "space".to_string(),
+        "up" => "Up".into(),
+        "down" => "Down".into(),
+        "left" => "Left".into(),
+        "right" => "Right".into(),
+        "home" => "Home".into(),
+        "end" => "End".into(),
+        "pageup" => "Prior".into(),
+        "pagedown" => "Next".into(),
+        "/" => "slash".into(),
+        "\\" => "backslash".into(),
+        "`" => "grave".into(),
+        "," => "comma".into(),
+        "." => "period".into(),
+        "[" => "bracketleft".into(),
+        "]" => "bracketright".into(),
+        "-" => "minus".into(),
+        "=" => "equal".into(),
+        ";" => "semicolon".into(),
+        "'" => "apostrophe".into(),
+        k if k.len() > 1 && k.starts_with('f') && k[1..].parse::<u8>().is_ok() => k.to_uppercase(),
+        k if k.chars().count() == 1 => k.to_uppercase(),
+        _ => return None,
+    };
+    let mut out = Vec::new();
+    if ctrl {
+        out.push("Ctrl".to_string());
+    }
+    if alt {
+        out.push("Alt".to_string());
+    }
+    if shift {
+        out.push("Shift".to_string());
+    }
+    if sup {
+        out.push("Super".to_string());
+    }
+    out.push(name);
+    Some(out.join("+"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_keys_of_the_zed() {
+        let v = super::super::jsonc::parse(r#"{ // comentário
+            "buffer_font_size": 16, "tab_size": 2, "hard_tabs": true,
+            "gutter": { "line_numbers": false }, "autosave": { "after_delay": { "milliseconds": 500 } },
+            "theme": { "mode": "dark", "light": "One Light" }, "wrap_guides": [80, 120],
+        }"#)
+        .unwrap();
+        let s = Settings::from_json(&v);
+        assert_eq!(s.font_size, 16.0);
+        assert_eq!(s.tab_size, 2);
+        assert!(s.hard_tabs);
+        assert!(!s.line_numbers);
+        assert_eq!(s.autosave, Autosave::AfterDelay(500));
+        assert_eq!(s.theme, ThemeMode::Dark);
+        assert_eq!(s.rulers, vec![80, 120]);
+    }
+
+    #[test]
+    fn round_trip() {
+        let mut s = Settings::default();
+        s.font_size = 15.0;
+        s.autosave = Autosave::OnFocusChange;
+        s.rulers = vec![100];
+        assert_eq!(Settings::from_json(&s.to_json()), s);
+    }
+
+    #[test]
+    fn imports_the_vscode_keys() {
+        let v = json!({
+            "editor.fontFamily": "'JetBrains Mono', monospace", "editor.fontSize": 15, "editor.tabSize": 2,
+            "editor.insertSpaces": false, "files.autoSave": "afterDelay", "editor.rulers": [80, { "column": 100 }],
+            "workbench.colorTheme": "Default Dark Modern",
+        });
+        let s = Settings::from_json(&from_vscode(&v));
+        assert_eq!(s.font_family, "JetBrains Mono");
+        assert_eq!(s.font_size, 15.0);
+        assert_eq!(s.tab_size, 2);
+        assert!(s.hard_tabs);
+        assert_eq!(s.autosave, Autosave::AfterDelay(1000));
+        assert_eq!(s.rulers, vec![80, 100]);
+        assert_eq!(s.theme, ThemeMode::Dark);
+    }
+
+    #[test]
+    fn zed_key_names() {
+        assert_eq!(zed_combo("ctrl-shift-p").as_deref(), Some("Ctrl+Shift+P"));
+        assert_eq!(zed_combo("ctrl-/").as_deref(), Some("Ctrl+slash"));
+        assert_eq!(zed_combo("alt-up").as_deref(), Some("Alt+Up"));
+        assert_eq!(zed_combo("f12").as_deref(), Some("F12"));
+        assert_eq!(zed_combo("ctrl-k ctrl-d"), None);
+    }
+}

@@ -8869,3 +8869,501 @@ msgstr "{} goes to the left"
 msgid "É o principal (barra de menu e Dock)"
 msgstr "It is the main display (menu bar and Dock)"
 
+msgid " ({} escolhidos)"
+msgstr " ({} selected)"
+
+msgid "-d precisa de dois arquivos"
+msgstr "-d needs two files"
+
+msgid "A comparação lado a lado chega com o Git; os dois arquivos estão abertos."
+msgstr "The side-by-side comparison comes with Git; both files are open."
+
+msgid "ARQUIVOS"
+msgstr "FILES"
+
+msgid "Aba Anterior"
+msgstr "Previous Tab"
+
+msgid "Abrir Arquivo…"
+msgstr "Open File…"
+
+msgid "Abrir Pasta…"
+msgstr "Open Folder…"
+
+msgid "Abrir no Terminal"
+msgstr "Open in Terminal"
+
+msgid "Abrir o keymap.json"
+msgstr "Open keymap.json"
+
+msgid "Abrir o settings.json"
+msgstr "Open settings.json"
+
+msgid "Ajuda do Glove Code"
+msgstr "Glove Code Help"
+
+msgid "Altura da linha"
+msgstr "Line height"
+
+msgid "Ao abrir"
+msgstr "On opening"
+
+msgid "Ao salvar"
+msgstr "On saving"
+
+msgid "Ao trocar de aba ou de janela"
+msgstr "When switching tabs or windows"
+
+msgid "Apagar a Linha"
+msgstr "Delete Line"
+
+msgid "Arquivo: Abrir Arquivo…"
+msgstr "File: Open File…"
+
+msgid "Arquivo: Abrir Pasta…"
+msgstr "File: Open Folder…"
+
+msgid "Arquivo: Fechar Todas as Abas"
+msgstr "File: Close All Tabs"
+
+msgid "Arquivo: Fechar a Aba"
+msgstr "File: Close Tab"
+
+msgid "Arquivo: Novo Arquivo"
+msgstr "File: New File"
+
+msgid "Arquivo: Reabrir a Aba Fechada"
+msgstr "File: Reopen Closed Tab"
+
+msgid "Arquivo: Salvar"
+msgstr "File: Save"
+
+msgid "Arquivo: Salvar Como…"
+msgstr "File: Save As…"
+
+msgid "Arquivo: Salvar Tudo"
+msgstr "File: Save All"
+
+msgid "Arquivo: Voltar ao Salvo"
+msgstr "File: Revert to Saved"
+
+msgid "As cores do terminal são as do Terminal do Glove (Preferências do Glove ▸ Terminal)."
+msgstr "The colors of the terminal are the ones of the Glove Terminal (Glove Preferences ▸ Terminal)."
+
+msgid "Atalhos de Teclado…"
+msgstr "Keyboard Shortcuts…"
+
+msgid "Atalhos do Glove Code, no formato do keymap.json do Zed (ex.: \"ctrl-shift-o\": \"file_finder::Toggle\")."
+msgstr "Glove Code shortcuts, in the format of the keymap.json of Zed (e.g. \"ctrl-shift-o\": \"file_finder::Toggle\")."
+
+msgid "Aumentar a Fonte"
+msgstr "Bigger Font"
+
+msgid "BUSCAR"
+msgstr "SEARCH"
+
+msgid "Buscar no Projeto"
+msgstr "Find in Project"
+
+msgid "Buscar: Anterior"
+msgstr "Find: Previous"
+
+msgid "Buscar: Próximo"
+msgstr "Find: Next"
+
+msgid "Comentar a Linha"
+msgstr "Toggle Line Comment"
+
+msgid "Configurações do Glove Code (as chaves do Zed). Salvar aplica na hora."
+msgstr "Glove Code settings (the keys of Zed). Saving applies them at once."
+
+msgid "Configurações importadas."
+msgstr "Settings imported."
+
+msgid "Copiar a Linha para Baixo"
+msgstr "Copy Line Down"
+
+msgid "Copiar a Linha para Cima"
+msgstr "Copy Line Up"
+
+msgid "Copiar o Caminho"
+msgstr "Copy Path"
+
+msgid "Copiar o Caminho Relativo"
+msgstr "Copy Relative Path"
+
+msgid "Cursor piscando"
+msgstr "Blinking cursor"
+
+msgid "Cursores em Todas as Ocorrências"
+msgstr "Cursors on All Occurrences"
+
+msgid "Depois de uma pausa"
+msgstr "After a pause"
+
+msgid "Desfazer o Recuo"
+msgstr "Outdent"
+
+msgid "Destacar a linha do cursor"
+msgstr "Highlight the cursor line"
+
+msgid "Diferenciar maiúsculas"
+msgstr "Match case"
+
+msgid "Digite um número de linha entre 1 e {}"
+msgstr "Type a line number between 1 and {}"
+
+msgid "Diminuir a Fonte"
+msgstr "Smaller Font"
+
+msgid "Editar: Apagar a Linha"
+msgstr "Edit: Delete Line"
+
+msgid "Editar: Comentar a Linha"
+msgstr "Edit: Toggle Line Comment"
+
+msgid "Editar: Copiar a Linha para Baixo"
+msgstr "Edit: Copy Line Down"
+
+msgid "Editar: Copiar a Linha para Cima"
+msgstr "Edit: Copy Line Up"
+
+msgid "Editar: Desfazer o Recuo"
+msgstr "Edit: Outdent"
+
+msgid "Editar: Linha Nova Abaixo"
+msgstr "Edit: New Line Below"
+
+msgid "Editar: Linha Nova Acima"
+msgstr "Edit: New Line Above"
+
+msgid "Editar: Mover a Linha para Baixo"
+msgstr "Edit: Move Line Down"
+
+msgid "Editar: Mover a Linha para Cima"
+msgstr "Edit: Move Line Up"
+
+msgid "Editar: Recuar"
+msgstr "Edit: Indent"
+
+msgid "Editar: Trocar o Fim de Linha (LF ou CRLF)"
+msgstr "Edit: Change Line Ending (LF or CRLF)"
+
+msgid "Editar: Trocar o Recuo (Espaços ou Tabulação)"
+msgstr "Edit: Change Indentation (Spaces or Tabs)"
+
+msgid "Editor"
+msgstr "Editor"
+
+msgid "Esconder na árvore"
+msgstr "Hide in the tree"
+
+msgid "Escuro"
+msgstr "Dark"
+
+msgid "Espaços: {}"
+msgstr "Spaces: {}"
+
+msgid "Ex.: 80, 120"
+msgstr "E.g. 80, 120"
+
+msgid "Fechar Todas as Abas"
+msgstr "Close All Tabs"
+
+msgid "Fechar a Aba"
+msgstr "Close Tab"
+
+msgid "Formatar (com o servidor da linguagem)"
+msgstr "Format (with the language server)"
+
+msgid "Importar"
+msgstr "Import"
+
+msgid "Importar do VS Code"
+msgstr "Import from VS Code"
+
+msgid "Importar do Zed"
+msgstr "Import from Zed"
+
+msgid "Ir para Arquivo…"
+msgstr "Go to File…"
+
+msgid "Ir para Linha…"
+msgstr "Go to Line…"
+
+msgid "Ir para a Aba Anterior"
+msgstr "Go to Previous Tab"
+
+msgid "Ir para a Próxima Aba"
+msgstr "Go to Next Tab"
+
+msgid "Ir para a linha {} (de {} linhas)"
+msgstr "Go to line {} (of {} lines)"
+
+msgid "Ir para a linha {}, coluna {} (de {} linhas)"
+msgstr "Go to line {}, column {} (of {} lines)"
+
+msgid "Ir: Avançar"
+msgstr "Go: Forward"
+
+msgid "Ir: Voltar"
+msgstr "Go: Back"
+
+msgid "Já existe “{}” aqui."
+msgstr "“{}” already exists here."
+
+msgid "Linguagem do Arquivo…"
+msgstr "Language of the File…"
+
+msgid "Ln {}, Col {}"
+msgstr "Ln {}, Col {}"
+
+msgid "Mais um Cursor Abaixo"
+msgstr "Add Cursor Below"
+
+msgid "Mais um Cursor Acima"
+msgstr "Add Cursor Above"
+
+msgid "Mais um Cursor na Próxima Ocorrência"
+msgstr "Add Cursor to Next Occurrence"
+
+msgid "Manter as Minhas"
+msgstr "Keep Mine"
+
+msgid "Mostrar Todos os Comandos"
+msgstr "Show All Commands"
+
+msgid "Mostrar espaços e tabulações"
+msgstr "Show spaces and tabs"
+
+msgid "Mostrar os Espaços"
+msgstr "Show Whitespace"
+
+msgid "Mover a Linha para Baixo"
+msgstr "Move Line Down"
+
+msgid "Mover a Linha para Cima"
+msgstr "Move Line Up"
+
+msgid "Mudar a Linguagem do Arquivo…"
+msgstr "Change the Language of the File…"
+
+msgid "Nada encontrado"
+msgstr "Nothing found"
+
+msgid "Nenhum arquivo aberto — Ctrl+P para achar um, Ctrl+N para um novo"
+msgstr "No file open — Ctrl+P to find one, Ctrl+N for a new one"
+
+msgid "Nenhuma pasta aberta"
+msgstr "No folder open"
+
+msgid "Nomes separados por vírgula (também valem em Ir para Arquivo)."
+msgstr "Names separated by commas (they also count in Go to File)."
+
+msgid "Nova Pasta…"
+msgstr "New Folder…"
+
+msgid "Novo Arquivo"
+msgstr "New File"
+
+msgid "Novo Arquivo…"
+msgstr "New File…"
+
+msgid "Não Salvar"
+msgstr "Don't Save"
+
+msgid "Não achei as configurações para importar."
+msgstr "Could not find the settings to import."
+
+msgid "Não deu para abrir o terminal: {}"
+msgstr "Could not open the terminal: {}"
+
+msgid "Não deu para abrir {}: {}"
+msgstr "Could not open {}: {}"
+
+msgid "Não deu para salvar {}: {}"
+msgstr "Could not save {}: {}"
+
+msgid "Números de linha"
+msgstr "Line numbers"
+
+msgid "O arquivo foi mudado por outro programa, e há alterações não salvas aqui."
+msgstr "The file was changed by another program, and there are unsaved changes here."
+
+msgid "O arquivo é grande demais para abrir aqui ({} MB)."
+msgstr "The file is too big to open here ({} MB)."
+
+msgid "O do Glove"
+msgstr "The one of Glove"
+
+msgid "O settings.json tem um erro de JSON; valem os padrões."
+msgstr "settings.json has a JSON error; the defaults apply."
+
+msgid "Os atalhos ficam no keymap.json, ao lado deste arquivo."
+msgstr "The shortcuts are in keymap.json, next to this file."
+
+msgid "Pausa (milissegundos)"
+msgstr "Pause (milliseconds)"
+
+msgid "Preferências do Glove Code"
+msgstr "Glove Code Preferences"
+
+msgid "Preferências: Abrir o keymap.json"
+msgstr "Preferences: Open keymap.json"
+
+msgid "Preferências: Abrir o settings.json"
+msgstr "Preferences: Open settings.json"
+
+msgid "Preferências: Importar do VS Code"
+msgstr "Preferences: Import from VS Code"
+
+msgid "Preferências: Importar do Zed"
+msgstr "Preferences: Import from Zed"
+
+msgid "Próxima Aba"
+msgstr "Next Tab"
+
+msgid "Reabrir a Aba Fechada"
+msgstr "Reopen Closed Tab"
+
+msgid "Reabrir a pasta e os arquivos da última vez"
+msgstr "Reopen the folder and the files of the last time"
+
+msgid "Recarregar do Disco"
+msgstr "Reload from Disk"
+
+msgid "Recuar"
+msgstr "Indent"
+
+msgid "Recuar com espaços"
+msgstr "Indent with spaces"
+
+msgid "Renomear…"
+msgstr "Rename…"
+
+msgid "Réguas (colunas)"
+msgstr "Rulers (columns)"
+
+msgid "Sair do Glove Code"
+msgstr "Quit Glove Code"
+
+msgid "Salvar Como…"
+msgstr "Save As…"
+
+msgid "Salvar Tudo"
+msgstr "Save All"
+
+msgid "Salvar antes de sair?"
+msgstr "Save before quitting?"
+
+msgid "Salvar as alterações de “{}”?"
+msgstr "Save the changes to “{}”?"
+
+msgid "Salvar sozinho"
+msgstr "Save by itself"
+
+msgid "Salve ou feche antes os arquivos com alterações."
+msgstr "Save or close the files with changes first."
+
+msgid "Se não salvar, as alterações se perdem."
+msgstr "If you don't save, the changes are lost."
+
+msgid "Selecionar a Linha"
+msgstr "Select Line"
+
+msgid "Seleção"
+msgstr "Selection"
+
+msgid "Seleção: Cursores em Todas as Ocorrências"
+msgstr "Selection: Cursors on All Occurrences"
+
+msgid "Seleção: Mais um Cursor na Próxima Ocorrência"
+msgstr "Selection: Add Cursor to Next Occurrence"
+
+msgid "Sem título-{}"
+msgstr "Untitled-{}"
+
+msgid "TERMINAL"
+msgstr "TERMINAL"
+
+msgid "Tabulação: {}"
+msgstr "Tab Size: {}"
+
+msgid "Tamanho da fonte"
+msgstr "Font size"
+
+msgid "Tamanho do recuo"
+msgstr "Indentation size"
+
+msgid "Tema"
+msgstr "Theme"
+
+msgid "Terminal: Fechar o Terminal"
+msgstr "Terminal: Close Terminal"
+
+msgid "Terminal: Novo Terminal"
+msgstr "Terminal: New Terminal"
+
+msgid "Terminar com uma quebra de linha"
+msgstr "End with a line break"
+
+msgid "Tirar os espaços do fim das linhas"
+msgstr "Remove the spaces at the end of the lines"
+
+msgid "Todas as opções ficam em arquivos de texto, no formato do Zed:"
+msgstr "Every option is in text files, in the format of Zed:"
+
+msgid "Todos os Comandos…"
+msgstr "All Commands…"
+
+msgid "Trazer as configurações do editor que você já usa (fonte, recuo, réguas, salvar sozinho…):"
+msgstr "Bring the settings of the editor you already use (font, indentation, rulers, saving by itself…):"
+
+msgid "Trocar"
+msgstr "Replace"
+
+msgid "Ver: Arquivos"
+msgstr "View: Files"
+
+msgid "Ver: Aumentar a Fonte"
+msgstr "View: Bigger Font"
+
+msgid "Ver: Diminuir a Fonte"
+msgstr "View: Smaller Font"
+
+msgid "Ver: Mostrar os Espaços"
+msgstr "View: Show Whitespace"
+
+msgid "Ver: Mostrar ou Esconder a Barra Lateral"
+msgstr "View: Show or Hide the Sidebar"
+
+msgid "Ver: Tamanho Normal da Fonte"
+msgstr "View: Normal Font Size"
+
+msgid "Ver: Terminal"
+msgstr "View: Terminal"
+
+msgid "Voltar ao Salvo"
+msgstr "Revert to Saved"
+
+msgid "opção desconhecida: {}"
+msgstr "unknown option: {}"
+
+msgid "{} arquivo(s) com alterações não salvas"
+msgstr "{} file(s) with unsaved changes"
+
+msgid "{} cursores"
+msgstr "{} cursors"
+
+msgid "{} resultado(s) em {} arquivo(s)"
+msgstr "{} result(s) in {} file(s)"
+
+msgid "{} troca(s) em {} arquivo(s)"
+msgstr "{} replacement(s) in {} file(s)"
+
+msgid "{} é um arquivo binário."
+msgstr "{} is a binary file."
+
+msgid "“{}” mudou no disco"
+msgstr "“{}” changed on disk"
+

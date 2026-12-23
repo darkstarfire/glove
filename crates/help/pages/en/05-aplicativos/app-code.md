@@ -1,0 +1,75 @@
+# Glove Code
+
+Glove Code is the code editor of Glove, made for programming: a project folder with the file tree, tabs, colors for the languages, several cursors, find in the file and in the project, a command palette and a terminal in the window itself. The shortcuts are the ones of VS Code, and the settings and the shortcuts use the files of Zed.
+
+## Opening
+
+- Click Glove Code in All Apps, or look for “Glove Code” in Search.
+- From the terminal, like the code of VS Code: gcode opens the window; gcode . opens the folder you are in; gcode folder file opens the folder as the project and the file in a tab.
+- gcode file:42 opens the file at line 42; gcode file:42:7 at line 42, column 7.
+- With a Glove Code already open, the command sends the request to it and ends at once. A folder other than the open one opens in another window; -r (--reuse-window) uses the open window anyway, and -n (--new-window) always opens another.
+- gcode -w file waits for the tab of the file to close before ending (for git commit: git config --global core.editor "gcode -w").
+- gcode -d a b opens both files; echo text … followed by gcode - opens the standard input in a tab.
+- gcode --help shows every option; gcode --version, the version.
+- Code files (Java, JavaScript, TypeScript, CSS, HTML, JSON, XML, YAML, Python, Rust and others) open in Glove Code with a double click in Files, except the types you already chose another app for.
+
+## The window
+
+- On the left, the sidebar with ARQUIVOS (the tree of the folder) and BUSCAR (the project search). Ctrl+B shows or hides the sidebar; drag its edge to change its width.
+- In the middle, the tabs and the editor. A ● before the name marks a file with changes not saved.
+- At the bottom, the status bar: the line and column of the cursor (or the number of cursors), the indentation (Espaços: 4 or Tabulação), the encoding, the line ending (LF or CRLF) and the language. A click on the line and column opens Go to Line; on the indentation it switches spaces and tabs; on the line ending it switches LF and CRLF; on the language it picks another.
+- Opened again with no folder and no file, Glove Code comes back to the folder and the files of the last time (Preferences ▸ Arquivos ▸ Ao abrir).
+
+## The file tree
+
+- A click opens the file, or opens and closes the folder. Generated folders (.git, node_modules, target, .gradle) are left out; the list is in Preferences ▸ Arquivos ▸ Esconder na árvore.
+- The right button brings Novo Arquivo…, Nova Pasta…, Renomear…, Mover para a Lixeira, Copiar o Caminho, Copiar o Caminho Relativo, Mostrar no Arquivos and Abrir no Terminal. The name is typed in the tree itself; Enter confirms and Esc gives up.
+- The tree follows the disk: a file created, deleted or renamed by another program shows at once.
+
+## Editing
+
+- The editing shortcuts are the ones of VS Code: Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes; Ctrl+X, Ctrl+C and Ctrl+V with nothing selected cut, copy and paste the whole line.
+- Several cursors: Alt+click adds one; Ctrl+Alt+↑ and Ctrl+Alt+↓ add one on the line above or below; Ctrl+D selects the next occurrence of the word (one more cursor); Ctrl+Shift+L puts a cursor on every occurrence. Shift+Alt+drag selects a column. Esc goes back to a single cursor.
+- A double click selects the word; a triple click, the line; Ctrl+L selects the line (again, the next one).
+- Ctrl+/ comments or uncomments the lines; Alt+↑ and Alt+↓ move the lines; Shift+Alt+↑ and Shift+Alt+↓ copy the lines up or down; Ctrl+Shift+K deletes the lines; Ctrl+Enter and Ctrl+Shift+Enter open a line below or above; Ctrl+] and Ctrl+[ indent and outdent; Tab and Shift+Tab too, with lines selected.
+- Enter keeps the indentation of the line, and one level more after {, ( or [. Backspace in the indentation deletes a whole level.
+- The indentation of each file is found when it opens (spaces or tabs, and how many).
+- Ctrl+= and Ctrl+- make the font bigger and smaller; Ctrl+0 goes back to the size of the Preferences.
+
+## Going to
+
+- Ctrl+P (or Ctrl+E) opens Go to File: type part of the name (the letters in order are enough, like usrctl for UserController.java). With nothing typed, the list starts with the open files.
+- Ctrl+Shift+P (or F1) opens the palette with every command and its shortcut. Commands are also found by their English name in Zed (for example, dupl finds Copiar a Linha para Baixo).
+- Ctrl+G opens Go to Line: 42, or 42:7 for the column. In the Go to File box, > switches to the commands and : to the line.
+- Alt+← and Alt+→ go back and forward through the places visited.
+- Ctrl+Tab and Ctrl+Page Down go to the next tab; Ctrl+Shift+Tab and Ctrl+Page Up, to the previous one.
+
+## Find and replace
+
+- Ctrl+F opens the find bar of the file, at the top right, with the selected word already in it. The places found are marked in the text and the bar shows “3 de 12”. Enter goes to the next and Shift+Enter to the previous; F3 and Shift+F3 too, with the bar closed.
+- Aa matches case (Alt+C), W finds whole words (Alt+W) and .* uses a regular expression (Alt+R), with $1 in the replacement.
+- Ctrl+H also shows the replace field: Substituir replaces the selected place and goes to the next; Tudo (Ctrl+Alt+Enter) replaces all of them at once, undone with one Ctrl+Z.
+- Ctrl+Shift+F opens BUSCAR in the sidebar: type and press Enter to find in every file of the project, grouped by file; a click opens the file at the place. Trocar replaces in every file (open files with changes not saved are left out).
+
+## Terminal
+
+- Ctrl+` (or Ctrl+' and Ctrl+J) opens the terminal below the editor, with the shell in the folder of the project. Again, with the terminal in use, it hides the panel.
+- The keyboard goes to the terminal while it is in use; a click in the editor gives it back to the editor. Ctrl+P, Ctrl+Shift+P, Ctrl+B and Ctrl+` keep working in the terminal.
+- The + of the panel (or Ctrl+Shift+`) opens another shell; the × closes the shell; the ˅ hides the panel. Drag the top edge of the panel to change its height.
+- The colors of the terminal are the ones of the Glove Terminal (Preferences ▸ Terminal).
+
+## Saving
+
+- Ctrl+S saves; Ctrl+Shift+S saves with another name; Ctrl+Alt+S saves every file. The file keeps the permissions and the links it had, and the line ending (CRLF) it opened with.
+- Ctrl+W closes the tab; Ctrl+Shift+T reopens the last closed tab. Closing with changes asks: Não Salvar, Cancelar or Salvar.
+- A file changed by another program is reloaded at once when it has no changes here; when it has, Glove Code asks whether to keep yours or reload from the disk.
+- Saving by itself is in Preferences ▸ Arquivos: after a pause or when switching tabs.
+
+## Preferences
+
+- Ctrl+, (or Arquivo ▸ Preferências…) opens the Preferences in a window of their own, with the sections Editor, Arquivos, Aparência, Terminal and Importar. Each change counts at once.
+- Editor: the font, the size, the line height, the indentation, the line numbers, the highlight of the cursor line, visible spaces, the blinking cursor and the rulers.
+- Arquivos: saving by itself, the line break at the end and the spaces at the end of the lines on save, reopening the last session, and what the tree hides.
+- Aparência: the theme of the editor (the one of Glove, light or dark).
+- Importar: brings the settings of VS Code or Zed, and opens settings.json and keymap.json.
+- Everything is in ~/.config/glove/code/settings.json, in the format of Zed (the keys Glove Code does not use are kept). The shortcuts are in ~/.config/glove/code/keymap.json, in the format of the keymap.json of Zed: the name of the Zed action or the one of the Glove Code command; an empty action removes the shortcut. Both count as soon as they are saved in Glove Code itself.

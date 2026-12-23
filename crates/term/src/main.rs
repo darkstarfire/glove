@@ -69,7 +69,11 @@ fn indexed(pal: &[(u8, u8, u8); 16], i: u8) -> (u8, u8, u8) {
     }
 }
 
-struct Session {
+/// One shell in a terminal grid. The Terminal shows one per tab; the Glove Code embeds them
+/// in its panel ([`Session::embedded`], [`Session::ui_in`]).
+pub struct Session {
+    /// Embedded in another app: no window title, no Terminal shortcuts of the window.
+    embedded: bool,
     /// Tema de cores (Preferências ▸ Terminal), trocado na hora.
     theme: glove_config::TermTheme,
     /// Opacidade do fundo (1 = opaco) e se o Glove desfoca o que fica atrás.
@@ -95,7 +99,7 @@ struct Session {
 }
 
 /// Abre um pseudoterminal e inicia o shell nele.
-fn spawn_shell(cols: u16, rows: u16, first: bool) -> std::io::Result<(OwnedFd, std::process::Child)> {
+fn spawn_shell(cols: u16, rows: u16, first: bool, dir: Option<&std::path::Path>) -> std::io::Result<(OwnedFd, std::process::Child)> {
     use std::os::unix::process::CommandExt;
     let (mut master, mut slave) = (0, 0);
     let mut ws = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
@@ -120,7 +124,7 @@ fn spawn_shell(cols: u16, rows: u16, first: bool) -> std::io::Result<(OwnedFd, s
     cmd.env("TERM", "xterm-256color")
         .env("COLORTERM", "truecolor")
         .env_remove("GLOVE_MENU_SOCKET")
-        .current_dir(std::env::var_os("HOME").unwrap_or_else(|| "/".into()))
+        .current_dir(dir.map(|d| d.as_os_str().to_owned()).or_else(|| std::env::var_os("HOME")).unwrap_or_else(|| "/".into()))
         .stdin(slave.try_clone()?)
         .stdout(slave.try_clone()?)
         .stderr(slave);
@@ -139,8 +143,22 @@ fn spawn_shell(cols: u16, rows: u16, first: bool) -> std::io::Result<(OwnedFd, s
 
 impl Session {
     fn new(first: bool) -> std::io::Result<Self> {
+        Self::start(first, None)
+    }
+
+    /// A shell in `dir`, for a panel inside another app (the Glove Code).
+    pub fn embedded(dir: Option<&std::path::Path>, px: f32) -> std::io::Result<Self> {
+        let mut s = Self::start(false, dir)?;
+        s.embedded = true;
+        if px >= 6.0 {
+            s.px = px;
+        }
+        Ok(s)
+    }
+
+    fn start(first: bool, dir: Option<&std::path::Path>) -> std::io::Result<Self> {
         let (cols, lines) = (80, 24);
-        let (pty, child) = spawn_shell(cols as u16, lines as u16, first)?;
+        let (pty, child) = spawn_shell(cols as u16, lines as u16, first, dir)?;
         let events = Rc::new(RefCell::new(Vec::new()));
         let config = Config { scrolling_history: 5000, ..Default::default() };
         let term = Term::new(config, &Size { cols, lines }, Listener(events.clone()));
@@ -148,6 +166,7 @@ impl Session {
         let mono = Fonts::load_family(&cfg.terminal_font).ok_or_else(|| std::io::Error::other(tr!("sem fonte monoespaçada")))?;
         let px = if cfg.terminal_font_size >= 6.0 { cfg.terminal_font_size } else { DEFAULT_PX };
         Ok(Self {
+            embedded: false,
             theme: glove_config::term_theme(&cfg.terminal_theme),
             opacity: cfg.terminal_opacity.clamp(0.5, 1.0),
             blur: cfg.terminal_blur,
@@ -556,33 +575,71 @@ impl Session {
         true
     }
 
+    /// The descriptor of the shell's output (watch it; then call [`Session::read`]).
+    pub fn fd(&self) -> RawFd {
+        self.pty.as_raw_fd()
+    }
+
+    /// Reads what the shell wrote. False when it ended.
+    pub fn read(&mut self) -> bool {
+        self.read_pty()
+    }
+
+    /// The title the shell gave (the running program, the folder).
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn exited(&self) -> bool {
+        self.exited
+    }
+
+    pub fn set_font_size(&mut self, px: f32) {
+        self.px = px.clamp(6.0, 48.0);
+    }
+
+    /// Types `text` in the shell (as if pasted).
+    pub fn send_text(&mut self, text: &str) {
+        self.paste(text);
+    }
+
     /// Desenha a sessão abaixo de `top` (a faixa de abas) e trata as teclas e o mouse.
     fn ui(&mut self, ui: &mut Ui, top: f32) {
-        let (w, h) = (ui.c.w, ui.c.h - top);
-        self.resize(w, h);
-        let area = Rect::new(0.0, top, w - 15.0, h);
+        let r = Rect::new(0.0, top, ui.c.w, ui.c.h - top);
+        self.ui_in(ui, r, true, &|_| false);
+    }
 
-        // Colar que chegou
-        if let Some(t) = ui.take_paste() {
-            self.paste(&t);
-        }
-        // Arquivos ou pastas soltos aqui: o caminho completo, entre aspas se preciso
-        // (como no Terminal do Mac), seguido de um espaço.
-        ui.drop_as_copy();
-        if let Some((paths, _)) = ui.take_drop() {
-            let text: Vec<String> = paths.iter().map(|p| shell_quote(&p.to_string_lossy())).collect();
-            self.paste(&format!("{} ", text.join(" ")));
+    /// The session in `r` (the scroll bar included). With `keys`, the keyboard goes to the
+    /// shell, except the combos `skip` takes (the shortcuts of the app around it).
+    pub fn ui_in(&mut self, ui: &mut Ui, r: Rect, keys: bool, skip: &dyn Fn(&str) -> bool) {
+        let (w, h) = (r.w, r.h);
+        let top = r.y;
+        self.resize(w, h);
+        let area = Rect::new(r.x, top, w - 15.0, h);
+
+        if keys {
+            // Colar que chegou
+            if let Some(t) = ui.take_paste() {
+                self.paste(&t);
+            }
+            // Arquivos ou pastas soltos aqui: o caminho completo, entre aspas se preciso
+            // (como no Terminal do Mac), seguido de um espaço.
+            ui.drop_as_copy();
+            if let Some((paths, _)) = ui.take_drop() {
+                let text: Vec<String> = paths.iter().map(|p| shell_quote(&p.to_string_lossy())).collect();
+                self.paste(&format!("{} ", text.join(" ")));
+            }
         }
         // Teclado: atalhos do Terminal primeiro, o resto vai para o shell.
-        if ui.menu_actions().iter().any(|a| a == "prefs") {
+        if !self.embedded && ui.menu_actions().iter().any(|a| a == "prefs") {
             // Preferências do Terminal: o painel Terminal das Preferências do Glove.
             let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-prefs"))).filter(|p| p.is_file());
             spawn_reaped(std::process::Command::new(exe.unwrap_or_else(|| "glove-prefs".into())).arg("terminal"));
         }
-        let keys: Vec<_> = ui.keys().to_vec();
-        for k in &keys {
+        let pressed: Vec<_> = if keys { ui.keys().to_vec() } else { Vec::new() };
+        for k in &pressed {
             // Teclas das abas: são da janela, não do shell.
-            if TAB_KEYS.contains(&k.combo.as_str()) {
+            if (!self.embedded && TAB_KEYS.contains(&k.combo.as_str())) || skip(&k.combo) {
                 continue;
             }
             match k.combo.as_str() {
@@ -596,7 +653,7 @@ impl Session {
                     ui.request_paste();
                     continue;
                 }
-                "Ctrl+Shift+N" => {
+                "Ctrl+Shift+N" if !self.embedded => {
                     // By the name of the link: the running program is glove-apps, one binary for every app.
                     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("glove-term"))).filter(|p| p.is_file()).unwrap_or_else(|| "glove-term".into());
                     spawn_reaped(&mut std::process::Command::new(exe));
@@ -631,7 +688,7 @@ impl Session {
             }
         }
         // Enter, Tab, Backspace etc. já foram enviados como teclas acima.
-        let typed: String = ui.typed().chars().filter(|c| !c.is_control()).collect();
+        let typed: String = if keys { ui.typed().chars().filter(|c| !c.is_control()).collect() } else { String::new() };
         if !typed.is_empty() {
             self.term.scroll_display(Scroll::Bottom);
             if ui.mods().alt {
@@ -649,7 +706,7 @@ impl Session {
         let wheel = ui.scroll_in(area);
         // A posição só importa com botão ou roda (ler à toa faz todo movimento redesenhar).
         let (px, py) = if resp.pressed || resp.down || wheel != 0.0 { ui.pointer() } else { (-1.0, -1.0) };
-        let py = py - top;
+        let (px, py) = (px - r.x, py - top);
         let to_program = mode.intersects(TermMode::MOUSE_MODE) && !ui.mods().shift;
         // Ctrl+click on a web address opens it (also over programs that take the mouse).
         let link = if resp.pressed && ui.mods().ctrl { self.link_at(px, py) } else { None };
@@ -709,7 +766,7 @@ impl Session {
 
         // Título
         let title = format!("{} — {}×{}", self.title, self.cols, self.lines);
-        if title != self.last_title {
+        if !self.embedded && title != self.last_title {
             ui.set_title(&title);
             self.last_title = title;
         }
@@ -720,7 +777,7 @@ impl Session {
 
         // Barra de rolagem (indica a posição no histórico), até o fim da janela: o canto de
         // baixo não fica sem nada (o fundo do Terminal é dele, transparente ali).
-        let sb = Rect::new(w - 15.0, top, 15.0, h);
+        let sb = Rect::new(r.x + w - 15.0, top, 15.0, h);
         let a = self.bg_alpha();
         ui.c.fill_rect(sb.x, sb.y, sb.w, sb.h, &linear(sb.x, 0.0, sb.x + sb.w, 0.0, &[(0.0, rgba(210, 210, 214, a)), (0.5, rgba(240, 240, 242, a)), (1.0, rgba(220, 220, 224, a))]));
         ui.c.vline(sb.x, sb.y, sb.h, rgba(150, 150, 156, a));

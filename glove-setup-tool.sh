@@ -151,7 +151,7 @@ compile() {
 # come from glove-apps itself (crates/apps/src/main.rs), not from the links that its
 # build.rs leaves in target/ (where they land depends on the Cargo version).
 app_links() {
-    sed -n 's/^ *"\(glove-[a-z]*\)" => .*/\1/p' crates/apps/src/main.rs | sort
+    sed -n 's/^ *"\([a-z][a-z-]*\)" => .*/\1/p' crates/apps/src/main.rs | sort
 }
 
 # Stages the installation in $1 (a temporary folder) with the prefix $2.

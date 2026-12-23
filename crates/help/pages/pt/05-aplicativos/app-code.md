@@ -1,0 +1,75 @@
+# Glove Code
+
+O Glove Code é o editor de código do Glove, feito para programar: uma pasta de projeto com a árvore de arquivos, abas, cores para as linguagens, vários cursores, busca no arquivo e no projeto, paleta de comandos e terminal na própria janela. Os atalhos são os do VS Code, e as configurações e os atalhos usam os arquivos do Zed.
+
+## Abrir
+
+- Clique em Glove Code em Todos os Apps, ou procure por “Glove Code” na Busca.
+- Pelo terminal, como o code do VS Code: gcode abre a janela; gcode . abre a pasta em que você está; gcode pasta arquivo abre a pasta como projeto e o arquivo numa aba.
+- gcode arquivo:42 abre o arquivo na linha 42; gcode arquivo:42:7 na linha 42, coluna 7.
+- Com um Glove Code já aberto, o comando manda o pedido para ele e termina na hora. Uma pasta diferente da que está aberta abre noutra janela; -r (--reuse-window) usa a janela aberta assim mesmo, e -n (--new-window) abre sempre outra.
+- gcode -w arquivo espera a aba do arquivo fechar para terminar (para o git commit: git config --global core.editor "gcode -w").
+- gcode -d a b abre os dois arquivos; echo texto … seguido de gcode - abre a entrada padrão numa aba.
+- gcode --help mostra todas as opções; gcode --version, a versão.
+- Os arquivos de código (Java, JavaScript, TypeScript, CSS, HTML, JSON, XML, YAML, Python, Rust e outros) passam a abrir no Glove Code com um clique duplo no Arquivos, menos os tipos para os quais você já escolheu outro app.
+
+## A janela
+
+- À esquerda, a barra lateral com ARQUIVOS (a árvore da pasta) e BUSCAR (a busca no projeto). Ctrl+B mostra ou esconde a barra; a borda dela se arrasta para mudar a largura.
+- No meio, as abas e o editor. Um ● antes do nome marca o arquivo com mudanças por salvar.
+- Embaixo, a barra de status: a linha e a coluna do cursor (ou o número de cursores), o recuo (Espaços: 4 ou Tabulação), a codificação, o fim de linha (LF ou CRLF) e a linguagem. Um clique na linha e coluna abre Ir para Linha; no recuo troca espaços por tabulação; no fim de linha troca LF por CRLF; na linguagem escolhe outra.
+- Ao abrir de novo sem pasta nem arquivo, o Glove Code volta à pasta e aos arquivos da última vez (Preferências ▸ Arquivos ▸ Ao abrir).
+
+## A árvore de arquivos
+
+- Um clique abre o arquivo ou abre e fecha a pasta. As pastas geradas (.git, node_modules, target, .gradle) ficam de fora; a lista está em Preferências ▸ Arquivos ▸ Esconder na árvore.
+- O botão direito traz Novo Arquivo…, Nova Pasta…, Renomear…, Mover para a Lixeira, Copiar o Caminho, Copiar o Caminho Relativo, Mostrar no Arquivos e Abrir no Terminal. O nome se digita na própria árvore; Enter confirma e Esc desiste.
+- A árvore acompanha o disco: um arquivo criado, apagado ou renomeado por outro programa aparece na hora.
+
+## Editar
+
+- Os atalhos de edição são os do VS Code: Ctrl+Z desfaz, Ctrl+Shift+Z ou Ctrl+Y refaz; Ctrl+X, Ctrl+C e Ctrl+V sem nada escolhido recortam, copiam e colam a linha inteira.
+- Vários cursores: Alt+clique põe mais um; Ctrl+Alt+↑ e Ctrl+Alt+↓ põem um na linha de cima ou de baixo; Ctrl+D escolhe a próxima ocorrência da palavra (mais um cursor); Ctrl+Shift+L põe um cursor em cada ocorrência. Shift+Alt+arrastar escolhe uma coluna. Esc volta a um cursor só.
+- Clique duplo escolhe a palavra; clique triplo, a linha; Ctrl+L escolhe a linha (de novo, a próxima).
+- Ctrl+/ comenta ou tira o comentário das linhas; Alt+↑ e Alt+↓ movem as linhas; Shift+Alt+↑ e Shift+Alt+↓ copiam as linhas para cima ou para baixo; Ctrl+Shift+K apaga as linhas; Ctrl+Enter e Ctrl+Shift+Enter abrem uma linha abaixo ou acima; Ctrl+] e Ctrl+[ recuam e desfazem o recuo; Tab e Shift+Tab também, com linhas escolhidas.
+- Enter mantém o recuo da linha, e um a mais depois de {, ( ou [. Backspace no recuo apaga um nível inteiro.
+- O recuo de cada arquivo é descoberto ao abrir (espaços ou tabulação, e quantos).
+- Ctrl+= e Ctrl+- aumentam e diminuem a fonte; Ctrl+0 volta ao tamanho das Preferências.
+
+## Ir para
+
+- Ctrl+P (ou Ctrl+E) abre Ir para Arquivo: digite parte do nome (as letras em ordem bastam, como usrctl para UserController.java). Sem nada digitado, a lista começa pelos arquivos abertos.
+- Ctrl+Shift+P (ou F1) abre a paleta com todos os comandos e os atalhos de cada um. Os comandos também se acham pelo nome em inglês do Zed (por exemplo, dupl acha Copiar a Linha para Baixo).
+- Ctrl+G abre Ir para Linha: 42, ou 42:7 para a coluna. Na caixa de Ir para Arquivo, > muda para os comandos e : para a linha.
+- Alt+← e Alt+→ voltam e avançam pelos lugares visitados.
+- Ctrl+Tab e Ctrl+Page Down vão para a próxima aba; Ctrl+Shift+Tab e Ctrl+Page Up, para a anterior.
+
+## Buscar e substituir
+
+- Ctrl+F abre a busca no arquivo, no alto à direita, já com a palavra escolhida. Os lugares achados ficam marcados no texto e a barra mostra “3 de 12”. Enter vai para o próximo e Shift+Enter para o anterior; F3 e Shift+F3 também, com a barra fechada.
+- Aa diferencia maiúsculas (Alt+C), W busca a palavra inteira (Alt+W) e .* usa expressão regular (Alt+R), com $1 na substituição.
+- Ctrl+H mostra também o campo de substituir: Substituir troca o lugar escolhido e vai para o próximo; Tudo (Ctrl+Alt+Enter) troca todos de uma vez, desfeitos com um Ctrl+Z.
+- Ctrl+Shift+F abre BUSCAR na barra lateral: digite e tecle Enter para achar em todos os arquivos do projeto, agrupados por arquivo; um clique abre o arquivo no lugar. Trocar substitui em todos os arquivos (os abertos com mudanças por salvar ficam de fora).
+
+## Terminal
+
+- Ctrl+` (ou Ctrl+' e Ctrl+J) abre o terminal embaixo do editor, com o shell na pasta do projeto. De novo, com o terminal em uso, esconde o painel.
+- O teclado vai para o terminal enquanto ele está em uso; um clique no editor o devolve ao editor. Ctrl+P, Ctrl+Shift+P, Ctrl+B e Ctrl+` continuam valendo no terminal.
+- O + do painel (ou Ctrl+Shift+`) abre outro shell; o × fecha o shell; o ˅ esconde o painel. A borda de cima do painel se arrasta para mudar a altura.
+- As cores do terminal são as do Terminal do Glove (Preferências ▸ Terminal).
+
+## Salvar
+
+- Ctrl+S salva; Ctrl+Shift+S salva com outro nome; Ctrl+Alt+S salva todos os arquivos. O arquivo guarda as permissões e os links que já tinha, e o fim de linha (CRLF) com que abriu.
+- Ctrl+W fecha a aba; Ctrl+Shift+T reabre a última aba fechada. Fechar com mudanças pergunta: Não Salvar, Cancelar ou Salvar.
+- Um arquivo mudado por outro programa é recarregado na hora quando não tem mudanças aqui; quando tem, o Glove Code pergunta se mantém as suas ou recarrega do disco.
+- Salvar sozinho fica em Preferências ▸ Arquivos: depois de uma pausa ou ao trocar de aba.
+
+## Preferências
+
+- Ctrl+, (ou Arquivo ▸ Preferências…) abre as Preferências numa janela própria, com as seções Editor, Arquivos, Aparência, Terminal e Importar. Cada mudança vale na hora.
+- Editor: a fonte, o tamanho, a altura da linha, o recuo, os números de linha, o destaque da linha do cursor, os espaços visíveis, o cursor piscando e as réguas.
+- Arquivos: salvar sozinho, a quebra de linha no fim e os espaços do fim das linhas ao salvar, reabrir a última sessão e o que a árvore esconde.
+- Aparência: o tema do editor (o do Glove, claro ou escuro).
+- Importar: traz as configurações do VS Code ou do Zed, e abre o settings.json e o keymap.json.
+- Tudo fica em ~/.config/glove/code/settings.json, no formato do Zed (as chaves que o Glove Code não usa são mantidas). Os atalhos ficam em ~/.config/glove/code/keymap.json, no formato do keymap.json do Zed: o nome da ação do Zed ou o do comando do Glove Code; uma ação vazia tira o atalho. Os dois valem assim que são salvos no próprio Glove Code.

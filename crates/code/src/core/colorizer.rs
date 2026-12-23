@@ -1,0 +1,203 @@
+//! The colors of the code in a thread of their own, so typing never waits for them: the
+//! app asks for the colors of a version of the text and, until they arrive, keeps drawing
+//! the ones it has. The answers wake the window through a pipe (the kit watches its
+//! descriptor), so nothing polls.
+
+use super::highlight::{highlight, Kind};
+use super::lang::Language;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::sync::mpsc::{channel, Receiver, Sender};
+
+/// Above this the file stays without colors (the editor still opens it).
+pub const MAX_CHARS: usize = 20_000_000;
+
+/// The colored ranges of each line, in char offsets inside the line.
+pub type LineSpans = Vec<Vec<(usize, usize, Kind)>>;
+
+/// Colors of one version of one document.
+pub struct Colored {
+    pub doc: u64,
+    pub version: u64,
+    pub lines: LineSpans,
+}
+
+struct Job {
+    doc: u64,
+    version: u64,
+    text: String,
+    lang: &'static Language,
+}
+
+/// A pipe that wakes the window: the threads write a byte, the window reads them all.
+pub struct Waker {
+    read: OwnedFd,
+    write: RawFd,
+}
+
+impl Waker {
+    pub fn new() -> std::io::Result<Self> {
+        let mut fds = [0; 2];
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Self { read: unsafe { OwnedFd::from_raw_fd(fds[0]) }, write: fds[1] })
+    }
+    /// The descriptor for the window to watch.
+    pub fn fd(&self) -> RawFd {
+        self.read.as_raw_fd()
+    }
+    /// What a thread calls to wake the window.
+    pub fn handle(&self) -> WakeHandle {
+        WakeHandle(self.write)
+    }
+    /// Empties the pipe (after waking).
+    pub fn drain(&self) {
+        let mut buf = [0u8; 256];
+        while unsafe { libc::read(self.read.as_raw_fd(), buf.as_mut_ptr() as *mut _, buf.len()) } > 0 {}
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct WakeHandle(RawFd);
+impl WakeHandle {
+    pub fn wake(&self) {
+        let b = [1u8];
+        unsafe { libc::write(self.0, b.as_ptr() as *const _, 1) };
+    }
+}
+
+pub struct Colorizer {
+    jobs: Sender<Job>,
+    done: Receiver<Colored>,
+}
+
+impl Colorizer {
+    pub fn new(wake: WakeHandle) -> Self {
+        let (jobs, rx) = channel::<Job>();
+        let (tx, done) = channel();
+        std::thread::Builder::new()
+            .name("gcode-cores".into())
+            .spawn(move || {
+                while let Ok(mut job) = rx.recv() {
+                    // Only the newest request of each document counts.
+                    let mut later = Vec::new();
+                    while let Ok(j) = rx.try_recv() {
+                        if j.doc == job.doc {
+                            job = j;
+                        } else {
+                            later.retain(|l: &Job| l.doc != j.doc);
+                            later.push(j);
+                        }
+                    }
+                    for j in std::iter::once(job).chain(later) {
+                        let lines = line_spans(&j.text, j.lang);
+                        if tx.send(Colored { doc: j.doc, version: j.version, lines }).is_err() {
+                            return;
+                        }
+                        wake.wake();
+                    }
+                }
+            })
+            .expect("thread das cores");
+        Self { jobs, done }
+    }
+
+    pub fn request(&self, doc: u64, version: u64, text: String, lang: &'static Language) {
+        if text.len() > MAX_CHARS {
+            return;
+        }
+        let _ = self.jobs.send(Job { doc, version, text, lang });
+    }
+
+    pub fn poll(&self) -> Vec<Colored> {
+        self.done.try_iter().collect()
+    }
+}
+
+/// The colors of the whole text, split by line, in char offsets.
+pub fn line_spans(text: &str, lang: &Language) -> LineSpans {
+    let spans = highlight(text, lang);
+    let mut out: LineSpans = vec![Vec::new()];
+    // Walk the text once, keeping the line and the char column of each byte.
+    let mut si = 0;
+    let mut open: Option<(usize, Kind)> = None; // span open on this line: (start col, kind)
+    let mut col = 0usize;
+    for (b, ch) in text.char_indices() {
+        // Spans that start here.
+        if open.is_none() {
+            while si < spans.len() && spans[si].0.end <= b {
+                si += 1;
+            }
+            if si < spans.len() && spans[si].0.start <= b && b < spans[si].0.end {
+                open = Some((col, spans[si].1));
+            }
+        }
+        if ch == '\n' {
+            if let Some((start, k)) = open.take() {
+                if col > start {
+                    out.last_mut().unwrap().push((start, col, k));
+                }
+                // The span goes on to the next line.
+                if si < spans.len() && b + 1 < spans[si].0.end {
+                    open = Some((0, k));
+                }
+            }
+            out.push(Vec::new());
+            col = 0;
+            continue;
+        }
+        col += 1;
+        if let Some((start, k)) = open {
+            if si < spans.len() && b + ch.len_utf8() >= spans[si].0.end {
+                out.last_mut().unwrap().push((start, col, k));
+                open = None;
+                si += 1;
+            }
+        }
+    }
+    if let Some((start, k)) = open {
+        if col > start {
+            out.last_mut().unwrap().push((start, col, k));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::lang::by_id;
+
+    #[test]
+    fn spans_split_by_line() {
+        let java = by_id("java").unwrap();
+        let text = "int a = 1; /* um\ndois */ String s = \"é\";\n";
+        let l = line_spans(text, java);
+        assert_eq!(l.len(), 3);
+        // "int" is a keyword or type at the start of line 0.
+        assert!(l[0].iter().any(|(a, b, _)| *a == 0 && *b == 3));
+        // The comment ends on line 1 at col 7 ("dois */").
+        assert!(l[1].iter().any(|(a, b, k)| *a == 0 && *b == 7 && *k == Kind::Comment));
+        // The string "é" in chars: `String s = "é";` → quote at col 19 (after "dois */ String s = ").
+        let s = l[1].iter().find(|(_, _, k)| *k == Kind::String).unwrap();
+        assert_eq!(s.1 - s.0, 3);
+    }
+
+    #[test]
+    fn the_thread_answers_and_wakes() {
+        let w = Waker::new().unwrap();
+        let c = Colorizer::new(w.handle());
+        c.request(1, 7, "fn main() {}\n".into(), by_id("rust").unwrap());
+        let mut got = Vec::new();
+        for _ in 0..200 {
+            got = c.poll();
+            if !got.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(got[0].version, 7);
+        assert!(!got[0].lines[0].is_empty());
+        w.drain();
+    }
+}

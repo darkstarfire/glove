@@ -1,0 +1,154 @@
+//! The commands of the Glove Code: each one with its id, its name in the command palette,
+//! the shortcuts of the VS Code (the default) and the name the Zed gives it in `keymap.json`
+//! (so a keymap of the Zed works here).
+
+use glove_config::tr;
+use std::collections::HashMap;
+
+pub struct Cmd {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub keys: &'static [&'static str],
+    pub zed: &'static [&'static str],
+}
+
+fn c(id: &'static str, title: &'static str, keys: &'static [&'static str], zed: &'static [&'static str]) -> Cmd {
+    Cmd { id, title, keys, zed }
+}
+
+pub fn all() -> Vec<Cmd> {
+    vec![
+        c("file.new", tr!("Arquivo: Novo Arquivo"), &["Ctrl+N"], &["workspace::NewFile"]),
+        c("file.open", tr!("Arquivo: Abrir Arquivo…"), &["Ctrl+O"], &["workspace::Open"]),
+        c("file.open_folder", tr!("Arquivo: Abrir Pasta…"), &[], &["workspace::OpenFolder"]),
+        c("file.save", tr!("Arquivo: Salvar"), &["Ctrl+S"], &["workspace::Save"]),
+        c("file.save_as", tr!("Arquivo: Salvar Como…"), &["Ctrl+Shift+S"], &["workspace::SaveAs"]),
+        c("file.save_all", tr!("Arquivo: Salvar Tudo"), &["Ctrl+Alt+S"], &["workspace::SaveAll"]),
+        c("file.close", tr!("Arquivo: Fechar a Aba"), &["Ctrl+W", "Ctrl+F4"], &["pane::CloseActiveItem"]),
+        c("file.close_all", tr!("Arquivo: Fechar Todas as Abas"), &[], &["pane::CloseAllItems"]),
+        c("file.reopen", tr!("Arquivo: Reabrir a Aba Fechada"), &["Ctrl+Shift+T"], &["pane::ReopenClosedItem"]),
+        c("file.revert", tr!("Arquivo: Voltar ao Salvo"), &[], &["workspace::Reload"]),
+        c("app.quit", tr!("Sair do Glove Code"), &["Ctrl+Q"], &["zed::Quit"]),
+        c("palette", tr!("Mostrar Todos os Comandos"), &["Ctrl+Shift+P", "F1"], &["command_palette::Toggle"]),
+        c("quick_open", tr!("Ir para Arquivo…"), &["Ctrl+P", "Ctrl+E"], &["file_finder::Toggle"]),
+        c("go.line", tr!("Ir para Linha…"), &["Ctrl+G"], &["go_to_line::Toggle"]),
+        c("go.back", tr!("Ir: Voltar"), &["Alt+Left"], &["pane::GoBack"]),
+        c("go.forward", tr!("Ir: Avançar"), &["Alt+Right"], &["pane::GoForward"]),
+        c("find", tr!("Buscar"), &["Ctrl+F"], &["buffer_search::Deploy"]),
+        c("replace", tr!("Substituir"), &["Ctrl+H"], &["buffer_search::DeployReplace"]),
+        c("find.next", tr!("Buscar: Próximo"), &["F3"], &["search::SelectNextMatch"]),
+        c("find.prev", tr!("Buscar: Anterior"), &["Shift+F3"], &["search::SelectPrevMatch"]),
+        c("search.project", tr!("Buscar no Projeto"), &["Ctrl+Shift+F"], &["pane::DeploySearch"]),
+        c("view.explorer", tr!("Ver: Arquivos"), &["Ctrl+Shift+E"], &["project_panel::ToggleFocus"]),
+        c("view.sidebar", tr!("Ver: Mostrar ou Esconder a Barra Lateral"), &["Ctrl+B"], &["workspace::ToggleLeftDock"]),
+        c("view.terminal", tr!("Ver: Terminal"), &["Ctrl+grave", "Ctrl+apostrophe", "Ctrl+J"], &["terminal_panel::ToggleFocus", "workspace::ToggleBottomDock"]),
+        c("terminal.new", tr!("Terminal: Novo Terminal"), &["Ctrl+Shift+grave"], &["workspace::NewTerminal"]),
+        c("terminal.kill", tr!("Terminal: Fechar o Terminal"), &[], &["terminal_panel::Close"]),
+        c("view.zoom_in", tr!("Ver: Aumentar a Fonte"), &["Ctrl+equal", "Ctrl+plus", "Ctrl+KP_Add"], &["zed::IncreaseBufferFontSize"]),
+        c("view.zoom_out", tr!("Ver: Diminuir a Fonte"), &["Ctrl+minus", "Ctrl+KP_Subtract"], &["zed::DecreaseBufferFontSize"]),
+        c("view.zoom_reset", tr!("Ver: Tamanho Normal da Fonte"), &["Ctrl+0", "Ctrl+KP_0"], &["zed::ResetBufferFontSize"]),
+        c("view.whitespace", tr!("Ver: Mostrar os Espaços"), &[], &["editor::ToggleShowWhitespace"]),
+        c("tab.next", tr!("Ir para a Próxima Aba"), &["Ctrl+Tab", "Ctrl+Next"], &["pane::ActivateNextItem"]),
+        c("tab.prev", tr!("Ir para a Aba Anterior"), &["Ctrl+Shift+ISO_Left_Tab", "Ctrl+Shift+Tab", "Ctrl+Prior"], &["pane::ActivatePrevItem"]),
+        c("settings", tr!("Preferências"), &["Ctrl+comma"], &["zed::OpenSettings"]),
+        c("settings.json", tr!("Preferências: Abrir o settings.json"), &[], &["zed::OpenSettingsFile"]),
+        c("settings.keymap", tr!("Preferências: Abrir o keymap.json"), &[], &["zed::OpenKeymap"]),
+        c("settings.import_vscode", tr!("Preferências: Importar do VS Code"), &[], &[]),
+        c("settings.import_zed", tr!("Preferências: Importar do Zed"), &[], &[]),
+        c("edit.comment", tr!("Editar: Comentar a Linha"), &["Ctrl+slash", "Ctrl+semicolon"], &["editor::ToggleComments"]),
+        c("edit.copy_down", tr!("Editar: Copiar a Linha para Baixo"), &["Shift+Alt+Down"], &["editor::DuplicateLineDown"]),
+        c("edit.copy_up", tr!("Editar: Copiar a Linha para Cima"), &["Shift+Alt+Up"], &["editor::DuplicateLineUp"]),
+        c("edit.move_down", tr!("Editar: Mover a Linha para Baixo"), &["Alt+Down"], &["editor::MoveLineDown"]),
+        c("edit.move_up", tr!("Editar: Mover a Linha para Cima"), &["Alt+Up"], &["editor::MoveLineUp"]),
+        c("edit.delete_line", tr!("Editar: Apagar a Linha"), &["Ctrl+Shift+K"], &["editor::DeleteLine"]),
+        c("edit.line_below", tr!("Editar: Linha Nova Abaixo"), &["Ctrl+Return"], &["editor::NewlineBelow"]),
+        c("edit.line_above", tr!("Editar: Linha Nova Acima"), &["Ctrl+Shift+Return"], &["editor::NewlineAbove"]),
+        c("edit.indent", tr!("Editar: Recuar"), &["Ctrl+bracketright"], &["editor::Indent"]),
+        c("edit.outdent", tr!("Editar: Desfazer o Recuo"), &["Ctrl+bracketleft"], &["editor::Outdent"]),
+        c("edit.next_match", tr!("Seleção: Mais um Cursor na Próxima Ocorrência"), &["Ctrl+D"], &["editor::SelectNext"]),
+        c("edit.all_matches", tr!("Seleção: Cursores em Todas as Ocorrências"), &["Ctrl+Shift+L"], &["editor::SelectAllMatches"]),
+        c("edit.indentation", tr!("Editar: Trocar o Recuo (Espaços ou Tabulação)"), &[], &[]),
+        c("edit.line_endings", tr!("Editar: Trocar o Fim de Linha (LF ou CRLF)"), &[], &[]),
+        c("language.choose", tr!("Mudar a Linguagem do Arquivo…"), &[], &["language_selector::Toggle"]),
+        c("help", tr!("Ajuda do Glove Code"), &[], &[]),
+    ]
+}
+
+/// The keymap: the defaults, then the user's `keymap.json` (by id or by the Zed name; an
+/// empty or null action removes the shortcut).
+pub fn keymap(user: &[(String, String)]) -> HashMap<String, &'static str> {
+    let cmds = all();
+    let mut map = HashMap::new();
+    for c in &cmds {
+        for k in c.keys {
+            map.insert((*k).to_string(), c.id);
+        }
+    }
+    for (combo, action) in user {
+        if action.is_empty() {
+            map.remove(combo);
+            continue;
+        }
+        if let Some(c) = cmds.iter().find(|c| c.id == action || c.zed.contains(&action.as_str())) {
+            map.insert(combo.clone(), c.id);
+        }
+    }
+    map
+}
+
+/// The first shortcut of a command, to show in the menus and in the palette.
+pub fn shortcut_of(map: &HashMap<String, &'static str>, id: &str) -> String {
+    let cmd = all().into_iter().find(|c| c.id == id);
+    if let Some(k) = cmd.as_ref().and_then(|c| c.keys.iter().find(|k| map.get(**k) == Some(&id))) {
+        return (*k).to_string();
+    }
+    let mut ks: Vec<&String> = map.iter().filter(|(_, v)| **v == id).map(|(k, _)| k).collect();
+    ks.sort();
+    ks.first().map(|k| (*k).clone()).unwrap_or_default()
+}
+
+/// A shortcut as people read it ("Ctrl+slash" → "Ctrl+/").
+pub fn pretty(combo: &str) -> String {
+    combo
+        .replace("backslash", "\\")
+        .replace("slash", "/")
+        .replace("grave", "`")
+        .replace("apostrophe", "'")
+        .replace("semicolon", ";")
+        .replace("comma", ",")
+        .replace("bracketright", "]")
+        .replace("bracketleft", "[")
+        .replace("equal", "=")
+        .replace("minus", "-")
+        .replace("ISO_Left_Tab", "Tab")
+        .replace("Return", "Enter")
+        .replace("Prior", "PgUp")
+        .replace("Next", "PgDn")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_and_keys_are_unique() {
+        let cmds = all();
+        let mut ids = std::collections::HashSet::new();
+        let mut keys = std::collections::HashSet::new();
+        for c in &cmds {
+            assert!(ids.insert(c.id), "{} twice", c.id);
+            for k in c.keys {
+                assert!(keys.insert(*k), "{k} twice");
+            }
+        }
+    }
+
+    #[test]
+    fn the_user_keymap_wins() {
+        let m = keymap(&[("Ctrl+Shift+O".into(), "file_finder::Toggle".into()), ("Ctrl+P".into(), String::new())]);
+        assert_eq!(m.get("Ctrl+Shift+O"), Some(&"quick_open"));
+        assert_eq!(m.get("Ctrl+P"), None);
+        assert_eq!(shortcut_of(&m, "quick_open"), "Ctrl+E");
+        assert_eq!(pretty("Ctrl+slash"), "Ctrl+/");
+    }
+}

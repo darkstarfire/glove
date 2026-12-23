@@ -1,0 +1,2248 @@
+//! The window of the Glove Code: the file tree at the left, the tabs and the editor, the
+//! find bar and the command box over it, the status bar at the bottom. It only draws and
+//! reads keys; what it does lives in `crate::core` and in the code editor of the kit.
+
+pub mod commands;
+mod findbar;
+mod palette;
+mod prefs;
+mod tree;
+
+use crate::core::cli::{self, Request};
+use crate::core::colorizer::{Colorizer, LineSpans, Waker};
+use crate::core::find::Query;
+use crate::core::highlight;
+use crate::core::lang::{self, Language};
+use crate::core::session::Session;
+use crate::core::settings::{self, Autosave, Settings, ThemeMode};
+use crate::core::watch::Watch;
+use findbar::FindBar;
+use glove_config::tr;
+use glove_ui::code::{Change, CodeDoc, Sel};
+use glove_ui::menu::{Menu, MenuItem};
+use glove_ui::paint::draw::{rgba, rrect, solid};
+use glove_ui::paint::{icons, Color, Fonts};
+use glove_ui::{AlertKind, Choice, CodeColors, CodeLook, CodeViewState, Decorate, FileBrowser, LineStyle, Rect, TabAction, Ui, TAB_STRIP_H};
+use palette::{Mode, Outcome, Palette, Pick};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+use tree::Tree;
+
+/// The commands the window keeps while the terminal has the keyboard.
+const TERM_COMMANDS: &[&str] = &["palette", "quick_open", "view.terminal", "terminal.new", "view.sidebar", "view.explorer", "search.project", "tab.next", "tab.prev", "file.save_all", "app.quit", "settings", "go.line"];
+
+/// Files bigger than this do not open (the editor would hold several copies).
+const MAX_FILE: u64 = 256 * 1024 * 1024;
+const STATUS_H: f32 = 22.0;
+const ROW_H: f32 = 22.0;
+const BLINK: Duration = Duration::from_millis(530);
+
+/// One open file.
+struct Tab {
+    id: u64,
+    path: Option<PathBuf>,
+    /// "Sem título-N" for a new file.
+    untitled: usize,
+    doc: CodeDoc,
+    view: CodeViewState,
+    lang: &'static Language,
+    spans: LineSpans,
+    colored: u64,
+    asked: Option<(u64, Instant)>,
+    crlf: bool,
+    mtime: Option<SystemTime>,
+    /// Clients of `gcode -w` waiting for this tab to close.
+    waiters: Vec<UnixStream>,
+    /// The file changed on disk while it had changes here (ask once).
+    conflict: bool,
+    /// A line to center when the editor is drawn (its height is known then).
+    center: Option<usize>,
+}
+
+impl Tab {
+    fn title(&self) -> String {
+        let name = match &self.path {
+            Some(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            None => tr!("Sem título-{}", self.untitled).to_string(),
+        };
+        if self.doc.modified() {
+            format!("● {name}")
+        } else {
+            name
+        }
+    }
+}
+
+/// The colors of a theme for the parts around the editor.
+#[derive(Clone, Copy)]
+struct Chrome {
+    side_bg: Color,
+    border: Color,
+    text: Color,
+    dim: Color,
+    row_sel: Color,
+    row_hover: Color,
+    status_bg: Color,
+    status_text: Color,
+}
+
+impl Chrome {
+    fn new(dark: bool, accent: Color) -> Self {
+        if dark {
+            Self {
+                side_bg: rgba(37, 38, 41, 255),
+                border: rgba(18, 18, 20, 255),
+                text: rgba(208, 210, 214, 255),
+                dim: rgba(130, 134, 140, 255),
+                row_sel: rgba(38, 79, 120, 255),
+                row_hover: rgba(255, 255, 255, 14),
+                status_bg: rgba(28, 29, 31, 255),
+                status_text: rgba(180, 183, 188, 255),
+            }
+        } else {
+            let _ = accent;
+            Self {
+                side_bg: rgba(243, 244, 246, 255),
+                border: rgba(214, 216, 220, 255),
+                text: rgba(36, 38, 42, 255),
+                dim: rgba(118, 122, 128, 255),
+                row_sel: rgba(204, 224, 250, 255),
+                row_hover: rgba(0, 0, 0, 12),
+                status_bg: rgba(236, 237, 240, 255),
+                status_text: rgba(70, 74, 80, 255),
+            }
+        }
+    }
+}
+
+/// What the alert being shown is about.
+enum Ask {
+    /// Close the tab with unsaved changes.
+    CloseTab(u64),
+    /// Close the window: the tabs with changes, one by one.
+    Quit,
+    /// The file changed on disk while it had changes here.
+    Reload(u64),
+}
+
+enum SheetFor {
+    OpenFile,
+    OpenFolder,
+    SaveAs(u64, bool),
+}
+
+/// An inline name field in the tree (new file, new folder, rename).
+struct Naming {
+    dir: PathBuf,
+    /// The item being renamed (None: a new one).
+    old: Option<PathBuf>,
+    folder: bool,
+    name: String,
+    fresh: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Files,
+    Search,
+}
+
+/// The project search (Ctrl+Shift+F) at the left.
+#[derive(Default)]
+struct ProjectSearch {
+    query: String,
+    replace: String,
+    case: bool,
+    hits: Vec<crate::core::search::Hit>,
+    searched: String,
+    scroll: f32,
+    focus: bool,
+    message: Option<String>,
+}
+
+pub struct CodeApp {
+    s: Settings,
+    keymap: HashMap<String, &'static str>,
+    root: Option<PathBuf>,
+    tree: Tree,
+    tabs: Vec<Tab>,
+    active: usize,
+    closed: Vec<PathBuf>,
+    next_id: u64,
+    untitled: usize,
+    waker: Waker,
+    colorizer: Colorizer,
+    mono: Fonts,
+    font_size: f32,
+    palette: Option<Palette>,
+    find: Option<FindBar>,
+    side: Side,
+    side_visible: bool,
+    search: ProjectSearch,
+    status: Option<(String, Instant)>,
+    listener: Option<UnixListener>,
+    watch: Option<Watch>,
+    watched: Vec<PathBuf>,
+    fds_registered: bool,
+    sheet: Option<(FileBrowser, SheetFor)>,
+    ask: Option<Ask>,
+    naming: Option<Naming>,
+    tree_menu: Option<(PathBuf, bool, (f32, f32))>,
+    activity: Instant,
+    tree_drag: Option<(f32, f32)>,
+    history: Vec<(Option<PathBuf>, usize)>,
+    future: Vec<(Option<PathBuf>, usize)>,
+    /// Ctrl+D started from a word under an empty cursor (then it matches whole words).
+    next_match_word: bool,
+    settings_error: Option<String>,
+    /// The path of the settings files, to apply them when they are saved here.
+    last_edit: Option<Instant>,
+    title: String,
+    /// The terminal panel at the bottom (Ctrl+`): its shells, the one shown, whether the
+    /// keyboard is there, and its height.
+    terms: Vec<glove_term::Session>,
+    term_cur: usize,
+    term_open: bool,
+    term_focus: bool,
+    term_drag: Option<(f32, f32)>,
+    quitting: bool,
+    session_dirty: bool,
+    /// The Preferences window, while open.
+    prefs: Option<prefs::Prefs>,
+    /// Commands asked from the Preferences window, run in the main one.
+    run_main: Vec<&'static str>,
+    redraw_main: bool,
+}
+
+fn mtime(p: &Path) -> Option<SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+/// Guesses the indent of a file: tabs, or spaces and how many.
+fn detect_indent(text: &str) -> Option<(bool, usize)> {
+    let (mut tabs, mut spaces) = (0, 0);
+    let mut widths: HashMap<usize, usize> = HashMap::new();
+    let mut prev = 0usize;
+    for line in text.lines().take(2000) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if line.starts_with('\t') {
+            tabs += 1;
+            continue;
+        }
+        let n = line.chars().take_while(|c| *c == ' ').count();
+        if n > 0 {
+            spaces += 1;
+        }
+        if n > prev && n - prev <= 8 {
+            *widths.entry(n - prev).or_default() += 1;
+        }
+        prev = n;
+    }
+    if tabs == 0 && spaces == 0 {
+        return None;
+    }
+    if tabs > spaces {
+        return Some((true, 0));
+    }
+    let w = widths.into_iter().max_by_key(|(w, n)| (*n, *w)).map(|(w, _)| w).unwrap_or(4);
+    Some((false, w.clamp(2, 8)))
+}
+
+/// The colors and the find places of each line.
+struct Deco<'a> {
+    spans: &'a LineSpans,
+    dark: bool,
+    matches: &'a [(usize, usize)],
+    match_bg: Color,
+}
+
+impl Decorate for Deco<'_> {
+    fn style(&mut self, doc: &CodeDoc, line: usize) -> LineStyle {
+        let mut st = LineStyle::default();
+        if let Some(sp) = self.spans.get(line) {
+            for (a, b, k) in sp {
+                let c = highlight::color(*k, self.dark);
+                st.colors.push((*a, *b, rgba(c[0], c[1], c[2], c[3])));
+            }
+        }
+        if !self.matches.is_empty() {
+            let ls = doc.line_start(line);
+            let le = doc.line_end(line);
+            let first = self.matches.partition_point(|m| m.1 <= ls);
+            for &(a, b) in &self.matches[first..] {
+                if a > le {
+                    break;
+                }
+                st.backgrounds.push((a.max(ls) - ls, b.min(le) - ls, self.match_bg));
+            }
+        }
+        st
+    }
+}
+
+/// Moves the colored lines with the edits, until the new colors arrive (no flicker).
+fn shift_spans(spans: &mut LineSpans, doc_before_lines: &[(usize, usize, usize)]) {
+    for &(line, removed, inserted) in doc_before_lines {
+        if line >= spans.len() {
+            continue;
+        }
+        let end = (line + 1 + removed).min(spans.len());
+        if removed > 0 {
+            spans.drain(line + 1..end);
+        }
+        for _ in 0..inserted {
+            spans.insert(line + 1, Vec::new());
+        }
+    }
+}
+
+fn focused_view() -> CodeViewState {
+    let mut v = CodeViewState::default();
+    v.take_focus = true;
+    v
+}
+
+/// `push_id` that gives back what the closure returns (stable ids for each region).
+fn scoped<R>(ui: &mut Ui, key: &str, f: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut out = None;
+    ui.push_id(key, |ui| out = Some(f(ui)));
+    out.unwrap()
+}
+
+fn move_to_trash(p: &Path) -> Result<(), String> {
+    let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
+    let t = base.join("Trash");
+    let (files, info) = (t.join("files"), t.join("info"));
+    std::fs::create_dir_all(&files).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&info).map_err(|e| e.to_string())?;
+    let stem = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "item".into());
+    let mut name = stem.clone();
+    let mut n = 2;
+    while files.join(&name).exists() || info.join(format!("{name}.trashinfo")).exists() {
+        name = format!("{stem} {n}");
+        n += 1;
+    }
+    let (y, mo, d, h, mi, s, _) = glove_ui::local_time();
+    let abs = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    std::fs::write(info.join(format!("{name}.trashinfo")), format!("[Trash Info]\nPath={}\nDeletionDate={y}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}\n", abs.display())).map_err(|e| e.to_string())?;
+    std::fs::rename(p, files.join(&name)).map_err(|e| {
+        let _ = std::fs::remove_file(info.join(format!("{name}.trashinfo")));
+        e.to_string()
+    })
+}
+
+impl CodeApp {
+    pub fn new(req: Request, listener: Option<UnixListener>) -> Self {
+        let (s, settings_error) = Settings::load();
+        let _ = s.ensure_file();
+        let keymap = commands::keymap(&settings::load_keymap(&settings::keymap_path()));
+        let waker = Waker::new().expect("pipe");
+        let colorizer = Colorizer::new(waker.handle());
+        let mono = Fonts::load_family(&s.font_family).or_else(Fonts::load_mono).expect("fonte monoespaçada");
+        let font_size = s.font_size;
+        let tree = Tree::new(s.exclude.clone());
+        let mut app = Self {
+            tree,
+            keymap,
+            root: None,
+            tabs: Vec::new(),
+            active: 0,
+            closed: Vec::new(),
+            next_id: 1,
+            untitled: 0,
+            waker,
+            colorizer,
+            mono,
+            font_size,
+            palette: None,
+            find: None,
+            side: Side::Files,
+            side_visible: true,
+            search: ProjectSearch::default(),
+            status: None,
+            listener,
+            watch: Watch::new().ok(),
+            watched: Vec::new(),
+            fds_registered: false,
+            sheet: None,
+            ask: None,
+            naming: None,
+            tree_menu: None,
+            activity: Instant::now(),
+            tree_drag: None,
+            history: Vec::new(),
+            future: Vec::new(),
+            next_match_word: false,
+            settings_error,
+            last_edit: None,
+            title: String::new(),
+            terms: Vec::new(),
+            term_cur: 0,
+            term_open: false,
+            term_focus: false,
+            term_drag: None,
+            quitting: false,
+            session_dirty: false,
+            prefs: None,
+            run_main: Vec::new(),
+            redraw_main: false,
+            s,
+        };
+        let empty = req.folder.is_none() && req.files.is_empty() && req.diff.is_none();
+        if empty && app.s.restore_session {
+            if let Some(sess) = Session::load() {
+                if let Some(r) = &sess.root {
+                    app.set_root(r.clone(), &sess.expanded);
+                }
+                for f in &sess.files {
+                    app.open_file(f, None);
+                }
+                app.active = sess.current.min(app.tabs.len().saturating_sub(1));
+            }
+        }
+        app.handle_request(&req, None);
+        if app.tabs.is_empty() && app.root.is_none() {
+            app.new_file();
+        }
+        app
+    }
+
+    // ------------------------------------------------------------------
+    // Files and tabs
+    // ------------------------------------------------------------------
+
+    fn set_root(&mut self, root: PathBuf, expanded: &[PathBuf]) {
+        let root = std::fs::canonicalize(&root).unwrap_or(root);
+        self.tree.set_root(Some(&root), expanded);
+        self.root = Some(root);
+        self.session_dirty = true;
+        self.update_watch();
+    }
+
+    fn update_watch(&mut self) {
+        let mut dirs = self.tree.loaded_dirs();
+        for t in &self.tabs {
+            if let Some(d) = t.path.as_ref().and_then(|p| p.parent()) {
+                if !dirs.iter().any(|x| x == d) {
+                    dirs.push(d.to_path_buf());
+                }
+            }
+        }
+        if dirs != self.watched {
+            if let Some(w) = &mut self.watch {
+                w.set_dirs(&dirs);
+            }
+            self.watched = dirs;
+        }
+    }
+
+    fn new_file(&mut self) {
+        self.untitled += 1;
+        let mut doc = CodeDoc::new("");
+        doc.tab_size = self.s.tab_size;
+        doc.soft_tabs = !self.s.hard_tabs;
+        let tab = Tab { id: self.next_id, path: None, untitled: self.untitled, doc, view: focused_view(), lang: lang::plain(), spans: Vec::new(), colored: u64::MAX, asked: None, crlf: false, mtime: None, waiters: Vec::new(), conflict: false, center: None };
+        self.next_id += 1;
+        let at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
+        self.tabs.insert(at, tab);
+        self.active = at;
+    }
+
+    fn tab_index(&self, id: u64) -> Option<usize> {
+        self.tabs.iter().position(|t| t.id == id)
+    }
+
+    /// Opens (or shows) a file, with the cursor at (line, col) counted from 1.
+    fn open_file(&mut self, path: &Path, pos: Option<(usize, Option<usize>)>) -> bool {
+        // Opening a file gives the keyboard to it (also from the terminal).
+        self.term_focus = false;
+        let path = std::fs::canonicalize(path).unwrap_or_else(|_| cli::clean(path));
+        if let Some(i) = self.tabs.iter().position(|t| t.path.as_deref() == Some(path.as_path())) {
+            self.push_history();
+            self.active = i;
+            self.tabs[i].view.take_focus = true;
+            if let Some((l, c)) = pos {
+                self.goto(l, c);
+            }
+            return true;
+        }
+        let text = if path.exists() {
+            match std::fs::metadata(&path) {
+                Ok(m) if m.len() > MAX_FILE => {
+                    self.say(tr!("O arquivo é grande demais para abrir aqui ({} MB).", m.len() / 1_048_576).to_string());
+                    return false;
+                }
+                Err(e) => {
+                    self.say(e.to_string());
+                    return false;
+                }
+                _ => {}
+            }
+            let bytes = match std::fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => {
+                    self.say(tr!("Não deu para abrir {}: {}", path.display(), e).to_string());
+                    return false;
+                }
+            };
+            if bytes.iter().take(8000).any(|b| *b == 0) {
+                self.say(tr!("{} é um arquivo binário.", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).to_string());
+                return false;
+            }
+            String::from_utf8_lossy(&bytes).into_owned()
+        } else {
+            // A new file named on the command line: created on save.
+            String::new()
+        };
+        let crlf = text.contains("\r\n");
+        let text = if crlf { text.replace("\r\n", "\n") } else { text };
+        let first = text.lines().next().unwrap_or("");
+        let lang = lang::detect(&path, first);
+        let mut doc = CodeDoc::new(&text);
+        doc.tab_size = self.s.tab_size;
+        doc.soft_tabs = !self.s.hard_tabs;
+        if let Some((hard, w)) = detect_indent(&text) {
+            doc.soft_tabs = !hard;
+            if !hard {
+                doc.tab_size = w;
+            }
+        }
+        // An untouched new tab gives way to the file.
+        if self.tabs.len() == 1 && self.tabs[0].path.is_none() && !self.tabs[0].doc.modified() && self.tabs[0].doc.is_empty() {
+            self.tabs.clear();
+        }
+        self.push_history();
+        let tab = Tab { id: self.next_id, path: Some(path.clone()), untitled: 0, doc, view: focused_view(), lang, spans: Vec::new(), colored: u64::MAX, asked: None, crlf, mtime: mtime(&path), waiters: Vec::new(), conflict: false, center: None };
+        self.next_id += 1;
+        let at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
+        self.tabs.insert(at, tab);
+        self.active = at;
+        if let Some((l, c)) = pos {
+            self.goto(l, c);
+        }
+        if self.root.as_ref().is_some_and(|r| path.starts_with(r)) {
+            self.tree.expand_path(&path, true);
+        }
+        self.session_dirty = true;
+        self.update_watch();
+        true
+    }
+
+    fn goto(&mut self, line: usize, col: Option<usize>) {
+        self.term_focus = false;
+        let Some(t) = self.tabs.get_mut(self.active) else { return };
+        let l = line.saturating_sub(1).min(t.doc.lines().saturating_sub(1));
+        let ls = t.doc.line_start(l);
+        let le = t.doc.line_end(l);
+        let p = match col {
+            Some(c) => (ls + c.saturating_sub(1)).min(le),
+            None => {
+                let text = t.doc.line_text(l);
+                ls + text.chars().take_while(|c| c.is_whitespace()).count()
+            }
+        };
+        t.doc.set_cursor(p, false);
+        t.center = Some(l);
+        t.view.take_focus = true;
+    }
+
+    fn push_history(&mut self) {
+        if let Some(t) = self.tabs.get(self.active) {
+            let entry = (t.path.clone(), t.doc.primary_sel().head);
+            if self.history.last() != Some(&entry) {
+                self.history.push(entry);
+                if self.history.len() > 100 {
+                    self.history.remove(0);
+                }
+            }
+            self.future.clear();
+        }
+    }
+
+    fn nav(&mut self, back: bool) {
+        let (from, to) = if back { (&mut self.history, &mut self.future) } else { (&mut self.future, &mut self.history) };
+        let Some((path, pos)) = from.pop() else { return };
+        if let Some(t) = self.tabs.get(self.active) {
+            to.push((t.path.clone(), t.doc.primary_sel().head));
+        }
+        let idx = self.tabs.iter().position(|t| t.path == path);
+        if let Some(i) = idx {
+            self.active = i;
+            let t = &mut self.tabs[i];
+            t.doc.set_cursor(pos.min(t.doc.len()), false);
+            t.view.take_focus = true;
+        }
+    }
+
+    fn save(&mut self, i: usize) -> bool {
+        let Some(t) = self.tabs.get_mut(i) else { return false };
+        let Some(path) = t.path.clone() else {
+            let id = t.id;
+            self.sheet = Some((FileBrowser::save(self.root.clone(), &t.title()), SheetFor::SaveAs(id, false)));
+            return false;
+        };
+        if self.s.trim_trailing_whitespace {
+            let mut edits = Vec::new();
+            for l in 0..t.doc.lines() {
+                let text = t.doc.line_text(l);
+                let trimmed = text.trim_end_matches([' ', '\t']).chars().count();
+                if trimmed < text.chars().count() {
+                    let ls = t.doc.line_start(l);
+                    edits.push((ls + trimmed, ls + text.chars().count(), String::new()));
+                }
+            }
+            t.doc.apply_edits(edits);
+        }
+        if self.s.ensure_final_newline && !t.doc.is_empty() && t.doc.rope().char(t.doc.len() - 1) != '\n' {
+            let n = t.doc.len();
+            let keep = t.doc.sels().to_vec();
+            t.doc.apply_edits_then(vec![(n, n, "\n".into())], keep);
+        }
+        let text = t.doc.text();
+        let out = if t.crlf { text.replace('\n', "\r\n") } else { text };
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        match crate::core::write_atomic(&path, out.as_bytes()) {
+            Ok(()) => {
+                t.doc.mark_saved();
+                t.mtime = mtime(&path);
+                t.conflict = false;
+                // The settings and the keymap count as soon as they are saved.
+                if path == settings::path() || path == settings::keymap_path() {
+                    self.reload_settings();
+                }
+                true
+            }
+            Err(e) => {
+                self.say(tr!("Não deu para salvar {}: {}", path.display(), e).to_string());
+                false
+            }
+        }
+    }
+
+    fn save_as(&mut self, id: u64, path: PathBuf, then_close: bool) {
+        let Some(i) = self.tab_index(id) else { return };
+        let t = &mut self.tabs[i];
+        t.path = Some(path.clone());
+        t.lang = lang::detect(&path, &t.doc.line_text(0));
+        t.colored = u64::MAX;
+        if self.save(i) && then_close {
+            self.close_tab_now(i);
+        }
+        self.session_dirty = true;
+        self.update_watch();
+    }
+
+    fn close_tab(&mut self, i: usize) {
+        if i >= self.tabs.len() {
+            return;
+        }
+        if self.tabs[i].doc.modified() {
+            self.active = i;
+            self.ask = Some(Ask::CloseTab(self.tabs[i].id));
+            return;
+        }
+        self.close_tab_now(i);
+    }
+
+    fn close_tab_now(&mut self, i: usize) {
+        let mut t = self.tabs.remove(i);
+        for mut w in t.waiters.drain(..) {
+            let _ = w.write_all(b"closed\n");
+        }
+        if let Some(p) = &t.path {
+            self.closed.push(p.clone());
+        }
+        if self.active >= self.tabs.len() {
+            self.active = self.tabs.len().saturating_sub(1);
+        } else if self.active > i {
+            self.active -= 1;
+        }
+        if let Some(t) = self.tabs.get_mut(self.active) {
+            t.view.take_focus = true;
+        }
+        self.session_dirty = true;
+        self.update_watch();
+    }
+
+    fn reload_settings(&mut self) {
+        let (s, err) = Settings::load();
+        self.settings_error = err.clone();
+        if let Some(e) = err {
+            self.say(e);
+        }
+        if s.font_family != self.s.font_family {
+            if let Some(f) = Fonts::load_family(&s.font_family) {
+                self.mono = f;
+            }
+        }
+        self.font_size = s.font_size;
+        self.tree.exclude = s.exclude.clone();
+        self.keymap = commands::keymap(&settings::load_keymap(&settings::keymap_path()));
+        self.s = s;
+    }
+
+    fn say(&mut self, msg: String) {
+        self.status = Some((msg, Instant::now()));
+    }
+
+    // ------------------------------------------------------------------
+    // The command line (the socket)
+    // ------------------------------------------------------------------
+
+    /// A request from `gcode` (this process's own, or one from the socket).
+    fn handle_request(&mut self, req: &Request, mut stream: Option<UnixStream>) {
+        if let Some(f) = &req.folder {
+            let other = self.root.as_ref().is_some_and(|r| std::fs::canonicalize(f).map(|f| &f != r).unwrap_or(true));
+            if other && !req.reuse_window && stream.is_some() {
+                if let Some(s) = stream.as_mut() {
+                    let _ = s.write_all(b"new\n");
+                }
+                return;
+            }
+            self.set_root(f.clone(), &[]);
+        }
+        let mut last = None;
+        for t in &req.files {
+            if self.open_file(&t.path, t.line.map(|l| (l, t.col))) {
+                last = Some(self.tabs[self.active].id);
+            }
+        }
+        if let Some((a, b)) = &req.diff {
+            // The comparison view comes with the Git (change 07); until then both files open.
+            self.open_file(a, None);
+            self.open_file(b, None);
+            self.say(tr!("A comparação lado a lado chega com o Git; os dois arquivos estão abertos.").to_string());
+        }
+        if let Some(mut s) = stream {
+            let _ = s.write_all(b"ok\n");
+            if req.wait {
+                match last.and_then(|id| self.tab_index(id)) {
+                    Some(i) => self.tabs[i].waiters.push(s),
+                    None => {
+                        let _ = s.write_all(b"closed\n");
+                    }
+                }
+            }
+        }
+    }
+
+    fn accept_requests(&mut self) {
+        let Some(l) = &self.listener else { return };
+        let mut got = Vec::new();
+        while let Ok((s, _)) = l.accept() {
+            let _ = s.set_nonblocking(false);
+            let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+            let mut line = String::new();
+            if BufReader::new(s.try_clone().unwrap_or_else(|_| s.try_clone().unwrap())).read_line(&mut line).is_ok() {
+                if let Ok(req) = serde_json::from_str::<Request>(line.trim()) {
+                    got.push((req, s));
+                }
+            }
+        }
+        for (req, s) in got {
+            self.handle_request(&req, Some(s));
+        }
+    }
+
+    fn file_changes(&mut self) {
+        let Some(w) = &mut self.watch else { return };
+        let ch = w.read();
+        for d in &ch.dirs {
+            self.tree.refresh(d);
+        }
+        for f in &ch.files {
+            let Some(i) = self.tabs.iter().position(|t| t.path.as_deref() == Some(f.as_path())) else { continue };
+            let now = mtime(f);
+            if now.is_none() || now == self.tabs[i].mtime {
+                continue;
+            }
+            let t = &mut self.tabs[i];
+            if t.doc.modified() {
+                if !t.conflict {
+                    t.conflict = true;
+                    self.ask = Some(Ask::Reload(t.id));
+                }
+            } else if let Ok(text) = std::fs::read_to_string(f) {
+                let crlf = text.contains("\r\n");
+                let text = if crlf { text.replace("\r\n", "\n") } else { text };
+                if text != t.doc.text() {
+                    t.doc.replace_all(&text);
+                    t.doc.mark_saved();
+                }
+                t.crlf = crlf;
+                t.mtime = now;
+            }
+        }
+        if !ch.dirs.is_empty() {
+            self.update_watch();
+        }
+    }
+
+    fn save_session(&mut self) {
+        if !self.session_dirty {
+            return;
+        }
+        self.session_dirty = false;
+        let files: Vec<PathBuf> = self.tabs.iter().filter_map(|t| t.path.clone()).collect();
+        let current = self.tabs.get(self.active).and_then(|t| t.path.as_ref()).and_then(|p| files.iter().position(|f| f == p)).unwrap_or(0);
+        let s = Session { root: self.root.clone(), files, current, expanded: self.tree.expanded() };
+        let _ = s.save();
+    }
+
+    // ------------------------------------------------------------------
+    // Commands
+    // ------------------------------------------------------------------
+
+    fn selected_or_word(&self) -> Option<String> {
+        let t = self.tabs.get(self.active)?;
+        let p = t.doc.primary_sel();
+        if !p.is_empty() && t.doc.line_of(p.start()) == t.doc.line_of(p.end()) {
+            return Some(t.doc.slice(p.start(), p.end()));
+        }
+        if p.is_empty() {
+            let (a, b) = t.doc.word_at(p.head);
+            let w = t.doc.slice(a, b);
+            if w.chars().any(|c| c.is_alphanumeric() || c == '_') {
+                return Some(w);
+            }
+        }
+        None
+    }
+
+    fn select_next_match(&mut self, all: bool) {
+        let Some(t) = self.tabs.get_mut(self.active) else { return };
+        let p = t.doc.primary_sel();
+        if p.is_empty() {
+            let (a, b) = t.doc.word_at(p.head);
+            if a == b {
+                return;
+            }
+            t.doc.set_sels(vec![Sel::new(a, b)]);
+            self.next_match_word = true;
+            if !all {
+                return;
+            }
+        } else if t.doc.sels().len() == 1 {
+            self.next_match_word = false;
+        }
+        let p = t.doc.primary_sel();
+        let q = Query { text: t.doc.slice(p.start(), p.end()), case: true, word: self.next_match_word, regex: false };
+        let Ok(found) = q.matches(&t.doc.text()) else { return };
+        if all {
+            t.doc.set_sels(found.iter().map(|&(a, b)| Sel::new(a, b)).collect());
+            return;
+        }
+        let last_end = t.doc.sels().iter().map(|s| s.end()).max().unwrap_or(0);
+        let taken = |a: usize| t.doc.sels().iter().any(|s| s.start() == a);
+        let next = found.iter().find(|(a, _)| *a >= last_end && !taken(*a)).or_else(|| found.iter().find(|(a, _)| !taken(*a)));
+        if let Some(&(a, b)) = next {
+            let mut sels = t.doc.sels().to_vec();
+            sels.push(Sel::new(a, b));
+            t.doc.set_sels(sels);
+            t.doc.reveal = true;
+        }
+    }
+
+    fn run(&mut self, ui: &mut Ui, cmd: &str) {
+        let has_tab = !self.tabs.is_empty();
+        match cmd {
+            "file.new" => self.new_file(),
+            "file.open" => self.sheet = Some((FileBrowser::open(self.root.clone(), &[]), SheetFor::OpenFile)),
+            "file.open_folder" => self.sheet = Some((FileBrowser::folder(self.root.clone()), SheetFor::OpenFolder)),
+            "file.save" if has_tab => {
+                self.save(self.active);
+            }
+            "file.save_as" if has_tab => {
+                let t = &self.tabs[self.active];
+                let dir = t.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)).or_else(|| self.root.clone());
+                self.sheet = Some((FileBrowser::save(dir, &t.title().trim_start_matches("● ").to_string()), SheetFor::SaveAs(t.id, false)));
+            }
+            "file.save_all" => {
+                for i in 0..self.tabs.len() {
+                    if self.tabs[i].doc.modified() && self.tabs[i].path.is_some() {
+                        self.save(i);
+                    }
+                }
+            }
+            "file.close" if has_tab => self.close_tab(self.active),
+            "file.close_all" => {
+                for i in (0..self.tabs.len()).rev() {
+                    if !self.tabs[i].doc.modified() {
+                        self.close_tab_now(i);
+                    }
+                }
+            }
+            "file.reopen" => {
+                if let Some(p) = self.closed.pop() {
+                    self.open_file(&p, None);
+                }
+            }
+            "file.revert" if has_tab => {
+                if let Some(p) = self.tabs[self.active].path.clone() {
+                    if let Ok(text) = std::fs::read_to_string(&p) {
+                        let t = &mut self.tabs[self.active];
+                        t.doc.replace_all(&text.replace("\r\n", "\n"));
+                        t.doc.mark_saved();
+                    }
+                }
+            }
+            "app.quit" => self.quit(ui),
+            "palette" => self.palette = Some(Palette::new(Mode::Commands, self.root.as_deref())),
+            "quick_open" => self.palette = Some(Palette::new(Mode::Files, self.root.as_deref())),
+            "go.line" if has_tab => self.palette = Some(Palette::new(Mode::Line, None)),
+            "language.choose" if has_tab => self.palette = Some(Palette::new(Mode::Language, None)),
+            "go.back" => self.nav(true),
+            "go.forward" => self.nav(false),
+            "find" | "replace" if has_tab => {
+                let sel = self.selected_or_word().filter(|_| !self.tabs[self.active].doc.primary_sel().is_empty());
+                match &mut self.find {
+                    Some(f) => f.refocus(sel, cmd == "replace"),
+                    None => self.find = Some(FindBar::new(sel.unwrap_or_default(), cmd == "replace")),
+                }
+            }
+            "find.next" | "find.prev" if has_tab => {
+                if self.find.is_none() {
+                    self.find = Some(FindBar::new(self.selected_or_word().unwrap_or_default(), false));
+                }
+                let (id, doc) = {
+                    let t = &mut self.tabs[self.active];
+                    (t.id, &mut t.doc)
+                };
+                if let Some(f) = &mut self.find {
+                    f.update(id, doc);
+                    f.go(doc, cmd == "find.next");
+                }
+            }
+            "search.project" => {
+                self.side = Side::Search;
+                self.side_visible = true;
+                if let Some(w) = self.selected_or_word().filter(|_| self.tabs.get(self.active).is_some_and(|t| !t.doc.primary_sel().is_empty())) {
+                    self.search.query = w;
+                }
+                self.search.focus = true;
+            }
+            "view.explorer" => {
+                self.side = Side::Files;
+                self.side_visible = true;
+            }
+            "view.sidebar" => self.side_visible = !self.side_visible,
+            "view.terminal" => self.toggle_terminal(ui),
+            "terminal.new" => {
+                let d = self.term_dir();
+                self.new_terminal(ui, d);
+            }
+            "terminal.kill" => {
+                let i = self.term_cur;
+                self.close_terminal(i);
+            }
+            "view.zoom_in" => self.font_size = (self.font_size + 1.0).min(48.0),
+            "view.zoom_out" => self.font_size = (self.font_size - 1.0).max(7.0),
+            "view.zoom_reset" => self.font_size = self.s.font_size,
+            "view.whitespace" => {
+                self.s.show_whitespace = !self.s.show_whitespace;
+                let _ = self.s.save();
+            }
+            "tab.next" if has_tab => {
+                self.active = (self.active + 1) % self.tabs.len();
+                self.tabs[self.active].view.take_focus = true;
+            }
+            "tab.prev" if has_tab => {
+                self.active = (self.active + self.tabs.len() - 1) % self.tabs.len();
+                self.tabs[self.active].view.take_focus = true;
+            }
+            "settings" => self.open_settings_window(ui),
+            "settings.json" => {
+                let p = self.s.ensure_file().unwrap_or_else(|_| settings::path());
+                self.open_file(&p, None);
+            }
+            "settings.keymap" => {
+                let p = settings::keymap_path();
+                if !p.exists() {
+                    let _ = std::fs::create_dir_all(p.parent().unwrap());
+                    let _ = std::fs::write(&p, format!("// {}\n[\n  {{\n    \"context\": \"Editor\",\n    \"bindings\": {{\n    }}\n  }}\n]\n", tr!("Atalhos do Glove Code, no formato do keymap.json do Zed (ex.: \"ctrl-shift-o\": \"file_finder::Toggle\").")));
+                }
+                self.open_file(&p, None);
+            }
+            "settings.import_vscode" | "settings.import_zed" => {
+                let v = if cmd == "settings.import_vscode" { settings::vscode_settings() } else { settings::zed_settings() };
+                match v {
+                    Some(v) => match settings::import(&v) {
+                        Ok(_) => {
+                            self.reload_settings();
+                            self.say(tr!("Configurações importadas.").to_string());
+                        }
+                        Err(e) => self.say(e.to_string()),
+                    },
+                    None => self.say(tr!("Não achei as configurações para importar.").to_string()),
+                }
+            }
+            "edit.comment" if has_tab => {
+                let t = &mut self.tabs[self.active];
+                let prefix = t.lang.comment;
+                t.doc.toggle_comment(prefix);
+            }
+            "edit.copy_down" if has_tab => self.tabs[self.active].doc.duplicate_lines(true),
+            "edit.copy_up" if has_tab => self.tabs[self.active].doc.duplicate_lines(false),
+            "edit.move_down" if has_tab => self.tabs[self.active].doc.move_lines(false),
+            "edit.move_up" if has_tab => self.tabs[self.active].doc.move_lines(true),
+            "edit.delete_line" if has_tab => self.tabs[self.active].doc.delete_lines(),
+            "edit.line_below" if has_tab => self.tabs[self.active].doc.open_line(false),
+            "edit.line_above" if has_tab => self.tabs[self.active].doc.open_line(true),
+            "edit.indent" if has_tab => self.tabs[self.active].doc.indent_lines(true),
+            "edit.outdent" if has_tab => self.tabs[self.active].doc.indent_lines(false),
+            "edit.next_match" if has_tab => self.select_next_match(false),
+            "edit.all_matches" if has_tab => self.select_next_match(true),
+            "edit.indentation" if has_tab => {
+                let d = &mut self.tabs[self.active].doc;
+                d.soft_tabs = !d.soft_tabs;
+            }
+            "edit.line_endings" if has_tab => {
+                let t = &mut self.tabs[self.active];
+                t.crlf = !t.crlf;
+            }
+            "help" => {
+                let _ = std::process::Command::new("glove-help").arg("app-code").spawn();
+            }
+            _ => {}
+        }
+    }
+
+    fn quit(&mut self, ui: &mut Ui) {
+        if self.tabs.iter().any(|t| t.doc.modified()) {
+            self.ask = Some(Ask::Quit);
+            self.quitting = true;
+            return;
+        }
+        self.session_dirty = true;
+        self.save_session();
+        ui.close = true;
+    }
+
+    /// The folder for a new shell: the project, or the folder of the file.
+    fn term_dir(&self) -> Option<PathBuf> {
+        self.root.clone().or_else(|| self.tabs.get(self.active).and_then(|t| t.path.as_ref()).and_then(|p| p.parent().map(Path::to_path_buf)))
+    }
+
+    fn new_terminal(&mut self, ui: &mut Ui, dir: Option<PathBuf>) {
+        match glove_term::Session::embedded(dir.as_deref(), self.s.terminal_font_size) {
+            Ok(t) => {
+                ui.watch_fd(t.fd());
+                self.terms.push(t);
+                self.term_cur = self.terms.len() - 1;
+                self.term_open = true;
+                self.term_focus = true;
+            }
+            Err(e) => self.say(tr!("Não deu para abrir o terminal: {}", e).to_string()),
+        }
+    }
+
+    /// Ctrl+`: opens the panel (and a shell), gives it the keyboard, or hides it.
+    fn toggle_terminal(&mut self, ui: &mut Ui) {
+        if !self.term_open || self.terms.is_empty() {
+            self.term_open = true;
+            self.term_focus = true;
+            if self.terms.is_empty() {
+                let d = self.term_dir();
+                self.new_terminal(ui, d);
+            }
+        } else if self.term_focus {
+            self.term_open = false;
+            self.focus_editor();
+        } else {
+            self.term_focus = true;
+        }
+    }
+
+    fn focus_editor(&mut self) {
+        self.term_focus = false;
+        if let Some(t) = self.tabs.get_mut(self.active) {
+            t.view.take_focus = true;
+        }
+    }
+
+    fn close_terminal(&mut self, i: usize) {
+        if i < self.terms.len() {
+            self.terms.remove(i);
+        }
+        if self.terms.is_empty() {
+            self.term_open = false;
+            self.focus_editor();
+        }
+        self.term_cur = self.term_cur.min(self.terms.len().saturating_sub(1));
+    }
+
+    /// The panel: a header with the shells and the buttons, then the grid.
+    fn terminal_panel(&mut self, ui: &mut Ui, r: Rect, ch: Chrome, taken: &[String]) {
+        ui.c.fill_rect(r.x, r.y, r.w, r.h, &solid(ch.side_bg));
+        ui.c.hline(r.x, r.y, r.w, ch.border);
+        // The top border drags.
+        let grip = Rect::new(r.x, r.y - 3.0, r.w, 6.0);
+        let hit = ui.hit(grip);
+        if hit.hover || self.term_drag.is_some() {
+            ui.set_cursor(glove_ui::Cursor::RowResize);
+        }
+        if hit.pressed {
+            self.term_drag = Some((ui.pointer().1, self.s.terminal_height));
+        }
+        if let Some((y0, h0)) = self.term_drag {
+            if ui.mouse_down() {
+                self.s.terminal_height = (h0 - (ui.pointer().1 - y0)).max(80.0);
+            } else {
+                self.term_drag = None;
+                let _ = self.s.save();
+            }
+        }
+        let head_h = 26.0;
+        let mut x = r.x + 10.0;
+        let label = tr!("TERMINAL");
+        ui.fonts.draw(ui.c, label, x, r.y + 17.0, 10.5, true, ch.dim);
+        x += ui.fonts.measure(label, 10.5, true) + 14.0;
+        let mut select = None;
+        let mut close = None;
+        for (i, t) in self.terms.iter().enumerate() {
+            let name = if t.exited() { format!("{} ✓", t.title()) } else { t.title().to_string() };
+            let name = ui.fonts.ellipsize(&name, 11.5, false, 180.0);
+            let tw = ui.fonts.measure(&name, 11.5, false);
+            let tr_ = Rect::new(x, r.y + 3.0, tw + 34.0, head_h - 6.0);
+            let h = ui.hit(tr_);
+            if i == self.term_cur {
+                ui.c.fill(rrect(tr_.x, tr_.y, tr_.w, tr_.h, 4.0), &solid(ch.row_sel));
+            } else if h.hover {
+                ui.c.fill(rrect(tr_.x, tr_.y, tr_.w, tr_.h, 4.0), &solid(ch.row_hover));
+            }
+            ui.fonts.draw(ui.c, &name, x + 8.0, r.y + 17.0, 11.5, false, ch.text);
+            let xr = Rect::new(tr_.x + tr_.w - 20.0, tr_.y + 2.0, 16.0, tr_.h - 4.0);
+            let xh = ui.hit(xr);
+            ui.fonts.draw(ui.c, "×", xr.x + 4.0, r.y + 17.5, 12.0, false, if xh.hover { ch.text } else { ch.dim });
+            if xh.clicked {
+                close = Some(i);
+            } else if h.clicked {
+                select = Some(i);
+            }
+            x += tr_.w + 4.0;
+        }
+        // + (another shell) and ˅ (hide).
+        let buttons = [("+", 0u8), ("˅", 1)];
+        let mut bx = r.x + r.w - 10.0;
+        for (label, what) in buttons.iter().rev() {
+            bx -= 22.0;
+            let br = Rect::new(bx, r.y + 3.0, 20.0, head_h - 6.0);
+            let h = ui.hit(br);
+            if h.hover {
+                ui.c.fill(rrect(br.x, br.y, br.w, br.h, 4.0), &solid(ch.row_hover));
+            }
+            let lw = ui.fonts.measure(label, 13.0, false);
+            ui.fonts.draw(ui.c, label, br.x + (br.w - lw) / 2.0, r.y + 18.0, 13.0, false, ch.text);
+            if h.clicked {
+                if *what == 0 {
+                    let d = self.term_dir();
+                    self.new_terminal(ui, d);
+                } else {
+                    self.term_open = false;
+                    self.focus_editor();
+                }
+            }
+        }
+        if let Some(i) = select {
+            self.term_cur = i;
+            self.term_focus = true;
+        }
+        if let Some(i) = close {
+            self.close_terminal(i);
+        }
+        let Some(t) = self.terms.get_mut(self.term_cur) else { return };
+        let area = Rect::new(r.x, r.y + head_h, r.w, r.h - head_h);
+        if ui.mouse_pressed() && area.contains(ui.pointer()) {
+            self.term_focus = true;
+        }
+        let keys = self.term_focus;
+        let skip = |c: &str| taken.iter().any(|t| t == c);
+        scoped(ui, "gcode-term", |ui| t.ui_in(ui, area, keys, &skip));
+    }
+
+    fn open_settings_window(&mut self, ui: &mut Ui) {
+        if self.prefs.is_none() {
+            self.prefs = Some(prefs::Prefs::new(&self.s));
+        }
+        ui.open_window(prefs::WIN, prefs::window());
+    }
+
+    /// The Preferences window (drawn when `App::ui` runs for it).
+    fn prefs_window(&mut self, ui: &mut Ui) {
+        let Some(p) = &mut self.prefs else {
+            ui.close = true;
+            return;
+        };
+        let mut s = self.s.clone();
+        match p.ui(ui, &mut s) {
+            prefs::Ask::None => {}
+            prefs::Ask::Changed => {
+                if s.font_family != self.s.font_family {
+                    if let Some(f) = Fonts::load_family(&s.font_family) {
+                        self.mono = f;
+                    }
+                }
+                if s.font_size != self.s.font_size {
+                    self.font_size = s.font_size;
+                }
+                if s.terminal_font_size != self.s.terminal_font_size {
+                    for t in &mut self.terms {
+                        t.set_font_size(s.terminal_font_size);
+                    }
+                }
+                self.tree.exclude = s.exclude.clone();
+                self.s = s;
+                if let Err(e) = self.s.save() {
+                    self.say(e.to_string());
+                }
+                self.redraw_main = true;
+            }
+            prefs::Ask::OpenFile(which) => {
+                let path = if which == "keymap.json" {
+                    self.run_main.push("settings.keymap");
+                    return;
+                } else {
+                    self.s.ensure_file().unwrap_or_else(|_| settings::path())
+                };
+                self.open_file(&path, None);
+                self.redraw_main = true;
+            }
+            prefs::Ask::Import(vscode) => {
+                self.run_main.push(if vscode { "settings.import_vscode" } else { "settings.import_zed" });
+                self.prefs = Some(prefs::Prefs::new(&self.s));
+            }
+        }
+    }
+
+    fn commands_for_palette(&self) -> Vec<(&'static str, String, String, String)> {
+        commands::all().into_iter().map(|c| (c.id, c.title.to_string(), commands::shortcut_of(&self.keymap, c.id), format!("{} {}", c.id, c.zed.join(" ")))).collect()
+    }
+
+    fn dark(&self) -> bool {
+        match self.s.theme {
+            ThemeMode::Dark => true,
+            ThemeMode::Light => false,
+            ThemeMode::System => glove_ui::paint::theme::dark(),
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Drawing
+    // ------------------------------------------------------------------
+
+    fn clip(ui: &mut Ui, r: Rect) -> Option<[i32; 4]> {
+        let s = ui.c.scale;
+        let old = ui.c.clip();
+        let mut clip = [(r.x * s).round() as i32, (r.y * s).round() as i32, ((r.x + r.w) * s).round() as i32, ((r.y + r.h) * s).round() as i32];
+        if let Some(o) = old {
+            clip = [clip[0].max(o[0]), clip[1].max(o[1]), clip[2].min(o[2]), clip[3].min(o[3])];
+        }
+        ui.c.set_clip(Some(clip));
+        old
+    }
+
+    fn sidebar(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) {
+        ui.c.fill_rect(r.x, r.y, r.w, r.h, &solid(ch.side_bg));
+        // Header: the two views.
+        let head = Rect::new(r.x, r.y, r.w, 28.0);
+        let labels = [tr!("ARQUIVOS"), tr!("BUSCAR")];
+        let mut x = r.x + 10.0;
+        for (i, l) in labels.iter().enumerate() {
+            let w = ui.fonts.measure(l, 10.5, true) + 12.0;
+            let hr = Rect::new(x - 6.0, head.y + 4.0, w, 20.0);
+            let hit = ui.hit(hr);
+            let on = (i == 0) == (self.side == Side::Files);
+            if on {
+                ui.c.fill(rrect(hr.x, hr.y, hr.w, hr.h, 4.0), &solid(ch.row_hover));
+            }
+            ui.fonts.draw(ui.c, l, x, head.y + 18.0, 10.5, true, if on { ch.text } else { ch.dim });
+            if hit.clicked {
+                self.side = if i == 0 { Side::Files } else { Side::Search };
+                if i == 1 {
+                    self.search.focus = true;
+                }
+            }
+            x += w + 6.0;
+        }
+        let body = Rect::new(r.x, r.y + 28.0, r.w, r.h - 28.0);
+        match self.side {
+            Side::Files => scoped(ui, "gcode-tree", |ui| self.tree_ui(ui, body, ch)),
+            Side::Search => scoped(ui, "gcode-search", |ui| self.search_ui(ui, body, ch)),
+        }
+    }
+
+    fn tree_ui(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) {
+        if self.root.is_none() {
+            let msg = tr!("Nenhuma pasta aberta");
+            ui.fonts.draw(ui.c, &msg, r.x + 12.0, r.y + 20.0, 12.0, false, ch.dim);
+            let br = Rect::new(r.x + 12.0, r.y + 34.0, r.w - 24.0, 26.0);
+            let mut open = false;
+            ui.area(br, |ui| open = ui.button(&tr!("Abrir Pasta…")));
+            if open {
+                self.sheet = Some((FileBrowser::folder(None), SheetFor::OpenFolder));
+            }
+            return;
+        }
+        let root_name = self.tree.root.as_ref().map(|n| n.name.to_uppercase()).unwrap_or_default();
+        ui.fonts.draw(ui.c, &root_name, r.x + 10.0, r.y + 14.0, 10.5, true, ch.dim);
+        let list = Rect::new(r.x, r.y + 22.0, r.w, r.h - 22.0);
+        let content = (self.tree.rows.len() + 1) as f32 * ROW_H;
+        let sc = ui.scroll_in(list);
+        if sc != 0.0 {
+            self.tree.scroll = (self.tree.scroll + sc).clamp(0.0, (content - list.h).max(0.0));
+        }
+        self.tree.scroll = self.tree.scroll.clamp(0.0, (content - list.h).max(0.0));
+        let old = Self::clip(ui, list);
+        let first = (self.tree.scroll / ROW_H) as usize;
+        let count = (list.h / ROW_H) as usize + 2;
+        let mut clicked: Option<(PathBuf, bool, bool)> = None;
+        let mut right: Option<(PathBuf, bool)> = None;
+        let rows = self.tree.rows.clone();
+        let naming_row = self.naming.as_ref().map(|n| (n.dir.clone(), n.old.clone()));
+        let mut naming_at: Option<Rect> = None;
+        let mut extra = 0.0;
+        for (i, row) in rows.iter().enumerate().skip(first).take(count) {
+            let y = list.y + i as f32 * ROW_H - self.tree.scroll + extra;
+            let rr = Rect::new(list.x, y, list.w, ROW_H);
+            // The name field takes the row being renamed.
+            if let Some((_, Some(old))) = &naming_row {
+                if old == &row.path {
+                    naming_at = Some(Rect::new(list.x + 28.0 + row.depth as f32 * 14.0, y + 1.0, list.w - 34.0 - row.depth as f32 * 14.0, ROW_H - 2.0));
+                    continue;
+                }
+            }
+            let hit = ui.hit(rr);
+            let selected = self.tree.selected.as_deref() == Some(row.path.as_path()) || self.tabs.get(self.active).and_then(|t| t.path.as_deref()) == Some(row.path.as_path());
+            if selected {
+                ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(ch.row_sel));
+            } else if hit.hover {
+                ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(ch.row_hover));
+            }
+            let x = list.x + 10.0 + row.depth as f32 * 14.0;
+            if row.is_dir {
+                glove_ui::disclosure_triangle(ui.c, x + 4.0, y + ROW_H / 2.0, row.expanded, ch.dim);
+            }
+            icons::draw(ui.c, ui.fonts, icons::file_icon(&row.path, row.is_dir), x + 12.0, y + 3.0, 16.0, None);
+            let name = ui.fonts.ellipsize(&row.name, 12.5, false, (list.x + list.w - x - 36.0).max(10.0));
+            ui.fonts.draw(ui.c, &name, x + 32.0, y + 15.5, 12.5, false, ch.text);
+            if hit.clicked {
+                clicked = Some((row.path.clone(), row.is_dir, hit.double));
+            }
+            if ui.right_clicked(rr) {
+                right = Some((row.path.clone(), row.is_dir));
+            }
+            // A new item goes right below its folder.
+            if let Some((dir, None)) = &naming_row {
+                if dir == &row.path && row.is_dir {
+                    extra += ROW_H;
+                    naming_at = Some(Rect::new(list.x + 28.0 + (row.depth + 1) as f32 * 14.0, y + ROW_H + 1.0, list.w - 34.0 - (row.depth + 1) as f32 * 14.0, ROW_H - 2.0));
+                }
+            }
+        }
+        if let Some((dir, None)) = &naming_row {
+            if Some(dir) == self.root.as_ref() {
+                naming_at = Some(Rect::new(list.x + 28.0, list.y - self.tree.scroll + 1.0 + rows.len() as f32 * ROW_H, list.w - 34.0, ROW_H - 2.0));
+            }
+        }
+        // Right click on the empty space: the root.
+        if right.is_none() && ui.right_clicked(list) {
+            if let Some(r) = &self.root {
+                right = Some((r.clone(), true));
+            }
+        }
+        ui.c.set_clip(old);
+        if let Some(nr) = naming_at {
+            self.naming_field(ui, nr);
+        }
+        if let Some((p, is_dir, _double)) = clicked {
+            self.tree.selected = Some(p.clone());
+            if is_dir {
+                self.tree.toggle(&p);
+                self.session_dirty = true;
+                self.update_watch();
+            } else {
+                self.open_file(&p, None);
+            }
+        }
+        if let Some((p, is_dir)) = right {
+            self.tree.selected = Some(p.clone());
+            let at = ui.pointer();
+            let dir_items = is_dir;
+            let mut items = vec![MenuItem::new("tree.new_file", &tr!("Novo Arquivo…"), ""), MenuItem::new("tree.new_folder", &tr!("Nova Pasta…"), ""), MenuItem::Separator];
+            if Some(&p) != self.root.as_ref() {
+                items.push(MenuItem::new("tree.rename", &tr!("Renomear…"), ""));
+                items.push(MenuItem::new("tree.trash", &tr!("Mover para a Lixeira"), ""));
+                items.push(MenuItem::Separator);
+            }
+            items.push(MenuItem::new("tree.copy_path", &tr!("Copiar o Caminho"), ""));
+            items.push(MenuItem::new("tree.copy_rel", &tr!("Copiar o Caminho Relativo"), ""));
+            items.push(MenuItem::Separator);
+            items.push(MenuItem::new("tree.reveal", &tr!("Mostrar no Arquivos"), ""));
+            if dir_items {
+                items.push(MenuItem::new("tree.terminal", &tr!("Abrir no Terminal"), ""));
+            }
+            ui.context_menu(at, &items);
+            self.tree_menu = Some((p, is_dir, at));
+        }
+    }
+
+    fn naming_field(&mut self, ui: &mut Ui, r: Rect) {
+        let Some(n) = &mut self.naming else { return };
+        let fresh = std::mem::take(&mut n.fresh);
+        let (_, enter) = ui.text_field_in(r, &mut n.name, fresh);
+        let escape = ui.keys().iter().any(|k| k.combo == "Escape");
+        if escape {
+            self.naming = None;
+            return;
+        }
+        if !enter {
+            return;
+        }
+        let n = self.naming.take().unwrap();
+        let name = n.name.trim().to_string();
+        if name.is_empty() || name.contains('/') && n.old.is_some() {
+            return;
+        }
+        let target = n.dir.join(&name);
+        if target.exists() && n.old.as_ref() != Some(&target) {
+            self.say(tr!("Já existe “{}” aqui.", name).to_string());
+            return;
+        }
+        let res = match &n.old {
+            Some(old) => std::fs::rename(old, &target).map(|_| {
+                for t in &mut self.tabs {
+                    if let Some(p) = &t.path {
+                        if p == old {
+                            t.path = Some(target.clone());
+                        } else if let Ok(rest) = p.strip_prefix(old) {
+                            t.path = Some(target.join(rest));
+                        }
+                    }
+                }
+            }),
+            None if n.folder => std::fs::create_dir_all(&target),
+            None => target.parent().map(std::fs::create_dir_all).unwrap_or(Ok(())).and_then(|_| std::fs::write(&target, "")),
+        };
+        match res {
+            Ok(()) => {
+                self.tree.refresh(&n.dir);
+                if let Some(old) = &n.old {
+                    if let Some(p) = old.parent() {
+                        self.tree.refresh(p);
+                    }
+                }
+                if let Some(p) = target.parent() {
+                    self.tree.refresh(p);
+                }
+                if n.old.is_none() && !n.folder {
+                    self.open_file(&target, None);
+                }
+                self.tree.selected = Some(target);
+                self.update_watch();
+            }
+            Err(e) => self.say(e.to_string()),
+        }
+    }
+
+    fn tree_action(&mut self, ui: &mut Ui, id: &str) {
+        let Some((p, is_dir, _)) = self.tree_menu.clone() else { return };
+        let dir = if is_dir { p.clone() } else { p.parent().map(Path::to_path_buf).unwrap_or_default() };
+        match id {
+            "tree.new_file" | "tree.new_folder" => {
+                if is_dir && Some(&p) != self.root.as_ref() && !self.tree.rows.iter().any(|r| r.path == p && r.expanded) {
+                    self.tree.toggle(&p);
+                }
+                self.naming = Some(Naming { dir, old: None, folder: id == "tree.new_folder", name: String::new(), fresh: true });
+            }
+            "tree.rename" => {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.naming = Some(Naming { dir: p.parent().map(Path::to_path_buf).unwrap_or_default(), old: Some(p.clone()), folder: is_dir, name, fresh: true });
+            }
+            "tree.trash" => {
+                if self.tabs.iter().any(|t| t.path.as_ref().is_some_and(|tp| tp.starts_with(&p)) && t.doc.modified()) {
+                    self.say(tr!("Salve ou feche antes os arquivos com alterações.").to_string());
+                } else {
+                    match move_to_trash(&p) {
+                        Ok(()) => {
+                            for i in (0..self.tabs.len()).rev() {
+                                if self.tabs[i].path.as_ref().is_some_and(|tp| tp.starts_with(&p)) {
+                                    self.close_tab_now(i);
+                                }
+                            }
+                            if let Some(d) = p.parent() {
+                                self.tree.refresh(d);
+                            }
+                        }
+                        Err(e) => self.say(e),
+                    }
+                }
+            }
+            "tree.copy_path" => ui.copy(&p.display().to_string()),
+            "tree.copy_rel" => {
+                let rel = self.root.as_ref().and_then(|r| p.strip_prefix(r).ok()).unwrap_or(&p).display().to_string();
+                ui.copy(&rel);
+            }
+            "tree.reveal" => {
+                let _ = std::process::Command::new("glove-files").arg(if is_dir { &p } else { &dir }).spawn();
+            }
+            "tree.terminal" => self.new_terminal(ui, Some(p.clone())),
+            _ => {}
+        }
+        self.tree_menu = None;
+    }
+
+    fn search_ui(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) {
+        let field = Rect::new(r.x + 8.0, r.y + 4.0, r.w - 16.0, 24.0);
+        let focus = std::mem::take(&mut self.search.focus);
+        let (_, enter) = ui.text_field_in(field, &mut self.search.query, focus);
+        let rfield = Rect::new(r.x + 8.0, r.y + 32.0, r.w - 16.0 - 70.0, 24.0);
+        let (_, _) = ui.text_field_in(rfield, &mut self.search.replace, false);
+        let mut do_replace = false;
+        ui.area(Rect::new(r.x + r.w - 74.0, r.y + 31.0, 66.0, 26.0), |ui| do_replace = ui.small_button(&tr!("Trocar")));
+        let mut case = self.search.case;
+        ui.area(Rect::new(r.x + 8.0, r.y + 60.0, r.w - 16.0, 20.0), |ui| {
+            ui.checkbox(&mut case, &tr!("Diferenciar maiúsculas"));
+        });
+        if case != self.search.case {
+            self.search.case = case;
+            self.search.searched.clear();
+        }
+        let root = self.root.clone();
+        if enter && !self.search.query.is_empty() {
+            if let Some(root) = &root {
+                self.search.hits = crate::core::search::search(root, &self.search.query, self.search.case, 5000);
+                self.search.searched = self.search.query.clone();
+                self.search.scroll = 0.0;
+                let files: std::collections::HashSet<&PathBuf> = self.search.hits.iter().map(|h| &h.path).collect();
+                self.search.message = Some(tr!("{} resultado(s) em {} arquivo(s)", self.search.hits.len(), files.len()).to_string());
+            }
+        }
+        if do_replace && !self.search.query.is_empty() {
+            if let Some(root) = &root {
+                let skip: std::collections::HashSet<PathBuf> = self.tabs.iter().filter(|t| t.doc.modified()).filter_map(|t| t.path.as_ref().and_then(|p| p.strip_prefix(root).ok().map(Path::to_path_buf))).collect();
+                match crate::core::search::replace(root, &self.search.query, &self.search.replace, self.search.case, &skip) {
+                    Ok((files, n)) => {
+                        self.search.message = Some(tr!("{} troca(s) em {} arquivo(s)", n, files).to_string());
+                        self.search.hits.clear();
+                        // The open files that changed come back from the disk.
+                        for t in &mut self.tabs {
+                            if let Some(p) = &t.path {
+                                if !t.doc.modified() {
+                                    if let Ok(text) = std::fs::read_to_string(p) {
+                                        let text = text.replace("\r\n", "\n");
+                                        if text != t.doc.text() {
+                                            t.doc.replace_all(&text);
+                                            t.doc.mark_saved();
+                                            t.mtime = mtime(p);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => self.search.message = Some(e.to_string()),
+                }
+            }
+        }
+        let mut y = r.y + 86.0;
+        if let Some(m) = &self.search.message {
+            ui.fonts.draw(ui.c, m, r.x + 10.0, y + 10.0, 11.0, false, ch.dim);
+            y += 18.0;
+        }
+        let list = Rect::new(r.x, y, r.w, r.y + r.h - y);
+        // Rows: a file header, then its lines.
+        let mut rows: Vec<(bool, usize)> = Vec::new();
+        let mut last: Option<&PathBuf> = None;
+        for (i, h) in self.search.hits.iter().enumerate() {
+            if last != Some(&h.path) {
+                rows.push((true, i));
+                last = Some(&h.path);
+            }
+            rows.push((false, i));
+        }
+        let content = rows.len() as f32 * ROW_H;
+        let sc = ui.scroll_in(list);
+        self.search.scroll = (self.search.scroll + sc).clamp(0.0, (content - list.h).max(0.0));
+        let old = Self::clip(ui, list);
+        let first = (self.search.scroll / ROW_H) as usize;
+        let mut open: Option<(PathBuf, usize, usize)> = None;
+        for (k, (header, i)) in rows.iter().enumerate().skip(first).take((list.h / ROW_H) as usize + 2) {
+            let h = &self.search.hits[*i];
+            let ry = list.y + k as f32 * ROW_H - self.search.scroll;
+            let rr = Rect::new(list.x, ry, list.w, ROW_H);
+            if *header {
+                let abs = root.as_ref().map(|r| r.join(&h.path)).unwrap_or_else(|| h.path.clone());
+                icons::draw(ui.c, ui.fonts, icons::file_icon(&abs, false), list.x + 8.0, ry + 3.0, 16.0, None);
+                let name = h.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                ui.fonts.draw(ui.c, &name, list.x + 28.0, ry + 15.5, 12.0, true, ch.text);
+                let nw = ui.fonts.measure(&name, 12.0, true);
+                let dir = h.path.parent().map(|d| d.display().to_string()).unwrap_or_default();
+                let dir = ui.fonts.ellipsize(&dir, 11.0, false, (list.w - nw - 40.0).max(0.0));
+                ui.fonts.draw(ui.c, &dir, list.x + 34.0 + nw, ry + 15.5, 11.0, false, ch.dim);
+                continue;
+            }
+            let hit = ui.hit(rr);
+            if hit.hover {
+                ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(ch.row_hover));
+            }
+            let text = ui.fonts.ellipsize(&h.text, 12.0, false, list.w - 40.0);
+            ui.fonts.draw(ui.c, &text, list.x + 28.0, ry + 15.5, 12.0, false, ch.text);
+            if hit.clicked {
+                let abs = root.as_ref().map(|r| r.join(&h.path)).unwrap_or_else(|| h.path.clone());
+                open = Some((abs, h.line, h.col));
+            }
+        }
+        ui.c.set_clip(old);
+        if let Some((p, l, c)) = open {
+            self.open_file(&p, Some((l, Some(c))));
+            let q = self.search.query.chars().count();
+            if let Some(t) = self.tabs.get_mut(self.active) {
+                let s = t.doc.primary_sel().head;
+                t.doc.set_sels(vec![Sel::new(s, (s + q).min(t.doc.len()))]);
+            }
+        }
+    }
+
+    fn status_bar(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) {
+        ui.c.fill_rect(r.x, r.y, r.w, r.h, &solid(ch.status_bg));
+        ui.c.hline(r.x, r.y, r.w, ch.border);
+        let base = r.y + 15.0;
+        // Left: the message, or the folder.
+        let left = match &self.status {
+            Some((m, t)) if t.elapsed() < Duration::from_secs(8) => m.clone(),
+            _ => self.settings_error.clone().unwrap_or_else(|| self.root.as_ref().map(|p| p.display().to_string()).unwrap_or_default()),
+        };
+        let Some(t) = self.tabs.get(self.active) else {
+            ui.fonts.draw(ui.c, &left, r.x + 10.0, base, 11.5, false, ch.status_text);
+            return;
+        };
+        let p = t.doc.primary_sel();
+        let line = t.doc.line_of(p.head);
+        let col = t.doc.col_of(p.head) + 1;
+        let mut items: Vec<(String, &str)> = Vec::new();
+        let mut pos = tr!("Ln {}, Col {}", line + 1, col).to_string();
+        let selected: usize = t.doc.sels().iter().map(|s| s.end() - s.start()).sum();
+        if t.doc.sels().len() > 1 {
+            pos = tr!("{} cursores", t.doc.sels().len()).to_string();
+        } else if selected > 0 {
+            pos.push_str(&tr!(" ({} escolhidos)", selected));
+        }
+        items.push((pos, "go.line"));
+        items.push((if t.doc.soft_tabs { tr!("Espaços: {}", t.doc.tab_size).to_string() } else { tr!("Tabulação: {}", t.doc.tab_size).to_string() }, "edit.indentation"));
+        items.push(("UTF-8".into(), ""));
+        items.push((if t.crlf { "CRLF".into() } else { "LF".into() }, "edit.line_endings"));
+        items.push((t.lang.label().to_string(), "language.choose"));
+        let mut x = r.x + r.w - 10.0;
+        let mut clicked = None;
+        for (label, cmd) in items.iter().rev() {
+            let w = ui.fonts.measure(label, 11.5, false);
+            x -= w;
+            let hr = Rect::new(x - 6.0, r.y + 1.0, w + 12.0, r.h - 1.0);
+            if !cmd.is_empty() {
+                let hit = ui.hit(hr);
+                if hit.hover {
+                    ui.c.fill_rect(hr.x, hr.y, hr.w, hr.h, &solid(ch.row_hover));
+                }
+                if hit.clicked {
+                    clicked = Some(*cmd);
+                }
+            }
+            ui.fonts.draw(ui.c, label, x, base, 11.5, false, ch.status_text);
+            x -= 18.0;
+        }
+        let left = ui.fonts.ellipsize(&left, 11.5, false, (x - r.x - 20.0).max(0.0));
+        ui.fonts.draw(ui.c, &left, r.x + 10.0, base, 11.5, false, ch.status_text);
+        if let Some(c) = clicked {
+            self.run(ui, c);
+        }
+    }
+
+    fn editor(&mut self, ui: &mut Ui, r: Rect, taken: &[String], modal: bool, inactive: bool) {
+        let dark = self.dark();
+        let Some(i) = (!self.tabs.is_empty()).then_some(self.active) else {
+            let msg = tr!("Nenhum arquivo aberto — Ctrl+P para achar um, Ctrl+N para um novo");
+            let w = ui.fonts.measure(&msg, 13.0, false);
+            ui.fonts.draw(ui.c, &msg, r.x + (r.w - w) / 2.0, r.y + r.h / 2.0, 13.0, false, rgba(140, 144, 150, 255));
+            return;
+        };
+        // The colors: ask for the new version, at most every 40 ms while typing.
+        {
+            let t = &mut self.tabs[i];
+            let changes = t.doc.take_changes();
+            if !changes.is_empty() {
+                let shifts = changes_to_line_shifts(&t.doc, &changes);
+                shift_spans(&mut t.spans, &shifts);
+                self.last_edit = Some(Instant::now());
+                self.activity = Instant::now();
+            }
+            // Big files wait longer between colorings while typing (all the text is colored
+            // again each time; the incremental one comes with tree-sitter).
+            let pause = Duration::from_millis(40 + (t.doc.len() / 50_000) as u64);
+            let due = t.asked.is_none_or(|(v, at)| v != t.doc.version && at.elapsed() > pause);
+            if t.colored != t.doc.version && due && t.lang.id != "plaintext" {
+                self.colorizer.request(t.id, t.doc.version, t.doc.text(), t.lang);
+                t.asked = Some((t.doc.version, Instant::now()));
+            }
+        }
+        let colors = if dark { CodeColors::dark() } else { CodeColors::light() };
+        let blink_on = !self.s.cursor_blink || (self.activity.elapsed().as_millis() / BLINK.as_millis()) % 2 == 0;
+        let look = CodeLook {
+            font: &self.mono,
+            px: self.font_size,
+            line_height: self.s.line_height,
+            colors,
+            line_numbers: self.s.line_numbers,
+            highlight_line: self.s.highlight_line,
+            show_whitespace: self.s.show_whitespace,
+            cursor_on: blink_on,
+            rulers: self.s.rulers.clone(),
+        };
+        let match_bg = if dark { rgba(100, 80, 20, 255) } else { rgba(255, 226, 140, 255) };
+        let empty: Vec<(usize, usize)> = Vec::new();
+        let tab_id = self.tabs[i].id;
+        let matches: &[(usize, usize)] = match &self.find {
+            Some(f) if f.computed_for(tab_id) => &f.matches,
+            _ => &empty,
+        };
+        let t = &mut self.tabs[i];
+        t.view.inactive = inactive;
+        if let Some(l) = t.center.take() {
+            t.view.center_line(l, (look.px * look.line_height).round(), r.h);
+        }
+        let mut deco = Deco { spans: &t.spans, dark, matches, match_bg };
+        let skip = |k: &glove_ui::ui::KeyPress| modal || taken.iter().any(|c| c == &k.combo);
+        let resp = scoped(ui, "gcode-editor", |ui| ui.code_view(&mut t.doc, &mut t.view, &look, &mut deco, &skip, r));
+        if resp.moved {
+            self.activity = Instant::now();
+        }
+    }
+
+    fn tabs_ui(&mut self, ui: &mut Ui, r: Rect) {
+        let titles: Vec<String> = self.tabs.iter().map(Tab::title).collect();
+        let act = scoped(ui, "gcode-tabs", |ui| ui.tab_strip(r, &titles, self.active));
+        match act {
+            Some(TabAction::Select(i)) => {
+                if i != self.active {
+                    self.push_history();
+                    self.active = i;
+                    self.tabs[i].view.take_focus = true;
+                    self.session_dirty = true;
+                    if self.s.autosave == Autosave::OnFocusChange {
+                        self.save_all_quiet();
+                    }
+                }
+            }
+            Some(TabAction::Close(i)) => self.close_tab(i),
+            Some(TabAction::New) => self.new_file(),
+            None => {}
+        }
+    }
+
+    fn save_all_quiet(&mut self) {
+        for i in 0..self.tabs.len() {
+            if self.tabs[i].doc.modified() && self.tabs[i].path.is_some() {
+                self.save(i);
+            }
+        }
+    }
+
+    fn asks(&mut self, ui: &mut Ui) {
+        let Some(ask) = &self.ask else { return };
+        match ask {
+            Ask::CloseTab(id) | Ask::Reload(id) if self.tab_index(*id).is_none() => {
+                self.ask = None;
+            }
+            Ask::CloseTab(id) => {
+                let id = *id;
+                let i = self.tab_index(id).unwrap();
+                let name = self.tabs[i].title().trim_start_matches("● ").to_string();
+                let title = tr!("Salvar as alterações de “{}”?", name);
+                let text = tr!("Se não salvar, as alterações se perdem.");
+                if let Some(b) = ui.alert(AlertKind::Caution, &title, &text, &[&tr!("Não Salvar"), &tr!("Cancelar"), &tr!("Salvar")]) {
+                    self.ask = None;
+                    match b {
+                        0 => self.close_tab_now(i),
+                        2 => {
+                            if self.tabs[i].path.is_none() {
+                                self.sheet = Some((FileBrowser::save(self.root.clone(), &name), SheetFor::SaveAs(id, true)));
+                            } else if self.save(i) {
+                                self.close_tab_now(i);
+                            }
+                        }
+                        _ => self.quitting = false,
+                    }
+                    if self.quitting {
+                        self.quit(ui);
+                    }
+                }
+            }
+            Ask::Quit => {
+                let n = self.tabs.iter().filter(|t| t.doc.modified()).count();
+                let title = tr!("{} arquivo(s) com alterações não salvas", n);
+                let text = tr!("Salvar antes de sair?");
+                if let Some(b) = ui.alert(AlertKind::Caution, &title, &text, &[&tr!("Não Salvar"), &tr!("Cancelar"), &tr!("Salvar Tudo")]) {
+                    self.ask = None;
+                    match b {
+                        0 => {
+                            for t in &mut self.tabs {
+                                t.doc.mark_saved();
+                            }
+                            self.quit(ui);
+                        }
+                        2 => {
+                            self.save_all_quiet();
+                            // Untitled ones are asked one by one.
+                            if let Some(t) = self.tabs.iter().find(|t| t.doc.modified()) {
+                                self.ask = Some(Ask::CloseTab(t.id));
+                            } else {
+                                self.quit(ui);
+                            }
+                        }
+                        _ => self.quitting = false,
+                    }
+                }
+            }
+            Ask::Reload(id) => {
+                let id = *id;
+                let i = self.tab_index(id).unwrap();
+                let name = self.tabs[i].title().trim_start_matches("● ").to_string();
+                let title = tr!("“{}” mudou no disco", name);
+                let text = tr!("O arquivo foi mudado por outro programa, e há alterações não salvas aqui.");
+                if let Some(b) = ui.alert(AlertKind::Caution, &title, &text, &[&tr!("Manter as Minhas"), &tr!("Recarregar do Disco")]) {
+                    self.ask = None;
+                    let t = &mut self.tabs[i];
+                    if b == 1 {
+                        if let Some(p) = &t.path {
+                            if let Ok(text) = std::fs::read_to_string(p) {
+                                t.doc.replace_all(&text.replace("\r\n", "\n"));
+                                t.doc.mark_saved();
+                            }
+                        }
+                    }
+                    t.mtime = t.path.as_deref().and_then(mtime);
+                }
+            }
+        }
+    }
+
+    fn sheets(&mut self, ui: &mut Ui) {
+        let Some((fb, _)) = &mut self.sheet else { return };
+        let Some(choice) = ui.file_sheet(fb) else { return };
+        let (_, what) = self.sheet.take().unwrap();
+        let Choice::Picked(p) = choice else { return };
+        match what {
+            SheetFor::OpenFile => {
+                self.open_file(&p, None);
+            }
+            SheetFor::OpenFolder => {
+                self.set_root(p, &[]);
+            }
+            SheetFor::SaveAs(id, close) => self.save_as(id, p, close),
+        }
+    }
+}
+
+/// Each change as (line where it starts, lines removed, lines inserted), for the colors.
+fn changes_to_line_shifts(doc: &CodeDoc, changes: &[Change]) -> Vec<(usize, usize, usize)> {
+    changes
+        .iter()
+        .filter_map(|c| {
+            let removed = c.removed.matches('\n').count();
+            let inserted = c.inserted.matches('\n').count();
+            if removed == 0 && inserted == 0 {
+                return None;
+            }
+            let line = doc.line_of(c.start.min(doc.len()));
+            Some((line, removed, inserted))
+        })
+        .collect()
+}
+
+impl glove_ui::App for CodeApp {
+    fn ui(&mut self, ui: &mut Ui) {
+        if ui.window_id() == prefs::WIN {
+            self.prefs_window(ui);
+            if std::mem::take(&mut self.redraw_main) || !self.run_main.is_empty() {
+                ui.redraw_all_windows();
+            }
+            return;
+        }
+        for c in std::mem::take(&mut self.run_main) {
+            self.run(ui, c);
+        }
+        self.redraw_main = false;
+        if !self.fds_registered {
+            self.fds_registered = true;
+            ui.watch_fd(self.waker.fd());
+            if let Some(l) = &self.listener {
+                ui.watch_fd(l.as_raw_fd());
+            }
+            if let Some(w) = &self.watch {
+                ui.watch_fd(w.fd());
+            }
+        }
+        // Colors that arrived.
+        for c in self.colorizer.poll() {
+            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == c.doc) {
+                if c.version <= t.doc.version && (t.colored == u64::MAX || c.version >= t.colored || t.colored > t.doc.version) {
+                    t.spans = c.lines;
+                    t.colored = c.version;
+                    if c.version != t.doc.version {
+                        // Still behind: the edits after it move the lines.
+                        t.asked = None;
+                    }
+                }
+            }
+        }
+        let dark = self.dark();
+        let ch = Chrome::new(dark, ui.theme.highlight);
+        let (w, h) = (ui.c.w, ui.c.h);
+
+        // ---- Keys → commands ----
+        let modal = self.sheet.is_some() || self.ask.is_some();
+        let mut taken: Vec<String> = Vec::new();
+        let mut acts: Vec<&'static str> = Vec::new();
+        if !modal {
+            for k in ui.keys().to_vec() {
+                if let Some(cmd) = self.keymap.get(&k.combo).copied() {
+                    if self.palette.is_some() && !matches!(cmd, "palette" | "quick_open" | "go.line") {
+                        continue;
+                    }
+                    // In the terminal the shell keeps Ctrl+C, Ctrl+D, Ctrl+W…; the window only
+                    // these (as the commands the VS Code skips the shell for).
+                    if self.term_focus && self.term_open && !TERM_COMMANDS.contains(&cmd) {
+                        continue;
+                    }
+                    taken.push(k.combo.clone());
+                    acts.push(cmd);
+                }
+            }
+        }
+        let menu: Vec<String> = ui.menu_actions().to_vec();
+        for a in &menu {
+            if a.starts_with("tree.") {
+                self.tree_action(ui, a);
+            } else if let Some(c) = commands::all().iter().find(|c| c.id == a) {
+                acts.push(c.id);
+            }
+        }
+        for a in acts {
+            self.run(ui, a);
+        }
+        // Escape closes the find bar from the editor too.
+        if self.find.is_some() && self.palette.is_none() && ui.keys().iter().any(|k| k.combo == "Escape") {
+            self.find = None;
+            taken.push("Escape".into());
+            if let Some(t) = self.tabs.get_mut(self.active) {
+                t.view.take_focus = true;
+            }
+        }
+
+        // ---- Layout ----
+        let status = Rect::new(0.0, h - STATUS_H, w, STATUS_H);
+        let side_w = if self.side_visible { self.s.tree_width.clamp(140.0, (w * 0.6).max(140.0)) } else { 0.0 };
+        let main = Rect::new(side_w, 0.0, w - side_w, h - STATUS_H);
+        if self.side_visible {
+            self.sidebar(ui, Rect::new(0.0, 0.0, side_w, h - STATUS_H), ch);
+            ui.c.fill_rect(side_w - 1.0, 0.0, 1.0, h - STATUS_H, &solid(ch.border));
+            // The divider drags.
+            let div = Rect::new(side_w - 3.0, 0.0, 6.0, h - STATUS_H);
+            let hit = ui.hit(div);
+            if hit.hover || self.tree_drag.is_some() {
+                ui.set_cursor(glove_ui::Cursor::ColResize);
+            }
+            if hit.pressed {
+                self.tree_drag = Some((ui.pointer().0, self.s.tree_width));
+            }
+            if let Some((x0, w0)) = self.tree_drag {
+                if ui.mouse_down() {
+                    self.s.tree_width = (w0 + ui.pointer().0 - x0).clamp(140.0, (w * 0.6).max(140.0));
+                } else {
+                    self.tree_drag = None;
+                    let _ = self.s.save();
+                }
+            }
+        }
+        let term_h = if self.term_open && !self.terms.is_empty() { self.s.terminal_height.clamp(80.0, (main.h - 120.0).max(80.0)) } else { 0.0 };
+        let tabs_r = Rect::new(main.x, main.y, main.w, TAB_STRIP_H);
+        let editor_r = Rect::new(main.x, main.y + TAB_STRIP_H, main.w, main.h - TAB_STRIP_H - term_h);
+        let overlay_open = self.palette.is_some();
+        // A click in the editor takes the keyboard back from the terminal.
+        if self.term_focus && ui.mouse_pressed() && editor_r.contains(ui.pointer()) {
+            self.term_focus = false;
+        }
+        let term_keys = self.term_focus && term_h > 0.0;
+        if term_keys && !overlay_open && !modal {
+            // The typing goes to the shell, not to a field or the editor.
+            ui.drop_focus();
+        }
+        self.editor(ui, editor_r, &taken, overlay_open || modal || term_keys, term_keys && !overlay_open && !modal);
+        self.tabs_ui(ui, tabs_r);
+        if term_h > 0.0 {
+            let tr_ = Rect::new(main.x, main.y + main.h - term_h, main.w, term_h);
+            let blocked = overlay_open || modal;
+            let focus = self.term_focus;
+            if blocked {
+                self.term_focus = false;
+            }
+            self.terminal_panel(ui, tr_, ch, &taken);
+            if blocked {
+                self.term_focus = focus;
+            }
+        }
+
+        // ---- Find bar ----
+        if let (Some(f), Some(t)) = (&mut self.find, self.tabs.get_mut(self.active)) {
+            match scoped(ui, "gcode-find", |ui| f.ui(ui, editor_r, t.id, &mut t.doc, dark)) {
+                findbar::Action::Close => {
+                    self.find = None;
+                    t.view.take_focus = true;
+                }
+                findbar::Action::Moved | findbar::Action::Changed => {
+                    let lh = (self.font_size * self.s.line_height).round();
+                    let line = t.doc.line_of(t.doc.primary_sel().head);
+                    t.view.reveal_line(line, lh, editor_r.h);
+                }
+                findbar::Action::None => {}
+            }
+        }
+
+        // ---- The command box ----
+        if self.palette.is_some() {
+            let commands = self.commands_for_palette();
+            let recent: Vec<PathBuf> = {
+                let mut v: Vec<PathBuf> = Vec::new();
+                for (i, t) in self.tabs.iter().enumerate() {
+                    if i != self.active {
+                        if let Some(p) = &t.path {
+                            v.push(p.clone());
+                        }
+                    }
+                }
+                v
+            };
+            let languages: Vec<(&'static str, &'static str)> = lang::LANGUAGES.iter().map(|l| (l.id, l.name)).collect();
+            let lines = self.tabs.get(self.active).map(|t| t.doc.lines()).unwrap_or(1);
+            let root = self.root.clone();
+            let ctx = palette::Ctx { root: root.as_deref(), commands: &commands, recent: &recent, lines, languages: &languages, dark };
+            let out = scoped(ui, "gcode-palette", |ui| self.palette.as_mut().unwrap().ui(ui, main, &ctx));
+            match out {
+                Outcome::Nothing => {}
+                Outcome::Close => {
+                    self.palette = None;
+                    if let Some(t) = self.tabs.get_mut(self.active) {
+                        t.view.take_focus = true;
+                    }
+                }
+                Outcome::Pick(p) => {
+                    self.palette = None;
+                    if let Some(t) = self.tabs.get_mut(self.active) {
+                        t.view.take_focus = true;
+                    }
+                    match p {
+                        Pick::File(path) => {
+                            self.open_file(&path, None);
+                        }
+                        Pick::Command(id) => self.run(ui, id),
+                        Pick::Line(l, c) => {
+                            self.push_history();
+                            self.goto(l, c);
+                        }
+                        Pick::Language(id) => {
+                            if let (Some(t), Some(l)) = (self.tabs.get_mut(self.active), lang::by_id(id)) {
+                                t.lang = l;
+                                t.colored = u64::MAX;
+                                t.asked = None;
+                                t.spans.clear();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        self.status_bar(ui, status, ch);
+        self.asks(ui);
+        self.sheets(ui);
+
+        // Autosave after a pause.
+        if let (Autosave::AfterDelay(ms), Some(at)) = (self.s.autosave, self.last_edit) {
+            if at.elapsed() >= Duration::from_millis(ms) {
+                self.last_edit = None;
+                self.save_all_quiet();
+            }
+        }
+        // Title: file — folder — Glove Code.
+        let mut title = String::new();
+        if let Some(t) = self.tabs.get(self.active) {
+            title.push_str(&t.title());
+            title.push_str(" — ");
+        }
+        if let Some(r) = &self.root {
+            title.push_str(&r.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+            title.push_str(" — ");
+        }
+        title.push_str("Glove Code");
+        if title != self.title {
+            ui.set_title(&title);
+            self.title = title;
+        }
+        self.save_session();
+    }
+
+    fn tick(&self) -> Option<Duration> {
+        // Work waiting for a pause: the colors of the text typed, the autosave.
+        let colors_due = self.tabs.get(self.active).is_some_and(|t| t.lang.id != "plaintext" && t.colored != t.doc.version && t.asked.is_none_or(|(v, _)| v != t.doc.version));
+        if colors_due || (matches!(self.s.autosave, Autosave::AfterDelay(_)) && self.last_edit.is_some()) {
+            return Some(Duration::from_millis(50));
+        }
+        if self.s.cursor_blink && !self.tabs.is_empty() {
+            return Some(BLINK);
+        }
+        None
+    }
+
+    fn fd_ready_on(&mut self, fd: RawFd) -> bool {
+        if let Some(t) = self.terms.iter_mut().find(|t| t.fd() == fd) {
+            return t.read();
+        }
+        if fd == self.waker.fd() {
+            self.waker.drain();
+        } else if self.listener.as_ref().is_some_and(|l| l.as_raw_fd() == fd) {
+            self.accept_requests();
+        } else if self.watch.as_ref().is_some_and(|w| w.fd() == fd) {
+            self.file_changes();
+        }
+        true
+    }
+
+    fn window_closed(&mut self, id: u32) {
+        if id == prefs::WIN {
+            self.prefs = None;
+        }
+    }
+
+    fn close_window(&mut self, id: u32) -> bool {
+        if id == prefs::WIN {
+            return true;
+        }
+        self.close_requested()
+    }
+
+    fn close_requested(&mut self) -> bool {
+        if self.tabs.iter().any(|t| t.doc.modified()) {
+            self.ask = Some(Ask::Quit);
+            self.quitting = true;
+            return false;
+        }
+        self.session_dirty = true;
+        self.save_session();
+        true
+    }
+
+    fn menus(&self) -> Vec<Menu> {
+        let k = |id: &str| commands::shortcut_of(&self.keymap, id);
+        let item = |id: &str, label: &str| MenuItem::new(id, &label, &k(id));
+        let raw = |label: &str, combo: &str| MenuItem::new("", &label, combo);
+        vec![
+            Menu::new(
+                &tr!("Arquivo"),
+                vec![
+                    item("file.new", tr!("Novo Arquivo")),
+                    item("file.open", tr!("Abrir Arquivo…")),
+                    item("file.open_folder", tr!("Abrir Pasta…")),
+                    MenuItem::Separator,
+                    item("file.save", tr!("Salvar")),
+                    item("file.save_as", tr!("Salvar Como…")),
+                    item("file.save_all", tr!("Salvar Tudo")),
+                    item("file.revert", tr!("Voltar ao Salvo")),
+                    MenuItem::Separator,
+                    item("file.close", tr!("Fechar a Aba")),
+                    item("file.close_all", tr!("Fechar Todas as Abas")),
+                    item("file.reopen", tr!("Reabrir a Aba Fechada")),
+                    MenuItem::Separator,
+                    item("settings", tr!("Preferências…")),
+                    item("settings.keymap", tr!("Atalhos de Teclado…")),
+                    item("settings.import_vscode", tr!("Importar do VS Code")),
+                    item("settings.import_zed", tr!("Importar do Zed")),
+                ],
+            ),
+            Menu::new(
+                &tr!("Editar"),
+                vec![
+                    raw(tr!("Desfazer"), "Ctrl+Z"),
+                    raw(tr!("Refazer"), "Ctrl+Shift+Z"),
+                    MenuItem::Separator,
+                    raw(tr!("Recortar"), "Ctrl+X"),
+                    raw(tr!("Copiar"), "Ctrl+C"),
+                    raw(tr!("Colar"), "Ctrl+V"),
+                    MenuItem::Separator,
+                    item("find", tr!("Buscar")),
+                    item("replace", tr!("Substituir")),
+                    item("search.project", tr!("Buscar no Projeto")),
+                    MenuItem::Separator,
+                    item("edit.comment", tr!("Comentar a Linha")),
+                    item("edit.indent", tr!("Recuar")),
+                    item("edit.outdent", tr!("Desfazer o Recuo")),
+                    item("edit.delete_line", tr!("Apagar a Linha")),
+                ],
+            ),
+            Menu::new(
+                &tr!("Seleção"),
+                vec![
+                    raw(tr!("Selecionar Tudo"), "Ctrl+A"),
+                    raw(tr!("Selecionar a Linha"), "Ctrl+L"),
+                    MenuItem::Separator,
+                    raw(tr!("Mais um Cursor Acima"), "Ctrl+Alt+Up"),
+                    raw(tr!("Mais um Cursor Abaixo"), "Ctrl+Alt+Down"),
+                    item("edit.next_match", tr!("Mais um Cursor na Próxima Ocorrência")),
+                    item("edit.all_matches", tr!("Cursores em Todas as Ocorrências")),
+                    MenuItem::Separator,
+                    item("edit.copy_up", tr!("Copiar a Linha para Cima")),
+                    item("edit.copy_down", tr!("Copiar a Linha para Baixo")),
+                    item("edit.move_up", tr!("Mover a Linha para Cima")),
+                    item("edit.move_down", tr!("Mover a Linha para Baixo")),
+                ],
+            ),
+            Menu::new(
+                &tr!("Visualizar"),
+                vec![
+                    item("palette", tr!("Todos os Comandos…")),
+                    MenuItem::Separator,
+                    item("view.explorer", tr!("Arquivos")),
+                    item("view.sidebar", tr!("Barra Lateral")),
+                    item("view.terminal", tr!("Terminal")),
+                    MenuItem::Separator,
+                    item("view.zoom_in", tr!("Aumentar a Fonte")),
+                    item("view.zoom_out", tr!("Diminuir a Fonte")),
+                    item("view.zoom_reset", tr!("Tamanho Normal")),
+                    item("view.whitespace", tr!("Mostrar os Espaços")),
+                    MenuItem::Separator,
+                    item("language.choose", tr!("Linguagem do Arquivo…")),
+                ],
+            ),
+            Menu::new(
+                &tr!("Ir"),
+                vec![
+                    item("quick_open", tr!("Ir para Arquivo…")),
+                    item("go.line", tr!("Ir para Linha…")),
+                    MenuItem::Separator,
+                    item("go.back", tr!("Voltar")),
+                    item("go.forward", tr!("Avançar")),
+                    MenuItem::Separator,
+                    item("tab.next", tr!("Próxima Aba")),
+                    item("tab.prev", tr!("Aba Anterior")),
+                ],
+            ),
+            Menu::new(&tr!("Ajuda"), vec![item("help", tr!("Ajuda do Glove Code"))]),
+        ]
+    }
+}
