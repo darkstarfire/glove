@@ -15,6 +15,7 @@ mod quicklook;
 mod rede;
 mod smart;
 mod thumb;
+mod trust;
 
 use std::rc::Rc;
 use std::collections::HashMap;
@@ -82,6 +83,8 @@ enum Kind {
     App,
     /// Computador ou compartilhamento da pasta Rede.
     Server,
+    /// A program (ELF) with no extension of a known type.
+    Program,
     Other,
 }
 
@@ -113,6 +116,7 @@ impl Entry {
             Kind::Pdf => Icon::PdfFile,
             Kind::App => self.app_icon.unwrap_or(Icon::Window),
             Kind::Server => Icon::Server,
+            Kind::Program => Icon::Terminal,
             Kind::Other => Icon::File,
         }
     }
@@ -128,6 +132,7 @@ impl Entry {
             Kind::Pdf => tr!("Documento PDF"),
             Kind::App => tr!("Aplicativo"),
             Kind::Server => tr!("Servidor"),
+            Kind::Program => tr!("Programa"),
             Kind::Other => tr!("Documento"),
         }
     }
@@ -181,8 +186,15 @@ fn kind_of(path: &Path, is_dir: bool) -> Kind {
         "mp4" | "mkv" | "webm" | "avi" | "mov" | "m4v" | "ogv" => Kind::Video,
         "zip" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "7z" | "rar" | "zst" | "deb" | "rpm" => Kind::Archive,
         "pdf" => Kind::Pdf,
+        // A program has no extension (or .bin, .run, .x86_64): its first bytes say.
+        "" | "bin" | "run" | "x86_64" | "x86" | "elf" if elf(path) => Kind::Program,
         _ => Kind::Other,
     }
+}
+
+fn elf(p: &Path) -> bool {
+    let mut head = [0u8; 4];
+    std::fs::File::open(p).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && &head == b"\x7fELF"
 }
 
 fn home() -> PathBuf {
@@ -588,6 +600,12 @@ fn open_file(e: &Entry) {
     // AppImage: a janela de abrir ou instalar (arrastando para Aplicativos).
     if appimage::is_appimage(&e.path) {
         let _ = launch(Command::new(sibling("glove-files")).arg("--appimage").arg(&e.path));
+        return;
+    }
+    // A program or an app launcher: the question (when it came from outside) is a window
+    // of its own, in a process of its own.
+    if trust::program_kind(&e.path).is_some() {
+        let _ = launch(Command::new(sibling("glove-files")).arg("--open").arg(&e.path));
         return;
     }
     // The default app of this file's type (Get Info ▸ Open With ▸ Use for all), read from

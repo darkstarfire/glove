@@ -78,6 +78,11 @@ O Arquivos mostra as suas pastas, discos e apps. É nele que você abre, copia, 
 - Só o dono do item pode mudar as permissões. Alguns discos não guardam comentários.
 - Para abrir um arquivo uma vez em outro app, clique nele com o botão direito e use Abrir com.
 
+## Programas e atalhos que vieram de fora
+- Um programa (um arquivo executável do Linux, como um jogo baixado) ou um atalho de app (.desktop) que não é de um app instalado pergunta antes de abrir. Abra só se você confia de onde ele veio: ele pode fazer tudo o que a sua conta faz.
+- Marque “Sempre confiar neste aplicativo” para que ele abra direto das próximas vezes. Se o arquivo mudar (outra versão com o mesmo nome), ele volta a perguntar.
+- Em Obter Informações ▸ Geral, “Confiar neste aplicativo” mostra se ele abre sem perguntar; desmarque para voltar a perguntar. Os programas do sistema e os atalhos dos apps instalados abrem sempre sem perguntar.
+
 ## Aplicativos
 
 - Ir ▸ Aplicativos (Ctrl+Shift+A) mostra os apps instalados; os de sistema ficam em Utilitários (Ctrl+Shift+U). Clique duplo abre o app.

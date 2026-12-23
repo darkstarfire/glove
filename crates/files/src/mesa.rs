@@ -24,12 +24,9 @@ pub fn open_paths(paths: &[PathBuf]) {
             let _ = launch(std::process::Command::new(exe).arg(p));
             continue;
         }
-        if p.extension().is_some_and(|e| e == "desktop") {
-            // A launcher runs whatever its Exec says: one that came from outside (downloaded,
-            // out of an archive) asks first, as GNOME does.
-            if trusted_launcher(p) || ask_launcher(p) {
-                let _ = launch(std::process::Command::new("gio").arg("launch").arg(p));
-            }
+        // A program or launcher that came from outside asks first.
+        if let Some(kind) = crate::trust::program_kind(p) {
+            crate::trust::open_program(p, kind);
             continue;
         }
         let e = Entry {
@@ -46,96 +43,6 @@ pub fn open_paths(paths: &[PathBuf]) {
     }
     // As threads do `launch` recolhem os filhos; dá tempo a elas de iniciar.
     std::thread::sleep(Duration::from_millis(300));
-}
-
-/// The folders where the installed apps keep their launchers (the system's, the user's,
-/// Flatpak's): these run straight.
-fn app_dirs() -> Vec<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-    let mut v: Vec<PathBuf> = ["/usr/share/applications", "/usr/local/share/applications", "/var/lib/flatpak/exports/share/applications", "/var/lib/snapd/desktop/applications"].iter().map(PathBuf::from).collect();
-    v.push(home.join(".local/share/applications"));
-    v.push(home.join(".local/share/flatpak/exports/share/applications"));
-    v
-}
-
-/// A launcher that runs without asking: one of an installed app (also through a link on the
-/// desk), or one of the user's own marked executable (trusted: Steam's shortcuts, or one
-/// already opened once with "Abrir").
-pub(crate) fn trusted_launcher(p: &Path) -> bool {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    if let Ok(real) = p.canonicalize() {
-        if app_dirs().iter().any(|d| real.starts_with(d)) {
-            return true;
-        }
-    }
-    let Ok(m) = std::fs::metadata(p) else { return false };
-    m.uid() == unsafe { libc::getuid() } && m.permissions().mode() & 0o100 != 0
-}
-
-/// The name and the command of a launcher (what the question shows).
-fn launcher_info(p: &Path) -> (String, String) {
-    let text = std::fs::read_to_string(p).unwrap_or_default();
-    let mut in_entry = false;
-    let (mut name, mut exec) = (String::new(), String::new());
-    for l in text.lines() {
-        if l.starts_with('[') {
-            in_entry = l == "[Desktop Entry]";
-        } else if in_entry {
-            if let Some(v) = l.strip_prefix("Name=").filter(|_| name.is_empty()) {
-                name = v.trim().to_string();
-            } else if let Some(v) = l.strip_prefix("Exec=").filter(|_| exec.is_empty()) {
-                exec = v.trim().to_string();
-            }
-        }
-    }
-    if name.is_empty() {
-        name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    }
-    (name, exec)
-}
-
-/// Asks before running a launcher that is not trusted; with Abrir, it becomes trusted
-/// (marked executable, as GNOME's "Allow Launching") and runs.
-fn ask_launcher(p: &Path) -> bool {
-    let (name, exec) = launcher_info(p);
-    let file = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let opts = WindowOptions { title: tr!("Atalho").into(), app_id: "glove.Files".into(), size: (480, 160), fixed: true, min_size: None };
-    let answer = std::rc::Rc::new(std::cell::Cell::new(false));
-    let app = LauncherQuestion {
-        title: tr!("Abrir o atalho “{}”?", name),
-        text: tr!("“{}” é um atalho que roda um programa: {}. Abra só se você confia de onde ele veio.", file, if exec.is_empty() { tr!("(nenhum comando)").to_string() } else { exec }),
-        answer: answer.clone(),
-    };
-    let _ = run(opts, app);
-    if !answer.get() {
-        return false;
-    }
-    use std::os::unix::fs::PermissionsExt;
-    if let Ok(m) = std::fs::metadata(p) {
-        let mut perm = m.permissions();
-        perm.set_mode(perm.mode() | 0o100);
-        let _ = std::fs::set_permissions(p, perm);
-    }
-    true
-}
-
-struct LauncherQuestion {
-    title: String,
-    text: String,
-    answer: std::rc::Rc<std::cell::Cell<bool>>,
-}
-
-impl App for LauncherQuestion {
-    fn ui(&mut self, ui: &mut Ui) {
-        match ui.alert_window(glove_ui::AlertKind::Caution, &self.title, &self.text, &[tr!("Cancelar"), tr!("Abrir")]) {
-            Some(1) => {
-                self.answer.set(true);
-                ui.close = true;
-            }
-            Some(_) => ui.close = true,
-            None => {}
-        }
-    }
 }
 
 /// Copiar ou mover para `dest`. Sem nomes repetidos, começa na hora e só abre a
@@ -408,33 +315,6 @@ impl App for Notice {
     fn ui(&mut self, ui: &mut Ui) {
         if ui.alert_window(self.kind, &self.title, &self.text, &["OK"]).is_some() {
             ui.close = true;
-        }
-    }
-}
-
-#[cfg(test)]
-mod launcher_tests {
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn a_launcher_from_outside_is_not_trusted_until_marked() {
-        let d = std::env::temp_dir().join(format!("glove-launcher-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        let p = d.join("foto.jpg.desktop");
-        std::fs::write(&p, "[Desktop Entry]\nType=Application\nName=foto.jpg\nExec=sh -c 'echo x'\n").unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(!super::trusted_launcher(&p));
-        assert_eq!(super::launcher_info(&p), ("foto.jpg".to_string(), "sh -c 'echo x'".to_string()));
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(super::trusted_launcher(&p));
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn an_installed_apps_launcher_is_trusted() {
-        if let Some(e) = std::fs::read_dir("/usr/share/applications").ok().and_then(|mut r| r.find_map(|e| e.ok().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "desktop")))) {
-            assert!(super::trusted_launcher(&e));
         }
     }
 }

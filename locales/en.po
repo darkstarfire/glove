@@ -8659,3 +8659,30 @@ msgstr "Launcher"
 
 msgid "“{}” é um atalho que roda um programa: {}. Abra só se você confia de onde ele veio."
 msgstr "“{}” is a launcher that runs a program: {}. Open it only if you trust where it came from."
+
+msgid "Abre sem perguntar."
+msgstr "Opens without asking."
+
+msgid "Abrir o programa “{}”?"
+msgstr "Open the program “{}”?"
+
+msgid "Confiar neste aplicativo"
+msgstr "Trust this application"
+
+msgid "O arquivo não existe mais."
+msgstr "The file no longer exists."
+
+msgid "Pergunta antes de abrir."
+msgstr "Asks before opening."
+
+msgid "Programa"
+msgstr "Program"
+
+msgid "Sempre confiar neste aplicativo"
+msgstr "Always trust this application"
+
+msgid "É de um app instalado: abre sem perguntar."
+msgstr "Part of an installed app: opens without asking."
+
+msgid "“{}” é um programa (em {}). Ele pode fazer tudo o que a sua conta faz: abra só se você confia de onde ele veio."
+msgstr "“{}” is a program (in {}). It can do everything your account can: open it only if you trust where it came from."

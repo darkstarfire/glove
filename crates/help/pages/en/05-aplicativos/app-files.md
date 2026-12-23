@@ -78,6 +78,11 @@ Files shows your folders, disks and apps. It is where you open, copy, move, rena
 - Only the owner of the item can change the permissions. Some disks do not keep comments.
 - To open a file once in another app, right-click it and use Open With.
 
+## Programs and launchers that came from outside
+- A program (a Linux executable file, like a downloaded game) or an app launcher (.desktop) that is not part of an installed app asks before opening. Open it only if you trust where it came from: it can do everything your account can.
+- Check “Always trust this application” so it opens straight the next times. If the file changes (another version with the same name), it asks again.
+- In Get Info ▸ General, “Trust this application” shows whether it opens without asking; uncheck it to be asked again. The system’s programs and the launchers of installed apps always open without asking.
+
 ## Applications
 
 - Go ▸ Applications (Ctrl+Shift+A) shows the installed apps; the system ones are in Utilities (Ctrl+Shift+U). Double-click opens the app.

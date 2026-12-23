@@ -30,6 +30,8 @@ pub struct Info {
     default_app: usize,
     comment: String,
     message: Option<String>,
+    /// A program or launcher: its kind, trusted by where it is, trusted by the user.
+    trust: Option<(crate::trust::Program, bool, bool)>,
 }
 
 /// Linha de um comando (ex.: xdg-mime), sem a quebra de linha.
@@ -166,7 +168,8 @@ impl Info {
             (std::fs::metadata(&path).ok().map(|m| m.len()), None)
         };
         let comment = get_comment(&path);
-        Self { name, open: [true, false, false, false, false], size, size_rx, items: 0, mime, apps, app: default_app, default_app, comment, message: None, path }
+        let trust = crate::trust::program_kind(&path).map(|k| (k, crate::trust::trusted_by_place(&path, k), crate::trust::trusted(&path, k)));
+        Self { trust, name, open: [true, false, false, false, false], size, size_rx, items: 0, mime, apps, app: default_app, default_app, comment, message: None, path }
     }
 
     fn rename(&mut self) {
@@ -244,6 +247,25 @@ impl App for Info {
                 let full = std::fs::metadata(&self.path).ok();
                 ui.form_row(tr!("Criado:"), LW, |ui| ui.small(&when(full.as_ref().and_then(|m| m.created().ok()))));
                 ui.form_row(tr!("Modificado:"), LW, |ui| ui.small(&when(full.as_ref().and_then(|m| m.modified().ok()))));
+                if let Some((kind, by_place, on)) = self.trust {
+                    ui.space(2.0);
+                    let mut v = on || by_place;
+                    ui.set_enabled(!by_place);
+                    if ui.checkbox(&mut v, tr!("Confiar neste aplicativo")) && !by_place {
+                        match crate::trust::set_trusted(&self.path, kind, v) {
+                            Ok(()) => self.trust = Some((kind, false, v)),
+                            Err(e) => self.message = Some(e),
+                        }
+                    }
+                    ui.set_enabled(true);
+                    ui.small(if by_place {
+                        tr!("É de um app instalado: abre sem perguntar.")
+                    } else if v {
+                        tr!("Abre sem perguntar.")
+                    } else {
+                        tr!("Pergunta antes de abrir.")
+                    });
+                }
                 if e.link {
                     let target = std::fs::read_link(&self.path).map(|t| t.display().to_string()).unwrap_or_default();
                     ui.form_row(tr!("Atalho para:"), LW, |ui| {
