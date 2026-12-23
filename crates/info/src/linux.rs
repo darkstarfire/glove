@@ -7,7 +7,7 @@ use glove_config::tr;
 use std::process::Command;
 
 /// The sections, in the order of the list on the left.
-pub const SECTIONS: [&str; 13] = ["Hardware", "Memória", "Gráficos", "Monitores", "Armazenamento", "Rede", "Bluetooth", "USB", "Áudio", "Entrada", "Sensores", "Energia", "Software"];
+pub const SECTIONS: [&str; 14] = ["Hardware", "Memória", "Gráficos", "Monitores", "Armazenamento", "Rede", "Bluetooth", "USB", "Áudio", "Entrada", "Sensores", "Energia", "Jogos", "Software"];
 
 type Rows = Vec<(String, String)>;
 
@@ -75,6 +75,7 @@ pub fn section(i: usize) -> Rows {
         "Entrada" => input(),
         "Sensores" => sensors(),
         "Energia" => power(),
+        "Jogos" => games(),
         _ => software(),
     }
 }
@@ -684,6 +685,38 @@ fn power() -> Rows {
 
 // --- Software ---------------------------------------------------------------------------
 
+/// The games played in game mode, the newest first: the summary Glove writes when each
+/// one ends (`~/.local/state/glove/jogos.jsonl`).
+fn games() -> Rows {
+    let base = std::env::var_os("XDG_STATE_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state")));
+    let text = base.map(|b| std::fs::read_to_string(b.join("glove/jogos.jsonl")).unwrap_or_default()).unwrap_or_default();
+    games_rows(&text, |t| cmd("date", &["-d", &format!("@{t}"), "+%d/%m/%Y %H:%M"]).trim().to_string())
+}
+
+fn games_rows(text: &str, when: impl Fn(u64) -> String) -> Rows {
+    let comma = |v: f64, d: usize| format!("{v:.d$}").replace('.', glove_config::virgula());
+    let mut rows = Rows::new();
+    let games: Vec<serde_json::Value> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    if games.is_empty() {
+        rows.push((tr!("Partidas").into(), tr!("nenhuma ainda: um jogo em tela cheia por mais de 20 segundos deixa aqui o resumo").into()));
+        return rows;
+    }
+    for g in games.iter().rev().take(30) {
+        let f = |k: &str| g.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let title = g.get("title").and_then(|v| v.as_str()).filter(|t| !t.is_empty()).or_else(|| g.get("app").and_then(|v| v.as_str())).unwrap_or("?");
+        rows.push((String::new(), format!("{title} — {}", when(f("start") as u64))));
+        let min = f("minutes");
+        rows.push((tr!("Tempo jogado").into(), if min < 1.0 { tr!("menos de 1 min").into() } else { tr!("{} min", comma(min, 0)) }));
+        rows.push((tr!("Quadros por segundo").into(), tr!("média {}, 1% low {}", comma(f("fps"), 0), comma(f("low1"), 0))));
+        rows.push((tr!("Engasgos").into(), tr!("{} quadros com mais que o dobro do tempo normal", f("hitches") as u64)));
+        rows.push((tr!("Direto na tela").into(), tr!("{}% dos quadros (sem o Glove compor)", comma(f("direct_pct"), 0))));
+        let budget = if f("refresh") > 0.0 { 1000.0 / f("refresh") } else { 0.0 };
+        let glove = if budget > 0.0 { tr!("{} ms por quadro (de {} ms)", comma(f("glove_ms"), 2), comma(budget, 1)) } else { tr!("{} ms por quadro", comma(f("glove_ms"), 2)) };
+        rows.push((tr!("Tempo do Glove").into(), glove));
+    }
+    rows
+}
+
 fn software() -> Rows {
     let os = read("/etc/os-release");
     let pretty = os.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).map(|v| v.trim_matches('"').to_string()).unwrap_or_default();
@@ -789,5 +822,16 @@ mod tests {
             let _ = section(i);
         }
         assert!(!section(SECTIONS.len() - 1).is_empty());
+    }
+
+    #[test]
+    fn games_show_the_newest_first() {
+        let a = r#"{"title":"Stray","app":"steam_app_1","start":1,"minutes":42.0,"fps":61.2,"low1":48.0,"hitches":3,"direct_pct":98.0,"glove_ms":0.3,"refresh":60.0}"#;
+        let b = r#"{"title":"","app":"jogo.exe","start":2,"minutes":0.4,"fps":30.0,"low1":20.0,"hitches":0,"direct_pct":0.0,"glove_ms":1.25,"refresh":0.0}"#;
+        let rows = games_rows(&format!("{a}\n{b}\nlixo\n"), |t| t.to_string());
+        assert_eq!(rows[0].1, "jogo.exe — 2");
+        assert_eq!(rows[6].1, "Stray — 1");
+        assert!(rows[8].1.contains("61") && rows[8].1.contains("48"));
+        assert!(games_rows("", |t| t.to_string())[0].1.contains("nenhuma"));
     }
 }

@@ -46,6 +46,11 @@ impl Glove {
         crate::vrr::game_like(crate::frametime::content_type(w), crate::tearing::wants_tearing(w), self.pointer_constrained(), self.keys_inhibited())
     }
 
+    /// The game's window, in game mode.
+    pub fn game_window(&self) -> Option<&smithay::desktop::Window> {
+        self.game_mode.as_ref()?.window.as_ref()
+    }
+
     /// Os avisos seguram os balões no modo jogo.
     pub fn game_mode_on(&self) -> bool {
         self.game_mode.is_some()
@@ -61,6 +66,9 @@ impl Glove {
         };
         if same {
             return;
+        }
+        if self.game_mode.is_some() {
+            self.partida_end();
         }
         if let Some(g) = self.game_mode.take() {
             let held = self.avisos.unread.saturating_sub(g.unread);
@@ -83,6 +91,7 @@ impl Glove {
             // The arrow goes away until the mouse moves (it stood in the middle of the game).
             self.hide_game_cursor(true);
             let window = self.focused_window();
+            self.partida_start(window.as_ref());
             self.game_mode = Some(GameMode { app, pid, window, since: Instant::now(), unread: self.avisos.unread });
         }
     }

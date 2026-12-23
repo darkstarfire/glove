@@ -190,6 +190,12 @@ pub struct Glove {
     pub game_cursor_hidden: bool,
     pub last_game_motion: std::time::Instant,
     pub game_cursor_timer: bool,
+    /// The game being measured (game mode), for its summary (`partidas`).
+    pub partida: Option<crate::partidas::Partida>,
+    /// The last time the windows behind a fullscreen game were told to draw.
+    pub covered_frame_last: std::time::Instant,
+    /// A frame is coming for the windows behind the game (they waited for their turn).
+    pub covered_timer: bool,
     /// Volume, bateria, controle de volume e aviso na tela.
     pub extras: crate::extras::Extras,
     /// Tela bloqueada (painel de senha).
@@ -437,6 +443,9 @@ impl Glove {
             game_cursor_hidden: false,
             last_game_motion: std::time::Instant::now(),
             game_cursor_timer: false,
+            partida: None,
+            covered_frame_last: std::time::Instant::now(),
+            covered_timer: false,
             extras: Default::default(),
             lock: None,
             sleep_hold: None,

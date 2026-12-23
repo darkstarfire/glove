@@ -145,7 +145,7 @@ const APT: [&str; 8] = ["apt-get", "-y", "-o", "APT::Status-Fd=1", "-o", "Dpkg::
 impl Uninstall {
     fn question(&self) -> String {
         match &self.origin {
-            Ok(Origin::AppImage { file, .. }) => tr!("O AppImage “{}” vai para a Lixeira.", file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+            Ok(Origin::AppImage { file, .. }) => tr!("O AppImage “{}” é apagado de vez (não vai para a Lixeira).", file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
             Ok(Origin::Flatpak { id, .. }) => tr!("O Flatpak {} sai do computador.", id),
             Ok(Origin::Snap(s)) => tr!("O Snap {} sai do computador. Pede a senha de administrador.", s),
             Ok(Origin::Package { name, also }) if also.is_empty() => tr!("O pacote {} sai do sistema. Pede a senha de administrador.", name),
@@ -177,8 +177,10 @@ impl Uninstall {
             Origin::AppImage { file, icon } => {
                 std::thread::spawn(move || {
                     let r = (|| {
+                        // Deleted for good: put back from the Trash it went to its hidden
+                        // folder and was lost from sight (the app was gone all the same).
                         if file.exists() {
-                            super::move_to_trash(&file)?;
+                            std::fs::remove_file(&file).map_err(|e| e.to_string())?;
                         }
                         if let Some(i) = icon {
                             let _ = std::fs::remove_file(i);

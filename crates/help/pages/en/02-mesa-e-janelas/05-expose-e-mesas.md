@@ -34,7 +34,7 @@ All the installed apps in full screen, in pages. The Dock stays in front.
 - To rearrange: hold an icon until they all wobble, or just start dragging. Drag to change the order; at the edge of the screen, the page turns.
 - Pause a moment with one app over another and let go: the two become a folder. Drop onto a folder to put the app in it. Drag an app out of the strip to take it out of the folder; the empty folder disappears.
 - Esc or a click on the empty space stops the wobble. The arrangement is saved.
-- To uninstall an app: right-click it and choose Delete, or, with the icons wobbling, drag the app to the Trash that shows at the top. Glove asks first, shows what will go and asks for the administrator password when the app is part of the system (a Debian package, a Flatpak or a Snap). An AppImage goes to the Trash.
+- To uninstall an app: right-click it and choose Delete, or, with the icons wobbling, drag the app to the Trash that shows at the top. Glove asks first, shows what will go and asks for the administrator password when the app is part of the system (a Debian package, a Flatpak or a Snap). An AppImage is deleted for good, without going to the Trash.
 - Glove’s own apps do not go, and neither does an app whose removal would take Glove or an essential package along.
 - To close: Esc, F4 again or a click outside the icons.
 ## Shortcuts and settings

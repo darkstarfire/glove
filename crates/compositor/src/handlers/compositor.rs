@@ -73,6 +73,11 @@ impl CompositorHandler for Glove {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        // A game's frame (its summary counts them): a new buffer, seen before it is taken.
+        let new_buffer = self.partida.is_some()
+            && smithay::wayland::compositor::with_states(surface, |s| {
+                matches!(s.cached_state.get::<smithay::wayland::compositor::SurfaceAttributes>().current().buffer, Some(smithay::wayland::compositor::BufferAssignment::NewBuffer(_)))
+            });
         // A window taking its picture away: its last one goes on, fading (before the
         // textures go).
         self.close_anim_on_unmap(surface);
@@ -87,6 +92,7 @@ impl CompositorHandler for Glove {
             let window = self.space.elements().find(|w| w.wl_surface().is_some_and(|s| *s == root)).cloned();
             if let Some(window) = window {
                 window.on_commit();
+                self.partida_commit(&window, new_buffer);
                 self.place_new_window(&window);
                 self.keep_on_screen_after_resize(&window);
             } else if let Some(window) = { let found = self.stashed().find(|w| w.wl_surface().is_some_and(|s| *s == root)).cloned(); found } {

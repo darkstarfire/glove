@@ -1119,6 +1119,7 @@ pub fn render_drm(data: &mut CalloopData) {
         state.note_tearing(&head.output);
         let (flags, go) = crate::scanout::decide(head.cursor_plane, head.direct, state.direct_candidate(&head.output));
         let rendered = head.compositor.render_frame(renderer, &elements, [0.0, 0.0, 0.0, 1.0], flags);
+        let glove_time = t1.elapsed();
         if crate::prof::on() {
             crate::prof::build(t2 - t1);
             crate::prof::render(t2.elapsed());
@@ -1134,7 +1135,11 @@ pub fn render_drm(data: &mut CalloopData) {
                 if let Some(line) = crate::scanout::transition(&head.name, head.direct_app.as_deref(), &shown) {
                     tracing::info!("{line}");
                 }
+                let direct = shown.is_ok();
                 head.direct_app = shown.ok();
+                if !r.is_empty {
+                    state.partida_screen_frame(&head.output, direct, glove_time);
+                }
                 // Without a fence for the screen (the NVIDIA driver before 560.35.3: smithay
                 // leaves IN_FENCE_FD out, the commit fails with it), the frame would go to the
                 // screen while the GPU still draws it, and the screen flashes torn: wait for it

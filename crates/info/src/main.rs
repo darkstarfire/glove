@@ -374,13 +374,13 @@ fn start_section() -> usize {
     let args: Vec<String> = std::env::args().collect();
     let Some(want) = args.iter().position(|a| a == "--section").and_then(|i| args.get(i + 1)) else { return 0 };
     let want = want.to_lowercase();
-    let en = ["hardware", "memory", "graphics", "displays", "storage", "network", "bluetooth", "usb", "audio", "input", "sensors", "power", "software"];
+    let en = ["hardware", "memory", "graphics", "displays", "storage", "network", "bluetooth", "usb", "audio", "input", "sensors", "power", "games", "software"];
     SECTIONS.iter().position(|s| s.to_lowercase() == want).or_else(|| en.iter().position(|e| *e == want).and_then(|k| SECTIONS.iter().position(|s| *s == linux_name(k)))).unwrap_or(0)
 }
 
 /// The Portuguese name (the key in SECTIONS) of the k-th English one.
 fn linux_name(k: usize) -> &'static str {
-    ["Hardware", "Memória", "Gráficos", "Monitores", "Armazenamento", "Rede", "Bluetooth", "USB", "Áudio", "Entrada", "Sensores", "Energia", "Software"][k]
+    ["Hardware", "Memória", "Gráficos", "Monitores", "Armazenamento", "Rede", "Bluetooth", "USB", "Áudio", "Entrada", "Sensores", "Energia", "Jogos", "Software"][k]
 }
 
 pub fn main() {

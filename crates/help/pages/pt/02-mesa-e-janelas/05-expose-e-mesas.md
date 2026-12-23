@@ -34,7 +34,7 @@ Todos os apps instalados em tela cheia, em páginas. O Dock continua na frente.
 - Para arrumar: segure um ícone até todos balançarem, ou já comece a arrastar. Arraste para mudar a ordem; na borda da tela, a página vira.
 - Pare um instante com um app sobre outro e solte: os dois viram uma pasta. Solte sobre uma pasta para pôr o app nela. Arraste um app para fora da faixa para tirá-lo da pasta; a pasta vazia some.
 - Esc ou um clique no vazio param o balanço. A arrumação fica guardada.
-- Para desinstalar um app: clique nele com o botão direito e escolha Excluir, ou, com os ícones balançando, arraste o app até a Lixeira que aparece no alto. O Glove pergunta antes, mostra o que vai sair e pede a senha de administrador quando o app é do sistema (um pacote do Debian, um Flatpak ou um Snap). Um AppImage vai para a Lixeira.
+- Para desinstalar um app: clique nele com o botão direito e escolha Excluir, ou, com os ícones balançando, arraste o app até a Lixeira que aparece no alto. O Glove pergunta antes, mostra o que vai sair e pede a senha de administrador quando o app é do sistema (um pacote do Debian, um Flatpak ou um Snap). Um AppImage é apagado de vez, sem passar pela Lixeira.
 - Os apps do próprio Glove não saem, e um app cuja saída levaria junto o Glove ou um pacote essencial também não.
 - Para fechar: Esc, F4 de novo ou um clique fora dos ícones.
 ## Atalhos e ajustes

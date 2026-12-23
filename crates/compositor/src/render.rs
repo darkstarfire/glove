@@ -1919,10 +1919,13 @@ pub fn render_frame(data: &mut CalloopData) {
             crate::prof::build(t2 - t1);
             crate::prof::render(t2.elapsed());
         }
+        let glove_time = t1.elapsed();
         match r {
             Ok(r) => {
                 if r.damage.is_some_and(|d| !d.is_empty()) {
                     feedback = Some(state.take_presentation_feedback(output, &r.states));
+                    // In a window of another desktop every frame is composed.
+                    state.partida_screen_frame(output, false, glove_time);
                 }
                 r.damage.cloned()
             }
@@ -1978,6 +1981,9 @@ pub fn frames_on(state: &mut Glove, output: &smithay::output::Output) {
     }
 }
 
+/// Behind a fullscreen game, the windows are told to draw at most this often.
+const COVERED_FRAME: Duration = Duration::from_secs(1);
+
 /// Depois de cada quadro: captura de tela pedida e aviso de quadro aos apps.
 pub fn after_frame(state: &mut Glove, renderer: &mut GlesRenderer, output: &smithay::output::Output) {
     state.update_game_mode();
@@ -2018,8 +2024,30 @@ pub fn after_frame(state: &mut Glove, renderer: &mut GlesRenderer, output: &smit
     state.release_frame_barriers(refresh);
     let time = state.start_time.elapsed();
     // Only the windows on this screen: those on an extra screen are told by its frames.
+    // Behind a fullscreen game nothing is seen: those windows draw at most once a second
+    // (a video or an animated page behind the game used the GPU at the screen's rate).
+    let game = state.game_covering(output);
+    let covered_due = game.is_none() || state.covered_frame_last.elapsed() >= COVERED_FRAME;
+    if game.is_some() && covered_due {
+        state.covered_frame_last = std::time::Instant::now();
+    }
+    let mut skipped = false;
     for w in state.space.elements().filter(|w| frame_output(state, w).is_none_or(|o| o == *output)) {
+        if game.as_ref().is_some_and(|g| g != w) && !covered_due {
+            skipped = true;
+            continue;
+        }
         w.send_frame(output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
+    }
+    // Their turn comes even if nothing else is drawn by then (a game standing still).
+    if skipped && !state.covered_timer {
+        state.covered_timer = true;
+        let left = COVERED_FRAME.saturating_sub(state.covered_frame_last.elapsed());
+        let _ = state.loop_handle.insert_source(smithay::reexports::calloop::timer::Timer::from_duration(left), |_, _, data| {
+            data.state.covered_timer = false;
+            data.state.dirty = true;
+            smithay::reexports::calloop::timer::TimeoutAction::Drop
+        });
     }
     // Menus, dicas e listas de apps X11 (override-redirect): o Xwayland só manda o
     // próximo quadro depois deste aviso; sem ele, o menu ficava no primeiro (um

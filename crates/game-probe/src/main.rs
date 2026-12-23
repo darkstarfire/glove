@@ -9,8 +9,9 @@
 //!   game-probe inhibit-keys [SEG] [full] pede todas as teclas (em tela cheia, com `full`)
 //!                                      e anota as que chegam
 //!   game-probe inhibit-idle [SEG]      pede a tela acesa enquanto roda
-//!   game-probe present [N]             N quadros no ritmo dos avisos de quadro, cada um com
-//!                                      o retorno de apresentação (presented ou discarded)
+//!   game-probe present [N] [full]      N quadros no ritmo dos avisos de quadro, cada um com
+//!                                      o retorno de apresentação (presented ou discarded);
+//!                                      com `full`, em tela cheia e dito jogo (o modo jogo)
 //!   game-probe fifo [N]                N quadros de uma vez, segurados pelo wp_fifo (sem
 //!                                      ele, quase todos seriam descartados)
 //!   game-probe timing                  um quadro com hora marcada (300 ms adiante)
@@ -281,7 +282,8 @@ fn main() {
         let t = m.get_tearing_control(&surface, &qh, ());
         t.set_presentation_hint(wp_tearing_control_v1::PresentationHint::Async);
     }
-    if mode == "content"
+    // In fullscreen, the frame modes are a game too (game mode measures them).
+    if (mode == "content" || (frames_mode && full))
         && let Some(m) = &content_mgr
     {
         let c = m.get_surface_content_type(&surface, &qh, ());

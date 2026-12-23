@@ -8747,8 +8747,8 @@ msgstr "Could not find out which package it belongs to."
 msgid "Não é possível excluir “{}”."
 msgstr "“{}” cannot be deleted."
 
-msgid "O AppImage “{}” vai para a Lixeira."
-msgstr "The AppImage “{}” goes to the Trash."
+msgid "O AppImage “{}” é apagado de vez (não vai para a Lixeira)."
+msgstr "The AppImage “{}” is deleted for good (it does not go to the Trash)."
 
 msgid "O Flatpak {} sai do computador."
 msgstr "The Flatpak {} leaves the computer."
@@ -8782,3 +8782,42 @@ msgstr "Glove reopened after an error"
 
 msgid "Os apps que estavam abertos fecharam. O que aconteceu fica no registro da sessão (Console)."
 msgstr "The apps that were open closed. What happened is in the session log (Console)."
+msgid "Direto na tela"
+msgstr "Straight to the screen"
+
+msgid "Engasgos"
+msgstr "Hitches"
+
+msgid "Partidas"
+msgstr "Games played"
+
+msgid "Quadros por segundo"
+msgstr "Frames per second"
+
+msgid "Tempo do Glove"
+msgstr "Glove's time"
+
+msgid "Tempo jogado"
+msgstr "Time played"
+
+msgid "menos de 1 min"
+msgstr "under 1 min"
+
+msgid "média {}, 1% low {}"
+msgstr "average {}, 1% low {}"
+
+msgid "nenhuma ainda: um jogo em tela cheia por mais de 20 segundos deixa aqui o resumo"
+msgstr "none yet: a fullscreen game played for more than 20 seconds leaves its summary here"
+
+msgid "{} ms por quadro"
+msgstr "{} ms per frame"
+
+msgid "{} ms por quadro (de {} ms)"
+msgstr "{} ms per frame (of {} ms)"
+
+msgid "{} quadros com mais que o dobro do tempo normal"
+msgstr "{} frames that took more than twice the usual time"
+
+msgid "{}% dos quadros (sem o Glove compor)"
+msgstr "{}% of the frames (without Glove composing)"
+
