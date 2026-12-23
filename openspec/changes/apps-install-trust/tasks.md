@@ -17,11 +17,11 @@
 
 ## 3. Desinstalar (uma versão)
 
-- [ ] 3.1 `glove-files --uninstall`: de onde é o app (AppImage do Glove, Flatpak, pacote), a pergunta, a senha,
+- [x] 3.1 `glove-files --uninstall`: de onde é o app (AppImage do Glove, Flatpak, pacote), a pergunta, a senha,
   a simulação do apt (não tira o glove nem essenciais), o progresso.
-- [ ] 3.2 Todos os Apps: o menu do botão direito com "Excluir" (não nos apps do Glove).
-- [ ] 3.3 Todos os Apps no modo de edição: a Lixeira no alto ao arrastar; soltar desinstala.
-- [ ] 3.4 Testes; sessão oculta; Ajuda; inglês.
+- [x] 3.2 Todos os Apps: o menu do botão direito com "Excluir" (não nos apps do Glove).
+- [x] 3.3 Todos os Apps no modo de edição: a Lixeira no alto ao arrastar; soltar desinstala.
+- [x] 3.4 Testes; sessão oculta; Ajuda; inglês.
 
 ## 4. O resto da auditoria (uma versão ou mais)
 

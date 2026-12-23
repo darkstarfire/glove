@@ -211,6 +211,10 @@ struct Drag {
 
 #[derive(Default)]
 pub struct Grade {
+    /// The Trash at the top while an app that can be uninstalled is dragged: its texture
+    /// (with the key: under the pointer, scale) and whether the pointer is over it.
+    pub trash_tex: Option<((bool, u32), Tex)>,
+    trash_hot: bool,
     pub open: bool,
     pub alpha: f32,
     anim: Option<(f32, f32, Instant)>,
@@ -1122,7 +1126,62 @@ impl Glove {
         self.dirty = true;
     }
 
-    fn grade_launch(&mut self, a: usize) {
+    pub fn grade_dragging(&self) -> bool {
+        self.grade.drag.is_some()
+    }
+
+    /// An app that can leave the computer: one that came from a launcher, not Glove's own.
+    fn uninstallable(app: &App) -> bool {
+        app.glove_id.is_none() && app.desktop.is_some()
+    }
+
+    /// The app being dragged, when it can be uninstalled.
+    fn grade_drag_uninstallable(&self) -> Option<&App> {
+        match self.grade.drag.as_ref()?.entry {
+            Entry::App(a) => self.grade.apps.get(a).filter(|x| Self::uninstallable(x)),
+            Entry::Folder(_) => None,
+        }
+    }
+
+    /// Where the Trash is (logical points), while it shows.
+    pub fn grade_trash_rect(&self) -> Option<Rectangle<f32, Logical>> {
+        self.grade_drag_uninstallable()?;
+        let (sw, _) = self.output_size();
+        Some(Rectangle::new((((sw as f32 - TRASH_W) / 2.0).round(), 6.0).into(), (TRASH_W, TRASH_H).into()))
+    }
+
+    /// Asks to uninstall an app (the window of the Files app: the question, the password,
+    /// the progress). All Apps closes: the window would be under it.
+    pub fn grade_uninstall(&mut self, desktop: &std::path::Path) {
+        self.close_grade();
+        self.spawn(&format!("glove-files --uninstall {}", crate::desk::quote(desktop)));
+    }
+
+    /// The right click on an app: Abrir and Excluir (not for Glove's own apps).
+    pub fn grade_menu(&mut self, pos: Point<f64, Logical>) {
+        let l = self.grade_layout();
+        let a = match self.grade_hit(&l, pos.x as f32, pos.y as f32) {
+            Some(Hit::Main(i)) => match self.main_list().get(i).copied() {
+                Some(Item::App(a)) => Some(a),
+                _ => None,
+            },
+            Some(Hit::Band(j)) => self.folder_ref().and_then(|f| f.apps.get(j).copied()),
+            _ => None,
+        };
+        let Some(a) = a else { return };
+        let Some(app) = self.grade.apps.get(a).cloned() else { return };
+        use crate::shell::{MenuAction, MenuNode};
+        use glove_paint::chrome::MenuItem;
+        let remove = MenuItem::item(tr!("Excluir “{}”…", app.name));
+        let remove = match &app.desktop {
+            Some(d) if Self::uninstallable(&app) => MenuNode::new(remove, Some(MenuAction::Uninstall(d.clone()))),
+            _ => MenuNode::new(remove.disabled(), None),
+        };
+        let nodes = vec![MenuNode::new(MenuItem::item(tr!("Abrir")), Some(MenuAction::GradeLaunch(a))), MenuNode::sep(), remove];
+        self.show_context_menu(nodes, pos);
+    }
+
+    pub fn grade_launch(&mut self, a: usize) {
         let Some(app) = self.grade.apps.get(a).cloned() else { return };
         self.close_grade();
         match app.glove_id.as_deref().and_then(|id| self.config.dock_apps.iter().position(|d| d.app_id == id)) {
@@ -1632,6 +1691,11 @@ impl Glove {
     /// O arrastado anda: abre espaço, marca a pasta a formar, vira a página na
     /// borda ou sai da pasta. Chamado também a cada quadro (o tempo parado conta).
     fn grade_drag_to(&mut self, x: f32, y: f32) {
+        let hot = self.grade_trash_rect().is_some_and(|r| r.contains((x, y)));
+        if hot != self.grade.trash_hot {
+            self.grade.trash_hot = hot;
+            self.dirty = true;
+        }
         let l = self.grade_layout();
         let now = Instant::now();
         let Some(d) = self.grade.drag.as_mut() else { return };
@@ -1743,6 +1807,16 @@ impl Glove {
     }
 
     fn grade_drop(&mut self) {
+        // On the Trash: the app goes back to its place and the uninstall asks.
+        if std::mem::take(&mut self.grade.trash_hot) {
+            if let Some(d) = self.grade_drag_uninstallable().and_then(|a| a.desktop.clone()) {
+                self.grade_cancel_drag();
+                self.grade.trash_tex = None;
+                self.grade_uninstall(&d);
+                return;
+            }
+        }
+        self.grade.trash_tex = None;
         let Some(d) = self.grade.drag.take() else { return };
         self.grade.press = None;
         let item = d.entry.item();
@@ -1885,6 +1959,15 @@ impl Glove {
         }
 
         // Campo de busca (o cursor pisca).
+        // The Trash while an app that can be uninstalled is dragged.
+        if self.grade_trash_rect().is_some() {
+            let key = (self.grade.trash_hot, sc.to_bits());
+            if self.grade.trash_tex.as_ref().map(|t| t.0) != Some(key) {
+                self.grade.trash_tex = trash_canvas(&self.fonts, self.grade.trash_hot, sc).map(|c| (key, to_tex(c)));
+            }
+        } else {
+            self.grade.trash_tex = None;
+        }
         let caret = self.grade.opened.map(|t| (t.elapsed().as_millis() / 530) % 2 == 0).unwrap_or(true);
         let field_caret = caret && self.grade.rename.is_none();
         let mut k = std::collections::hash_map::DefaultHasher::new();
@@ -2424,6 +2507,23 @@ impl Glove {
 }
 
 /// The dots of `pages` pages (the current one lit), with the opacity `a`.
+/// The Trash of All Apps (dropping an app on it uninstalls it).
+const TRASH_W: f32 = 150.0;
+const TRASH_H: f32 = 100.0;
+
+fn trash_canvas(fonts: &Fonts, hot: bool, sc: f32) -> Option<Canvas> {
+    let mut c = glove_paint::chrome::gpu_canvas(TRASH_W, TRASH_H, sc)?;
+    if hot {
+        c.fill(rrect(0.0, 0.0, TRASH_W, TRASH_H, 14.0), &solid(rgba(255, 255, 255, 60)));
+    }
+    let s = 60.0;
+    icons::draw(&mut c, fonts, if hot { icons::Icon::TrashFull(1) } else { icons::Icon::Trash }, (TRASH_W - s) / 2.0, 8.0, s, None);
+    let t = tr!("Excluir");
+    let tw = fonts.measure(t, 12.0, true);
+    fonts.draw(&mut c, t, (TRASH_W - tw) / 2.0, 86.0, 12.0, true, rgba(255, 255, 255, 240));
+    Some(c)
+}
+
 fn dots_canvas(pages: usize, page: usize, a: f32, sc: f32) -> Option<Canvas> {
     let mut c = glove_paint::chrome::gpu_canvas((pages as f32 - 1.0) * 18.0 + 16.0, 16.0, sc)?;
     for p in 0..pages {
@@ -2910,7 +3010,7 @@ mod tests {
     use glove_paint::icons::Icon;
 
     fn app(name: &str, utility: bool) -> App {
-        App { name: name.into(), keywords: String::new(), exec: name.to_lowercase(), icon: Icon::Window, glove_id: None, utility }
+        App { name: name.into(), keywords: String::new(), exec: name.to_lowercase(), icon: Icon::Window, glove_id: None, utility, desktop: None }
     }
 
     /// The Launchpad's pieces go to the GPU as shapes, meshes, letters and kept pictures:

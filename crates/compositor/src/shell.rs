@@ -502,6 +502,9 @@ struct LastSize(std::cell::Cell<(i32, i32)>);
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuAction {
     About,
+    /// All Apps: open an app (its index), uninstall one (its launcher).
+    GradeLaunch(usize),
+    Uninstall(std::path::PathBuf),
     /// The clipboard history: make an entry the clipboard; that and paste it; delete one;
     /// clear the history.
     ClipUse(u64),
@@ -2298,6 +2301,8 @@ impl Glove {
             MenuAction::FocusWindow(w) => self.bring_window(w),
             MenuAction::ToggleKeepInDock(id, pid) => self.toggle_keep_in_dock(&id, pid),
             MenuAction::ShowInFiles(cmd) => self.show_in_files(&cmd),
+            MenuAction::GradeLaunch(a) => self.grade_launch(a),
+            MenuAction::Uninstall(p) => self.grade_uninstall(&p),
             MenuAction::DockRun(a) => self.run_dock_action(a),
             a @ (MenuAction::StackOpen(_) | MenuAction::StackReveal(_) | MenuAction::StackTrash(_) | MenuAction::StackDelete(_) | MenuAction::StackView(_)) => self.pilha_action(&a),
             MenuAction::RemoveStack => {

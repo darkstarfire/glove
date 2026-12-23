@@ -925,11 +925,21 @@ impl Glove {
         let g = &self.grade;
         if g.alpha > 0.0 {
             let a = Some(g.alpha);
+            // The menu of the right click on an app, over the grid.
+            if let Some(m) = &self.chrome.menu {
+                for lv in m.levels.iter().rev() {
+                    if let Some(b) = &lv.buffer {
+                        out.extend(mem(renderer, lv.buffer_pos(), b, sc));
+                    }
+                }
+            }
             // The Dock stays over All Apps: with the live thumbnails of its minimized
             // windows (they were left under the grid, leaving empty places in the Dock).
             self.minimized_elements(renderer, sc, self.primary().and_then(|o| self.space.output_geometry(o)), &mut out);
             self.dock_elements(renderer, sc, &mut out);
-            if let Some((_, t)) = &g.field_tex {
+            // While an app is dragged toward it, the Trash takes the search field's place.
+            let trash = g.trash_tex.as_ref().zip(self.grade_trash_rect());
+            if let Some((_, t)) = g.field_tex.as_ref().filter(|_| trash.is_none()) {
                 out.extend(mem_alpha(renderer, self.grade_field_pos(), t, sc, a));
             }
             if let Some((_, t)) = &g.dots_tex {
@@ -979,6 +989,10 @@ impl Glove {
                 }
             } else if g.jiggle_on {
                 self.jiggle_elements(renderer, sc, g.alpha, &mut out);
+            }
+            // Behind the dragged app (it goes over the Trash), over the grid.
+            if let Some(((_, t), r)) = trash {
+                out.extend(mem_alpha(renderer, (r.loc.x as i32, r.loc.y as i32).into(), t, sc, a));
             }
             // A search with nothing found: its message.
             if let Some((_, t)) = &g.grid_tex {

@@ -1394,8 +1394,12 @@ impl Glove {
             self.hot_corner(pos);
         }
         if self.grade_active() {
-            // Grade aberta: nenhum app vê o mouse.
-            self.grade_motion(pos);
+            // Grade aberta: nenhum app vê o mouse (o menu do botão direito acende).
+            if self.chrome.menu.is_some() {
+                self.update_hover(pos);
+            } else {
+                self.grade_motion(pos);
+            }
             let pointer = self.seat.get_pointer().unwrap();
             let serial = SERIAL_COUNTER.next_serial();
             pointer.motion(self, None, &MotionEvent { location: pos, serial, time });
@@ -1508,6 +1512,22 @@ impl Glove {
             let on_dock = button == BTN_LEFT && state == ButtonState::Pressed && !self.grade_busy() && matches!(self.hit_test(pos), Hit::Dock(_));
             let dock_release = state == ButtonState::Released && self.chrome.dock_pressed.is_some();
             if !on_dock && !dock_release {
+                // The menu of the right click: a click on it chooses (on letting go), out of
+                // it closes.
+                if self.chrome.menu.is_some() {
+                    let hit = self.hit_test(pos);
+                    match (state, hit) {
+                        (ButtonState::Released, Hit::Menu(l, Some(i))) => self.menu_activate(l, i),
+                        (ButtonState::Pressed, Hit::Menu(..)) | (ButtonState::Released, _) => {}
+                        (ButtonState::Pressed, _) => self.close_menu(),
+                    }
+                    self.dirty = true;
+                    return;
+                }
+                if button == BTN_RIGHT && state == ButtonState::Pressed && !self.grade_busy() && !self.grade_dragging() {
+                    self.grade_menu(pos);
+                    return;
+                }
                 if button == BTN_LEFT {
                     if state == ButtonState::Pressed {
                         self.grade_press(pos);

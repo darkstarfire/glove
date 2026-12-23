@@ -8710,3 +8710,69 @@ msgstr "Asks for the administrator password: the package installs in the system.
 
 msgid "o instalador parou."
 msgstr "the installer stopped."
+
+msgid "Ele faz parte do Glove."
+msgstr "It is part of Glove."
+
+msgid "Excluindo “{}”…"
+msgstr "Deleting “{}”…"
+
+msgid "Excluindo…"
+msgstr "Deleting…"
+
+msgid "Excluir"
+msgstr "Delete"
+
+msgid "Excluir App"
+msgstr "Delete App"
+
+msgid "Excluir um app do sistema pede uma conta de administrador."
+msgstr "Deleting an app of the system needs an administrator account."
+
+msgid "Excluir “{}” do sistema."
+msgstr "Delete “{}” from the system."
+
+msgid "Excluir “{}”?"
+msgstr "Delete “{}”?"
+
+msgid "Excluir “{}”…"
+msgstr "Delete “{}”…"
+
+msgid "Não foi possível excluir “{}”."
+msgstr "“{}” could not be deleted."
+
+msgid "Não foi possível saber de qual pacote ele é."
+msgstr "Could not find out which package it belongs to."
+
+msgid "Não é possível excluir “{}”."
+msgstr "“{}” cannot be deleted."
+
+msgid "O AppImage “{}” vai para a Lixeira."
+msgstr "The AppImage “{}” goes to the Trash."
+
+msgid "O Flatpak {} sai do computador."
+msgstr "The Flatpak {} leaves the computer."
+
+msgid "O Snap {} sai do computador. Pede a senha de administrador."
+msgstr "The Snap {} leaves the computer. Asks for the administrator password."
+
+msgid "O pacote {} sai do sistema, e com ele: {}. Pede a senha de administrador."
+msgstr "The package {} leaves the system, and with it: {}. Asks for the administrator password."
+
+msgid "O pacote {} sai do sistema. Pede a senha de administrador."
+msgstr "The package {} leaves the system. Asks for the administrator password."
+
+msgid "Só o atalho sai (ele não é de um pacote)."
+msgstr "Only the launcher goes (it is not part of a package)."
+
+msgid "Tirá-lo levaria junto o Glove ({})."
+msgstr "Removing it would take Glove along ({})."
+
+msgid "Tirá-lo levaria junto um pacote essencial do sistema."
+msgstr "Removing it would take an essential package of the system along."
+
+msgid "o programa parou."
+msgstr "the program stopped."
+
+msgid "“{}” foi excluído."
+msgstr "“{}” was deleted."

@@ -17,6 +17,7 @@ mod rede;
 mod smart;
 mod thumb;
 mod trust;
+mod uninstall;
 
 use std::rc::Rc;
 use std::collections::HashMap;
@@ -3646,6 +3647,10 @@ pub fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let Some(p) = args.iter().position(|a| a == "--install" || a == "--appimage").and_then(|i| args.get(i + 1)) {
         installer::main(PathBuf::from(p));
+        return;
+    }
+    if let Some(p) = args.iter().position(|a| a == "--uninstall").and_then(|i| args.get(i + 1)) {
+        uninstall::main(PathBuf::from(p));
         return;
     }
     if let Some(i) = args.iter().position(|a| a == "--info") {

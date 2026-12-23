@@ -58,6 +58,8 @@ pub struct App {
     /// Utilitário (categorias System/Utility/Settings/Monitor, ou um dos do Glove):
     /// na grade de apps, fica na pasta Utilitários.
     pub utility: bool,
+    /// The launcher it came from (None for Glove's own apps): what uninstalling removes.
+    pub desktop: Option<PathBuf>,
 }
 
 /// Apps do Glove que são utilitários (a mesma lista do Arquivos).
@@ -323,7 +325,7 @@ pub fn parse_desktop(text: &str) -> Option<App> {
     // O ícone do app no tema do sistema (o Icon= do .desktop).
     let icon = val("Icon").map(Icon::from_name).unwrap_or(Icon::Window);
     let utility = val("Categories").unwrap_or("").split(';').any(|c| matches!(c, "System" | "Utility" | "Settings" | "Monitor"));
-    Some(App { name, keywords, exec, icon, glove_id: None, utility })
+    Some(App { name, keywords, exec, icon, glove_id: None, utility, desktop: None })
 }
 
 /// Pastas de apps do XDG, na ordem de prioridade.
@@ -346,7 +348,7 @@ pub(crate) fn installed_apps(glove_apps: &[glove_config::DockApp]) -> Vec<App> {
     let mut out: Vec<App> = glove_apps
         .iter()
         .chain(extras.iter())
-        .map(|a| App { name: glove_config::tr_dyn(&a.name), keywords: normalize(&a.app_id), exec: a.command.clone(), icon: Icon::from_name(&a.icon), glove_id: Some(a.app_id.clone()), utility: glove_utility(&a.app_id) })
+        .map(|a| App { name: glove_config::tr_dyn(&a.name), keywords: normalize(&a.app_id), exec: a.command.clone(), icon: Icon::from_name(&a.icon), glove_id: Some(a.app_id.clone()), utility: glove_utility(&a.app_id), desktop: None })
         .collect();
     for dir in app_dirs() {
         let mut files = Vec::new();
@@ -371,7 +373,8 @@ pub(crate) fn installed_apps(glove_apps: &[glove_config::DockApp]) -> Vec<App> {
             if !seen.insert(id) {
                 continue;
             }
-            if let Some(app) = std::fs::read_to_string(&p).ok().and_then(|t| parse_desktop(&t)) {
+            if let Some(mut app) = std::fs::read_to_string(&p).ok().and_then(|t| parse_desktop(&t)) {
+                app.desktop = Some(p.clone());
                 // Os apps do Glove já estão na lista com o nome em português.
                 if !out.iter().any(|a| a.name.eq_ignore_ascii_case(&app.name)) {
                     out.push(app);
