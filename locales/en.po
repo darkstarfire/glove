@@ -8626,3 +8626,24 @@ msgstr "X11 apps and games at the screen's real resolution"
 
 msgid "Com a tela em escala (1,5× numa tela 4K), os jogos do Wine e do Proton oferecem a resolução de verdade do monitor, e o Steam acompanha a escala. Vale na próxima sessão."
 msgstr "With the screen scaled (1.5× on a 4K screen), Wine and Proton games offer the monitor's true resolution, and Steam follows the scale. Takes effect in the next session."
+
+msgid "Ainda não disponível neste sistema."
+msgstr "Not available on this system yet."
+
+msgid "Desligando a montagem de “{}” ao ligar o computador…"
+msgstr "Turning off mounting “{}” when the computer starts…"
+
+msgid "Ligando a montagem de “{}” ao ligar o computador…"
+msgstr "Turning on mounting “{}” when the computer starts…"
+
+msgid "Montar ao Ligar"
+msgstr "Mount at Startup"
+
+msgid "Não Montar ao Ligar"
+msgstr "Don’t Mount at Startup"
+
+msgid "“{}” não monta mais sozinho ao ligar o computador."
+msgstr "“{}” no longer mounts by itself when the computer starts."
+
+msgid "“{}” vai montar em {} sempre que o computador ligar."
+msgstr "“{}” will mount at {} every time the computer starts."

@@ -280,6 +280,29 @@ impl Disks {
         self.start(tr!("Montando “{}”…", name), move || udisks::mount(&path).map(|at| tr!("“{}” montado em {}.", name, at)));
     }
 
+    /// Mount the volume when the computer starts, or no more. On: where it is mounted now
+    /// (a Steam library or a shortcut there keeps working), or /media/<user>/<name>; and it
+    /// is mounted at once.
+    fn toggle_at_boot(&mut self) {
+        let Some(bi) = self.picked_block() else { return };
+        let b = self.model.blocks[bi].clone();
+        let name = self.volume_name(bi);
+        let on = !b.at_boot;
+        let dir = b.mounted().map(str::to_string).unwrap_or_else(|| {
+            let user = std::env::var("USER").unwrap_or_default();
+            let leaf: String = if b.label.is_empty() { b.uuid.clone() } else { b.label.replace('/', "-") };
+            format!("/media/{user}/{leaf}")
+        });
+        let what = if on { tr!("Ligando a montagem de “{}” ao ligar o computador…", name) } else { tr!("Desligando a montagem de “{}” ao ligar o computador…", name) };
+        self.start(what, move || {
+            udisks::set_at_boot(&b.path, &b.uuid, &dir, on)?;
+            if on && b.mounted().is_none() {
+                udisks::mount(&b.path)?;
+            }
+            Ok(if on { tr!("“{}” vai montar em {} sempre que o computador ligar.", name, dir) } else { tr!("“{}” não monta mais sozinho ao ligar o computador.", name) })
+        });
+    }
+
     fn unmount(&mut self) {
         let Some(bi) = self.picked_block() else { return };
         let (path, name) = (self.model.blocks[bi].path.clone(), self.volume_name(bi));
@@ -1116,6 +1139,11 @@ impl Disks {
                     } else {
                         use_.push(Act::new("mount", tr!("Montar"), !busy));
                     }
+                    // Mounted when the computer starts (the system's volume always is).
+                    if !self.is_system_volume(bi) && !b.uuid.is_empty() && b.loop_file.is_none() {
+                        let label = if b.at_boot { tr!("Não Montar ao Ligar") } else { tr!("Montar ao Ligar") };
+                        use_.push(Act::new("boot", label, !busy));
+                    }
                     use_.push(Act::new("check", tr!("Verificar"), changeable));
                 }
                 let mut groups = vec![use_];
@@ -1256,6 +1284,7 @@ impl App for Disks {
             match a.as_str() {
                 "open" => self.open(),
                 "mount" => self.mount(),
+                "boot" => self.toggle_at_boot(),
                 "unmount" => self.unmount(),
                 "eject" => self.eject(),
                 "bootable" => self.ask_image(),

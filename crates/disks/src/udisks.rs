@@ -18,6 +18,21 @@ fn get<T: TryFrom<OwnedValue>>(p: &Props, k: &str) -> Option<T> {
     p.get(k)?.try_clone().ok()?.try_into().ok()
 }
 
+/// A configuration item of a block (udisks' `Configuration`: what /etc/fstab and
+/// /etc/crypttab say of it).
+type ConfItem = (String, HashMap<String, OwnedValue>);
+
+/// The /etc/fstab lines of a block.
+fn fstab_items(b: &Props) -> Vec<ConfItem> {
+    get::<Vec<ConfItem>>(b, "Configuration").unwrap_or_default().into_iter().filter(|(kind, _)| kind == "fstab").collect()
+}
+
+/// A text field of a configuration item (an `ay` ending in zero).
+fn item_bytes(item: &ConfItem, k: &str) -> String {
+    let v: Vec<u8> = item.1.get(k).and_then(|v| v.try_clone().ok()).and_then(|v| v.try_into().ok()).unwrap_or_default();
+    String::from_utf8_lossy(v.split(|b| *b == 0).next().unwrap_or(&[])).into_owned()
+}
+
 /// Texto de um `ay` (caminhos e nomes vêm terminados em zero).
 fn bytes(p: &Props, k: &str) -> String {
     let v: Vec<u8> = get(p, k).unwrap_or_default();
@@ -94,6 +109,8 @@ pub struct Block {
     pub mounts: Option<Vec<String>>,
     /// Arquivo por trás de um disco de imagem (loop).
     pub loop_file: Option<String>,
+    /// Mounted when the computer starts: a line of its own in /etc/fstab (without noauto).
+    pub at_boot: bool,
 }
 
 impl Block {
@@ -170,6 +187,7 @@ impl Model {
                 ignore: get(b, "HintIgnore").unwrap_or(false),
                 ..Default::default()
             };
+            block.at_boot = fstab_items(b).iter().any(|item| !item_bytes(item, "opts").split(',').any(|o| o == "noauto"));
             if let Some(t) = ifaces.get("org.freedesktop.UDisks2.PartitionTable") {
                 block.table = Some(get(t, "Type").unwrap_or_default());
             }
@@ -419,6 +437,47 @@ pub fn mount(block: &str) -> Result<String, String> {
     }
     let m = call(block, "org.freedesktop.UDisks2.Filesystem", "Mount", &(no_options(),))?;
     m.body().deserialize::<String>().map_err(|e| e.to_string())
+}
+
+/// The options of the line Glove writes in /etc/fstab: the disk mounts at boot when it is
+/// there, and the computer starts all the same when it is not (nofail, waiting at most 10 s);
+/// the desk and Files show it like any other disk (x-gvfs-show).
+pub const AT_BOOT_OPTS: &str = "nosuid,nodev,nofail,x-systemd.device-timeout=10s,x-gvfs-show";
+
+/// The fields of that line (`fsname` by the UUID, so a disk on another port is still found).
+pub fn at_boot_item(uuid: &str, dir: &str) -> HashMap<&'static str, Value<'static>> {
+    let ay = |t: &str| Value::from([t.as_bytes(), &[0]].concat());
+    let mut d = HashMap::new();
+    d.insert("fsname", ay(&format!("UUID={uuid}")));
+    d.insert("dir", ay(dir));
+    d.insert("type", ay("auto"));
+    d.insert("opts", ay(AT_BOOT_OPTS));
+    d.insert("freq", Value::from(0i32));
+    d.insert("passno", Value::from(0i32));
+    d
+}
+
+/// Mount the volume when the computer starts (a line in /etc/fstab, through udisks: the
+/// administrator's password once), at `dir`; or no more (its lines go away).
+pub fn set_at_boot(block: &str, uuid: &str, dir: &str, on: bool) -> Result<(), String> {
+    if cfg!(target_os = "freebsd") {
+        return Err(glove_config::tr!("Ainda não disponível neste sistema.").into());
+    }
+    let conn = Connection::system().map_err(|e| e.to_string())?;
+    let props = zbus::blocking::fdo::PropertiesProxy::builder(&conn)
+        .destination(BUS)
+        .and_then(|b| b.path(block))
+        .and_then(|b| b.build())
+        .map_err(|e| e.to_string())?;
+    let all = props.get_all(zbus::names::InterfaceName::try_from("org.freedesktop.UDisks2.Block").map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    // What is there already goes first (also when turning on: one line only, Glove's).
+    for item in fstab_items(&all) {
+        call(block, "org.freedesktop.UDisks2.Block", "RemoveConfigurationItem", &(item, no_options()))?;
+    }
+    if on {
+        call(block, "org.freedesktop.UDisks2.Block", "AddConfigurationItem", &(("fstab", at_boot_item(uuid, dir)), no_options()))?;
+    }
+    Ok(())
 }
 
 pub fn unmount(block: &str) -> Result<(), String> {
@@ -761,5 +820,29 @@ mod tests {
         let mut v = vec!["/dev/sda10", "/dev/sda2", "/dev/sda1"];
         v.sort_by_key(|s| natural(s));
         assert_eq!(v, vec!["/dev/sda1", "/dev/sda2", "/dev/sda10"]);
+    }
+}
+
+#[cfg(test)]
+mod at_boot_tests {
+    use super::*;
+
+    /// Reads the disks of this computer (nothing changes): `cargo test -p glove-disks -- --ignored at_boot`.
+    #[test]
+    #[ignore]
+    fn at_boot_of_the_real_disks() {
+        let conn = Connection::system().unwrap();
+        for b in Model::read(&conn).unwrap().blocks.iter().filter(|b| b.has_fs()) {
+            println!("{} {} at_boot={}", b.device, b.label, b.at_boot);
+        }
+    }
+
+    #[test]
+    fn the_line_glove_writes() {
+        let d = at_boot_item("1234-ABCD", "/media/ana/Dados");
+        let text = |k: &str| -> String { let v: Vec<u8> = d[k].try_clone().unwrap().try_into().unwrap(); String::from_utf8(v).unwrap() };
+        assert_eq!(text("fsname"), "UUID=1234-ABCD\0");
+        assert_eq!(text("dir"), "/media/ana/Dados\0");
+        assert!(text("opts").contains("nofail"));
     }
 }
