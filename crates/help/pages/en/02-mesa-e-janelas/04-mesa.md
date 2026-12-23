@@ -6,6 +6,7 @@ The Desktop is the background of the screen, behind the windows. It shows the wa
 - Drag on a free area to open the selection rectangle and pick several icons.
 - Drag an icon to move it, or to drop it on a folder, a window, the Trash or an app in the Dock.
 - Files dragged out of an app and dropped on the desktop go to the Desktop folder.
+- An app launcher (.desktop) that came from outside, downloaded or taken out of an archive, asks before opening and shows the command it runs. With Open, it opens straight from then on. The launchers of installed apps and the ones their app marked as trusted (like Steam’s) open without asking.
 ## Disks
 - The system disk shows as Disk. USB drives and external disks show up when they are connected.
 - To eject: drag the disk to the Trash (which turns into Eject), or use Eject in the right-click menu (Ctrl+E).

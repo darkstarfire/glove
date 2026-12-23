@@ -60,24 +60,52 @@ struct Inside {
     icon: Option<PathBuf>,
 }
 
-/// Tira o .desktop e o ícone de dentro do AppImage numa pasta temporária (sem montar).
+/// Where the AppImage's own files begin: right after its ELF part (the end of the section
+/// headers, which come last in the runtime). None if it is not a 64-bit ELF.
+fn squashfs_offset(p: &Path) -> Option<u64> {
+    use std::io::Read;
+    let mut h = [0u8; 64];
+    std::fs::File::open(p).ok()?.read_exact(&mut h).ok()?;
+    if &h[..4] != b"\x7fELF" || h[4] != 2 || h[5] != 1 {
+        return None;
+    }
+    let shoff = u64::from_le_bytes(h[0x28..0x30].try_into().ok()?);
+    let shentsize = u16::from_le_bytes([h[0x3a], h[0x3b]]) as u64;
+    let shnum = u16::from_le_bytes([h[0x3c], h[0x3d]]) as u64;
+    Some(shoff + shentsize * shnum)
+}
+
+/// A new folder of our own for what comes out of an AppImage: in the session's private
+/// folder (not in /tmp, where another user could have made it first), with a name not used.
+fn private_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let d = base.join(format!("glove-appimage-{}-{nanos}", std::process::id()));
+    // create_dir fails if it is there already: never a folder someone else prepared.
+    std::fs::create_dir(&d).ok()?;
+    Some(d)
+}
+
+/// Tira o .desktop e o ícone de dentro do AppImage numa pasta temporária, sem montar e sem
+/// executá-lo: o `unsquashfs` lê o sistema de arquivos que vem depois da parte ELF. (Rodar o
+/// AppImage com `--appimage-extract` executava o app antes de a pessoa escolher Abrir.)
 fn look_inside(p: &Path) -> Inside {
     let mut out = Inside { name: None, icon: None };
-    let Ok(tmp) = std::env::temp_dir().join(format!("glove-appimage-{}", std::process::id())).canonicalize().or_else(|_| {
-        let d = std::env::temp_dir().join(format!("glove-appimage-{}", std::process::id()));
-        std::fs::create_dir_all(&d).map(|_| d)
-    }) else {
-        return out;
-    };
-    if make_exec(p).is_err() {
-        return out;
-    }
+    let (Some(offset), Some(tmp)) = (squashfs_offset(p), private_dir()) else { return out };
+    let root = tmp.join("squashfs-root");
     let extract = |pat: &str| {
-        let _ = Command::new(p).arg("--appimage-extract").arg(pat).current_dir(&tmp).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        let _ = Command::new("unsquashfs")
+            .args(["-q", "-n", "-f", "-o", &offset.to_string(), "-d"])
+            .arg(&root)
+            .arg(p)
+            .arg(pat)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
     };
     extract("*.desktop");
     extract(".DirIcon");
-    let root = tmp.join("squashfs-root");
     if let Ok(rd) = std::fs::read_dir(&root) {
         for e in rd.flatten() {
             if e.path().extension().is_some_and(|x| x == "desktop") {
@@ -92,7 +120,9 @@ fn look_inside(p: &Path) -> Inside {
     if let Ok(target) = std::fs::read_link(&dir_icon) {
         extract(&target.to_string_lossy());
         let real = root.join(&target);
-        if real.is_file() {
+        // Only a file inside what came out (a link to "../../etc/…" is not the icon).
+        let inside_root = real.canonicalize().ok().zip(root.canonicalize().ok()).is_some_and(|(r, base)| r.starts_with(base));
+        if inside_root && real.is_file() {
             out.icon = Some(real);
         }
     } else if dir_icon.is_file() {
@@ -290,6 +320,36 @@ pub fn main(path: PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The name and the icon come out of an AppImage without running it: an ELF (here
+    /// /bin/true's) followed by a squashfs with the .desktop and the .DirIcon.
+    #[test]
+    fn looks_inside_without_running_it() {
+        if Command::new("mksquashfs").arg("-version").output().is_err() {
+            return;
+        }
+        let d = temp("look");
+        let content = d.join("content");
+        std::fs::create_dir_all(&content).unwrap();
+        std::fs::write(content.join("app.desktop"), "[Desktop Entry]\nName=Barco Teste\nExec=x\n").unwrap();
+        std::fs::write(content.join("app.png"), b"png").unwrap();
+        std::os::unix::fs::symlink("app.png", content.join(".DirIcon")).unwrap();
+        let sq = d.join("fs.sqfs");
+        assert!(Command::new("mksquashfs").arg(&content).arg(&sq).args(["-quiet", "-noappend"]).status().unwrap().success());
+        let img = d.join("Teste.AppImage");
+        let mut bytes = std::fs::read("/bin/true").unwrap();
+        // The ELF part ends where its section headers end (true has them at the end).
+        let elf_end = squashfs_offset(Path::new("/bin/true")).unwrap() as usize;
+        bytes.truncate(elf_end);
+        bytes.extend(std::fs::read(&sq).unwrap());
+        std::fs::write(&img, &bytes).unwrap();
+        let inside = look_inside(&img);
+        assert_eq!(inside.name.as_deref(), Some("Barco Teste"));
+        assert_eq!(std::fs::read(inside.icon.unwrap()).unwrap(), b"png");
+        // Never made executable just to look.
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&img).unwrap().permissions().mode() & 0o111, 0);
+    }
 
     /// An empty folder for one test, under the system's temporary folder.
     fn temp(name: &str) -> PathBuf {

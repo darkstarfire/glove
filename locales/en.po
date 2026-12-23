@@ -8647,3 +8647,15 @@ msgstr "“{}” no longer mounts by itself when the computer starts."
 
 msgid "“{}” vai montar em {} sempre que o computador ligar."
 msgstr "“{}” will mount at {} every time the computer starts."
+
+msgid "(nenhum comando)"
+msgstr "(no command)"
+
+msgid "Abrir o atalho “{}”?"
+msgstr "Open the launcher “{}”?"
+
+msgid "Atalho"
+msgstr "Launcher"
+
+msgid "“{}” é um atalho que roda um programa: {}. Abra só se você confia de onde ele veio."
+msgstr "“{}” is a launcher that runs a program: {}. Open it only if you trust where it came from."

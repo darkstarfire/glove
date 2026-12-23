@@ -6,6 +6,7 @@ A Mesa é o fundo da tela, atrás das janelas. Ela mostra o papel de parede, os 
 - Arraste numa área livre para abrir o retângulo de escolha e pegar vários ícones.
 - Arraste um ícone para mudá-lo de lugar, ou para soltá-lo numa pasta, numa janela, na Lixeira ou num app do Dock.
 - Arquivos arrastados de um app e soltos na mesa vão para a pasta Mesa.
+- Um atalho de app (.desktop) que veio de fora, baixado ou tirado de um arquivo compactado, pergunta antes de abrir e mostra o comando que ele roda. Com Abrir, ele passa a abrir direto. Os atalhos dos apps instalados e os que o próprio app marcou como confiáveis (como os do Steam) abrem sem perguntar.
 ## Discos
 - O disco do sistema aparece como Disco. Pendrives e discos externos aparecem quando são conectados.
 - Para ejetar: arraste o disco até a Lixeira (que vira Ejetar), ou use Ejetar no menu do botão direito (Ctrl+E).
