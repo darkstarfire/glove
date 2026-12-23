@@ -224,7 +224,8 @@ fn wallpaper_name(style: &str) -> String {
 
 thread_local! {
     /// Altura que sobra na janela além do tamanho do painel, e se o painel a usou.
-    static GROW: std::cell::Cell<(f32, bool)> = const { std::cell::Cell::new((0.0, false)) };
+    /// (the room, taken by the pane, how much of it was taken when not all).
+    static GROW: std::cell::Cell<(f32, bool, Option<f32>)> = const { std::cell::Cell::new((0.0, false, None)) };
 }
 
 /// Altura a mais para o componente principal do painel (a lista, a caixa de abas),
@@ -233,10 +234,22 @@ thread_local! {
 /// dela, nunca duas listas uma embaixo da outra): o painel tem de crescer exatamente isto.
 pub(crate) fn grow() -> f32 {
     GROW.with(|g| {
-        let (v, _) = g.get();
-        g.set((v, true));
+        let (v, _, part) = g.get();
+        g.set((v, true, part));
         v
     })
+}
+
+/// A box of tabs that takes the room to spare: its own height is `height`, and the window
+/// gives back what the content does not need (see `Ui::tab_box_grow`). When the content
+/// itself takes the room (a list inside the tab), the box only fits it.
+pub(crate) fn grown_tab_box(ui: &mut Ui, tab: &mut usize, labels: &[&str], height: f32, f: impl FnOnce(&mut Ui)) -> bool {
+    let (spare, _, _) = GROW.with(|g| g.get());
+    GROW.with(|g| g.set((spare, false, None)));
+    let (changed, taken) = ui.tab_box_grow(tab, labels, height, spare, f);
+    let inner = GROW.with(|g| g.get().1);
+    GROW.with(|g| g.set((spare, true, Some(if inner { spare } else { taken }))));
+    changed
 }
 
 /// O ffmpeg existe? (Para avisar na coleção de vídeos.)
@@ -309,6 +322,8 @@ struct Prefs {
     pane_h: f32,
     /// Altura do painel sem o que ele cresceu para ocupar a janela (o mínimo da janela).
     pane_natural: f32,
+    /// Frames in a row whose size was not sent (the pane was measured again).
+    remeasured: u8,
     pane_scrolled: Option<Pane>,
     /// Imagens PNG encontradas em ~/Imagens (para usar de papel de parede).
     images: Vec<std::path::PathBuf>,
@@ -494,6 +509,7 @@ impl Prefs {
             pane_scroll: 0.0,
             pane_h: 0.0,
             pane_natural: f32::MAX,
+            remeasured: 0,
             pane_scrolled: None,
             images,
             videos,
@@ -1150,7 +1166,7 @@ impl Prefs {
         let shown = tab;
         ui.space(4.0);
         let extra = if self.desk_monitors().len() > 1 { 70.0 } else { 0.0 } + if glove_ui::paint::wallpaper::is_animated(&self.desk_current()) { 64.0 } else { 0.0 };
-        ui.tab_box(&mut tab, &[tr!("Mesa"), tr!("Protetor de Tela")], (if shown == 0 { 460.0 + extra } else { 456.0 }) + grow(), |ui| match shown {
+        crate::grown_tab_box(ui, &mut tab, &[tr!("Mesa"), tr!("Protetor de Tela")], if shown == 0 { 460.0 + extra } else { 456.0 }, |ui| match shown {
             0 => self.mesa_tab(ui),
             _ => self.protetor_tab(ui),
         });
@@ -1656,7 +1672,7 @@ impl Prefs {
             2 => 410.0,
             _ => 314.0,
         };
-        ui.tab_box(&mut tab, &[tr!("Teclado"), tr!("Atalhos de Teclado"), tr!("Menu de Entrada")], height + grow(), |ui| match shown {
+        crate::grown_tab_box(ui, &mut tab, &[tr!("Teclado"), tr!("Atalhos de Teclado"), tr!("Menu de Entrada")], height, |ui| match shown {
             0 => {
                 const LW: f32 = 170.0;
                 let mut delay = self.config.keyboard.repeat_delay as f32;
@@ -2386,7 +2402,7 @@ impl Prefs {
         ui.space(4.0);
         let mut tab = self.busca_tab;
         let shown = tab;
-        ui.tab_box(&mut tab, &[tr!("Resultados"), tr!("Atalhos Web"), tr!("Comandos"), tr!("Área de Transferência"), tr!("Janelas"), tr!("Trechos")], 330.0 + grow(), |ui| match shown {
+        crate::grown_tab_box(ui, &mut tab, &[tr!("Resultados"), tr!("Atalhos Web"), tr!("Comandos"), tr!("Área de Transferência"), tr!("Janelas"), tr!("Trechos")], 330.0, |ui| match shown {
             0 => self.busca_resultados(ui),
             1 => self.busca_entries(ui, 0),
             2 => self.busca_entries(ui, 1),
@@ -2711,7 +2727,7 @@ impl Prefs {
         let mut tab = self.access_tab;
         let shown = tab;
         ui.space(4.0);
-        ui.tab_box(&mut tab, &[tr!("Visão"), tr!("Mouse")], 290.0 + grow(), |ui| match shown {
+        crate::grown_tab_box(ui, &mut tab, &[tr!("Visão"), tr!("Mouse")], 290.0, |ui| match shown {
             0 => {
                 let mut a = self.config.access.clone();
                 let mut zoom = usize::from(!a.zoom);
@@ -2810,7 +2826,7 @@ impl Prefs {
         let on_bat = battery && self.energy_source == 1;
         let mut tab = self.energy_tab;
         let shown = tab;
-        ui.tab_box(&mut tab, &[tr!("Repouso"), tr!("Opções")], 200.0 + grow(), |ui| match shown {
+        crate::grown_tab_box(ui, &mut tab, &[tr!("Repouso"), tr!("Opções")], 200.0, |ui| match shown {
             0 => {
                 let (screen, sleep) = self.config.energy.timeouts(on_bat);
                 if let Some(m) = Self::minutes_slider(ui, tr!("Colocar o computador em repouso quando inativo por:"), sleep) {
@@ -2883,7 +2899,7 @@ impl Prefs {
         let mut tab = self.sound_tab;
         let shown = tab;
         ui.space(4.0);
-        ui.tab_box(&mut tab, &[tr!("Efeitos Sonoros"), tr!("Saída"), tr!("Entrada")], 280.0 + grow(), |ui| match shown {
+        crate::grown_tab_box(ui, &mut tab, &[tr!("Efeitos Sonoros"), tr!("Saída"), tr!("Entrada")], 280.0, |ui| match shown {
             0 => {
                 ui.label(tr!("Escolher um alerta sonoro:"));
                 let rows: Vec<String> = glove_config::sons::ALERTS.iter().map(|a| glove_config::sons::alert_label(a).to_string()).collect();
@@ -3240,7 +3256,8 @@ impl App for Prefs {
         // (Os 4 pontos são a margem de baixo: no tamanho mínimo nada muda de lugar.)
         // (As margens estão nas duas medidas: a área e o tamanho natural do painel.)
         let spare = if todos { 0.0 } else { (view.h - 4.0 - self.pane_natural).floor().max(0.0) };
-        GROW.with(|g| g.set((spare, false)));
+        GROW.with(|g| g.set((spare, false, None)));
+        let redraw_before = std::mem::take(&mut ui.redraw);
         let used = ui.scroll_view(view, &mut scroll, content, |ui| {
             if todos {
                 return self.show_all(ui);
@@ -3288,7 +3305,7 @@ impl App for Prefs {
                 let mut tab = self.internacional.tab;
                 let shown = tab;
                 ui.space(4.0);
-                ui.tab_box(&mut tab, &[tr!("Idioma"), tr!("Formatos"), tr!("Menu de Entrada")], 380.0 + grow(), |ui| match shown {
+                crate::grown_tab_box(ui, &mut tab, &[tr!("Idioma"), tr!("Formatos"), tr!("Menu de Entrada")], 380.0, |ui| match shown {
                     0 => self.internacional.idioma(ui),
                     1 => self.internacional.formatos(ui),
                     _ => self.menu_entrada(ui),
@@ -3345,12 +3362,15 @@ impl App for Prefs {
             // says so (the pane stays usable).
             self.rede.prompt_sheet(ui);
         }
+        // Something in the pane did not fit and asks to be measured again.
+        let remeasure = ui.redraw;
+        ui.redraw |= redraw_before;
         self.pane_scroll = scroll;
         if (used - self.pane_h).abs() > 0.5 {
             self.pane_h = used;
             ui.redraw = true;
         }
-        let natural = used - GROW.with(|g| g.get()).1.then_some(spare).unwrap_or(0.0);
+        let natural = used - GROW.with(|g| g.get()).1.then(|| GROW.with(|g| g.get()).2.unwrap_or(spare)).unwrap_or(0.0);
         if (natural - self.pane_natural).abs() > 0.5 {
             self.pane_natural = natural;
             ui.redraw = true;
@@ -3359,7 +3379,16 @@ impl App for Prefs {
         let win_h = if todos { (TOOLBAR_H + natural).clamp(240.0, MAX_TODOS_H) } else { (TOOLBAR_H + natural + 4.0).clamp(240.0, MAX_H) };
         // Esse é o tamanho mínimo: dá para aumentar a janela pelo canto, e o que foi
         // aumentado vale para os outros painéis.
-        ui.set_window_min_size(W as f32, win_h, true);
+        // A frame that will be drawn again at once (something did not fit and was measured
+        // again) says nothing of the size: the window goes only where the pane settles
+        // (asked so, it went short and then grew back, a jolt when the Keyboard opened).
+        // (Never more than a few frames: a pane that always asks would leave it stuck.)
+        if !remeasure || self.remeasured >= 3 {
+            self.remeasured = 0;
+            ui.set_window_min_size(W as f32, win_h, true);
+        } else {
+            self.remeasured += 1;
+        }
         self.flush_save(ui);
     }
 

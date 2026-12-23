@@ -353,7 +353,7 @@ impl Rede {
         let labels: Vec<&str> = if wifi { vec!["Wi-Fi", "TCP/IP"] } else { vec!["TCP/IP"] };
         let mut tab = self.tab.min(labels.len() - 1);
         let shown = tab;
-        ui.tab_box(&mut tab, &labels, 250.0 + crate::grow(), |ui| {
+        crate::grown_tab_box(ui, &mut tab, &labels, 250.0, |ui| {
             if wifi && shown == 0 {
                 self.wifi_tab(ui, i);
             } else {

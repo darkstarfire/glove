@@ -243,7 +243,7 @@ impl DataHora {
         let mut tab = self.tab;
         let shown = tab;
         ui.space(4.0);
-        ui.tab_box(&mut tab, &[tr!("Data e Hora"), tr!("Fuso Horário"), tr!("Relógio")], 300.0 + crate::grow(), |ui| match shown {
+        crate::grown_tab_box(ui, &mut tab, &[tr!("Data e Hora"), tr!("Fuso Horário"), tr!("Relógio")], 300.0, |ui| match shown {
             0 => self.date_tab(ui),
             1 => self.zone_tab(ui),
             _ => save = self.clock_tab(ui, clock),
