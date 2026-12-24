@@ -4,6 +4,7 @@
 
 pub mod commands;
 mod findbar;
+mod trace;
 mod generate;
 mod ide;
 mod javaview;
@@ -365,6 +366,8 @@ struct Deco<'a> {
     /// The code lenses of each line, and their color.
     lenses: &'a HashMap<usize, Vec<String>>,
     lens_color: Color,
+    /// The problem of each line written at its end (`diagnostics.inline.enabled`).
+    inline_diags: bool,
     /// The semantic colors of the server, and the plain color.
     sem: Option<&'a HashMap<usize, (u64, Vec<(usize, usize, Option<highlight::Kind>)>)>>,
     fg: Color,
@@ -416,6 +419,24 @@ impl Decorate for Deco<'_> {
         }
         if self.diags.iter().any(|d| d.start.0 as usize <= line && d.end.0 as usize >= line) {
             ide::diag_underlines(self.diags, line, &doc.line_text(line), self.utf8, self.dark, &mut st);
+            // The worst problem that starts on the line, at its end (not over a code lens).
+            if self.inline_diags && st.eol.is_none() {
+                if let Some(d) = self.diags.iter().filter(|d| d.start.0 as usize == line).min_by_key(|d| d.severity as u8) {
+                    let msg = d.message.lines().next().unwrap_or("").trim();
+                    let col = match (d.severity, self.dark) {
+                        (crate::core::lsp::Severity::Error, true) => rgba(240, 110, 100, 230),
+                        (crate::core::lsp::Severity::Error, false) => rgba(200, 50, 40, 220),
+                        (crate::core::lsp::Severity::Warning, true) => rgba(225, 180, 80, 230),
+                        (crate::core::lsp::Severity::Warning, false) => rgba(170, 110, 0, 220),
+                        (_, true) => rgba(120, 170, 230, 220),
+                        (_, false) => rgba(40, 110, 190, 220),
+                    };
+                    if !msg.is_empty() {
+                        st.eol = Some((msg.to_string(), col));
+                        st.eol_right = true;
+                    }
+                }
+            }
         }
         st
     }
@@ -2575,7 +2596,7 @@ impl CodeApp {
             let pause = Duration::from_millis(40 + (t.doc.len() / 50_000) as u64);
             let due = t.asked.is_none_or(|(v, at)| v != t.doc.version && at.elapsed() > pause);
             if t.colored != t.doc.version && due && t.lang.id != "plaintext" {
-                self.colorizer.request(t.id, t.doc.version, t.doc.text(), t.lang, self.s.colorize_brackets);
+                self.colorizer.request(t.id, t.doc.version, t.doc.rope(), t.lang, self.s.colorize_brackets);
                 t.asked = Some((t.doc.version, Instant::now()));
             }
         }
@@ -2625,7 +2646,7 @@ impl CodeApp {
         let marks = t.doc.mark_lines();
         let lens_color = if dark { rgba(140, 146, 156, 255) } else { rgba(120, 126, 136, 255) };
         let sem = self.ide.sem.get(&t.id).map(|s| &s.lines);
-        let mut deco = Deco { lenses: &lenses, lens_color, sem, fg: look.colors.fg, spans: &t.spans, dark, syntax: self.color_theme.as_ref().map(|t| &t.syntax), matches, match_bg, diags, utf8, marks: &marks };
+        let mut deco = Deco { lenses: &lenses, lens_color, inline_diags: self.s.inline_diagnostics, sem, fg: look.colors.fg, spans: &t.spans, dark, syntax: self.color_theme.as_ref().map(|t| &t.syntax), matches, match_bg, diags, utf8, marks: &marks };
         let skip = |k: &glove_ui::ui::KeyPress| modal || taken.iter().any(|c| c == &k.combo);
         let resp = scoped(ui, "gcode-editor", |ui| ui.code_view(&mut t.doc, &mut t.view, &look, &mut deco, &skip, r));
         if resp.moved {
@@ -2789,8 +2810,9 @@ fn changes_to_line_shifts(doc: &CodeDoc, changes: &[Change]) -> Vec<(usize, usiz
         .collect()
 }
 
-impl glove_ui::App for CodeApp {
-    fn ui(&mut self, ui: &mut Ui) {
+impl CodeApp {
+    /// One frame of a window (`ui`, timed by `GLOVE_CODE_TRACE`).
+    fn frame(&mut self, ui: &mut Ui) {
         if ui.window_id() == newproj::PROJECT_WIN || ui.window_id() == newproj::FILE_WIN {
             self.java_window(ui);
             if std::mem::take(&mut self.redraw_main) {
@@ -3394,6 +3416,16 @@ impl glove_ui::App for CodeApp {
             self.title = title;
         }
         self.save_session();
+    }
+}
+
+impl glove_ui::App for CodeApp {
+    fn ui(&mut self, ui: &mut Ui) {
+        let t0 = trace::on().then(|| (std::time::Instant::now(), ui.c.recording()));
+        self.frame(ui);
+        if let Some((t0, notes)) = t0 {
+            trace::frame(ui.window_id(), t0.elapsed(), notes);
+        }
     }
 
     fn tick(&self) -> Option<Duration> {

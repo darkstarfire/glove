@@ -2,7 +2,7 @@ Referência do mide: clone raso em uma pasta temporária (`git clone --depth 1
 https://github.com/fabioaacarneiro/mide`). "mide:" abaixo é o caminho dentro dele.
 
 ## 1. Medição
-- [ ] 1.1 (pendente: medido à mão em 0.15.211, ver 5.2) `tools/code-bench` (novo): gera o corpus (1 milhão de linhas, 50 MB, projeto de 5 mil
+- [x] 1.1 (feito em 0.15.232, os números no code-03) `tools/code-bench` (novo): gera o corpus (1 milhão de linhas, 50 MB, projeto de 5 mil
       arquivos), roda o gcode na sessão oculta pelo `GLOVE_DEBUG_CTL` e mede a janela pronta, o preparo
       do quadro na CPU (p50/p99) ao digitar e rolar, a memória e os quadros parado. Escreve um relatório
       em texto. O gcode registra os tempos com `GLOVE_CODE_TRACE=1`.

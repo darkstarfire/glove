@@ -1,0 +1,6 @@
+{ "server": "typescript", "language_id": "typescript", "file": "main.ts", "checks": [
+  { "complete": "c1", "has": "toUpperCase" },
+  { "diagnostic": "d1" },
+  { "definition": "g1", "line": 0 },
+  { "hover": "g1", "has": "number" }
+] }

@@ -83,6 +83,10 @@ pub(super) struct CompletionList {
     /// Asked to have its documentation: (request, item).
     resolving: Option<(u64, usize)>,
     resolved: Vec<bool>,
+    /// The server of each item (`usize::MAX`: the Glove Code's own, snippets and words).
+    origin: Vec<usize>,
+    /// The answer of each server asked (the main one first, then the extra ones).
+    parts: Vec<(usize, u64, Option<Vec<Completion>>, bool)>,
 }
 
 struct Accepting {
@@ -107,8 +111,16 @@ pub(super) struct HoverBox {
     req: u64,
 }
 
+pub(super) struct ActionWait {
+    tab: u64,
+    left: usize,
+    items: Vec<(usize, CodeAction)>,
+    at: Instant,
+}
+
 pub(super) struct ActionList {
-    server: usize,
+    /// The server of each action.
+    servers: Vec<usize>,
     tab: u64,
     items: Vec<CodeAction>,
     sel: usize,
@@ -143,6 +155,8 @@ pub(super) struct Ide {
     /// The problems of each file by server (the main one and the extra ones): `diags` is
     /// all of them together.
     diag_parts: HashMap<PathBuf, std::collections::BTreeMap<usize, Vec<Diagnostic>>>,
+    /// The fixes asked of the servers of the file: the answers wait for all of them.
+    action_wait: Option<ActionWait>,
     pending: HashMap<(usize, u64), (Pending, u64)>,
     pub(super) completion: Option<CompletionList>,
     accepting: Option<Accepting>,
@@ -355,12 +369,18 @@ impl Ide {
 
     /// Something waits for time to pass (the hover, an answer that may not come).
     pub fn waiting(&self) -> bool {
-        self.hover_wait.is_some() || self.accepting.is_some() || self.installing.is_some() || self.format_save.is_some() || self.move_later.is_some() || self.run_wait.is_some()
+        self.hover_wait.is_some() || self.accepting.is_some() || self.installing.is_some() || self.format_save.is_some() || self.move_later.is_some() || self.run_wait.is_some() || self.action_wait.is_some()
     }
 }
 
 fn ident(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '$'
+}
+
+/// A char of the word being completed: in HTML and CSS the `-` too (the classes, the
+/// properties: `bg-red-500`, `font-size`).
+fn word_char(c: char, lang: &str) -> bool {
+    ident(c) || (c == '-' && matches!(lang, "html" | "css" | "scss" | "less" | "vue" | "svelte" | "astro"))
 }
 
 /// The language id LSP expects for a file.
@@ -699,14 +719,24 @@ impl CodeApp {
         let idx = match self.ide.servers.iter().position(|s| s.spec.id == spec.id && s.root == root && s.dead.is_none()) {
             Some(x) => x,
             None => {
-                if !self.ide.installed(spec) {
+                // A program of the settings.json for it ("lsp": {"<id>": {"binary": …}}).
+                let own = self.s.lsp_binary.iter().find(|b| b.0 == spec.id || b.0 == spec.name).map(|b| (b.1.clone(), b.2.clone()));
+                if own.is_none() && !self.ide.installed(spec) {
                     // Installed by itself (once per server in the session; a failure is said once).
                     if self.s.auto_install && !matches!(spec.install, servers::Install::Manual(_) | servers::Install::Builtin) && self.ide.auto_tried.insert(spec.id) {
                         self.install_spec(spec);
                     }
                     return None;
                 }
-                let l = servers::launch(spec, &root)?;
+                let l = match own {
+                    Some((program, args)) => {
+                        let mut l = servers::launch(spec, &root).unwrap_or_else(|| servers::Launch { program: PathBuf::new(), args: Vec::new(), env: Vec::new(), init: serde_json::Value::Null, settings: serde_json::Value::Null });
+                        l.program = servers::expand_home(&program);
+                        l.args = args;
+                        l
+                    }
+                    None => servers::launch(spec, &root)?,
+                };
                 match lsp::Client::start(&l.program, &l.args, &root, &l.env, l.init, l.settings, self.waker.handle()) {
                     Ok(mut client) => {
                         // The Spring properties: the jars the Java server knows.
@@ -845,6 +875,10 @@ impl CodeApp {
             let a = self.ide.accepting.take().unwrap();
             self.apply_completion(a.server, a.tab, a.start, &a.item);
         }
+        // Fixes of a server that did not answer: the list with the others'.
+        if self.ide.action_wait.as_ref().is_some_and(|w| w.at.elapsed() > Duration::from_millis(1500)) {
+            self.show_actions();
+        }
         // A format that did not come in time: the file is saved as it is.
         if let Some((tab, _)) = self.ide.format_save.filter(|(_, at)| at.elapsed() > Duration::from_millis(1500)) {
             self.finish_format_save(tab);
@@ -893,17 +927,33 @@ impl CodeApp {
                 }
             }
             Event::Completions { id, items, incomplete } => {
-                let Some(list) = self.ide.completion.as_ref().filter(|l| l.req == id && l.server == s) else { return };
-                let (tab, start) = (list.tab, list.start);
-                let mut items = items;
-                let n = items.len();
-                items.extend(self.local_items(tab, start, false));
                 let Some(list) = self.ide.completion.as_mut() else { return };
+                let Some(part) = list.parts.iter_mut().find(|p| p.0 == s && p.1 == id) else { return };
+                part.2 = Some(items);
+                part.3 = incomplete;
+                let (tab, start) = (list.tab, list.start);
+                // The servers' items in their order (the main one first), then the Glove Code's.
+                let mut all = Vec::new();
+                let mut origin = Vec::new();
+                let mut inc = false;
+                for (x, _, got, i) in &list.parts {
+                    for it in got.iter().flatten() {
+                        all.push(it.clone());
+                        origin.push(*x);
+                    }
+                    inc |= *i;
+                }
+                let n = all.len();
+                let local = self.local_items(tab, start, false);
+                let Some(list) = self.ide.completion.as_mut() else { return };
+                origin.resize(n + local.len(), usize::MAX);
+                all.extend(local);
                 let mut resolved = vec![false; n];
-                resolved.resize(items.len(), true);
+                resolved.resize(all.len(), true);
                 list.resolved = resolved;
-                list.items = items;
-                list.incomplete = incomplete;
+                list.items = all;
+                list.origin = origin;
+                list.incomplete = inc;
                 list.resolving = None;
                 self.completion_follow(true);
             }
@@ -919,7 +969,7 @@ impl CodeApp {
                 }
                 if let Some(list) = self.ide.completion.as_mut() {
                     if let Some((req, idx)) = list.resolving {
-                        if req == id && list.server == s {
+                        if req == id && list.origin.get(idx) == Some(&s) {
                             if let Some(it) = list.items.get_mut(idx) {
                                 merge_resolved(it, item);
                                 list.resolved[idx] = true;
@@ -1033,20 +1083,12 @@ impl CodeApp {
                                 Some(a) => self.run_action(s, tab, a),
                                 None => self.say(tr!("Os imports já estão em ordem.").to_string()),
                             }
-                        } else if items.is_empty() {
-                            self.say(tr!("Nenhuma ação aqui.").to_string());
-                        } else {
-                            // The same action can come twice (as a quick assist and as a source
-                            // action): one is enough.
-                            // When an action has a window ("Generate Getters..."), that one stays
-                            // and the one that writes at once goes.
-                            let key = |t: &str| t.trim_end_matches('…').trim_end_matches("...").to_string();
-                            let prompts: std::collections::HashSet<String> = items.iter().filter(|a| a.title.ends_with("...") || a.title.ends_with('…')).map(|a| key(&a.title)).collect();
-                            let mut seen = std::collections::HashSet::new();
-                            let items: Vec<CodeAction> = items.into_iter().filter(|a| (a.title.ends_with("...") || a.title.ends_with('…') || !prompts.contains(&key(&a.title))) && seen.insert(a.title.clone())).collect();
-                            self.ide.hover = None;
-                            self.ide.hover_wait = None;
-                            self.ide.actions = Some(ActionList { server: s, tab, items, sel: 0, top: 0 });
+                        } else if let Some(w) = self.ide.action_wait.as_mut().filter(|w| w.tab == tab) {
+                            w.items.extend(items.into_iter().map(|a| (s, a)));
+                            w.left = w.left.saturating_sub(1);
+                            if w.left == 0 {
+                                self.show_actions();
+                            }
                         }
                     }
                     (Event::ActionResolved { action, .. }, Some((Pending::ResolveAction, tab))) => {
@@ -1362,6 +1404,26 @@ impl CodeApp {
         }
     }
 
+    /// The fixes of all the servers asked, in one list.
+    pub(super) fn show_actions(&mut self) {
+        let Some(w) = self.ide.action_wait.take() else { return };
+        if w.items.is_empty() {
+            self.say(tr!("Nenhuma ação aqui.").to_string());
+            return;
+        }
+        // The same action can come twice (as a quick assist and as a source action): one is
+        // enough. When an action has a window ("Generate Getters..."), that one stays and the
+        // one that writes at once goes.
+        let key = |t: &str| t.trim_end_matches('…').trim_end_matches("...").to_string();
+        let prompt = |t: &str| t.ends_with("...") || t.ends_with('…');
+        let prompts: std::collections::HashSet<String> = w.items.iter().filter(|a| prompt(&a.1.title)).map(|a| key(&a.1.title)).collect();
+        let mut seen = std::collections::HashSet::new();
+        let (servers, items): (Vec<usize>, Vec<CodeAction>) = w.items.into_iter().filter(|(_, a)| (prompt(&a.title) || !prompts.contains(&key(&a.title))) && seen.insert(a.title.clone())).unzip();
+        self.ide.hover = None;
+        self.ide.hover_wait = None;
+        self.ide.actions = Some(ActionList { servers, tab: w.tab, items, sel: 0, top: 0 });
+    }
+
     fn run_action(&mut self, s: usize, tab: u64, a: CodeAction) {
         if let Some(edit) = a.edit.clone() {
             // The code an action generates (getters, constructors, toString…) comes with the
@@ -1476,14 +1538,33 @@ impl CodeApp {
         let head = t.doc.primary_sel().head;
         let rope = t.doc.rope();
         let mut start = head;
-        while start > 0 && ident(rope.char(start - 1)) {
+        while start > 0 && word_char(rope.char(start - 1), t.lang.id) {
             start -= 1;
         }
         let (tab, path) = (t.id, t.path.clone().unwrap_or_default());
+        let extras = t.lsp_extra.clone();
         let req = self.ide.servers[s].client.completion(&path, head, trigger);
+        // The extra servers too (Tailwind CSS: the classes); their items join the main ones.
+        let mut asked = vec![(s, req)];
+        for x in extras {
+            if let Some(srv) = self.ide.servers.get_mut(x).filter(|v| v.dead.is_none() && v.client.ready && v.client.can("completionProvider")) {
+                asked.push((x, srv.client.completion(&path, head, trigger)));
+            }
+        }
         match self.ide.completion.as_mut().filter(|l| l.tab == tab && l.start == start) {
-            Some(l) => l.req = req,
-            None => self.ide.completion = Some(CompletionList { server: s, tab, start, items: Vec::new(), shown: Vec::new(), sel: 0, top: 0, req, incomplete: false, resolving: None, resolved: Vec::new() }),
+            Some(l) => {
+                l.req = req;
+                for (x, r) in asked {
+                    match l.parts.iter_mut().find(|p| p.0 == x) {
+                        Some(p) => p.1 = r,
+                        None => l.parts.push((x, r, None, false)),
+                    }
+                }
+            }
+            None => {
+                let parts = asked.into_iter().map(|(x, r)| (x, r, None, false)).collect();
+                self.ide.completion = Some(CompletionList { server: s, tab, start, items: Vec::new(), shown: Vec::new(), sel: 0, top: 0, req, incomplete: false, resolving: None, resolved: Vec::new(), origin: Vec::new(), parts });
+            }
         }
     }
 
@@ -1509,7 +1590,7 @@ impl CodeApp {
             return;
         }
         let n = items.len();
-        self.ide.completion = Some(CompletionList { server: usize::MAX, tab, start, items, shown: Vec::new(), sel: 0, top: 0, req: 0, incomplete: false, resolving: None, resolved: vec![true; n] });
+        self.ide.completion = Some(CompletionList { server: usize::MAX, tab, start, items, shown: Vec::new(), sel: 0, top: 0, req: 0, incomplete: false, resolving: None, resolved: vec![true; n], origin: vec![usize::MAX; n], parts: Vec::new() });
         self.completion_follow(true);
     }
 
@@ -1608,7 +1689,8 @@ impl CodeApp {
             return;
         }
         let prefix: String = t.doc.rope().slice(list.start..head).to_string();
-        if !prefix.chars().all(ident) {
+        let lang = t.lang.id;
+        if !prefix.chars().all(|c| word_char(c, lang)) {
             self.ide.completion = None;
             return;
         }
@@ -1616,7 +1698,8 @@ impl CodeApp {
         list.shown = rank(&list.items, &prefix);
         list.sel = before.and_then(|b| list.shown.iter().position(|x| *x == b)).filter(|_| !arrived).unwrap_or(0);
         list.top = list.sel.saturating_sub(ROWS - 1).min(list.top.max(list.sel.saturating_sub(ROWS - 1)));
-        if arrived && list.items.is_empty() {
+        // Empty, and no server left to answer.
+        if arrived && list.items.is_empty() && list.parts.iter().all(|p| p.2.is_some()) {
             self.ide.completion = None;
             return;
         }
@@ -1637,7 +1720,7 @@ impl CodeApp {
             return;
         }
         let raw = list.items[idx].raw.clone();
-        let s = list.server;
+        let s = list.origin.get(idx).copied().unwrap_or(list.server);
         let Some(srv) = self.ide.servers.get_mut(s).filter(|s| s.dead.is_none()) else { return };
         if let Some(req) = srv.client.resolve(&raw) {
             let list = self.ide.completion.as_mut().unwrap();
@@ -1652,16 +1735,17 @@ impl CodeApp {
         let Some(list) = self.ide.completion.take() else { return };
         let Some(&idx) = list.shown.get(list.sel) else { return };
         let item = list.items[idx].clone();
+        let server = list.origin.get(idx).copied().unwrap_or(list.server);
         // The import and the final text may come only with the details (jdtls).
         if !list.resolved.get(idx).copied().unwrap_or(true) {
-            if let Some(srv) = self.ide.servers.get_mut(list.server).filter(|s| s.dead.is_none()) {
+            if let Some(srv) = self.ide.servers.get_mut(server).filter(|s| s.dead.is_none()) {
                 if let Some(req) = srv.client.resolve(&item.raw) {
-                    self.ide.accepting = Some(Accepting { server: list.server, req, tab: list.tab, start: list.start, item, at: Instant::now() });
+                    self.ide.accepting = Some(Accepting { server, req, tab: list.tab, start: list.start, item, at: Instant::now() });
                     return;
                 }
             }
         }
-        self.apply_completion(list.server, list.tab, list.start, &item);
+        self.apply_completion(server, list.tab, list.start, &item);
     }
 
     fn apply_completion(&mut self, s: usize, tab: u64, start: usize, item: &Completion) {
@@ -2087,12 +2171,24 @@ impl CodeApp {
                     (sel.start(), sel.end())
                 };
                 let line = t.doc.line_of(sel.head) as u32;
-                let diags: Vec<Diagnostic> = t.path.as_ref().and_then(|p| self.ide.diags.get(p)).map(|v| v.iter().filter(|d| d.start.0 <= line && d.end.0 >= line).cloned().collect()).unwrap_or_default();
                 let _ = utf8;
                 let (tab, path) = (t.id, t.path.clone().unwrap_or_default());
                 let organize = cmd == "lsp.organize_imports";
-                let id = self.ide.servers[s].client.code_actions(&path, from, to, &diags, organize.then_some("source.organizeImports"));
-                self.ide.pending.insert((s, id), (Pending::Actions { auto: organize }, tab));
+                // Organize the imports: the main server. The fixes: all the servers of the file,
+                // each with its own problems of the line.
+                let mut asked: Vec<usize> = vec![s];
+                if !organize {
+                    asked.extend(t.lsp_extra.iter().copied().filter(|&x| self.ide.servers.get(x).is_some_and(|v| v.dead.is_none() && v.client.ready && v.client.can("codeActionProvider"))));
+                }
+                let parts = self.ide.diag_parts.get(&path).cloned().unwrap_or_default();
+                for &x in &asked {
+                    let diags: Vec<Diagnostic> = parts.get(&x).map(|v| v.iter().filter(|d| d.start.0 <= line && d.end.0 >= line).cloned().collect()).unwrap_or_default();
+                    let id = self.ide.servers[x].client.code_actions(&path, from, to, &diags, organize.then_some("source.organizeImports"));
+                    self.ide.pending.insert((x, id), (Pending::Actions { auto: organize }, tab));
+                }
+                if !organize {
+                    self.ide.action_wait = Some(ActionWait { tab, left: asked.len(), items: Vec::new(), at: Instant::now() });
+                }
             }
             "lsp.format" => {
                 let Some((i, s)) = self.current() else {
@@ -2440,7 +2536,7 @@ impl CodeApp {
                     }
                     "Return" | "KP_Enter" => {
                         let a = self.ide.actions.take().unwrap();
-                        let (s, tab) = (a.server, a.tab);
+                        let (s, tab) = (a.servers.get(a.sel).copied().unwrap_or(usize::MAX), a.tab);
                         if let Some(x) = a.items.into_iter().nth(a.sel) {
                             self.run_action(s, tab, x);
                         }
@@ -2565,9 +2661,12 @@ impl CodeApp {
             d
         });
         if let Some(doc) = doc.filter(|d| !d.trim().is_empty()) {
-            let dw = 380.0;
-            // At the side of the list when it fits; else under it (or over it).
-            let (dx, dy) = if x + w + dw + 8.0 < win_w {
+            let mut dw: f32 = 380.0;
+            // At the right of the list (narrower when the room is less, as in the mide); else
+            // at its left, under it, or none.
+            let right = win_w - (x + w + 6.0) - 8.0;
+            let (dx, dy) = if right >= 220.0 {
+                dw = dw.min(right);
                 (x + w + 6.0, y)
             } else if x - dw - 6.0 >= 0.0 {
                 (x - dw - 6.0, y)
@@ -2725,7 +2824,7 @@ impl CodeApp {
         }
         if let Some(k) = chosen {
             let a = self.ide.actions.take().unwrap();
-            let (s, tab) = (a.server, a.tab);
+            let (s, tab) = (a.servers.get(k).copied().unwrap_or(usize::MAX), a.tab);
             if let Some(x) = a.items.into_iter().nth(k) {
                 self.run_action(s, tab, x);
             }
@@ -3031,7 +3130,12 @@ fn generated_lines(edit: &WorkspaceEdit, path: Option<PathBuf>) -> Option<(u32, 
 pub(super) struct RunGutter {
     pub rects: Vec<(Rect, java::RunMark)>,
     cache: Option<(u64, u64, Vec<(usize, java::RunMark)>)>,
+    /// The text changed at this version and time: the marks are made again when it rests.
+    changed: Option<(u64, u64, std::time::Instant)>,
 }
+
+/// Over this size (in chars), a file has no ▶ (reading it all at each change costs frames).
+const RUN_MARKS_MAX: usize = 4_000_000;
 
 /// The `java` that runs the project: the one of JAVA_HOME, else the one in the PATH.
 /// The class of a `jdt://` address: `jdt://contents/rt.jar/java.lang/Object.class?…` and the
@@ -3342,7 +3446,25 @@ impl CodeApp {
         }
         let is_java = path.extension().is_some_and(|e| e == "java");
         let version = t.doc.version;
-        if self.ide.gutter.cache.as_ref().is_none_or(|(id, v, _)| *id != t.id || *v != version) {
+        let g = &mut self.ide.gutter;
+        let stale = g.cache.as_ref().is_none_or(|(id, v, _)| *id != t.id || *v != version);
+        // The same tab, changed: once the typing rests (the old marks stay until then).
+        let same_tab = g.cache.as_ref().is_some_and(|(id, _, _)| *id == t.id);
+        let rested = match g.changed {
+            Some((id, v, at)) if id == t.id && v == version => at.elapsed() >= Duration::from_millis(350),
+            _ => {
+                g.changed = Some((t.id, version, std::time::Instant::now()));
+                false
+            }
+        };
+        if stale && same_tab && !rested {
+            ui.wake_after(Duration::from_millis(360));
+        }
+        if stale && (!same_tab || rested) {
+            if t.doc.len() > RUN_MARKS_MAX {
+                self.ide.gutter.cache = Some((t.id, version, Vec::new()));
+                return;
+            }
             let text = t.doc.text();
             let marks = if is_java {
                 java::run_marks(&text, &path)

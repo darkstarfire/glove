@@ -86,6 +86,7 @@ const TOGGLES: &[Toggle] = &[
     toggle!(Languages, "Instalar sozinho o servidor que falta", "auto_install_language_servers", auto_install),
     toggle!(Languages, "Documentação sob o mouse", "hover_popover_enabled", hover),
     toggle!(Languages, "Code lens (referências, implementações, Executar)", "code_lens", code_lens),
+    toggle!(Languages, "O problema da linha escrito no fim dela", "diagnostics.inline.enabled", inline_diagnostics),
     toggle!(Languages, "As cores do servidor (semantic tokens)", "semantic_tokens", semantic_tokens),
     toggle!(Files, "Terminar com uma quebra de linha", "ensure_final_newline_on_save", ensure_final_newline),
     toggle!(Files, "Tirar os espaços do fim das linhas", "remove_trailing_whitespace_on_save", trim_trailing_whitespace),

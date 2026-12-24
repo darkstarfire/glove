@@ -223,6 +223,14 @@ pub fn by_id(id: &str) -> Option<&'static Spec> {
     KNOWN.iter().chain(EXTRA).find(|s| s.id == id).or_else(|| extension_servers().into_iter().find(|s| s.id == id))
 }
 
+/// A path of the settings: `~/` is the home.
+pub fn expand_home(p: &str) -> PathBuf {
+    match p.strip_prefix("~/") {
+        Some(rest) => home().join(rest),
+        None => PathBuf::from(p),
+    }
+}
+
 fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
 }
@@ -540,6 +548,14 @@ pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
         // ESLint works from the folder of its configuration.
         "eslint" => eslint_settings(&uses(&root.join("x"), root, &[ESLINT_FLAT, ESLINT_OLD].concat(), "\"eslintConfig\"").unwrap_or_else(|| root.to_path_buf())),
         "tailwindcss" => json!({ "tailwindCSS": { "emmetCompletions": false, "validate": true }, "editor": { "tabSize": 2 } }),
+        // The servers of the VS Code ask their settings and break on none (the CSS one does
+        // not give the problems): the defaults of the VS Code.
+        "css" => {
+            let lint = json!({ "validate": true, "lint": { "compatibleVendorPrefixes": "ignore", "vendorPrefix": "warning", "duplicateProperties": "ignore", "emptyRules": "warning", "importStatement": "ignore", "boxModel": "ignore", "universalSelector": "ignore", "zeroUnits": "ignore", "fontFaceProperties": "warning", "hexColorLength": "error", "argumentsInColorFunction": "error", "unknownProperties": "warning", "validProperties": [], "ieHack": "ignore", "unknownVendorSpecificProperties": "ignore", "propertyIgnoredDueToDisplay": "warning", "important": "ignore", "float": "ignore", "idSelector": "ignore", "unknownAtRules": "warning" } });
+            json!({ "css": lint, "scss": lint, "less": lint })
+        }
+        "html" => json!({ "html": { "validate": { "scripts": true, "styles": true }, "autoClosingTags": true, "suggest": { "html5": true }, "format": { "enable": true, "wrapLineLength": 120, "unformatted": "wbr", "indentInnerHtml": false, "preserveNewLines": true, "indentHandlebars": false, "endWithNewline": false, "extraLiners": "head, body, /html", "wrapAttributes": "auto" } }, "css": { "validate": true }, "javascript": { "validate": { "enable": true } } }),
+        "json" => json!({ "json": { "validate": { "enable": true }, "format": { "enable": true }, "schemas": [] } }),
         _ => Value::Null,
     };
     Some(Launch { program, args: spec.args.iter().map(|a| a.to_string()).collect(), env, init, settings })

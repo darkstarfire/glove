@@ -26,7 +26,8 @@ struct Job {
     /// 0 with no text: the extensions changed (the grammars are looked for again).
     doc: u64,
     version: u64,
-    text: String,
+    /// The text (a rope: copied here costs nothing, made a string on this thread).
+    text: ropey::Rope,
     lang: &'static Language,
     brackets: bool,
 }
@@ -105,10 +106,11 @@ impl Colorizer {
                             continue;
                         }
                         let s = syntax.get_or_insert_with(Syntax::new);
-                        let ts = if j.lang.id == "plaintext" { None } else { s.highlight_doc(j.doc, &j.text, j.lang) };
+                        let text = j.text.to_string();
+                        let ts = if j.lang.id == "plaintext" { None } else { s.highlight_doc(j.doc, &text, j.lang) };
                         let lines = match ts {
-                            Some(spans) => spans_to_lines(&j.text, spans, j.lang, j.brackets),
-                            None => line_spans_with(&j.text, j.lang, j.brackets),
+                            Some(spans) => spans_to_lines(&text, spans, j.lang, j.brackets),
+                            None => line_spans_with(&text, j.lang, j.brackets),
                         };
                         if tx.send(Colored { doc: j.doc, version: j.version, lines }).is_err() {
                             return;
@@ -121,16 +123,16 @@ impl Colorizer {
         Self { jobs, done }
     }
 
-    pub fn request(&self, doc: u64, version: u64, text: String, lang: &'static Language, brackets: bool) {
-        if text.len() > MAX_CHARS {
+    pub fn request(&self, doc: u64, version: u64, text: &ropey::Rope, lang: &'static Language, brackets: bool) {
+        if text.len_bytes() > MAX_CHARS {
             return;
         }
-        let _ = self.jobs.send(Job { doc, version, text, lang, brackets });
+        let _ = self.jobs.send(Job { doc, version, text: text.clone(), lang, brackets });
     }
 
     /// The extensions changed (installed or removed).
     pub fn extensions_changed(&self) {
-        let _ = self.jobs.send(Job { doc: 0, version: 0, text: String::new(), lang: super::lang::plain(), brackets: false });
+        let _ = self.jobs.send(Job { doc: 0, version: 0, text: ropey::Rope::new(), lang: super::lang::plain(), brackets: false });
     }
 
     pub fn poll(&self) -> Vec<Colored> {
@@ -263,7 +265,7 @@ mod tests {
     fn the_thread_answers_and_wakes() {
         let w = Waker::new().unwrap();
         let c = Colorizer::new(w.handle());
-        c.request(1, 7, "fn main() {}\n".into(), by_id("rust").unwrap(), true);
+        c.request(1, 7, &ropey::Rope::from_str("fn main() {}\n"), by_id("rust").unwrap(), true);
         let mut got = Vec::new();
         for _ in 0..200 {
             got = c.poll();

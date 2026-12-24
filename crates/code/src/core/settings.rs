@@ -36,6 +36,11 @@ pub struct Settings {
     pub highlight_line: bool,
     /// The code lenses of the server (references, implementations, run) at the end of the line.
     pub code_lens: bool,
+    /// The problem of a line written at its end, at the right (`diagnostics.inline.enabled`).
+    pub inline_diagnostics: bool,
+    /// Another program for a language server (`"lsp": {"<server>": {"binary": {"path", "arguments"}}}`,
+    /// as in the Zed): the server's id, the program and its arguments.
+    pub lsp_binary: Vec<(String, String, Vec<String>)>,
     /// The colors of the language server (types, fields, parameters) over the syntax's.
     pub semantic_tokens: bool,
     pub show_whitespace: bool,
@@ -117,6 +122,8 @@ impl Default for Settings {
             line_numbers: true,
             highlight_line: true,
             code_lens: true,
+            inline_diagnostics: true,
+            lsp_binary: Vec::new(),
             semantic_tokens: true,
             show_whitespace: false,
             rulers: Vec::new(),
@@ -246,6 +253,17 @@ impl Settings {
         }
         if let Some(k) = v.get("current_line_highlight").and_then(Value::as_str) {
             s.highlight_line = k != "none";
+        }
+        if let Some(m) = v.get("lsp").and_then(Value::as_object) {
+            for (id, conf) in m {
+                if let Some(path) = conf.pointer("/binary/path").and_then(Value::as_str) {
+                    let args = conf.pointer("/binary/arguments").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                    s.lsp_binary.push((id.clone(), path.to_string(), args));
+                }
+            }
+        }
+        if let Some(b) = v.pointer("/diagnostics/inline/enabled").and_then(Value::as_bool) {
+            s.inline_diagnostics = b;
         }
         if let Some(b) = v.get("code_lens").and_then(Value::as_bool) {
             s.code_lens = b;
@@ -454,6 +472,7 @@ impl Settings {
         });
         // Out of the macro (its recursion has a limit).
         v["code_lens"] = json!(self.code_lens);
+        v["diagnostics"] = json!({ "inline": { "enabled": self.inline_diagnostics } });
         v["semantic_tokens"] = json!(self.semantic_tokens);
         if !self.icon_theme.is_empty() {
             v["icon_theme"] = json!(self.icon_theme);
@@ -483,6 +502,17 @@ impl Settings {
         let mut v = std::fs::read_to_string(&p).ok().and_then(|t| super::jsonc::parse(&t)).unwrap_or_else(|| json!({}));
         if let (Some(obj), Value::Object(new)) = (v.as_object_mut(), self.to_json()) {
             for (k, val) in new {
+                // The other keys of "diagnostics" (the Zed has more) stay.
+                if let (true, Some(Value::Object(old)), Value::Object(n)) = (k == "diagnostics", obj.get_mut(&k), &val) {
+                    for (kk, vv) in n {
+                        if let (Some(Value::Object(o2)), Value::Object(n2)) = (old.get_mut(kk), vv) {
+                            o2.extend(n2.clone());
+                        } else {
+                            old.insert(kk.clone(), vv.clone());
+                        }
+                    }
+                    continue;
+                }
                 obj.insert(k, val);
             }
         }

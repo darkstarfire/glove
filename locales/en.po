@@ -10663,3 +10663,6 @@ msgstr "The color and icon themes come from the extensions (Ctrl+Shift+X)."
 
 msgid "Tema de ícones"
 msgstr "Icon theme"
+
+msgid "O problema da linha escrito no fim dela"
+msgstr "The line's problem written at its end"

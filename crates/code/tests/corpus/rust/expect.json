@@ -1,0 +1,6 @@
+{ "server": "rust", "language_id": "rust", "file": "src/main.rs", "checks": [
+  { "complete": "c1", "has": "push" },
+  { "diagnostic": "d1" },
+  { "definition": "g1", "line": 0 },
+  { "hover": "g1", "has": "i32" }
+] }

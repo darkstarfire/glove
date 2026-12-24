@@ -1,0 +1,6 @@
+{ "server": "python", "language_id": "python", "file": "main.py", "checks": [
+  { "complete": "c1", "has": "append" },
+  { "diagnostic": "d1" },
+  { "definition": "g1", "line": 0 },
+  { "hover": "g1", "has": "int" }
+] }

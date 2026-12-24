@@ -1,0 +1,4 @@
+{ "server": "css", "language_id": "css", "file": "style.css", "checks": [
+  { "complete": "c1", "has": "red" },
+  { "diagnostic": "d1" }
+] }
