@@ -51,7 +51,19 @@ pub struct TextEdit {
 }
 
 /// Edits by file (a rename, a format, the import of a completion, an action).
-pub type WorkspaceEdit = Vec<(PathBuf, Vec<TextEdit>)>;
+/// The edits of files (an empty path is the document asked about) and the files to rename after
+/// them (a class renamed renames its file).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct WorkspaceEdit {
+    pub files: Vec<(PathBuf, Vec<TextEdit>)>,
+    pub renames: Vec<(PathBuf, PathBuf)>,
+}
+
+impl WorkspaceEdit {
+    pub fn of(path: PathBuf, edits: Vec<TextEdit>) -> Self {
+        WorkspaceEdit { files: vec![(path, edits)], renames: Vec::new() }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Completion {
@@ -293,7 +305,7 @@ fn range_of(v: &Value) -> (Pos, Pos) {
     (pos_of(&v["start"]), pos_of(&v["end"]))
 }
 
-fn text_edit(v: &Value) -> Option<TextEdit> {
+pub fn text_edit(v: &Value) -> Option<TextEdit> {
     // `range`, or the `insert` range of an `InsertReplaceEdit`.
     let r = if v["range"].is_object() { &v["range"] } else { &v["insert"] };
     let (start, end) = range_of(r);
@@ -301,13 +313,20 @@ fn text_edit(v: &Value) -> Option<TextEdit> {
 }
 
 pub fn parse_workspace_edit(v: &Value) -> WorkspaceEdit {
-    let mut out: WorkspaceEdit = Vec::new();
-    let mut push = |uri: &str, edits: &Value| {
-        let Some(p) = path_of(uri) else { return };
+    let mut out = WorkspaceEdit::default();
+    // The renames wait for the edits: an edit of the new name is one of the file as it is now.
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut push = |uri: &str, edits: &Value, moved: &[(PathBuf, PathBuf)]| {
+        let Some(mut p) = path_of(uri) else { return };
+        for (a, b) in moved.iter().rev() {
+            if p == *b {
+                p = a.clone();
+            }
+        }
         let list: Vec<TextEdit> = edits.as_array().map(|a| a.iter().filter_map(text_edit).collect()).unwrap_or_default();
-        match out.iter_mut().find(|(q, _)| *q == p) {
+        match out.files.iter_mut().find(|(q, _)| *q == p) {
             Some((_, l)) => l.extend(list),
-            None => out.push((p, list)),
+            None => out.files.push((p, list)),
         }
     };
     if let Some(changes) = v["documentChanges"].as_array() {
@@ -325,25 +344,25 @@ pub fn parse_workspace_edit(v: &Value) -> WorkspaceEdit {
                 }
                 Some("rename") => {
                     if let (Some(a), Some(b)) = (c["oldUri"].as_str().and_then(path_of), c["newUri"].as_str().and_then(path_of)) {
-                        if let Some(d) = b.parent() {
-                            let _ = std::fs::create_dir_all(d);
-                        }
-                        let _ = std::fs::rename(a, b);
+                        // A file renamed twice: from where it is now.
+                        let a = moved.iter().rev().find(|(_, x)| *x == a).map(|(o, _)| o.clone()).unwrap_or(a);
+                        moved.push((a, b));
                     }
                 }
                 Some("delete") => {}
                 _ => {
                     if let Some(u) = c["textDocument"]["uri"].as_str() {
-                        push(u, &c["edits"]);
+                        push(u, &c["edits"], &moved);
                     }
                 }
             }
         }
     } else if let Some(map) = v["changes"].as_object() {
         for (u, edits) in map {
-            push(u, edits);
+            push(u, edits, &[]);
         }
     }
+    out.renames = moved;
     out
 }
 
@@ -1044,7 +1063,16 @@ impl Client {
                     let Some(n) = id.as_u64() else { continue };
                     let Some(kind) = self.pending.remove(&n) else { continue };
                     if let Some(err) = msg.get("error") {
-                        let text = err["message"].as_str().unwrap_or("").to_string();
+                        let mut text = err["message"].as_str().unwrap_or("").to_string();
+                        // "Internal error." says nothing: the cause is in the data (the Java one).
+                        let data = err["data"].as_str().unwrap_or("");
+                        if data.contains("did not find original element") {
+                            text = glove_config::tr!("o projeto ainda está sendo indexado; tente de novo em alguns segundos.").to_string();
+                        } else if text == "Internal error." {
+                            if let Some(cause) = data.lines().next().and_then(|l| l.rsplit("Exception: ").next()).filter(|c| !c.is_empty() && c.len() < 200) {
+                                text = cause.to_string();
+                            }
+                        }
                         // Cancelled or stale requests are not news.
                         let code = err["code"].as_i64().unwrap_or(0);
                         if code != -32800 && code != -32801 && !text.is_empty() && kind != Method::Resolve {
@@ -1103,7 +1131,7 @@ impl Client {
             }
             Method::Format => {
                 let edits: Vec<TextEdit> = r.as_array().map(|a| a.iter().filter_map(text_edit).collect()).unwrap_or_default();
-                out.push(Event::Edit { id, edit: vec![(PathBuf::new(), edits)] });
+                out.push(Event::Edit { id, edit: WorkspaceEdit::of(PathBuf::new(), edits) });
             }
             Method::Rename => out.push(Event::Edit { id, edit: parse_workspace_edit(r) }),
             Method::Symbols => {
@@ -1330,8 +1358,20 @@ mod tests {
     fn workspace_edits() {
         let v = json!({ "documentChanges": [{ "textDocument": { "uri": "file:///a/B.java", "version": 3 }, "edits": [{ "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } }, "newText": "x" }] }] });
         let e = parse_workspace_edit(&v);
-        assert_eq!(e[0].0, PathBuf::from("/a/B.java"));
-        assert_eq!(e[0].1[0].text, "x");
+        assert_eq!(e.files[0].0, PathBuf::from("/a/B.java"));
+        assert_eq!(e.files[0].1[0].text, "x");
+        // A class renamed: the edits go to the file as it is, the rename after them (an edit of the
+        // new name is one of the old file).
+        let r = |a: u32| json!({ "range": { "start": { "line": a, "character": 0 }, "end": { "line": a, "character": 1 } }, "newText": "y" });
+        let v = json!({ "documentChanges": [
+            { "textDocument": { "uri": "file:///a/B.java" }, "edits": [r(1)] },
+            { "kind": "rename", "oldUri": "file:///a/B.java", "newUri": "file:///a/C.java" },
+            { "textDocument": { "uri": "file:///a/C.java" }, "edits": [r(2)] }
+        ] });
+        let e = parse_workspace_edit(&v);
+        assert_eq!(e.files.len(), 1);
+        assert_eq!(e.files[0].1.len(), 2);
+        assert_eq!(e.renames, vec![(PathBuf::from("/a/B.java"), PathBuf::from("/a/C.java"))]);
         assert_eq!(config_section(&json!({ "java": { "format": { "enabled": true } } }), Some("java.format")), json!({ "enabled": true }));
     }
 

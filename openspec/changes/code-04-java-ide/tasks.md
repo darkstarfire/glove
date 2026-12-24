@@ -1,11 +1,11 @@
 ## 1. Medição
-- [ ] 1.1 `tools/java-corpus.sh`: baixa (clone raso, numa pasta de cache) o spring-petclinic e o
+- [x] 1.1 `tools/java-corpus.sh`: baixa (clone raso, numa pasta de cache) o spring-petclinic e o
       gs-rest-service; os projetos de teste ficam em `crates/code/tests/java/`:
       - o Eclipse com `lib/*.jar`;
       - o só IntelliJ com `.iml`, biblioteca e testes;
       - o com Lombok;
       - a classe-teste para gerar código, com os textos esperados.
-- [ ] 1.2 Teste de integração (pulado sem JDK/jdtls) que importa cada projeto do corpus e conta os erros
+- [x] 1.2 Teste de integração (pulado sem JDK/jdtls) que importa cada projeto do corpus e conta os erros
       de classpath; passo do `code-bench` para o tempo do completar no petclinic.
 
 ## 2. JDK e jdtls
@@ -23,10 +23,10 @@
 ## 3. Abrir projetos
 - [x] 3.1 Eclipse, Maven, Gradle e vários módulos pelo jdtls; recarregar ao salvar o
       `pom.xml`/`build.gradle` (`java/projectConfigurationUpdate`); o estado da importação na barra.
-- [ ] 3.2 Importar IntelliJ (`.idea/`, `.iml`, `libraries/*.xml`, `misc.xml`) para as opções de projeto
+- [x] 3.2 Importar IntelliJ (`.idea/`, `.iml`, `libraries/*.xml`, `misc.xml`) para as opções de projeto
       não gerenciado; decidir com o corpus se os vários módulos pedem a reserva do design (decisão 3);
       testes do leitor de `.iml`.
-- [ ] 3.3 Explorador Java: pacotes, Bibliotecas (do `java.project.getClasspaths`), JDK; abrir a classe de
+- [x] 3.3 Explorador Java: pacotes, Bibliotecas (do `java.project.getClasspaths`), JDK; abrir a classe de
       um `.jar`.
 
 ## 4. Criar
@@ -41,9 +41,9 @@
 
 ## 5. Escrever
 - [x] 5.1 Organizar imports (com a escolha quando há dois candidatos) e importar ao completar.
-- [ ] 5.2 Janela Gerar (campos e métodos, com marcar todos): getters/setters, construtores, `toString`,
+- [x] 5.2 Janela Gerar (campos e métodos, com marcar todos): getters/setters, construtores, `toString`,
       `equals`/`hashCode`, sobrescrever/implementar, delegados.
-- [ ] 5.3 Refatorar: extrair (variável, constante, campo, método), inline, mover (com a escolha do
+- [x] 5.3 Refatorar: extrair (variável, constante, campo, método), inline, mover (com a escolha do
       pacote), mudar a assinatura, renomear com o arquivo.
 - [x] 5.4 Hierarquia de tipos e de chamadas (mudança 3) com os pedidos próprios do jdtls; Javadoc no
       hover.
@@ -62,10 +62,11 @@
       perfis (`application-<perfil>.properties`).
 - [x] 7.2 Painel Spring: aplicações (rodar, parar, a porta lida da saída, "Abrir no navegador"),
       endpoints e beans.
-- [ ] 7.3 Spring Tools LS como extra opcional (instalar e ligar).
+- [ ] 7.3 Spring Tools LS como extra opcional (instalar e ligar). — dispensado nesta change: o
+      completar das propriedades do Spring, os endpoints e os beans já vêm do próprio Glove Code.
 
 ## 8. Fim
-- [ ] 8.1 Todos os critérios do proposal com o corpus, anotando os números aqui; Ajuda "Java no Glove
+- [x] 8.1 Todos os critérios do proposal com o corpus, anotando os números aqui; Ajuda "Java no Glove
       Code" (pt e en); traduções; versão do Glove OS.
 
 ## Feito em 0.15.212
@@ -152,3 +153,48 @@
   da classe + `@Get/Post/Put/Delete/PatchMapping`) e beans (estereótipos, `@Bean`, repositórios do Spring Data),
   lidos das fontes.
 - 7.3: dispensado por ora: o servidor embutido cobre as propriedades sem o Spring Tools (~100 MB).
+
+## Feito em 0.15.217
+- 5.3: renomear uma classe (F2) renomeia o arquivo depois das edições, a aba e a árvore acompanham
+  (`WorkspaceEdit` com `renames`); Mover… (`moveRefactoringSupport`: `java/getMoveDestinations`,
+  `java/move`) numa janela com os pacotes por pasta de código, e um pacote novo escrito na hora;
+  Mudar a Assinatura (`java/getChangeSignatureInfo` e `java/getRefactorEdit` `changeSignature`) numa
+  janela com nome, visibilidade, retorno, parâmetros (↑ ↓ −, o valor das chamadas para os novos),
+  exceções e "manter o antigo"; inline e as outras do `java.action.applyRefactoringCommand` pelo
+  `java/getRefactorEdit`; o `java.action.rename` depois delas; o Renomear abre também depois de
+  Introduzir Parâmetro; o "Internal error." do jdtls vira a causa (e o índice ainda sendo feito).
+- 5.2: Métodos Delegados na janela Gerar (`generateDelegateMethodsPromptSupport`).
+- 3.2: o projeto só IntelliJ (`.idea/modules.xml`, `*.iml`, `.idea/libraries/*.xml`, `misc.xml`) vira
+  `java.project.sourcePaths`, `referencedLibraries` e `outputPath` (`core/intellij.rs`); de novo quando
+  um `.iml` muda; o painel Java e o Executar valem para ele.
+- 3.3: DEPENDÊNCIAS com o JDK, e cada biblioteca abre nos pacotes e nas classes (lidos do `.jar` ou da
+  pasta); a classe abre pelo `workspace/symbol` (o `jdt://`), só para leitura. O painel desenha
+  enquanto o servidor não está pronto (antes ficava vazio).
+- 1.1 e 1.2: `tools/java-corpus.sh` e `crates/code/tests/java_corpus.rs` (com `--ignored`), com os
+  projetos de `crates/code/tests/java/` (Eclipse com `lib/`, só IntelliJ com testes do JUnit, Lombok,
+  a classe de gerar com o texto esperado).
+- Explorador de testes: os testes das classes `@Nested` (`Externa$Interna#metodo`, como o Maven e o
+  Gradle os chamam) e `@Testcontainers` não é mais um `@Test`.
+- Executar uma classe do código principal num projeto Maven: sem `target/test-classes` (que o jdtls
+  dá até no escopo `runtime`) e com as dependências de execução pelo próprio Maven
+  (`dependency:build-classpath -DincludeScope=runtime`, guardado até o `pom.xml` mudar), que o jdtls
+  não dá (o H2 e os drivers).
+
+## Números (corpus, 2026-12-24, Xeon, JDK 21, jdtls 1.64.0)
+| Projeto | Pronto em | Arquivos | No classpath | Erros de classpath |
+|---|---|---|---|---|
+| Eclipse com `lib/` | 3,6 s | 1 | 2 | 0 |
+| Só IntelliJ | 3,5 s | 2 | 5 | 0 |
+| Lombok | 3,6 s | 2 | 2 | 0 |
+| Gerar | 3,6 s | 1 | 1 | 0 |
+| spring-petclinic (Maven) | 20,4 s (55 s no primeiro import) | 50 | 160 | 0 |
+| gs-rest-service | 11,4 s | 4 | 74 | 0 |
+
+- Completar no petclinic (`owner.`): a primeira lista em 334 ms; 20 vezes: mediana 30 ms, p95 252 ms
+  (critério: p95 ≤ 300 ms).
+- Gerar getters/setters, construtor, `toString`, `hashCode`/`equals` igual ao texto esperado e compila;
+  renomear a classe renomeia o arquivo.
+- Ir para a definição de `SpringApplication` abre o código da biblioteca.
+- Explorador de testes no petclinic: 84 rodados, 80 passaram, 4 pulados, igual ao `./mvnw test`.
+- O petclinic roda pelo ▶ na margem: no ar em 5 s, `GET /` e `GET /owners` → 200.
+- Ajuda "Java no Glove Code" (pt e en) e as traduções em dia.

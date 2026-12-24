@@ -464,6 +464,7 @@ pub fn run_marks(text: &str, file: &Path) -> Vec<(usize, RunMark)> {
     let mut in_comment = false;
     let has_tests = text.contains("@Test") || text.contains("@ParameterizedTest") || text.contains("@RepeatedTest");
     let mut class_marked = false;
+    let (mut depth, mut nested, mut pending): (i32, Vec<(String, i32)>, Option<String>) = (0, Vec::new(), None);
     let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     for (i, raw) in text.lines().enumerate() {
         let l = raw.trim();
@@ -480,24 +481,49 @@ pub fn run_marks(text: &str, file: &Path) -> Vec<(usize, RunMark)> {
         if l.starts_with("//") || l.starts_with('*') {
             continue;
         }
+        // The class of the tests here: a nested one (`@Nested class Erros`) is `Outer$Erros`, as
+        // the reports and the filters of Maven and Gradle name it.
+        let cur = if nested.is_empty() { class.clone() } else { format!("{class}${}", nested.iter().map(|n| n.0.as_str()).collect::<Vec<_>>().join("$")) };
+        if depth >= 1 {
+            if let Some(n) = type_declared(l) {
+                pending = Some(n);
+            }
+        }
+        for c in code_chars(l) {
+            match c {
+                '{' => {
+                    depth += 1;
+                    if let Some(n) = pending.take() {
+                        nested.push((n, depth));
+                    }
+                }
+                '}' => {
+                    if nested.last().is_some_and(|n| n.1 == depth) {
+                        nested.pop();
+                    }
+                    depth -= 1;
+                }
+                _ => {}
+            }
+        }
         if has_tests && !class_marked && (l.contains(&format!("class {stem}")) || l.contains(&format!("record {stem}"))) && !l.starts_with('@') {
             class_marked = true;
             out.push((i, RunMark::Tests(class.clone())));
             continue;
         }
-        if l.starts_with("@Test") || l.starts_with("@ParameterizedTest") || l.starts_with("@RepeatedTest") || l.starts_with("@TestFactory") {
+        if ["@Test", "@ParameterizedTest", "@RepeatedTest", "@TestFactory"].iter().any(|a| annotation_is(l, a)) {
             test_pending = true;
             // The method on the same line: `@Test void x() {`.
             let rest = l.split_once(')').map(|(_, r)| r).filter(|_| l.starts_with("@ParameterizedTest") || l.starts_with("@RepeatedTest")).unwrap_or(l.trim_start_matches("@Test"));
             if let Some(m) = method_name(rest) {
-                out.push((i, RunMark::Test(class.clone(), m)));
+                out.push((i, RunMark::Test(cur.clone(), m)));
                 test_pending = false;
             }
             continue;
         }
         if test_pending && !l.starts_with('@') && !l.is_empty() {
             if let Some(m) = method_name(l) {
-                out.push((i, RunMark::Test(class.clone(), m)));
+                out.push((i, RunMark::Test(cur.clone(), m)));
             }
             test_pending = false;
             continue;
@@ -507,6 +533,44 @@ pub fn run_marks(text: &str, file: &Path) -> Vec<(usize, RunMark)> {
         }
     }
     out
+}
+
+/// The line starts with this annotation, the whole word (`@Test`, not `@Testcontainers`).
+fn annotation_is(l: &str, a: &str) -> bool {
+    l.strip_prefix(a).is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+}
+
+/// The type a line declares (`static class Erros {` → `Erros`).
+fn type_declared(l: &str) -> Option<String> {
+    let words: Vec<&str> = l.split(|c: char| c.is_whitespace() || c == '{' || c == '<' || c == '(').filter(|w| !w.is_empty()).collect();
+    let i = words.iter().position(|w| ["class", "interface", "enum", "record"].contains(w))?;
+    // `Foo.class` is not one, nor is `@interface`.
+    let name = words.get(i + 1)?;
+    (name.chars().next()?.is_alphabetic() && !l.contains(".class")).then(|| name.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect())
+}
+
+/// The characters of a line outside its strings and characters (to count the braces).
+fn code_chars(l: &str) -> impl Iterator<Item = char> + '_ {
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let line = l.split("//").next().unwrap_or(l);
+    line.chars().filter(move |&c| {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == q {
+                quote = None;
+            }
+            return false;
+        }
+        if c == '"' || c == '\'' {
+            quote = Some(c);
+            return false;
+        }
+        true
+    })
 }
 
 /// The name of the method a declaration line has (`void deveSomar() {` → `deveSomar`).
@@ -625,7 +689,8 @@ pub fn build_of(file: &Path) -> Option<(Build, PathBuf)> {
             }
             return Some((Build::Gradle, root));
         }
-        if dir.join(".classpath").is_file() {
+        // The Eclipse, or the IntelliJ without Maven or Gradle: javac, as the Eclipse's.
+        if dir.join(".classpath").is_file() || dir.join(".idea").is_dir() {
             return Some((Build::Eclipse, dir.to_path_buf()));
         }
         d = dir.parent();
@@ -652,6 +717,31 @@ pub fn tool(build: Build, root: &Path) -> String {
         Build::Gradle => downloaded_gradle().map(|g| sh_quote(&g.display().to_string())).unwrap_or_else(|| "gradle".into()),
         Build::Eclipse => String::new(),
     }
+}
+
+/// The runtime classpath of a Maven project by Maven itself (the scopes compile and runtime):
+/// jdtls leaves out the `runtime` dependencies (the H2 and the drivers of the databases, which a
+/// Spring Boot application needs to start). Kept until the pom.xml changes. Slow the first time
+/// (Maven starts): run it off the window.
+pub fn maven_runtime_classpath(root: &Path) -> Option<Vec<String>> {
+    use std::hash::{Hash, Hasher};
+    let pom = root.join("pom.xml");
+    let pom_time = std::fs::metadata(&pom).and_then(|m| m.modified()).ok()?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    root.hash(&mut h);
+    let out = crate::core::servers::cache_dir().join("run").join(format!("{:016x}.classpath", h.finish()));
+    let fresh = std::fs::metadata(&out).and_then(|m| m.modified()).is_ok_and(|t| t >= pom_time);
+    if !fresh {
+        let _ = std::fs::create_dir_all(out.parent()?);
+        let cmd = format!("{} -q -B dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile={}", tool(Build::Maven, root), sh_quote(&out.display().to_string()));
+        let ok = std::process::Command::new("sh").arg("-c").arg(&cmd).current_dir(root).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        if !ok {
+            let _ = std::fs::remove_file(&out);
+            return None;
+        }
+    }
+    let text = std::fs::read_to_string(&out).ok()?;
+    Some(text.trim().split(':').filter(|p| !p.is_empty()).map(String::from).collect())
 }
 
 /// The newest Gradle in `~/.gradle/wrapper/dists` (`gradle-X-bin/<hash>/gradle-X/bin/gradle`).
@@ -756,6 +846,11 @@ mod tests {
         let t = "package com.ex;\n\nimport org.junit.jupiter.api.Test;\n\nclass ContaTest {\n    // @Test comentado\n    @Test\n    void deveSomar() {\n    }\n\n    @ParameterizedTest\n    @ValueSource(ints = {1})\n    public void comValor(int x) {}\n}\n";
         let m = run_marks(t, Path::new("/p/ContaTest.java"));
         assert_eq!(m, vec![(4, RunMark::Tests("com.ex.ContaTest".into())), (7, RunMark::Test("com.ex.ContaTest".into(), "deveSomar".into())), (12, RunMark::Test("com.ex.ContaTest".into(), "comValor".into()))]);
+        // `@Testcontainers` is not `@Test`; the tests of a `@Nested` class are `Outer$Inner`.
+        let t = "package p;\n@Testcontainers(disabledWithoutDocker = true)\nclass PetTests {\n    @Test\n    void a() { String s = \"{\"; }\n    @Nested\n    class Erros {\n        @Test\n        void b() {\n        }\n    }\n    @Test\n    void c() {}\n}\n";
+        let m = run_marks(t, Path::new("/x/PetTests.java"));
+        let tests: Vec<String> = m.iter().filter_map(|(_, r)| if let RunMark::Test(c, n) = r { Some(format!("{c}#{n}")) } else { None }).collect();
+        assert_eq!(tests, vec!["p.PetTests#a", "p.PetTests$Erros#b", "p.PetTests#c"]);
         let a = "package x;\npublic class App {\n    public static void main(String[] args) {}\n}\n";
         assert_eq!(run_marks(a, Path::new("App.java")), vec![(2, RunMark::Main("x.App".into()))]);
         assert_eq!(test_command(Build::Maven, Path::new("/nada"), Some("com.ex.ContaTest#deveSomar")).unwrap(), "mvn test -Dtest='ContaTest#deveSomar'");

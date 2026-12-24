@@ -29,6 +29,8 @@ pub enum Act {
     Url(String),
     /// The libraries, from the language server.
     AskLibs,
+    /// A class of a library (`org.x.Y`): its code, from the server.
+    OpenClass(String),
     /// A node of the hierarchy outside the project (a class of a library): its item.
     OpenItem(serde_json::Value),
     /// The children of a node of the hierarchy (its index).
@@ -109,6 +111,11 @@ pub struct JavaView {
     gradle_rx: Option<mpsc::Receiver<Vec<(String, String)>>>,
     pub libs: Option<Vec<String>>,
     pub libs_asked: bool,
+    libs_tried: Option<Instant>,
+    /// The JDK of the project: its name and folder.
+    pub jdk: Option<(String, String)>,
+    /// The packages and classes of the libraries opened (read once).
+    contents: HashMap<String, Vec<(String, Vec<String>)>>,
     /// The application of Run: it runs, and the port it said.
     pub app_running: bool,
     pub port: Option<u16>,
@@ -145,7 +152,7 @@ pub fn project_build(root: &Path) -> Option<Build> {
         Some(Build::Maven)
     } else if ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"].iter().any(|f| root.join(f).is_file()) {
         Some(Build::Gradle)
-    } else if root.join(".classpath").is_file() || root.join(".project").is_file() {
+    } else if root.join(".classpath").is_file() || root.join(".project").is_file() || crate::core::intellij::is_intellij_only(root) {
         Some(Build::Eclipse)
     } else {
         None
@@ -221,6 +228,11 @@ impl JavaView {
         self.scan.sorted().into_iter().filter(|(p, f)| f.main.is_some() && !p.components().any(|c| c.as_os_str() == "test")).map(|(p, f)| (f.class.clone(), p.clone())).collect()
     }
 
+    /// A group open: those whose key starts with `+` start closed.
+    fn is_open(&self, key: &str) -> bool {
+        key.starts_with('+') == self.closed.contains(key)
+    }
+
     pub fn is_java(&self) -> bool {
         self.build.is_some()
     }
@@ -236,7 +248,7 @@ impl JavaView {
     }
 
     pub fn waiting(&self) -> bool {
-        self.gradle_rx.is_some() || self.testing || self.app_running
+        self.gradle_rx.is_some() || self.testing || self.app_running || (self.libs.is_none() && !self.libs_asked)
     }
 
     fn rows(&mut self) -> Vec<Row> {
@@ -309,7 +321,7 @@ impl JavaView {
         let (mut passed, mut failed) = (0, 0);
         for (_, class, _, ms) in &tests {
             for (m, _) in ms {
-                match self.results.get(&format!("{class}#{m}")) {
+                match self.results.get(&test_key(class, m)) {
                     Some(Outcome::Passed) => passed += 1,
                     Some(Outcome::Failed { .. }) => failed += 1,
                     _ => {}
@@ -343,7 +355,7 @@ impl JavaView {
                 rows.push(Row::Buttons(b));
             }
             for (path, class, line, ms) in tests {
-                let outcomes: Vec<Option<&Outcome>> = ms.iter().map(|(m, _)| self.results.get(&format!("{class}#{m}"))).collect();
+                let outcomes: Vec<Option<&Outcome>> = ms.iter().map(|(m, _)| self.results.get(&test_key(&class, m))).collect();
                 let icon = if outcomes.iter().any(|o| matches!(o, Some(Outcome::Failed { .. }))) {
                     Some(red())
                 } else if outcomes.iter().all(|o| matches!(o, Some(Outcome::Passed | Outcome::Skipped))) {
@@ -378,8 +390,10 @@ impl JavaView {
                         Some(Outcome::Skipped) => (tr!("pulado").to_string(), String::new(), Some((path.clone(), *l))),
                         _ => (String::new(), String::new(), Some((path.clone(), *l))),
                     };
-                    let play = (build != Build::Eclipse).then(|| jproject::tests_command(build, &root, &[format!("{class}#{m}")])).flatten().map(|c| Act::Run(root.clone(), c));
-                    rows.push(Row::Item { depth: 1, title: m.clone(), detail, icon: Some(icon), tip, open, act: None, play });
+                    let play = (build != Build::Eclipse).then(|| jproject::tests_command(build, &root, &[test_key(&class, m)])).flatten().map(|c| Act::Run(root.clone(), c));
+                    // A test of a nested class: `Erros › semNome`.
+                    let title = m.replace('$', " › ");
+                    rows.push(Row::Item { depth: 1, title, detail, icon: Some(icon), tip, open, act: None, play });
                 }
             }
         }
@@ -446,9 +460,32 @@ impl JavaView {
         if !self.closed.contains("libs") {
             match &self.libs {
                 Some(libs) => {
+                    if let Some(jdk) = &self.jdk {
+                        rows.push(Row::Item { depth: 0, title: jdk.0.clone(), detail: jdk.1.clone(), icon: None, tip: jdk.1.clone(), open: None, act: None, play: None });
+                    }
                     for l in libs {
                         let (name, detail) = library_name(l);
-                        rows.push(Row::Item { depth: 0, title: name, detail, icon: None, tip: l.clone(), open: None, act: None, play: None });
+                        // Closed until opened (`+` keys start closed).
+                        let key = format!("+lib:{l}");
+                        rows.push(Row::Group { key: key.clone(), depth: 0, title: name, detail, icon: None });
+                        if !self.is_open(&key) {
+                            continue;
+                        }
+                        let Some(pkgs) = self.contents.get(l) else { continue };
+                        if pkgs.is_empty() {
+                            rows.push(Row::Note(tr!("Sem classes.").to_string()));
+                        }
+                        for (pkg, classes) in pkgs {
+                            let pk = format!("+pkg:{l}:{pkg}");
+                            rows.push(Row::Group { key: pk.clone(), depth: 1, title: if pkg.is_empty() { tr!("(pacote padrão)").to_string() } else { pkg.clone() }, detail: classes.len().to_string(), icon: None });
+                            if !self.is_open(&pk) {
+                                continue;
+                            }
+                            for c in classes {
+                                let fqn = if pkg.is_empty() { c.clone() } else { format!("{pkg}.{c}") };
+                                rows.push(Row::Item { depth: 2, title: c.clone(), detail: String::new(), icon: None, tip: fqn.clone(), open: None, act: Some(Act::OpenClass(fqn)), play: None });
+                            }
+                        }
                     }
                 }
                 None if self.libs_asked => rows.push(Row::Note(tr!("Esperando o servidor do Java…").to_string())),
@@ -459,9 +496,12 @@ impl JavaView {
     }
 
     pub fn ui(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) -> Option<Act> {
-        if !self.closed.contains("libs") && self.libs.is_none() && !self.libs_asked {
+        // The libraries are asked once the server is up (again each second until it is); the
+        // view draws meanwhile.
+        let ask = !self.closed.contains("libs") && self.libs.is_none() && !self.libs_asked && self.libs_tried.is_none_or(|t| t.elapsed() >= Duration::from_secs(1));
+        if ask {
             self.libs_asked = true;
-            return Some(Act::AskLibs);
+            self.libs_tried = Some(Instant::now());
         }
         let rows = self.rows();
         let content = rows.len() as f32 * ROW + 8.0;
@@ -521,7 +561,7 @@ impl JavaView {
                         ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(ch.row_hover));
                     }
                     let x = rr.x + 16.0 + depth as f32 * 14.0;
-                    glove_ui::disclosure_triangle(ui.c, x + 4.0, rr.y + ROW / 2.0, !self.closed.contains(&key), ch.dim);
+                    glove_ui::disclosure_triangle(ui.c, x + 4.0, rr.y + ROW / 2.0, self.is_open(&key), ch.dim);
                     let tx = draw_icon(ui, icon, x + 14.0, rr.y);
                     ui.fonts.draw(ui.c, &title, tx, rr.y + 15.5, 12.5, false, ch.text);
                     let tw = ui.fonts.measure(&title, 12.5, false);
@@ -636,8 +676,20 @@ impl JavaView {
         ui.c.set_clip(old);
         if let Some(k) = toggle {
             if !self.closed.remove(&k) {
-                self.closed.insert(k);
+                self.closed.insert(k.clone());
             }
+            if let Some(lib) = k.strip_prefix("+lib:") {
+                if self.is_open(&k) && !self.contents.contains_key(lib) {
+                    self.contents.insert(lib.to_string(), library_contents(Path::new(lib)));
+                }
+            }
+        }
+        if ask {
+            if act.is_none() {
+                return Some(Act::AskLibs);
+            }
+            // Next frame.
+            self.libs_asked = false;
         }
         match act {
             Some(Act::Say(s)) if s == "hier-close" => {
@@ -669,6 +721,15 @@ impl JavaView {
             let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
             let _ = tx.send(jproject::parse_gradle_tasks(&text));
         });
+    }
+}
+
+/// The key of a test in the results (`pkg.Classe#metodo`); one of a nested class is named
+/// `Interna$metodo` in the file's list (`pkg.Classe$Interna#metodo`).
+fn test_key(class: &str, m: &str) -> String {
+    match m.rsplit_once('$') {
+        Some((inner, method)) => format!("{class}${inner}#{method}"),
+        None => format!("{class}#{m}"),
     }
 }
 
@@ -720,6 +781,46 @@ fn failure_line(trace: &str, root: &Path, file: &Path) -> Option<(PathBuf, usize
 }
 
 /// A jar as `artifact version` (from the Maven or Gradle cache path) and where it is.
+/// The packages of a jar (or a folder of classes) and their classes, without the inner ones.
+fn library_contents(path: &Path) -> Vec<(String, Vec<String>)> {
+    let mut names: Vec<String> = Vec::new();
+    if path.is_dir() {
+        let mut stack = vec![path.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Ok(r) = p.strip_prefix(path) {
+                    names.push(r.to_string_lossy().into_owned());
+                }
+            }
+        }
+    } else if let Ok(f) = std::fs::File::open(path) {
+        if let Ok(z) = zip::ZipArchive::new(f) {
+            names = z.file_names().map(String::from).collect();
+        }
+    }
+    let mut map: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for n in names {
+        let Some(c) = n.strip_suffix(".class") else { continue };
+        if c.starts_with("META-INF/") || c.ends_with("module-info") || c.ends_with("package-info") {
+            continue;
+        }
+        let (pkg, class) = c.rsplit_once('/').unwrap_or(("", c));
+        if class.contains('$') {
+            continue;
+        }
+        map.entry(pkg.replace('/', ".")).or_default().push(class.to_string());
+    }
+    map.into_iter()
+        .map(|(p, mut c)| {
+            c.sort();
+            (p, c)
+        })
+        .collect()
+}
+
 fn library_name(path: &str) -> (String, String) {
     let p = Path::new(path);
     let file = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string());

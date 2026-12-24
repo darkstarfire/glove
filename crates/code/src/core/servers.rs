@@ -73,7 +73,7 @@ pub fn servers_dir() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share")).join("glove/code/servers")
 }
 
-fn cache_dir() -> PathBuf {
+pub fn cache_dir() -> PathBuf {
     std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".cache")).join("glove/code")
 }
 
@@ -207,11 +207,20 @@ fn launcher_jar(home: &Path) -> Option<PathBuf> {
     })
 }
 
+fn maven_over_gradle(root: &Path) -> bool {
+    root.join("pom.xml").is_file() && ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"].iter().any(|f| root.join(f).is_file())
+}
+
 /// A short name of the project folder for its jdtls workspace (the folder name and a hash).
 fn workspace_for(root: &Path) -> PathBuf {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     root.hash(&mut h);
+    // Maven chosen over Gradle (see `jdtls_settings`): a workspace of its own, so that one
+    // imported with Gradle before is imported again.
+    if maven_over_gradle(root) {
+        "maven".hash(&mut h);
+    }
     let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "root".into());
     cache_dir().join("jdtls").join(format!("{name}-{:016x}", h.finish()))
 }
@@ -226,6 +235,24 @@ pub fn java_settings() -> Value {
         v["java"]["jdt"]["ls"]["java"]["home"] = json!(d);
     }
     v
+}
+
+/// The settings of jdtls for a folder: an IntelliJ project without Maven or Gradle gets where
+/// its modules have the code and the libraries.
+pub fn jdtls_settings(root: &Path) -> Value {
+    let mut settings = java_settings();
+    // Maven and Gradle in the same folder (the spring-petclinic): Maven, as the Java panel. The
+    // Gradle one may want a toolchain that the machine lacks (Java 17 with only 21), and then
+    // nothing works; the Maven one builds with the JDK there is.
+    if maven_over_gradle(root) {
+        settings["java"]["import"]["gradle"]["enabled"] = json!(false);
+    }
+    if let Some(p) = super::intellij::settings(root) {
+        for (k, v) in p.as_object().into_iter().flatten() {
+            settings["java"]["project"][k] = v.clone();
+        }
+    }
+    settings
 }
 
 fn java_settings_base() -> Value {
@@ -303,7 +330,7 @@ pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
         }
         args.extend(["--add-modules=ALL-SYSTEM".to_string(), "--add-opens".into(), "java.base/java.util=ALL-UNNAMED".into(), "--add-opens".into(), "java.base/java.lang=ALL-UNNAMED".into()]);
         args.extend(["-jar".to_string(), jar.display().to_string(), "-configuration".into(), config.display().to_string(), "-data".into(), ws.display().to_string()]);
-        let settings = java_settings();
+        let settings = jdtls_settings(root);
         let init = json!({
             "bundles": [],
             "workspaceFolders": [super::lsp::uri(root)],
@@ -317,9 +344,9 @@ pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
                 "generateToStringPromptSupport": true,
                 "advancedGenerateAccessorsSupport": true,
                 "generateConstructorsPromptSupport": true,
-                "generateDelegateMethodsPromptSupport": false,
+                "generateDelegateMethodsPromptSupport": true,
                 "advancedExtractRefactoringSupport": false,
-                "moveRefactoringSupport": false,
+                "moveRefactoringSupport": true,
                 "clientHoverProvider": false,
                 "clientDocumentSymbolProvider": false,
                 "gradleChecksumWrapperPromptSupport": false,

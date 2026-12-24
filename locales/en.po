@@ -9904,3 +9904,108 @@ msgstr "{} passed"
 msgid "“{}” não é um nome de módulo do Java."
 msgstr "“{}” is not a Java module name."
 
+msgid "(pacote padrão)"
+msgstr "(default package)"
+
+msgid "A classe não tem campos com métodos para delegar."
+msgstr "The class has no fields with methods to delegate."
+
+msgid "Adicionar Exceção"
+msgstr "Add Exception"
+
+msgid "Adicionar Parâmetro"
+msgstr "Add Parameter"
+
+msgid "Cada parâmetro precisa de um tipo e de um nome."
+msgstr "Each parameter needs a type and a name."
+
+msgid "Escreva o nome da classe de destino."
+msgstr "Type the name of the destination class."
+
+msgid "Exceções (throws)"
+msgstr "Exceptions (throws)"
+
+msgid "Falta o tipo de retorno."
+msgstr "The return type is missing."
+
+msgid "Falta o tipo de uma exceção."
+msgstr "The type of an exception is missing."
+
+msgid "Gerar Métodos Delegados"
+msgstr "Generate Delegate Methods"
+
+msgid "Há dois parâmetros chamados “{}”."
+msgstr "There are two parameters named “{}”."
+
+msgid "Manter o método antigo, chamando o novo"
+msgstr "Keep the old method, calling the new one"
+
+msgid "Mudar Assinatura"
+msgstr "Change Signature"
+
+msgid "Novo pacote: {}"
+msgstr "New package: {}"
+
+msgid "Não achei a classe {}."
+msgstr "Could not find the class {}."
+
+msgid "Não é um método."
+msgstr "It is not a method."
+
+msgid "O parâmetro novo “{}” precisa do valor que as chamadas passam."
+msgstr "The new parameter “{}” needs the value the calls pass."
+
+msgid "O servidor do Java ainda não está pronto."
+msgstr "The Java server is not ready yet."
+
+msgid "Os métodos que a classe passa ao campo:"
+msgstr "The methods the class passes on to the field:"
+
+msgid "Para o tipo de qual campo ou parâmetro?"
+msgstr "To the type of which field or parameter?"
+
+msgid "Para qual classe?"
+msgstr "To which class?"
+
+msgid "Para qual pacote?"
+msgstr "To which package?"
+
+msgid "Parâmetros"
+msgstr "Parameters"
+
+msgid "Retorno"
+msgstr "Return"
+
+msgid "Sem classes."
+msgstr "No classes."
+
+msgid "Valor nas chamadas"
+msgstr "Value in the calls"
+
+msgid "Visibilidade"
+msgstr "Visibility"
+
+msgid "o projeto ainda está sendo indexado; tente de novo em alguns segundos."
+msgstr "the project is still being indexed; try again in a few seconds."
+
+msgid "pacote"
+msgstr "package"
+
+msgid "private"
+msgstr "private"
+
+msgid "protected"
+msgstr "protected"
+
+msgid "public"
+msgstr "public"
+
+msgid "{} (pacote padrão)"
+msgstr "{} (default package)"
+
+msgid "“{}” não é um nome de método do Java."
+msgstr "“{}” is not a Java method name."
+
+msgid "O Maven não disse as dependências de execução; rodando com as do servidor do Java."
+msgstr "Maven did not give the runtime dependencies; running with those of the Java server."
+

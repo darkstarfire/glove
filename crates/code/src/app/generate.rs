@@ -16,6 +16,7 @@ pub enum Kind {
     ToString,
     HashCodeEquals,
     Override,
+    Delegates,
 }
 
 impl Kind {
@@ -27,6 +28,7 @@ impl Kind {
             "java.action.generateToStringPrompt" => Kind::ToString,
             "java.action.hashCodeEqualsPrompt" => Kind::HashCodeEquals,
             "java.action.overrideMethodsPrompt" => Kind::Override,
+            "java.action.generateDelegateMethodsPrompt" => Kind::Delegates,
             _ => return None,
         })
     }
@@ -39,6 +41,7 @@ impl Kind {
             Kind::ToString => "java/checkToStringStatus",
             Kind::HashCodeEquals => "java/checkHashCodeEqualsStatus",
             Kind::Override => "java/listOverridableMethods",
+            Kind::Delegates => "java/checkDelegateMethodsStatus",
         }
     }
 
@@ -49,6 +52,7 @@ impl Kind {
             Kind::ToString => "java/generateToString",
             Kind::HashCodeEquals => "java/generateHashCodeEquals",
             Kind::Override => "java/addOverridableMethods",
+            Kind::Delegates => "java/generateDelegateMethods",
         }
     }
 
@@ -59,6 +63,7 @@ impl Kind {
             Kind::ToString => tr!("Gerar toString()"),
             Kind::HashCodeEquals => tr!("Gerar hashCode() e equals()"),
             Kind::Override => tr!("Sobrescrever ou Implementar Métodos"),
+            Kind::Delegates => tr!("Gerar Métodos Delegados"),
         }
     }
 }
@@ -140,8 +145,10 @@ impl GenWin {
             }
             Kind::ToString | Kind::HashCodeEquals => {
                 for f in answer["fields"].as_array().into_iter().flatten() {
-                    let it = var(f, f["isSelected"].as_bool().unwrap_or(true));
-                    w.items.push(it);
+                    // hashCode/equals: every field, as the Eclipse (the server marks none);
+                    // toString: those the server marks (the fields, not the getters).
+                    let on = if kind == Kind::HashCodeEquals { f["isField"].as_bool().unwrap_or(true) } else { f["isSelected"].as_bool().unwrap_or(true) };
+                    w.items.push(var(f, on));
                 }
                 w.exists = answer["exists"].as_bool().unwrap_or(false) || answer["existingMethods"].as_array().is_some_and(|a| !a.is_empty());
                 if w.items.is_empty() && kind == Kind::HashCodeEquals {
@@ -157,6 +164,19 @@ impl GenWin {
                     return Err(tr!("Não há métodos para sobrescrever.").to_string());
                 }
             }
+            // A method of a field that the class answers by calling the field's.
+            Kind::Delegates => {
+                for f in answer["delegateFields"].as_array().into_iter().flatten() {
+                    let field = &f["field"];
+                    let fname = field["name"].as_str().unwrap_or("");
+                    for m in f["delegateMethods"].as_array().into_iter().flatten() {
+                        w.items.push(Item { label: format!("{fname}.{}({})", m["name"].as_str().unwrap_or(""), params_text(&m["parameters"])), detail: field["type"].as_str().unwrap_or("").to_string(), on: false, raw: json!({ "field": field, "delegateMethod": m }) });
+                    }
+                }
+                if w.items.is_empty() {
+                    return Err(tr!("A classe não tem campos com métodos para delegar.").to_string());
+                }
+            }
         }
         Ok(w)
     }
@@ -170,6 +190,7 @@ impl GenWin {
             Kind::ToString => json!({ "context": ctx, "fields": chosen }),
             Kind::HashCodeEquals => json!({ "context": ctx, "fields": chosen, "regenerate": self.exists }),
             Kind::Override => json!({ "context": ctx, "overridableMethods": chosen }),
+            Kind::Delegates => json!({ "context": ctx, "delegateEntries": chosen }),
         }
     }
 
@@ -185,6 +206,7 @@ impl GenWin {
             Kind::ToString => tr!("Os campos que o toString() mostra:"),
             Kind::HashCodeEquals => tr!("Os campos que contam no hashCode() e no equals():"),
             Kind::Override => tr!("Os métodos (os que faltam implementar já vêm marcados):"),
+            Kind::Delegates => tr!("Os métodos que a classe passa ao campo:"),
         };
         ui.fonts.draw(ui.c, note, 16.0, y + 12.0, 12.5, false, text);
         y += 24.0;
@@ -276,7 +298,7 @@ impl GenWin {
             });
         });
         let none = !self.items.iter().any(|i| i.on);
-        if go && !(none && matches!(self.kind, Kind::Accessors | Kind::Override)) {
+        if go && !(none && matches!(self.kind, Kind::Accessors | Kind::Override | Kind::Delegates)) {
             out = Done::Generate(self.kind.generate_method(), self.request());
         }
         out

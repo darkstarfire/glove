@@ -9,6 +9,7 @@ pub mod find;
 pub mod highlight;
 pub mod jsonc;
 pub mod java;
+pub mod intellij;
 pub mod jproject;
 pub mod lang;
 pub mod lsp;

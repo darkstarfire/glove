@@ -59,7 +59,10 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - F2 renomeia o nome do cursor em todo o projeto.
 - Paleta de comandos ▸ Reiniciar o Servidor da Linguagem, quando o servidor se perde. No settings.json, enable_language_server, hover_popover_enabled e show_completions_on_input ligam e desligam o servidor, a documentação ao parar o mouse e a lista enquanto se digita.
 
-## Projetos Java
+## Java no Glove Code
+
+O Glove Code faz para o Java o que se espera do Eclipse, do IntelliJ e do VS Code: o servidor do Java (o mesmo Eclipse JDT do VS Code, com o Lombok) completa, aponta os erros enquanto se digita, organiza os imports, gera e refatora o código; o Maven, o Gradle, o Eclipse e o IntelliJ abrem sem conversão; os testes, o Spring Boot e as dependências ficam no painel Java. O servidor se instala pela barra de status na primeira vez que um arquivo .java abre, sem senha.
+
 
 - Arquivo ▸ Novo Projeto… (ou o botão Novo Projeto… quando nenhuma pasta está aberta) abre a janela dos projetos, como a do Eclipse: Projeto Java (src, bin, lib e os arquivos .project e .classpath do Eclipse), Projeto Maven (pom.xml), Projeto Gradle (build.gradle) e Spring Boot.
 - Escreva o nome do projeto e a pasta onde ele fica; o pacote acompanha o grupo e o nome (com.exemplo e minha-api dão com.exemplo.minhaapi), e se escreve à mão também. A versão do Java lista os JDKs do sistema.
@@ -70,11 +73,24 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - Executar ▸ Testar (Ctrl+Shift+F10) roda os testes pelo Maven ou pelo Gradle (o mvnw e o gradlew do projeto quando ele tem): os da classe aberta, se ela é de testes, senão todos.
 - Um ▶ verde na margem, ao lado do main, roda a classe; ao lado de um @Test roda só aquele teste, e o ▶ duplo na linha da classe roda todos os testes dela.
 - Ctrl+clique numa linha do terminal que aponta para o código (a pilha de uma exceção, at com.exemplo.App.main(App.java:6), ou um erro do javac e do Maven) abre o arquivo naquela linha.
-- Ctrl+. na linha da classe ou de um campo traz o Gerar: Getters e Setters…, Construtores…, toString()…, hashCode() e equals()… e Sobrescrever ou Implementar Métodos… abrem uma janela com os campos (ou os métodos) para marcar; o código gerado já vem formatado.
+- Ctrl+. na linha da classe ou de um campo traz o Gerar: Getters e Setters…, Construtores…, toString()…, hashCode() e equals()…, Sobrescrever ou Implementar Métodos… e Métodos Delegados… (os métodos de um campo que a classe repassa a ele) abrem uma janela com os campos (ou os métodos) para marcar; o código gerado já vem formatado.
 - Ctrl+. com um trecho escolhido traz as refatorações: extrair para variável, campo, constante ou método, envolver com try/catch e as outras. Depois de extrair, o Renomear abre no nome novo: escreva e tecle Enter.
 - Executar ▸ Configurações de Execução… guarda, por projeto, os argumentos do programa e da VM, as variáveis de ambiente, os perfis do Spring (dev, local) e o JDK de cada configuração; o Executar usa a escolhida. Um projeto com o .vscode/launch.json do VS Code já chega com as configurações dele.
 - Nova Classe Java… cria também o package-info.java de um pacote e o module-info.java do projeto.
 - Ctrl+Alt+H (ou Shift+Alt+H) mostra a hierarquia de chamadas do método do cursor: quem chama e o que ele chama, abrindo cada nível com o triângulo. Ctrl+Alt+U mostra a hierarquia de tipos da classe: os subtipos e os supertipos. Um clique abre o lugar.
+
+## Refatorar
+
+- F2 no nome de uma classe renomeia também o arquivo dela (a aba acompanha), e todas as referências do projeto.
+- Ctrl+. ▸ Mover… numa classe abre a janela dos pacotes do projeto (os do código principal primeiro, depois os dos testes); escreva o nome de um pacote que ainda não existe e ele é criado. O package e os imports de quem usa a classe mudam juntos. Num método ou num membro estático, Mover… leva para outra classe.
+- Ctrl+. ▸ Mudar a assinatura, no nome de um método, abre uma janela com o nome, a visibilidade, o tipo de retorno, os parâmetros (acrescentar, tirar, trocar a ordem com ↑ e ↓, mudar o tipo e o nome) e as exceções. Um parâmetro novo pede o valor que as chamadas passam. Todas as chamadas do projeto mudam; marcar Manter o método antigo deixa o antigo chamando o novo.
+- Ctrl+. ▸ Inline numa variável, num método ou numa constante põe o valor no lugar de cada uso; Introduzir Parâmetro transforma o trecho escolhido num parâmetro novo do método, e o Renomear abre nele.
+- As refatorações que mudam outros arquivos já salvam esses arquivos.
+
+## Projetos que já existem
+
+- Abra a pasta do projeto: o Maven (pom.xml) e o Gradle (build.gradle) se importam sozinhos, e o mesmo vale para os do Eclipse (.project e .classpath, com os .jar da pasta lib).
+- Um projeto só do IntelliJ, sem Maven nem Gradle (a pasta .idea e os arquivos .iml), também abre: o Glove Code lê dos módulos as pastas do código e dos testes, as bibliotecas (as do módulo e as da pasta .idea/libraries) e a pasta de saída, e passa ao servidor do Java. Mudou um .iml: o servidor recebe as pastas de novo.
 
 ## O painel Java
 
@@ -83,7 +99,7 @@ A aba JAVA da barra lateral aparece nos projetos Java:
 - MAVEN ou GRADLE: as fases e tarefas mais usadas (clean, compile, test, package, install, spring-boot:run, bootRun); um clique roda no terminal de baixo. No Gradle, Ler Todas as Tarefas lista todas as do projeto.
 - TESTES: as classes de teste e os seus testes, com a cor do último resultado (verde passou, vermelho falhou, cinza ainda não rodou). Rodar Todos, Repetir as Falhas, e o ▶ de cada classe ou teste (aparece com o mouse em cima). Um clique num teste que falhou abre a linha do erro; a mensagem aparece ao lado. A margem do editor também fica vermelha nos testes que falharam.
 - SPRING BOOT: a aplicação, se está rodando e em que porta, com Executar, Parar, Reiniciar e Abrir no Navegador; os endpoints dos controllers (GET /api/clientes…) e os beans (@Service, @Repository, @Component, @Configuration, @Bean), cada um abrindo o seu lugar no código.
-- DEPENDÊNCIAS: as bibliotecas do projeto (do Maven ou do Gradle), com o grupo e a versão. Mudou o pom.xml ou o build.gradle e salvou: o servidor do Java importa de novo e a lista se atualiza.
+- DEPENDÊNCIAS: o JDK e as bibliotecas do projeto (do Maven, do Gradle, do Eclipse ou do IntelliJ), com o grupo e a versão. O triângulo de uma biblioteca mostra os pacotes dela, e o de um pacote as classes; um clique numa classe abre o código dela numa aba só de leitura (o descompilado quando a biblioteca não traz o código-fonte). Mudou o pom.xml ou o build.gradle e salvou: o servidor do Java importa de novo e a lista se atualiza.
 
 ## Propriedades do Spring Boot
 

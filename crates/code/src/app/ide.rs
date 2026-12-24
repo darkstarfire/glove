@@ -51,6 +51,14 @@ enum Pending {
     GenEdit,
     /// A hierarchy prepared (`tab` = 0) or the children of its node `tab - 1`.
     Hier,
+    /// The destinations of a Move (`java/getMoveDestinations`, `java/searchSymbols`).
+    MoveDest,
+    /// The edit of a Move.
+    MoveEdit,
+    /// What Change Signature shows (`java/getChangeSignatureInfo`).
+    SigInfo,
+    /// The types with a name (`workspace/symbol`), for a class of a library.
+    ClassSym,
 }
 
 pub(super) struct CompletionList {
@@ -142,11 +150,25 @@ pub(super) struct Ide {
     run_info: HashMap<(usize, u64), (String, PathBuf)>,
     /// A command to run in a new terminal (folder, command line).
     pub run_queue: Option<(PathBuf, String)>,
+    /// A run waiting for the runtime classpath of Maven: the class, the folder, the classpath and
+    /// the module path of jdtls.
+    pub run_wait: Option<(std::sync::mpsc::Receiver<Option<Vec<String>>>, String, PathBuf, Vec<String>, Vec<String>)>,
     pub gutter: RunGutter,
     /// A Generate waiting for its list: (kind, the parameters of the code action).
     gen_ctx: HashMap<(usize, u64), (super::generate::Kind, serde_json::Value)>,
     /// A Generate window to open (the app opens it, with the Ui).
     pub gen_new: Option<super::generate::GenWin>,
+    /// A Move window to open, and the one open (its destinations arrive there).
+    pub move_new: Option<super::movewin::MoveWin>,
+    /// A Change Signature window to open, and the parameters of the action asked.
+    pub sig_new: Option<super::changesig::SigWin>,
+    pub sig_ctx: HashMap<(usize, u64), serde_json::Value>,
+    /// The class asked by `workspace/symbol` (`org.x.Y`).
+    pub class_ctx: HashMap<(usize, u64), String>,
+    /// A move waiting for the server to see a new package.
+    pub move_later: Option<(Instant, super::movewin::MoveWin, serde_json::Value)>,
+    /// A dialog window has news from a server (it draws again).
+    pub redraw_dialogs: bool,
     /// The kind of each hierarchy request.
     hier_kind: HashMap<(usize, u64), super::javaview::HierKind>,
 }
@@ -158,7 +180,7 @@ impl Ide {
 
     /// Something waits for time to pass (the hover, an answer that may not come).
     pub fn waiting(&self) -> bool {
-        self.hover_wait.is_some() || self.accepting.is_some() || self.installing.is_some() || self.format_save.is_some()
+        self.hover_wait.is_some() || self.accepting.is_some() || self.installing.is_some() || self.format_save.is_some() || self.move_later.is_some() || self.run_wait.is_some()
     }
 }
 
@@ -181,7 +203,7 @@ fn project_root(open: Option<&Path>, file: &Path) -> PathBuf {
     if let Some(r) = open.filter(|r| file.starts_with(r)) {
         return r.to_path_buf();
     }
-    const MARKS: &[&str] = &["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "package.json", "Cargo.toml", "go.mod", "pyproject.toml", ".git"];
+    const MARKS: &[&str] = &["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", ".classpath", ".idea", "package.json", "Cargo.toml", "go.mod", "pyproject.toml", ".git"];
     let mut d = file.parent();
     while let Some(dir) = d {
         if MARKS.iter().any(|m| dir.join(m).exists()) {
@@ -539,6 +561,13 @@ impl CodeApp {
             if !mine.is_empty() {
                 srv.client.files_changed(&mine);
             }
+            // A module of the IntelliJ changed: where the code and the libraries are, again.
+            let idea = mine.iter().any(|(p, _)| p.extension().is_some_and(|x| x == "iml") || p.strip_prefix(&srv.root).is_ok_and(|r| r.starts_with(".idea")));
+            if idea && srv.spec.id == "jdtls" && crate::core::intellij::is_intellij_only(&srv.root) {
+                srv.client.change_configuration(crate::core::servers::jdtls_settings(&srv.root));
+                self.jview.libs = None;
+                self.jview.libs_asked = false;
+            }
         }
     }
 
@@ -738,16 +767,24 @@ impl CodeApp {
                     (Event::CommandResult { value, .. }, Some((Pending::Classpath, _))) => {
                         if let Some((class, root)) = self.ide.run_info.remove(&(s, id)) {
                             let list = |k: &str| value[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
-                            let cp = list("classpaths");
+                            let cp = without_test_output(list("classpaths"), &class);
+                            let mp = list("modulepaths");
+                            // A class of the tests kept the classes of the tests: it runs with those of jdtls.
+                            let test_class = cp.iter().any(|e| is_test_output(e));
                             if cp.is_empty() {
                                 self.say(tr!("O servidor do Java ainda não sabe o classpath do projeto: espere ele terminar de abrir.").to_string());
+                            } else if root.join("pom.xml").is_file() && !test_class {
+                                // Maven says the runtime dependencies (off the window: Maven starts).
+                                let (tx, rx) = std::sync::mpsc::channel();
+                                let r = root.clone();
+                                let wake = self.waker.handle();
+                                std::thread::spawn(move || {
+                                    let _ = tx.send(java::maven_runtime_classpath(&r));
+                                    wake.wake();
+                                });
+                                self.ide.run_wait = Some((rx, class, root, cp, mp));
                             } else {
-                                // The run configuration of the class: VM, arguments, environment, JDK.
-                                let confs = crate::core::runconf::RunConfigs::load(&root);
-                                let rc = confs.for_class(&class).cloned().unwrap_or_default();
-                                let java = rc.java().unwrap_or_else(java_program);
-                                let cmd = format!("{}{}", rc.env_prefix(), java::run_command_with(&java, &cp, &list("modulepaths"), &class, &rc.vm_words(), &rc.arg_words()));
-                                self.ide.run_queue = Some((root, cmd));
+                                self.ide.run_queue = Some((root.clone(), self.run_command_for(&class, &root, &cp, &mp)));
                             }
                         }
                     }
@@ -767,6 +804,51 @@ impl CodeApp {
                             }
                         }
                     }
+                    (Event::CommandResult { id, value }, Some((Pending::SigInfo, tab))) => {
+                        let params = self.ide.sig_ctx.remove(&(s, id)).unwrap_or_default();
+                        match super::changesig::SigWin::new(s, tab, params, &value) {
+                            Ok(w) => self.ide.sig_new = Some(w),
+                            Err(e) => self.say(e),
+                        }
+                    }
+                    (Event::CommandResult { id, value }, Some((Pending::ClassSym, _))) => {
+                        let fqn = self.ide.class_ctx.remove(&(s, id)).unwrap_or_default();
+                        let (pkg, name) = fqn.rsplit_once('.').unwrap_or(("", &fqn));
+                        let found = value.as_array().into_iter().flatten().find(|v| v["name"].as_str() == Some(name) && v["containerName"].as_str().unwrap_or("") == pkg).cloned();
+                        match found {
+                            Some(v) => {
+                                let pos = |p: &serde_json::Value| (p["line"].as_u64().unwrap_or(0) as u32, p["character"].as_u64().unwrap_or(0) as u32);
+                                let uri = v["location"]["uri"].as_str().unwrap_or("").to_string();
+                                let r = &v["location"]["range"];
+                                let l = Location { path: lsp::path_of(&uri), uri, start: pos(&r["start"]), end: pos(&r["end"]) };
+                                self.goto_location(s, l);
+                            }
+                            None => self.say(tr!("Não achei a classe {}.", fqn).to_string()),
+                        }
+                    }
+                    (Event::CommandResult { value, .. }, Some((Pending::MoveDest, _))) => {
+                        if let Some(e) = value["errorMessage"].as_str().filter(|e| !e.is_empty()) {
+                            self.say(e.to_string());
+                        }
+                        self.move_items(&value);
+                    }
+                    (Event::CommandResult { value, .. }, Some((Pending::MoveEdit, tab))) => {
+                        if let Some(e) = value["errorMessage"].as_str().filter(|e| !e.is_empty()) {
+                            self.say(e.to_string());
+                        } else {
+                            let edit = lsp::parse_workspace_edit(&value["edit"]);
+                            self.apply_workspace_edit(s, edit, Some(tab));
+                            // The files the move changed are saved (as the VS Code does).
+                            for i in 0..self.tabs.len() {
+                                if self.tabs[i].doc.modified() && self.tabs[i].path.is_some() {
+                                    self.save(i);
+                                }
+                            }
+                            if value["command"].is_object() {
+                                self.run_server_command(s, &value["command"], tab);
+                            }
+                        }
+                    }
                     (Event::CommandResult { value, .. }, Some((Pending::Libs, _))) => {
                         let list = |k: &str| value[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
                         let mut libs = list("classpaths");
@@ -779,6 +861,7 @@ impl CodeApp {
                             srv.client.change_configuration(serde_json::json!({ "classpath": libs }));
                         }
                         self.jview.libs = Some(libs);
+                        self.jview.jdk = crate::core::servers::system_jdks().first().map(|(m, d)| (format!("JDK {m}"), d.display().to_string()));
                     }
                     (Event::Message { text, .. }, _) => self.say(text),
                     (Event::Progress { token, text }, _) => {
@@ -830,7 +913,8 @@ impl CodeApp {
 
     fn apply_workspace_edit(&mut self, s: usize, edit: WorkspaceEdit, tab: Option<u64>) {
         let utf8 = self.utf8_of(s);
-        for (path, edits) in edit {
+        let renames = edit.renames.clone();
+        for (path, edits) in edit.files {
             if edits.is_empty() {
                 continue;
             }
@@ -842,6 +926,37 @@ impl CodeApp {
             t.doc.apply_edits(ch);
             self.sync_tab(i);
         }
+        for (a, b) in renames {
+            self.rename_file(&a, &b);
+        }
+    }
+
+    /// A file renamed by a refactoring (the class renamed): the tab follows it, with what it
+    /// has, and the servers hear of it.
+    fn rename_file(&mut self, a: &Path, b: &Path) {
+        if let Some(d) = b.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        match self.tabs.iter().position(|t| t.path.as_deref() == Some(a)) {
+            Some(i) => {
+                self.lsp_forget(i);
+                if std::fs::rename(a, b).is_err() {
+                    return;
+                }
+                self.tabs[i].path = Some(b.to_path_buf());
+                // The edits of the refactoring are saved with the new name.
+                self.save(i);
+                self.sync_tab(i);
+            }
+            None => {
+                let _ = std::fs::rename(a, b);
+            }
+        }
+        self.files_changed(&[(a.to_path_buf(), 3), (b.to_path_buf(), 1)]);
+        for d in [a.parent(), b.parent()].into_iter().flatten() {
+            self.tree.refresh(d);
+        }
+        self.session_dirty = true;
     }
 
     fn run_server_command(&mut self, s: usize, c: &serde_json::Value, tab: u64) {
@@ -861,12 +976,64 @@ impl CodeApp {
             self.request_completion(None);
             return;
         }
-        if name == "editor.action.triggerParameterHints" {
-            self.request_signature();
+        // Move… (jdtls with `moveRefactoringSupport`): the client asks where, the server moves.
+        if name == "java.action.applyRefactoringCommand" {
+            let args = c["arguments"].as_array().cloned().unwrap_or_default();
+            let kind = args.first().and_then(|k| k.as_str()).unwrap_or("").to_string();
+            let params = args.get(1).cloned().unwrap_or_default();
+            let info = args.get(2).cloned().unwrap_or_default();
+            let uri = info["uri"].as_str().map(String::from).or_else(|| params["textDocument"]["uri"].as_str().map(String::from)).unwrap_or_default();
+            let (move_kind, note, search) = match kind.as_str() {
+                "moveFile" => ("moveResource", tr!("Para qual pacote?").to_string(), false),
+                "moveInstanceMethod" => ("moveInstanceMethod", tr!("Para o tipo de qual campo ou parâmetro?").to_string(), false),
+                "moveStaticMember" => ("moveStaticMember", tr!("Para qual classe?").to_string(), true),
+                "moveType" => ("moveTypeToClass", tr!("Para qual classe?").to_string(), true),
+                // Change Signature: the window with the method as it is.
+                "changeSignature" => {
+                    if let Some(srv) = self.server_mut(s) {
+                        let id = srv.client.raw_request("java/getChangeSignatureInfo", params.clone());
+                        self.ide.pending.insert((s, id), (Pending::SigInfo, tab));
+                        self.ide.sig_ctx.insert((s, id), params);
+                    }
+                    return;
+                }
+                // The others (inline, introduce parameter, convert to field…) need no question.
+                _ => {
+                    self.refactor_edit(s, tab, &kind, params, serde_json::json!([]));
+                    return;
+                }
+            };
+            let source_uris = serde_json::json!([uri]);
+            let p = if move_kind == "moveResource" { serde_json::Value::Null } else { params.clone() };
+            let mut w = super::movewin::MoveWin::new(s, tab, move_kind, source_uris.clone(), p.clone(), note, search);
+            w.project = info["projectName"].as_str().map(String::from);
+            if !search {
+                if let Some(srv) = self.server_mut(s) {
+                    let id = srv.client.raw_request("java/getMoveDestinations", serde_json::json!({ "moveKind": move_kind, "sourceUris": source_uris, "params": p }));
+                    self.ide.pending.insert((s, id), (Pending::MoveDest, tab));
+                }
+            }
+            self.ide.move_new = Some(w);
             return;
         }
-        if name == "editor.action.triggerSuggest" {
-            self.request_completion(None);
+        // After an extraction or an introduction: rename what it made (`{uri, offset, length}`).
+        if name == "java.action.rename" {
+            let a = &c["arguments"][0];
+            let path = a["uri"].as_str().and_then(lsp::path_of).or_else(|| self.tab_index(tab).and_then(|i| self.tabs[i].path.clone()));
+            if let (Some(p), Some(off)) = (path, a["offset"].as_u64()) {
+                if !self.open_file(&p, None) {
+                    return;
+                }
+                let i = self.active;
+                let at = char_of_utf16(&self.tabs[i].doc.text(), off as usize);
+                self.tabs[i].doc.set_sels(vec![Sel::new(at, at)]);
+                self.sync_tab(i);
+                self.lsp_command("lsp.rename");
+            }
+            return;
+        }
+        if name == "editor.action.triggerParameterHints" {
+            self.request_signature();
             return;
         }
         if let Some(srv) = self.server_mut(s) {
@@ -883,7 +1050,7 @@ impl CodeApp {
             let generated = a.title.starts_with("Generate") || a.kind.starts_with("source.generate");
             let span = generated.then(|| generated_lines(&edit, self.tabs.iter().find(|t| t.id == tab).and_then(|t| t.path.clone()))).flatten();
             // An extraction names the new thing by itself (`extracted`): the rename opens on it.
-            let extract = a.kind.starts_with("refactor.extract");
+            let extract = a.kind.starts_with("refactor.extract") || a.kind.starts_with("refactor.introduce") || a.kind.starts_with("refactor.assign");
             let before: std::collections::HashSet<String> = if extract { self.tab_index(tab).map(|i| identifiers(&self.tabs[i].doc.text()).into_iter().map(|(_, w)| w).collect()).unwrap_or_default() } else { Default::default() };
             self.apply_workspace_edit(s, edit, Some(tab));
             if extract {
@@ -2076,6 +2243,69 @@ mod edit_tests {
 }
 
 /// The identifiers of a text and where each starts (in chars), in order.
+impl CodeApp {
+    /// The command that runs a class with its run configuration (VM, arguments, environment, JDK).
+    pub(super) fn run_command_for(&self, class: &str, root: &Path, cp: &[String], mp: &[String]) -> String {
+        let confs = crate::core::runconf::RunConfigs::load(root);
+        let rc = confs.for_class(class).cloned().unwrap_or_default();
+        let java = rc.java().unwrap_or_else(java_program);
+        format!("{}{}", rc.env_prefix(), java::run_command_with(&java, cp, mp, class, &rc.vm_words(), &rc.arg_words()))
+    }
+
+    /// The classpath of Maven arrived: with what jdtls gave (the classes of the project first).
+    pub(super) fn run_wait_poll(&mut self) {
+        let Some((rx, ..)) = &self.ide.run_wait else { return };
+        let Ok(maven) = rx.try_recv() else { return };
+        let Some((_, class, root, mut cp, mp)) = self.ide.run_wait.take() else { return };
+        match maven {
+            // The folders of the project from jdtls (target/classes), the jars from Maven: those of
+            // jdtls have the scope test and lack the scope runtime.
+            Some(jars) => {
+                cp.retain(|e| Path::new(e).is_dir());
+                for j in jars {
+                    if !cp.contains(&j) {
+                        cp.push(j);
+                    }
+                }
+            }
+            None => self.say(tr!("O Maven não disse as dependências de execução; rodando com as do servidor do Java.").to_string()),
+        }
+        let cmd = self.run_command_for(&class, &root, &cp, &mp);
+        self.ide.run_queue = Some((root, cmd));
+    }
+}
+
+/// A folder of the compiled tests (Maven, Gradle, the Eclipse of Gradle).
+fn is_test_output(e: &str) -> bool {
+    let e = e.trim_end_matches('/');
+    e.ends_with("/target/test-classes") || e.ends_with("/build/classes/java/test") || e.ends_with("/build/classes/kotlin/test") || e.ends_with("/build/resources/test") || e.ends_with("/bin/test")
+}
+
+/// The classpath of a class of the main code without the classes of the tests: jdtls gives
+/// `target/test-classes` even for the `runtime` scope, and then a configuration of the tests
+/// (the `MysqlTestApplication` of the spring-petclinic) starts with the application.
+fn without_test_output(cp: Vec<String>, class: &str) -> Vec<String> {
+    let test_dir = is_test_output;
+    let file = format!("{}.class", class.replace('.', "/"));
+    // A class of the tests runs with them.
+    if cp.iter().any(|e| test_dir(e) && Path::new(e).join(&file).is_file()) {
+        return cp;
+    }
+    cp.into_iter().filter(|e| !test_dir(e)).collect()
+}
+
+/// The character at an offset in UTF-16 units (as the servers count).
+fn char_of_utf16(text: &str, units: usize) -> usize {
+    let mut n = 0;
+    for (i, c) in text.chars().enumerate() {
+        if n >= units {
+            return i;
+        }
+        n += c.len_utf16();
+    }
+    text.chars().count()
+}
+
 fn identifiers(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -2102,7 +2332,7 @@ fn identifiers(text: &str) -> Vec<(usize, String)> {
 /// The lines (in the text after the edit) that an edit of a file writes.
 fn generated_lines(edit: &WorkspaceEdit, path: Option<PathBuf>) -> Option<(u32, u32)> {
     let path = path?;
-    let edits = &edit.iter().find(|(p, _)| *p == path || p.as_os_str().is_empty())?.1;
+    let edits = &edit.files.iter().find(|(p, _)| *p == path || p.as_os_str().is_empty())?.1;
     let mut edits: Vec<&lsp::TextEdit> = edits.iter().collect();
     edits.sort_by_key(|e| e.start);
     // Each edit moves the lines of those after it.
@@ -2237,6 +2467,56 @@ impl CodeApp {
         self.ide.hier_kind.insert((s, id), kind);
     }
 
+    /// The destinations of the Move window arrived.
+    fn move_items(&mut self, v: &serde_json::Value) {
+        if let Some(w) = self.ide.move_new.as_mut().or(self.movewin.as_mut()) {
+            w.set_items(v);
+        }
+        self.ide.redraw_dialogs = true;
+    }
+
+    /// The Move window asks the classes with a name, or moves to the destination chosen.
+    pub(super) fn move_search(&mut self, query: &str) {
+        let Some(w) = &self.movewin else { return };
+        let (s, tab) = (w.server, w.tab);
+        let project = w.project.clone();
+        if let Some(srv) = self.server_mut(s) {
+            let id = srv.client.raw_request("java/searchSymbols", serde_json::json!({ "query": query, "projectName": project, "sourceOnly": true }));
+            self.ide.pending.insert((s, id), (Pending::MoveDest, tab));
+        }
+    }
+
+    /// A refactoring of jdtls (`java/getRefactorEdit`): its edit comes like a Move's.
+    pub(super) fn refactor_edit(&mut self, s: usize, tab: u64, command: &str, context: serde_json::Value, arguments: serde_json::Value) {
+        self.save_all_quiet();
+        let (size, spaces) = self.tab_index(tab).map(|i| (self.tabs[i].doc.tab_size, self.tabs[i].doc.soft_tabs)).unwrap_or((4, true));
+        if let Some(srv) = self.server_mut(s) {
+            let id = srv.client.raw_request("java/getRefactorEdit", serde_json::json!({ "command": command, "context": context, "options": { "tabSize": size, "insertSpaces": spaces }, "commandArguments": arguments }));
+            self.ide.pending.insert((s, id), (Pending::MoveEdit, tab));
+        }
+    }
+
+    pub(super) fn move_to(&mut self, w: super::movewin::MoveWin, mut destination: serde_json::Value) {
+        let (s, tab) = (w.server, w.tab);
+        self.save_all_quiet();
+        // A new package: its folder first; the server sees it, then the move goes.
+        if destination.get("glove-new").is_some() {
+            if let Some(dir) = destination["uri"].as_str().and_then(lsp::path_of) {
+                let _ = std::fs::create_dir_all(&dir);
+                self.files_changed(&[(dir, 1)]);
+            }
+            if let Some(o) = destination.as_object_mut() {
+                o.remove("glove-new");
+            }
+            self.ide.move_later = Some((Instant::now(), w, destination));
+            return;
+        }
+        if let Some(srv) = self.server_mut(s) {
+            let id = srv.client.raw_request("java/move", serde_json::json!({ "moveKind": w.move_kind, "sourceUris": w.source_uris, "params": w.params, "destination": destination, "updateReferences": true }));
+            self.ide.pending.insert((s, id), (Pending::MoveEdit, tab));
+        }
+    }
+
     /// A node of the hierarchy that is a class of a library.
     pub(super) fn open_hier_item(&mut self, item: &serde_json::Value) {
         let Some(s) = self.jview.hier.as_ref().map(|h| h.server) else { return };
@@ -2257,6 +2537,20 @@ impl CodeApp {
         let s = h.server;
         for idx in self.jview.hier_start(s, kind, &roots) {
             self.hier_expand(idx);
+        }
+    }
+
+    /// A class of a library from the JAVA view: the server says where it is (a `jdt://`).
+    pub(super) fn open_library_class(&mut self, fqn: &str) {
+        let Some(s) = self.java_server() else {
+            self.say(tr!("O servidor do Java ainda não está pronto.").to_string());
+            return;
+        };
+        let name = fqn.rsplit('.').next().unwrap_or(fqn).to_string();
+        if let Some(srv) = self.server_mut(s) {
+            let id = srv.client.raw_request("workspace/symbol", serde_json::json!({ "query": name }));
+            self.ide.pending.insert((s, id), (Pending::ClassSym, 0));
+            self.ide.class_ctx.insert((s, id), fqn.to_string());
         }
     }
 

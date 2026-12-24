@@ -59,7 +59,10 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - F2 renames the name under the cursor in the whole project.
 - Command palette ▸ Restart the Language Server, when the server gets lost. In settings.json, enable_language_server, hover_popover_enabled and show_completions_on_input turn on and off the server, the documentation when the mouse rests and the list as you type.
 
-## Java projects
+## Java in Glove Code
+
+Glove Code does for Java what you expect of Eclipse, IntelliJ and VS Code: the Java server (the same Eclipse JDT as VS Code, with Lombok) completes, points out the errors as you type, organizes the imports, generates and refactors the code; Maven, Gradle, Eclipse and IntelliJ projects open without conversion; the tests, Spring Boot and the dependencies are in the Java panel. The server installs from the status bar the first time a .java file opens, with no password.
+
 
 - File ▸ New Project… (or the New Project… button when no folder is open) opens the projects window, like the one of Eclipse: Java Project (src, bin, lib and the .project and .classpath files of Eclipse), Maven Project (pom.xml), Gradle Project (build.gradle) and Spring Boot.
 - Type the name of the project and the folder it goes in; the package follows the group and the name (com.example and my-api give com.example.myapi), and you can type it too. The Java version lists the JDKs of the system.
@@ -70,11 +73,24 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - Run ▸ Test (Ctrl+Shift+F10) runs the tests with Maven or Gradle (the project's mvnw and gradlew when it has them): those of the open class if it is a test class, otherwise all of them.
 - A green ▶ in the gutter, beside main, runs the class; beside a @Test it runs only that test, and the double ▶ on the line of the class runs all its tests.
 - Ctrl+click on a line of the terminal that points to the code (the stack of an exception, at com.example.App.main(App.java:6), or an error of javac and Maven) opens the file at that line.
-- Ctrl+. on the line of the class or of a field brings Generate: Getters and Setters…, Constructors…, toString()…, hashCode() and equals()… and Override/Implement Methods… open a window with the fields (or the methods) to tick; the generated code comes formatted.
+- Ctrl+. on the line of the class or of a field brings Generate: Getters and Setters…, Constructors…, toString()…, hashCode() and equals()…, Override/Implement Methods… and Delegate Methods… (the methods of a field that the class passes on to it) open a window with the fields (or the methods) to tick; the generated code comes formatted.
 - Ctrl+. with some code selected brings the refactorings: extract to a variable, field, constant or method, surround with try/catch and the others. After an extraction, Rename opens on the new name: type it and press Enter.
 - Run ▸ Run Configurations… keeps, per project, the arguments of the program and of the VM, the environment variables, the Spring profiles (dev, local) and the JDK of each configuration; Run uses the chosen one. A project with the .vscode/launch.json of the VS Code comes with its configurations.
 - New Java Class… also creates the package-info.java of a package and the module-info.java of the project.
 - Ctrl+Alt+H (or Shift+Alt+H) shows the call hierarchy of the method at the cursor: its callers and its callees, each level opened with the triangle. Ctrl+Alt+U shows the type hierarchy of the class: the subtypes and the supertypes. A click opens the place.
+
+## Refactoring
+
+- F2 on the name of a class also renames its file (the tab follows), and every reference in the project.
+- Ctrl+. ▸ Move… on a class opens the window with the packages of the project (those of the main code first, then those of the tests); type the name of a package that does not exist yet and it is created. The package line and the imports of the classes that use it change too. On a method or a static member, Move… takes it to another class.
+- Ctrl+. ▸ Change signature, on the name of a method, opens a window with the name, the visibility, the return type, the parameters (add, remove, reorder with ↑ and ↓, change the type and the name) and the exceptions. A new parameter asks for the value the calls pass. Every call in the project changes; ticking Keep the old method leaves the old one calling the new one.
+- Ctrl+. ▸ Inline on a variable, a method or a constant puts its value in place of each use; Introduce Parameter turns the selected code into a new parameter of the method, and Rename opens on it.
+- The refactorings that change other files save those files.
+
+## Existing projects
+
+- Open the folder of the project: Maven (pom.xml) and Gradle (build.gradle) import by themselves, and so do the Eclipse ones (.project and .classpath, with the .jar files of the lib folder).
+- A project of IntelliJ only, with no Maven or Gradle (the .idea folder and the .iml files), opens too: Glove Code reads from the modules the folders of the code and of the tests, the libraries (those of the module and those of the .idea/libraries folder) and the output folder, and passes them to the Java server. When an .iml changes, the server gets the folders again.
 
 ## The Java panel
 
@@ -83,7 +99,7 @@ The JAVA tab of the side bar shows in Java projects:
 - MAVEN or GRADLE: the phases and tasks used the most (clean, compile, test, package, install, spring-boot:run, bootRun); a click runs it in the terminal below. With Gradle, Read All Tasks lists every task of the project.
 - TESTS: the test classes and their tests, colored by the last result (green passed, red failed, grey not run yet). Run All, Rerun Failed, and the ▶ of each class or test (it shows under the mouse). A click on a failed test opens the line of the error; the message shows beside it. The gutter of the editor turns red on the tests that failed too.
 - SPRING BOOT: the application, whether it runs and on which port, with Run, Stop, Restart and Open in Browser; the endpoints of the controllers (GET /api/clientes…) and the beans (@Service, @Repository, @Component, @Configuration, @Bean), each one opening its place in the code.
-- DEPENDENCIES: the libraries of the project (from Maven or Gradle), with their group and version. Changed and saved the pom.xml or the build.gradle: the Java server imports again and the list follows.
+- DEPENDENCIES: the JDK and the libraries of the project (from Maven, Gradle, Eclipse or IntelliJ), with the group and the version. The triangle of a library shows its packages, and that of a package its classes; a click on a class opens its code in a read-only tab (the decompiled one when the library has no sources). Change the pom.xml or the build.gradle and save: the Java server imports again and the list updates.
 
 ## Spring Boot properties
 

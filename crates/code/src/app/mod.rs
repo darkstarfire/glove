@@ -7,6 +7,8 @@ mod findbar;
 mod generate;
 mod ide;
 mod javaview;
+mod movewin;
+mod changesig;
 mod newproj;
 mod palette;
 mod prefs;
@@ -239,6 +241,8 @@ pub struct CodeApp {
     newfile: Option<newproj::FileWin>,
     genwin: Option<generate::GenWin>,
     runwin: Option<runwin::RunWin>,
+    movewin: Option<movewin::MoveWin>,
+    sigwin: Option<changesig::SigWin>,
     /// The JAVA view of the side bar.
     jview: javaview::JavaView,
 }
@@ -431,6 +435,8 @@ impl CodeApp {
             newfile: None,
             genwin: None,
             runwin: None,
+            movewin: None,
+            sigwin: None,
             s,
         };
         let empty = req.folder.is_none() && req.files.is_empty() && req.diff.is_none();
@@ -1491,6 +1497,7 @@ impl CodeApp {
             }
             javaview::Act::Url(u) => glove_ui::links::open_url(&u),
             javaview::Act::AskLibs => self.ask_libraries(),
+            javaview::Act::OpenClass(fqn) => self.open_library_class(&fqn),
             javaview::Act::HierExpand(i) => self.hier_expand(i),
             javaview::Act::OpenItem(item) => self.open_hier_item(&item),
             javaview::Act::HierSwitch(k) => self.hier_switch(k),
@@ -2104,6 +2111,52 @@ impl glove_ui::App for CodeApp {
             }
             return;
         }
+        if ui.window_id() == changesig::WIN {
+            let Some(w) = &mut self.sigwin else {
+                ui.close = true;
+                return;
+            };
+            match w.ui(ui) {
+                changesig::Done::None => {}
+                changesig::Done::Cancel => {
+                    self.sigwin = None;
+                    ui.close = true;
+                }
+                changesig::Done::Change(args) => {
+                    if let Some(w) = self.sigwin.take() {
+                        self.refactor_edit(w.server, w.tab, "changeSignature", w.params, args);
+                    }
+                    ui.close = true;
+                    ui.redraw_all_windows();
+                }
+            }
+            return;
+        }
+        if ui.window_id() == movewin::WIN {
+            let Some(w) = &mut self.movewin else {
+                ui.close = true;
+                return;
+            };
+            match w.ui(ui) {
+                movewin::Done::None => {}
+                movewin::Done::Cancel => {
+                    self.movewin = None;
+                    ui.close = true;
+                }
+                movewin::Done::Search(q) => self.move_search(&q),
+                movewin::Done::Move(dest) => {
+                    if let Some(w) = self.movewin.take() {
+                        self.move_to(w, dest);
+                    }
+                    ui.close = true;
+                    ui.redraw_all_windows();
+                }
+            }
+            if std::mem::take(&mut self.redraw_main) {
+                ui.redraw_all_windows();
+            }
+            return;
+        }
         if ui.window_id() == runwin::WIN {
             let Some(w) = &mut self.runwin else {
                 ui.close = true;
@@ -2187,11 +2240,28 @@ impl glove_ui::App for CodeApp {
         }
         // What the language servers said (and the edits they follow).
         self.lsp_poll();
+        if self.ide.move_later.as_ref().is_some_and(|(t, _, _)| t.elapsed() >= Duration::from_millis(1500)) {
+            if let Some((_, w, d)) = self.ide.move_later.take() {
+                self.move_to(w, d);
+            }
+        }
+        if std::mem::take(&mut self.ide.redraw_dialogs) {
+            ui.redraw_all_windows();
+        }
+        if let Some(w) = self.ide.sig_new.take() {
+            self.sigwin = Some(w);
+            ui.open_dialog_window(changesig::WIN, changesig::window());
+        }
+        if let Some(w) = self.ide.move_new.take() {
+            self.movewin = Some(w);
+            ui.open_dialog_window(movewin::WIN, movewin::window());
+        }
         if let Some(w) = self.ide.gen_new.take() {
             let kind = w.kind;
             self.genwin = Some(w);
             ui.open_dialog_window(generate::WIN, generate::window(kind));
         }
+        self.run_wait_poll();
         if let Some((dir, cmd)) = self.ide.run_queue.take() {
             self.run_in_terminal(ui, &dir, &cmd);
         }
@@ -2470,10 +2540,16 @@ impl glove_ui::App for CodeApp {
         if id == runwin::WIN {
             self.runwin = None;
         }
+        if id == movewin::WIN {
+            self.movewin = None;
+        }
+        if id == changesig::WIN {
+            self.sigwin = None;
+        }
     }
 
     fn close_window(&mut self, id: u32) -> bool {
-        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN || id == generate::WIN || id == runwin::WIN {
+        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN || id == generate::WIN || id == runwin::WIN || id == movewin::WIN || id == changesig::WIN {
             return true;
         }
         self.close_requested()

@@ -156,7 +156,14 @@ pub fn file_facts(text: &str, file: &Path) -> FileFacts {
         match m {
             RunMark::Main(_) => f.main = f.main.or(Some(line)),
             RunMark::Tests(_) => f.tests.get_or_insert((line, Vec::new())).0 = line,
-            RunMark::Test(_, name) => f.tests.get_or_insert((0, Vec::new())).1.push((name, line)),
+            // A test of a nested class keeps its class: `Interna$metodo`.
+            RunMark::Test(c, name) => {
+                let name = match c.strip_prefix(&f.class).and_then(|r| r.strip_prefix('$')) {
+                    Some(inner) => format!("{inner}${name}"),
+                    None => name,
+                };
+                f.tests.get_or_insert((0, Vec::new())).1.push((name, line))
+            }
         }
     }
     if !text.contains('@') && !text.contains("Repository") {
