@@ -62,6 +62,8 @@ pub struct MenuClient {
     pub end: Option<String>,
     /// Pedido de testar um protetor de tela (botão Testar das Preferências).
     pub saver: Option<String>,
+    /// The app asked to come to the front (FRENTE: another `gcode` sent it a project).
+    pub(crate) front: bool,
     /// O documento tem alterações não salvas (ponto no botão de fechar).
     pub edited: bool,
     /// Arquivo aberto (ícone no título).
@@ -151,6 +153,7 @@ impl MenuClient {
                 ))
             }
             "PROTETOR" => self.saver = f.get(1).map(|k| k.to_string()),
+            "FRENTE" => self.front = true,
             "CTX" => {
                 self.open_subs.clear();
                 let n = |i: usize| f.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
@@ -192,7 +195,7 @@ pub fn listen(handle: &LoopHandle<'static, CalloopData>, path: &PathBuf) -> std:
                 let Ok(reader) = stream.try_clone() else { continue };
                 data.state.menu_seq += 1;
                 let key = data.state.menu_seq;
-                data.state.menu_clients.push(MenuClient { key, pid: 0, stream, buf: Vec::new(), pending: Vec::new(), open_subs: Vec::new(), menus: Vec::new(), shot: None, gravar: None, copy: None, end: None, saver: None, edited: false, doc: None, moldura_glove: false, ctx_pending: None, ctx: None });
+                data.state.menu_clients.push(MenuClient { key, pid: 0, stream, buf: Vec::new(), pending: Vec::new(), open_subs: Vec::new(), menus: Vec::new(), shot: None, gravar: None, copy: None, end: None, saver: None, front: false, edited: false, doc: None, moldura_glove: false, ctx_pending: None, ctx: None });
                 let h2 = h.clone();
                 let _ = h.insert_source(Generic::new(reader, Interest::READ, Mode::Level), move |_, s, data| {
                     let mut tmp = [0u8; 4096];
@@ -217,6 +220,7 @@ pub fn listen(handle: &LoopHandle<'static, CalloopData>, path: &PathBuf) -> std:
                     let st = &mut data.state;
                     let mut end = None;
                     let mut saver = None;
+                    let mut front = None;
                     let mut copy = None;
                     let mut ctx = None;
                     if let Some(c) = st.menu_clients.iter_mut().find(|c| c.key == key) {
@@ -229,6 +233,9 @@ pub fn listen(handle: &LoopHandle<'static, CalloopData>, path: &PathBuf) -> std:
                         }
                         end = c.end.take();
                         saver = c.saver.take();
+                        if std::mem::take(&mut c.front) && c.pid != 0 {
+                            front = Some(c.pid);
+                        }
                         if changed {
                             st.dirty = true;
                         }
@@ -260,6 +267,9 @@ pub fn listen(handle: &LoopHandle<'static, CalloopData>, path: &PathBuf) -> std:
                     if let Some(kind) = saver {
                         st.start_saver(Some(kind), true);
                     }
+                    if let Some(pid) = front {
+                        st.activate_app(pid);
+                    }
                     if let Some(p) = copy.filter(|p: &PathBuf| p.is_file()) {
                         st.copy_file_to_clipboard(&p);
                     }
@@ -287,7 +297,7 @@ mod tests {
     #[test]
     fn le_submenus() {
         let (a, _b) = UnixStream::pair().unwrap();
-        let mut c = MenuClient { key: 0, pid: 0, stream: a, buf: Vec::new(), pending: Vec::new(), open_subs: Vec::new(), menus: Vec::new(), shot: None, gravar: None, copy: None, end: None, saver: None, edited: false, doc: None, moldura_glove: false, ctx_pending: None, ctx: None };
+        let mut c = MenuClient { key: 0, pid: 0, stream: a, buf: Vec::new(), pending: Vec::new(), open_subs: Vec::new(), menus: Vec::new(), shot: None, gravar: None, copy: None, end: None, saver: None, front: false, edited: false, doc: None, moldura_glove: false, ctx_pending: None, ctx: None };
         let text = "BEGIN\nMENU\tArquivo\nITEM\tnovo\tNovo\tCtrl+N\t\nSUB\tRecentes\t\nITEM\tr1\ta.txt\t\t\nSUB\tMais\td\nENDSUB\nENDSUB\nSEP\nEND";
         let done = text.lines().fold(false, |d, l| c.line(l) || d);
         assert!(done);
@@ -302,7 +312,7 @@ mod tests {
     #[test]
     fn le_menu_de_contexto() {
         let (a, _b) = UnixStream::pair().unwrap();
-        let mut c = MenuClient { key: 0, pid: 0, stream: a, buf: Vec::new(), pending: Vec::new(), open_subs: Vec::new(), menus: Vec::new(), shot: None, gravar: None, copy: None, end: None, saver: None, edited: false, doc: None, moldura_glove: false, ctx_pending: None, ctx: None };
+        let mut c = MenuClient { key: 0, pid: 0, stream: a, buf: Vec::new(), pending: Vec::new(), open_subs: Vec::new(), menus: Vec::new(), shot: None, gravar: None, copy: None, end: None, saver: None, front: false, edited: false, doc: None, moldura_glove: false, ctx_pending: None, ctx: None };
         for l in "CTX\t12.5\t40\nITEM\topen\tAbrir\t\t\nSUB\tRótulo\t\nITEM\tlabel:0\tNenhum\t\tc\nENDSUB\nCTXEND".lines() {
             c.line(l);
         }

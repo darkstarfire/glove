@@ -57,6 +57,14 @@ pub struct Settings {
     pub hover: bool,
     /// The completion list opens by itself as you type.
     pub suggest_on_type: bool,
+    /// A missing language server is installed by itself when a file of its language opens.
+    pub auto_install: bool,
+    /// Tab in the completion list: the next item (Shift+Tab the one above), or accept it.
+    pub completion_tab_accepts: bool,
+    /// Typing an opening bracket or quote closes it.
+    pub autoclose: bool,
+    /// Tab right before a closing bracket or quote jumps over it.
+    pub tab_out: bool,
 }
 
 impl Default for Settings {
@@ -75,6 +83,10 @@ impl Default for Settings {
             lsp: true,
             hover: true,
             suggest_on_type: true,
+            auto_install: true,
+            completion_tab_accepts: false,
+            autoclose: true,
+            tab_out: true,
             autosave: Autosave::Off,
             format_on_save: false,
             theme: ThemeMode::System,
@@ -170,6 +182,18 @@ impl Settings {
         if let Some(b) = v.get("show_completions_on_input").and_then(Value::as_bool) {
             s.suggest_on_type = b;
         }
+        if let Some(b) = v.get("auto_install_language_servers").and_then(Value::as_bool) {
+            s.auto_install = b;
+        }
+        if let Some(k) = v.get("completion_tab").and_then(Value::as_str) {
+            s.completion_tab_accepts = k == "accept";
+        }
+        if let Some(b) = v.get("use_autoclose").and_then(Value::as_bool) {
+            s.autoclose = b;
+        }
+        if let Some(b) = v.get("tab_out").and_then(Value::as_bool) {
+            s.tab_out = b;
+        }
         match v.get("autosave") {
             Some(Value::String(k)) if k == "on_focus_change" || k == "on_window_change" => s.autosave = Autosave::OnFocusChange,
             Some(Value::String(k)) if k == "off" => s.autosave = Autosave::Off,
@@ -243,6 +267,10 @@ impl Settings {
             "enable_language_server": self.lsp,
             "hover_popover_enabled": self.hover,
             "show_completions_on_input": self.suggest_on_type,
+            "auto_install_language_servers": self.auto_install,
+            "completion_tab": if self.completion_tab_accepts { "accept" } else { "next" },
+            "use_autoclose": self.autoclose,
+            "tab_out": self.tab_out,
             "autosave": autosave,
             "format_on_save": if self.format_on_save { "on" } else { "off" },
             "theme": theme,
@@ -356,6 +384,9 @@ pub fn from_vscode(v: &Value) -> Value {
     }
     if let Some(b) = get("editor.quickSuggestions").and_then(Value::as_bool) {
         out.insert("show_completions_on_input".into(), json!(b));
+    }
+    if let Some(k) = get("editor.autoClosingBrackets").and_then(Value::as_str) {
+        out.insert("use_autoclose".into(), json!(k != "never"));
     }
     if let Some(b) = get("editor.formatOnSave").and_then(Value::as_bool) {
         out.insert("format_on_save".into(), json!(if b { "on" } else { "off" }));

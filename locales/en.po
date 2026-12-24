@@ -10009,3 +10009,51 @@ msgstr "“{}” is not a Java method name."
 msgid "O Maven não disse as dependências de execução; rodando com as do servidor do Java."
 msgstr "Maven did not give the runtime dependencies; running with those of the Java server."
 
+msgid "A vista Java aparece num projeto Java."
+msgstr "The Java view shows in a Java project."
+
+msgid "Abrir Recente…"
+msgstr "Open Recent…"
+
+msgid "Adicionar Pasta ao Projeto…"
+msgstr "Add Folder to Project…"
+
+msgid "Arquivo: Abrir Recente…"
+msgstr "File: Open Recent…"
+
+msgid "Arquivo: Adicionar Pasta ao Projeto…"
+msgstr "File: Add Folder to Project…"
+
+msgid "Arquivo: Fechar Projeto"
+msgstr "File: Close Project"
+
+msgid "Arquivo: Nova Janela"
+msgstr "File: New Window"
+
+msgid "Executar e Testar o projeto: abra um arquivo dele e use F5 ou Ctrl+Shift+F10."
+msgstr "Run and Test the project: open one of its files and use F5 or Ctrl+Shift+F10."
+
+msgid "Fechar Projeto"
+msgstr "Close Project"
+
+msgid "Mover para Outra Janela"
+msgstr "Move to Another Window"
+
+msgid "Nenhum projeto aberto nesta janela."
+msgstr "No project open in this window."
+
+msgid "Nova Janela"
+msgstr "New Window"
+
+msgid "PROJETOS"
+msgstr "PROJECTS"
+
+msgid "RECENTES"
+msgstr "RECENT"
+
+msgid "Recolher Tudo"
+msgstr "Collapse All"
+
+msgid "Ver: Java"
+msgstr "View: Java"
+

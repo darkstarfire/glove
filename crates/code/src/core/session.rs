@@ -16,6 +16,8 @@ pub struct Session {
     pub current: usize,
     /// Pastas abertas na gaveta.
     pub expanded: Vec<PathBuf>,
+    /// Os projetos da janela (com mais de um; o primeiro é o `root`).
+    pub roots: Vec<PathBuf>,
 }
 
 /// `~/.local/state/glove/code-session.toml`.
@@ -39,6 +41,7 @@ impl Session {
         s.files.retain(|f| f.is_file());
         s.current = cur.and_then(|c| s.files.iter().position(|f| *f == c)).unwrap_or(0);
         s.root = s.root.filter(|r| r.is_dir());
+        s.roots.retain(|r| r.is_dir());
         s.expanded.retain(|d| d.is_dir());
         Some(s)
     }
@@ -53,6 +56,39 @@ impl Session {
         }
         let text = toml::to_string(self).map_err(std::io::Error::other)?;
         super::write_atomic(file, text.as_bytes())
+    }
+}
+
+/// `~/.local/state/glove/code-recent.toml`: os projetos abertos por último.
+fn recent_path() -> Option<PathBuf> {
+    Some(path()?.with_file_name("code-recent.toml"))
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Recent {
+    projects: Vec<PathBuf>,
+}
+
+/// Os projetos abertos por último (o mais novo primeiro), só os que ainda existem.
+pub fn recent_projects() -> Vec<PathBuf> {
+    let Some(p) = recent_path() else { return Vec::new() };
+    let r: Recent = std::fs::read_to_string(p).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
+    r.projects.into_iter().filter(|p| p.is_dir()).collect()
+}
+
+/// Põe o projeto no começo da lista (no máximo 15).
+pub fn remember_project(project: &Path) {
+    let Some(file) = recent_path() else { return };
+    let mut list = recent_projects();
+    list.retain(|p| p != project);
+    list.insert(0, project.to_path_buf());
+    list.truncate(15);
+    if let Ok(text) = toml::to_string(&Recent { projects: list }) {
+        if let Some(d) = file.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = super::write_atomic(&file, text.as_bytes());
     }
 }
 
@@ -71,6 +107,7 @@ mod tests {
             files: vec![dir.join("proj/a.rs"), dir.join("proj/sumiu.rs"), dir.join("proj/b.rs")],
             current: 2,
             expanded: vec![dir.join("proj/src"), dir.join("proj/nada")],
+            roots: Vec::new(),
         };
         let file = dir.join("estado/code-session.toml");
         s.save_to(&file).unwrap();

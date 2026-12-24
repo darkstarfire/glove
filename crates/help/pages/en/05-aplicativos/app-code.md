@@ -7,7 +7,14 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - Click Glove Code in All Apps, or look for “Glove Code” in Search.
 - From the terminal, like the code of VS Code: gcode opens the window; gcode . opens the folder you are in; gcode folder file opens the folder as the project and the file in a tab.
 - gcode file:42 opens the file at line 42; gcode file:42:7 at line 42, column 7.
-- With a Glove Code already open, the command sends the request to it and ends at once. A folder other than the open one opens in another window; -r (--reuse-window) uses the open window anyway, and -n (--new-window) always opens another.
+- With a Glove Code already open, the command sends the request to the window of the project (and brings it to the front) and ends at once. A folder that is in no window opens in another one; -a (--add) adds the folder as one more project of the open window; -r (--reuse-window) uses the open window anyway, and -n (--new-window) always opens another.
+
+## Windows and projects
+
+- Arquivo ▸ Nova Janela (Ctrl+Shift+N) opens another Glove Code window, empty; in the Dock, Abrir Outra Instância (or Ctrl+click on the icon) does the same. Each window has its own projects, tabs and servers.
+- A window can have several projects, as in Eclipse: Arquivo ▸ Adicionar Pasta ao Projeto… adds one more. The tree shows one row per project (in bold), which opens and closes; the project of the active file is the current one (the colored mark), the one of the Java panel, of Run and of the search. Ctrl+P finds the files of all of them.
+- The right button on a project (or on its name at the top, with only one) brings Novo Arquivo, Nova Pasta, Nova Classe Java, Executar, Testar, Abrir no Terminal, Mostrar no Arquivos, Copiar o Caminho, Atualizar, Recolher Tudo, Adicionar Pasta ao Projeto, Mover para Outra Janela (takes the project out of this window and opens another one with just it and its files) and Fechar Projeto.
+- Arquivo ▸ Fechar Projeto takes the current project out of the window (saves its files and stops its servers). Arquivo ▸ Abrir Recente… (Ctrl+R) lists the projects of before; a window with no project shows the recent ones in the sidebar. Abrir Pasta… in a window that already has a project opens the folder in another window.
 - gcode -w file waits for the tab of the file to close before ending (for git commit: git config --global core.editor "gcode -w").
 - gcode -d a b opens both files; echo text … followed by gcode - opens the standard input in a tab.
 - gcode --help shows every option; gcode --version, the version.
@@ -15,8 +22,9 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 
 ## The window
 
-- On the left, the sidebar with ARQUIVOS (the tree of the folder) and BUSCAR (the project search). Ctrl+B shows or hides the sidebar; drag its edge to change its width.
-- In the middle, the tabs and the editor. A ● before the name marks a file with changes not saved.
+- On the left, the sidebar with the tabs ARQUIVOS (the tree of the folder, Ctrl+Shift+E), BUSCAR (the project search, Ctrl+Shift+F) and, in a Java project, JAVA (Ctrl+Shift+J). Esc in the search goes back to the editor and, with nothing searched, to the files. Ctrl+B shows or hides the sidebar; drag its edge to change its width.
+- In the middle, the tabs and the editor. The active tab has a line in the system color; a ● in place of the × marks a file with changes not saved. The × shows on the active tab and under the mouse; the middle button also closes; with many tabs, the mouse wheel scrolls the strip; a double click on the empty part opens a new file.
+- The small windows over the editor (the language choice, Go to File, the palette, the completion list, the documentation) close with a click outside them, and the click counts where it fell.
 - At the bottom, the status bar: the line and column of the cursor (or the number of cursors), the indentation (Espaços: 4 or Tabulação), the encoding, the line ending (LF or CRLF) and the language. A click on the line and column opens Go to Line; on the indentation it switches spaces and tabs; on the line ending it switches LF and CRLF; on the language it picks another.
 - Opened again with no folder and no file, Glove Code comes back to the folder and the files of the last time (Preferences ▸ Arquivos ▸ Ao abrir).
 
@@ -33,6 +41,8 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - A double click selects the word; a triple click, the line; Ctrl+L selects the line (again, the next one).
 - Ctrl+/ comments or uncomments the lines; Alt+↑ and Alt+↓ move the lines; Shift+Alt+↑ and Shift+Alt+↓ copy the lines up or down; Ctrl+Shift+K deletes the lines; Ctrl+Enter and Ctrl+Shift+Enter open a line below or above; Ctrl+] and Ctrl+[ indent and outdent; Tab and Shift+Tab too, with lines selected.
 - Enter keeps the indentation of the line, and one level more after {, ( or [. Backspace in the indentation deletes a whole level.
+- Pairs: opening (, [, {, quotes or a backtick closes it by itself; typing the closing one that is already ahead goes over it; with text selected, the pair wraps the text; Backspace in an empty pair deletes both. Quotes right after a letter do not close (it is an apostrophe). use_autoclose in settings.json turns it off.
+- Tab Out: with the cursor right before ), ], }, >, quotes, a backtick or ;, Tab jumps after it (in|) becomes in)|). tab_out in settings.json turns it off.
 - The indentation of each file is found when it opens (spaces or tabs, and how many).
 - Ctrl+= and Ctrl+- make the font bigger and smaller; Ctrl+0 goes back to the size of the Preferences.
 
@@ -47,9 +57,9 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 ## Programming with the language server
 
 - For Java, TypeScript, JavaScript, CSS, HTML, JSON, YAML, Python, Bash and others, Glove Code uses the language server (LSP), the same as VS Code: it suggests as you type, marks the errors and knows the whole project.
-- The first time a file of the language opens, the status bar offers Install the Java server (or the server of the file's language). One click installs it in your folder, with no password: for Java, the Eclipse JDT (jdtls), with Lombok and, when the system Java is older than 25, a Java of its own just to run the server (the project keeps using the system JDK). The npm servers (TypeScript, CSS, HTML, JSON, YAML, Pyright, Bash) need Node.js. Rust, Go and C come from the system (rustup, go install, apt).
+- The first time a file of the language opens, Glove Code installs the server by itself, in your folder, with no password and no click (the status bar shows the progress); auto_install_language_servers: false in settings.json makes the status bar offer Install the server of… instead. For Java, it is the Eclipse JDT (jdtls), with Lombok and, when the system Java is older than 25, a Java of its own just to run the server (the project keeps using the system JDK). The npm servers (TypeScript, CSS, HTML, JSON, YAML, Pyright, Bash) need Node.js. Rust, Go and C come from the system (rustup, go install, apt).
 - After that the server starts by itself when the project opens; what it is doing (Importing Maven project…) shows in the status bar.
-- Completion: the list opens as you type (and after a dot). ↑ and ↓ choose, Enter or Tab accept, Esc closes; Ctrl+Space opens the list at any time. The item's documentation shows at its side. In Java, accepting a class adds its import at the top of the file, and a method comes in with its arguments, the first one selected.
+- Completion: the list opens as you type (and after a dot). ↑ and ↓ (or Tab and Shift+Tab) choose, Enter accepts, Esc closes (completion_tab: "accept" in settings.json makes Tab accept, as in VS Code); Ctrl+Space opens the list at any time. The item's documentation shows at its side. In Java, accepting a class adds its import at the top of the file, and a method comes in with its arguments, the first one selected.
 - The method signature shows above the line when the parentheses open, with the current parameter highlighted (Ctrl+Shift+Space shows it again).
 - Errors are underlined in red and warnings in yellow; the status bar counts the file's (a click goes to the next) and shows the one of the cursor line. F8 and Shift+F8 go to the next and the previous; Ctrl+Shift+M (View ▸ Problems) lists those of every file in the sidebar.
 - Resting the mouse on a name shows its documentation and type, with the errors at that place.

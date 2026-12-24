@@ -21,6 +21,8 @@ pub struct Row {
     pub depth: usize,
     pub is_dir: bool,
     pub expanded: bool,
+    /// The row of a project (with more than one in the window).
+    pub is_root: bool,
 }
 
 /// Names left out of the tree (and of Go to File).
@@ -84,31 +86,72 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 pub struct Tree {
-    pub root: Option<Node>,
+    /// The projects of the window (folders), in the order they were added.
+    pub roots: Vec<Node>,
     pub rows: Vec<Row>,
     pub selected: Option<PathBuf>,
     pub scroll: f32,
     pub exclude: Vec<String>,
 }
 
+fn root_node(r: &Path, exclude: &[String]) -> Node {
+    let name = r.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| r.display().to_string());
+    Node { path: r.to_path_buf(), name, is_dir: true, expanded: true, children: Some(read_children(r, exclude)) }
+}
+
 impl Tree {
     pub fn new(exclude: Vec<String>) -> Self {
-        Self { root: None, rows: Vec::new(), selected: None, scroll: 0.0, exclude }
+        Self { roots: Vec::new(), rows: Vec::new(), selected: None, scroll: 0.0, exclude }
     }
 
+    /// Only this project (None: none).
     pub fn set_root(&mut self, root: Option<&Path>, expanded: &[PathBuf]) {
-        self.root = root.map(|r| Node { path: r.to_path_buf(), name: r.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| r.display().to_string()), is_dir: true, expanded: true, children: None });
+        self.set_roots(root.map(|r| vec![r.to_path_buf()]).unwrap_or_default().as_slice(), expanded);
+    }
+
+    pub fn set_roots(&mut self, roots: &[PathBuf], expanded: &[PathBuf]) {
+        let exclude = self.exclude.clone();
+        self.roots = roots.iter().map(|r| root_node(r, &exclude)).collect();
         self.scroll = 0.0;
-        if let Some(n) = &mut self.root {
-            n.children = Some(read_children(&n.path, &self.exclude));
-        }
         for p in expanded {
             self.expand_path(p, false);
         }
         self.rebuild();
     }
 
-    /// The folders open, to keep in the session.
+    /// One more project in the window (nothing if it is there already).
+    pub fn add_root(&mut self, root: &Path) {
+        if self.roots.iter().any(|r| r.path == root) {
+            return;
+        }
+        let exclude = self.exclude.clone();
+        self.roots.push(root_node(root, &exclude));
+        self.rebuild();
+    }
+
+    pub fn remove_root(&mut self, root: &Path) {
+        self.roots.retain(|r| r.path != root);
+        if self.selected.as_ref().is_some_and(|s| s.starts_with(root)) {
+            self.selected = None;
+        }
+        self.rebuild();
+    }
+
+    /// Closes every folder of a project (Collapse All).
+    pub fn collapse(&mut self, root: &Path) {
+        fn walk(n: &mut Node) {
+            for c in n.children.iter_mut().flatten() {
+                c.expanded = false;
+                walk(c);
+            }
+        }
+        if let Some(r) = self.roots.iter_mut().find(|r| r.path == root) {
+            walk(r);
+        }
+        self.rebuild();
+    }
+
+    /// The folders open, to keep in the session (and the projects closed, with more than one).
     pub fn expanded(&self) -> Vec<PathBuf> {
         fn walk(n: &Node, out: &mut Vec<PathBuf>) {
             if let Some(ch) = &n.children {
@@ -121,7 +164,7 @@ impl Tree {
             }
         }
         let mut out = Vec::new();
-        if let Some(r) = &self.root {
+        for r in &self.roots {
             walk(r, &mut out);
         }
         out
@@ -142,9 +185,13 @@ impl Tree {
         None
     }
 
+    fn find_any<'a>(roots: &'a mut [Node], path: &Path) -> Option<&'a mut Node> {
+        roots.iter_mut().find(|r| path.starts_with(&r.path)).and_then(|r| Self::find_mut(r, path))
+    }
+
     pub fn toggle(&mut self, path: &Path) {
         let exclude = self.exclude.clone();
-        if let Some(n) = self.root.as_mut().and_then(|r| Self::find_mut(r, path)) {
+        if let Some(n) = Self::find_any(&mut self.roots, path) {
             n.expanded = !n.expanded;
             if n.expanded && n.children.is_none() {
                 n.children = Some(read_children(&n.path, &exclude));
@@ -156,10 +203,8 @@ impl Tree {
     /// Opens the folders down to `path` (to show an open file), and selects it.
     pub fn expand_path(&mut self, path: &Path, select: bool) {
         let exclude = self.exclude.clone();
-        let Some(root) = self.root.as_mut() else { return };
-        if !path.starts_with(&root.path) {
-            return;
-        }
+        let Some(root) = self.roots.iter_mut().find(|r| path.starts_with(&r.path)) else { return };
+        root.expanded = true;
         let mut cur = root.path.clone();
         let rel = path.strip_prefix(&root.path).map(Path::to_path_buf).unwrap_or_default();
         for comp in rel.components() {
@@ -190,7 +235,7 @@ impl Tree {
     /// Reads a folder again (it changed on disk), keeping what was open in it.
     pub fn refresh(&mut self, dir: &Path) {
         let exclude = self.exclude.clone();
-        let Some(n) = self.root.as_mut().and_then(|r| Self::find_mut(r, dir)) else { return };
+        let Some(n) = Self::find_any(&mut self.roots, dir) else { return };
         let Some(old) = n.children.take() else { return };
         let mut fresh = read_children(&n.path, &exclude);
         for f in &mut fresh {
@@ -214,7 +259,7 @@ impl Tree {
             }
         }
         let mut out = Vec::new();
-        if let Some(r) = &self.root {
+        for r in &self.roots {
             walk(r, &mut out);
         }
         out
@@ -223,15 +268,23 @@ impl Tree {
     pub fn rebuild(&mut self) {
         fn walk(n: &Node, depth: usize, out: &mut Vec<Row>) {
             for c in n.children.iter().flatten() {
-                out.push(Row { path: c.path.clone(), name: c.name.clone(), depth, is_dir: c.is_dir, expanded: c.expanded });
+                out.push(Row { path: c.path.clone(), name: c.name.clone(), depth, is_dir: c.is_dir, expanded: c.expanded, is_root: false });
                 if c.is_dir && c.expanded {
                     walk(c, depth + 1, out);
                 }
             }
         }
         self.rows.clear();
-        if let Some(r) = &self.root {
-            walk(r, 0, &mut self.rows);
+        // One project: its files at the top (its name is the header); more: one row each.
+        if self.roots.len() == 1 {
+            walk(&self.roots[0], 0, &mut self.rows);
+        } else {
+            for r in &self.roots {
+                self.rows.push(Row { path: r.path.clone(), name: r.name.clone(), depth: 0, is_dir: true, expanded: r.expanded, is_root: true });
+                if r.expanded {
+                    walk(r, 1, &mut self.rows);
+                }
+            }
         }
     }
 }
@@ -260,6 +313,13 @@ mod tests {
         t.refresh(&dir.join("src"));
         assert!(t.rows.iter().any(|r| r.name == "novo.txt"));
         assert!(t.rows.iter().any(|r| r.name == "java"));
+        // A second project: one row per project, the files under it.
+        let other = dir.join("src/main");
+        t.add_root(&other);
+        assert!(t.rows[0].is_root && t.rows[0].depth == 0);
+        assert!(t.rows.iter().any(|r| r.is_root && r.path == other));
+        t.remove_root(&other);
+        assert!(!t.rows.iter().any(|r| r.is_root));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

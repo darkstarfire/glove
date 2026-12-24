@@ -69,10 +69,13 @@ pub fn main() {
             r
         }
     };
+    let mut req = req;
     if !req.new_window {
         match cli::send(&req) {
             Reply::Done => return,
-            Reply::NewWindow | Reply::Nobody => {}
+            // Every window has its projects: a new one, empty (not the last session).
+            Reply::NewWindow => req.new_window = true,
+            Reply::Nobody => {}
         }
     }
     start_detached(&req);
@@ -138,17 +141,22 @@ fn window_size() -> (u32, u32) {
     }
 }
 
+/// The socket of the window: the first window takes `glove-code.sock`; with it taken, one of
+/// its own (`glove-code-<pid>.sock`), so `gcode pasta` finds the window of each project.
 fn listen() -> Option<UnixListener> {
     let p = cli::socket_path();
     let l = match UnixListener::bind(&p) {
         Ok(l) => l,
         Err(_) => {
-            // Someone answers there: that window keeps the socket.
             if std::os::unix::net::UnixStream::connect(&p).is_ok() {
-                return None;
+                // Another window keeps the main one.
+                let own = cli::window_socket_path(std::process::id());
+                let _ = std::fs::remove_file(&own);
+                UnixListener::bind(&own).ok()?
+            } else {
+                let _ = std::fs::remove_file(&p);
+                UnixListener::bind(&p).ok()?
             }
-            let _ = std::fs::remove_file(&p);
-            UnixListener::bind(&p).ok()?
         }
     };
     let _ = l.set_nonblocking(true);

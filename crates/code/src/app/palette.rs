@@ -15,6 +15,8 @@ pub enum Mode {
     Commands,
     Line,
     Language,
+    /// The projects opened before (Abrir Recente).
+    Projects,
 }
 
 pub enum Pick {
@@ -22,6 +24,7 @@ pub enum Pick {
     Command(&'static str),
     Line(usize, Option<usize>),
     Language(&'static str),
+    Project(PathBuf),
 }
 
 pub enum Outcome {
@@ -40,6 +43,7 @@ pub struct Item {
 
 #[derive(Clone)]
 enum PickKey {
+    Project(PathBuf),
     File(PathBuf),
     Command(&'static str),
     Language(&'static str),
@@ -53,6 +57,10 @@ pub struct Palette {
     fresh: bool,
     /// The files of the project (relative), read when the box opens.
     files: Vec<PathBuf>,
+    /// Where the box was drawn (a click out of it closes it, and counts where it fell).
+    pub rect: Option<Rect>,
+    /// With more than one project: the projects (the files are `name-of-the-project/path`).
+    roots: Vec<PathBuf>,
 }
 
 /// What the box needs from the app.
@@ -81,13 +89,35 @@ impl Palette {
             Mode::Line => ":".into(),
             _ => String::new(),
         };
-        Self { mode, query, sel: 0, first: 0, fresh: true, files }
+        Self { mode, query, sel: 0, first: 0, fresh: true, files, rect: None, roots: Vec::new() }
+    }
+
+    /// Go to File over every project of the window: the files carry the project name in front.
+    pub fn files_of(roots: &[PathBuf]) -> Self {
+        if roots.len() <= 1 {
+            return Self::new(Mode::Files, roots.first().map(PathBuf::as_path));
+        }
+        let mut p = Self::new(Mode::Files, None);
+        for r in roots {
+            let name = r.file_name().map(PathBuf::from).unwrap_or_default();
+            p.files.extend(project::files(r, 50_000 / roots.len()).into_iter().map(|f| name.join(f)));
+        }
+        p.roots = roots.to_vec();
+        p
+    }
+
+    /// The file of a row (with several projects, the first part is the project).
+    fn resolve(&self, p: &std::path::Path) -> Option<PathBuf> {
+        let mut parts = p.components();
+        let first = parts.next()?.as_os_str().to_os_string();
+        let root = self.roots.iter().find(|r| r.file_name() == Some(first.as_os_str()))?;
+        Some(root.join(parts.as_path()))
     }
 
     /// The mode by the first letter typed (">" commands, ":" line), as in the VS Code.
     fn effective(&self) -> (Mode, String) {
-        if self.mode == Mode::Language {
-            return (Mode::Language, self.query.clone());
+        if self.mode == Mode::Language || self.mode == Mode::Projects {
+            return (self.mode, self.query.clone());
         }
         if let Some(q) = self.query.strip_prefix('>') {
             return (Mode::Commands, q.trim_start().to_string());
@@ -102,22 +132,30 @@ impl Palette {
         let (mode, q) = self.effective();
         match mode {
             Mode::Files => {
-                if self.files.is_empty() {
+                if self.files.is_empty() && self.roots.is_empty() {
                     if let Some(r) = ctx.root {
                         self.files = project::files(r, 50_000);
                     }
                 }
                 let mut out: Vec<Item> = Vec::new();
+                let item = |p: &std::path::Path| match self.resolve(p) {
+                    Some(abs) => {
+                        let mut it = file_item(p, None);
+                        it.pick = PickKey::File(abs);
+                        it
+                    }
+                    None => file_item(p, ctx.root),
+                };
                 if q.is_empty() {
                     for p in ctx.recent.iter().take(ROWS * 2) {
                         out.push(file_item(p, ctx.root));
                     }
                     for p in self.files.iter().filter(|p| !ctx.recent.iter().any(|r| r.ends_with(p))).take(200) {
-                        out.push(file_item(p, ctx.root));
+                        out.push(item(p));
                     }
                     return out;
                 }
-                project::best(&q, &self.files, 200).into_iter().map(|p| file_item(p, ctx.root)).collect()
+                project::best(&q, &self.files, 200).into_iter().map(|p| item(p)).collect()
             }
             Mode::Commands => {
                 let mut scored: Vec<(i64, &(&'static str, String, String, String))> = ctx
@@ -132,6 +170,24 @@ impl Palette {
                     scored.sort_by(|a, b| b.0.cmp(&a.0));
                 }
                 scored.into_iter().map(|(_, (id, title, key, _))| Item { label: title.clone(), detail: String::new(), key: key.clone(), pick: PickKey::Command(id) }).collect()
+            }
+            Mode::Projects => {
+                if self.files.is_empty() {
+                    self.files = crate::core::session::recent_projects();
+                }
+                let home = std::env::var("HOME").unwrap_or_default();
+                let mut scored: Vec<(i64, &PathBuf)> = self.files.iter().filter_map(|p| project::score(&q, &p.to_string_lossy()).map(|s| (s, p))).collect();
+                if !q.is_empty() {
+                    scored.sort_by(|a, b| b.0.cmp(&a.0));
+                }
+                scored
+                    .into_iter()
+                    .map(|(_, p)| {
+                        let shown = p.display().to_string();
+                        let detail = if !home.is_empty() && shown.starts_with(&home) { format!("~{}", &shown[home.len()..]) } else { shown };
+                        Item { label: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), detail, key: String::new(), pick: PickKey::Project(p.clone()) }
+                    })
+                    .collect()
             }
             Mode::Language => {
                 let mut scored: Vec<(i64, &(&'static str, &'static str))> = ctx.languages.iter().filter_map(|l| project::score(&q, l.1).map(|s| (s, l))).collect();
@@ -157,6 +213,7 @@ impl Palette {
         } else {
             (rgba(252, 252, 253, 255), rgba(200, 202, 208, 255), rgba(30, 32, 36, 255), rgba(120, 124, 130, 255), rgba(214, 230, 250, 255))
         };
+        self.rect = Some(Rect::new(x - 1.0, y - 1.0, w + 2.0, h + 4.0));
         // Shadow, panel and frame.
         ui.c.fill(rrect(x - 1.0, y + 2.0, w + 2.0, h + 2.0, 8.0), &solid(rgba(0, 0, 0, 40)));
         ui.c.fill(rrect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, 8.0), &solid(border));
@@ -250,6 +307,7 @@ impl Palette {
 fn pick_of(item: &Item) -> Pick {
     match &item.pick {
         PickKey::File(p) => Pick::File(p.clone()),
+        PickKey::Project(p) => Pick::Project(p.clone()),
         PickKey::Command(id) => Pick::Command(id),
         PickKey::Language(id) => Pick::Language(id),
     }

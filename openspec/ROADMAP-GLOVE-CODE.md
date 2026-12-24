@@ -22,6 +22,7 @@ código novo), para ninguém pesquisar de novo.
 | 5 | `code-05-claude-agent` | Claude nativo: painel do agente (ACP, como no Zed), revisão das mudanças, assistente na seleção | 3 |
 | 6 | `code-06-web-stack` | Criar e rodar projetos Next, React, Angular, Svelte, Vue e os full stack com Spring; scripts do npm; ESLint, Prettier, Tailwind | 3, 4 |
 | 7 | `code-07-git` | Controle de versão: alterações, preparar por trecho, commit, ramos, diff, blame, conflitos | 1 |
+| 8 | `code-08-ide-completo` | O uso de 24/12: servidores sozinhos, abas, barra lateral, Tab Out, completar com Tab; o resto da 2 e da 3; janela de Configurações; rodar e testar Rust, Go, Python, Node, C | 2, 3, 4 |
 
 Cada mudança termina publicável: o usuário recebe uma versão do Glove OS com o que ela entrega.
 

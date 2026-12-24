@@ -137,6 +137,10 @@ pub(super) struct Ide {
     actions: Option<ActionList>,
     rename: Option<RenameBox>,
     installing: Option<Installing>,
+    /// The servers waiting to install, after the one installing.
+    install_queue: Vec<&'static servers::Spec>,
+    /// The servers installed by themselves in this session (tried once).
+    auto_tried: std::collections::HashSet<&'static str>,
     caret: Option<Caret>,
     /// Where the popups were drawn in the last frame (the editor leaves the mouse there).
     pub reserved: Vec<Rect>,
@@ -490,6 +494,10 @@ impl CodeApp {
             Some(x) => x,
             None => {
                 if !self.ide.installed(spec) {
+                    // Installed by itself (once per server in the session; a failure is said once).
+                    if self.s.auto_install && !matches!(spec.install, servers::Install::Manual(_) | servers::Install::Builtin) && self.ide.auto_tried.insert(spec.id) {
+                        self.install_spec(spec);
+                    }
                     return;
                 }
                 let Some(l) = servers::launch(spec, &root) else { return };
@@ -518,6 +526,17 @@ impl CodeApp {
     }
 
     /// The tab is going away (closed, renamed, another language).
+    /// The servers of a project that left the window stop.
+    pub(super) fn stop_servers_under(&mut self, root: &Path) {
+        for s in &mut self.ide.servers {
+            if s.dead.is_none() && s.root.starts_with(root) {
+                s.client.kill();
+                s.dead = Some(String::new());
+            }
+        }
+        self.ide.diags.retain(|p, _| !p.starts_with(root));
+    }
+
     pub(super) fn lsp_forget(&mut self, i: usize) {
         let Some(t) = self.tabs.get_mut(i) else { return };
         if let (Some(s), Some(p)) = (t.lsp.take(), t.path.clone()) {
@@ -637,6 +656,10 @@ impl CodeApp {
                     self.sync_all();
                 }
                 Err(e) => self.say(tr!("Não deu para instalar {}: {}", spec.name, e).to_string()),
+            }
+            if !self.ide.install_queue.is_empty() {
+                let next = self.ide.install_queue.remove(0);
+                self.install_spec(next);
             }
         }
     }
@@ -1290,6 +1313,15 @@ impl CodeApp {
         if i >= self.tabs.len() {
             return;
         }
+        // A click in the text (not on a popup) closes the popups, as in the VS Code.
+        let ptr = ui.pointer();
+        if ui.mouse_pressed() && r.contains(ptr) && !self.ide.reserved.iter().any(|x| x.contains(ptr)) {
+            self.ide.completion = None;
+            self.ide.signature = None;
+            self.ide.actions = None;
+            self.ide.hover = None;
+            self.ide.hover_wait = None;
+        }
         if resp.changed {
             self.sync_tab(i);
             self.ide.hover = None;
@@ -1681,7 +1713,16 @@ impl CodeApp {
             self.say(tr!("Não há servidor para {}.", t.lang.label()).to_string());
             return;
         };
+        self.install_spec(spec);
+    }
+
+    /// Installs a server in the background (one at a time; the next waits in `install_queue`).
+    fn install_spec(&mut self, spec: &'static servers::Spec) {
+        if self.ide.installing.as_ref().is_some_and(|i| i.spec.id == spec.id) || self.ide.install_queue.iter().any(|s| s.id == spec.id) {
+            return;
+        }
         if self.ide.installing.is_some() {
+            self.ide.install_queue.push(spec);
             return;
         }
         let msg = Arc::new(Mutex::new(tr!("Instalando {}…", spec.name).to_string()));
@@ -1725,6 +1766,16 @@ impl CodeApp {
                     }
                     "Page_Up" | "Prior" => {
                         list.sel = list.sel.saturating_sub(ROWS);
+                        true
+                    }
+                    // Tab goes down the list and Shift+Tab up (`"completion_tab": "next"`), or
+                    // Tab accepts as in the VS Code (`"accept"`).
+                    "Tab" if !self.s.completion_tab_accepts => {
+                        list.sel = (list.sel + 1) % n;
+                        true
+                    }
+                    "Shift+Tab" | "Shift+ISO_Left_Tab" if !self.s.completion_tab_accepts => {
+                        list.sel = (list.sel + n - 1) % n;
                         true
                     }
                     "Return" | "Tab" | "KP_Enter" => {
@@ -2391,6 +2442,33 @@ fn java_program() -> String {
 impl CodeApp {
     /// Run (F5 / Ctrl+F5) the class of the tab, or the class with `main` of the project; Test
     /// runs the tests of the class (or of the project) with Maven or Gradle.
+    /// Run or Test of a whole project (the menu of the project in the tree). Java for now: the
+    /// tests by Maven or Gradle; Run, the Spring Boot application or the main of the open file.
+    pub(super) fn project_run(&mut self, root: &Path, test: bool) {
+        let Some((build, broot)) = java::build_of(&root.join("x")) else {
+            self.say(tr!("Executar e Testar o projeto: abra um arquivo dele e use F5 ou Ctrl+Shift+F10.").to_string());
+            return;
+        };
+        self.save_all_quiet();
+        let t = java::tool(build, &broot);
+        let cmd = if test {
+            java::test_command(build, &broot, None)
+        } else {
+            let spring = std::fs::read_to_string(broot.join("pom.xml")).or_else(|_| std::fs::read_to_string(broot.join("build.gradle"))).or_else(|_| std::fs::read_to_string(broot.join("build.gradle.kts"))).is_ok_and(|t| t.contains("spring-boot"));
+            match build {
+                java::Build::Maven if spring => Some(format!("{t} spring-boot:run")),
+                java::Build::Gradle if spring => Some(format!("{t} bootRun")),
+                java::Build::Gradle => Some(format!("{t} run")),
+                _ => None,
+            }
+        };
+        match cmd {
+            Some(c) => self.ide.run_queue = Some((broot, c)),
+            None if !test => self.java_run(false),
+            None => self.say(tr!("Os testes rodam pelo Maven ou pelo Gradle: este projeto não usa nenhum dos dois.").to_string()),
+        }
+    }
+
     pub(super) fn java_run(&mut self, test: bool) {
         let i = self.active;
         let Some(path) = self.tabs.get(i).and_then(|t| t.path.clone()) else {

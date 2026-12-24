@@ -13,6 +13,7 @@ mod newproj;
 mod palette;
 mod prefs;
 mod runwin;
+mod tabbar;
 mod tree;
 
 use crate::core::cli::{self, Request};
@@ -29,7 +30,7 @@ use glove_ui::code::{Change, CodeDoc, Sel};
 use glove_ui::menu::{Menu, MenuItem};
 use glove_ui::paint::draw::{rgba, rrect, solid};
 use glove_ui::paint::{icons, Color, Fonts};
-use glove_ui::{AlertKind, Choice, CodeColors, CodeLook, CodeViewState, Decorate, FileBrowser, LineStyle, Rect, TabAction, Ui, TAB_STRIP_H};
+use glove_ui::{AlertKind, Choice, CodeColors, CodeLook, CodeViewState, Decorate, FileBrowser, LineStyle, Rect, Ui, TAB_STRIP_H};
 use palette::{Mode, Outcome, Palette, Pick};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -76,6 +77,15 @@ struct Tab {
 }
 
 impl Tab {
+    /// The name of the file (or of the virtual tab), without the mark of modified.
+    fn name(&self) -> String {
+        match (&self.path, &self.virt) {
+            (_, Some(v)) => v.clone(),
+            (Some(p), _) => p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            (None, _) => tr!("Sem título-{}", self.untitled).to_string(),
+        }
+    }
+
     fn title(&self) -> String {
         let name = match (&self.path, &self.virt) {
             (_, Some(v)) => return v.clone(),
@@ -101,6 +111,12 @@ struct Chrome {
     row_hover: Color,
     status_bg: Color,
     status_text: Color,
+    /// The color of the system for what is active (the line under the active tab).
+    accent: Color,
+    /// The background of the editor (the active tab has it).
+    editor_bg: Color,
+    /// The background of the strip of the tabs.
+    strip_bg: Color,
 }
 
 impl Chrome {
@@ -115,9 +131,11 @@ impl Chrome {
                 row_hover: rgba(255, 255, 255, 14),
                 status_bg: rgba(28, 29, 31, 255),
                 status_text: rgba(180, 183, 188, 255),
+                accent,
+                editor_bg: CodeColors::dark().bg,
+                strip_bg: rgba(37, 38, 41, 255),
             }
         } else {
-            let _ = accent;
             Self {
                 side_bg: rgba(243, 244, 246, 255),
                 border: rgba(214, 216, 220, 255),
@@ -127,6 +145,9 @@ impl Chrome {
                 row_hover: rgba(0, 0, 0, 12),
                 status_bg: rgba(236, 237, 240, 255),
                 status_text: rgba(70, 74, 80, 255),
+                accent,
+                editor_bg: CodeColors::light().bg,
+                strip_bg: rgba(243, 244, 246, 255),
             }
         }
     }
@@ -145,6 +166,7 @@ enum Ask {
 enum SheetFor {
     OpenFile,
     OpenFolder,
+    AddFolder,
     SaveAs(u64, bool),
 }
 
@@ -180,6 +202,12 @@ struct ProjectSearch {
 
 pub struct CodeApp {
     s: Settings,
+    /// The projects of the window (Eclipse-like: more than one); `root` is the one of the active
+    /// file.
+    roots: Vec<PathBuf>,
+    /// A request of another `gcode` came: the window comes to the front.
+    raise: bool,
+    tabbar: tabbar::TabBar,
     keymap: HashMap<String, &'static str>,
     root: Option<PathBuf>,
     tree: Tree,
@@ -385,6 +413,8 @@ impl CodeApp {
             tree,
             keymap,
             root: None,
+            roots: Vec::new(),
+            raise: false,
             tabs: Vec::new(),
             active: 0,
             closed: Vec::new(),
@@ -438,12 +468,20 @@ impl CodeApp {
             movewin: None,
             sigwin: None,
             s,
+            tabbar: tabbar::TabBar::default(),
         };
         let empty = req.folder.is_none() && req.files.is_empty() && req.diff.is_none();
-        if empty && app.s.restore_session {
+        // A new window (Nova Janela, or `gcode` with every window busy) starts empty.
+        if empty && app.s.restore_session && !req.new_window {
             if let Some(sess) = Session::load() {
                 if let Some(r) = &sess.root {
                     app.set_root(r.clone(), &sess.expanded);
+                }
+                for r in sess.roots.iter().skip(1) {
+                    app.add_root(r.clone());
+                }
+                if sess.roots.len() > 1 {
+                    app.tree.set_roots(&app.roots.clone(), &sess.expanded);
                 }
                 for f in &sess.files {
                     app.open_file(f, None);
@@ -465,9 +503,89 @@ impl CodeApp {
     fn set_root(&mut self, root: PathBuf, expanded: &[PathBuf]) {
         let root = std::fs::canonicalize(&root).unwrap_or(root);
         self.tree.set_root(Some(&root), expanded);
+        crate::core::session::remember_project(&root);
+        self.roots = vec![root.clone()];
         self.root = Some(root);
         self.session_dirty = true;
         self.update_watch();
+    }
+
+    /// One more project in the window (as in the Eclipse).
+    fn add_root(&mut self, root: PathBuf) {
+        let root = std::fs::canonicalize(&root).unwrap_or(root);
+        if self.roots.contains(&root) {
+            return;
+        }
+        if self.roots.is_empty() {
+            self.set_root(root, &[]);
+            return;
+        }
+        crate::core::session::remember_project(&root);
+        self.tree.add_root(&root);
+        self.roots.push(root.clone());
+        self.root = Some(root);
+        self.session_dirty = true;
+        self.update_watch();
+    }
+
+    /// The project leaves the window: its tabs close (saved first), its servers stop.
+    fn remove_root(&mut self, root: &Path) {
+        for i in (0..self.tabs.len()).rev() {
+            if self.tabs[i].path.as_ref().is_some_and(|p| p.starts_with(root)) {
+                if self.tabs[i].doc.modified() && !self.save(i) {
+                    return;
+                }
+                self.close_tab_now(i);
+            }
+        }
+        self.stop_servers_under(root);
+        self.roots.retain(|r| r != root);
+        self.tree.remove_root(root);
+        self.root = self.roots.first().cloned();
+        if self.tabs.is_empty() {
+            self.new_file();
+        }
+        self.active = self.active.min(self.tabs.len().saturating_sub(1));
+        self.jview = Default::default();
+        self.session_dirty = true;
+        self.update_watch();
+    }
+
+    /// The project of the active file is the current one (the Java panel, Run, the search).
+    fn follow_project(&mut self) {
+        if self.roots.len() < 2 {
+            return;
+        }
+        let path = self.tabs.get(self.active).and_then(|t| t.path.as_ref());
+        let cur = path.and_then(|p| self.roots.iter().filter(|r| p.starts_with(r)).max_by_key(|r| r.components().count())).cloned();
+        if let Some(c) = cur {
+            if self.root.as_ref() != Some(&c) {
+                self.root = Some(c);
+            }
+        } else if self.root.as_ref().is_none_or(|r| !self.roots.contains(r)) {
+            self.root = self.roots.first().cloned();
+        }
+    }
+
+    /// Opens a window of its own (`gcode -n` with these arguments).
+    fn spawn_window(&mut self, args: &[std::ffi::OsString]) {
+        use std::os::unix::process::CommandExt;
+        let exe = std::env::current_exe().unwrap_or_else(|_| "glove-apps".into());
+        let mut c = std::process::Command::new(exe);
+        c.arg0("gcode").arg("-n").args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        if let Err(e) = c.spawn() {
+            self.say(e.to_string());
+        }
+    }
+
+    /// The project goes to a window of its own (and leaves this one).
+    fn move_to_new_window(&mut self, root: &Path) {
+        let files: Vec<std::ffi::OsString> = self.tabs.iter().filter_map(|t| t.path.as_ref()).filter(|p| p.starts_with(root)).map(|p| p.clone().into_os_string()).collect();
+        self.remove_root(root);
+        let mut args = vec![root.as_os_str().to_os_string()];
+        args.extend(files);
+        self.spawn_window(&args);
+        self.session_dirty = true;
     }
 
     fn update_watch(&mut self) {
@@ -752,15 +870,37 @@ impl CodeApp {
 
     /// A request from `gcode` (this process's own, or one from the socket).
     fn handle_request(&mut self, req: &Request, mut stream: Option<UnixStream>) {
-        if let Some(f) = &req.folder {
-            let other = self.root.as_ref().is_some_and(|r| std::fs::canonicalize(f).map(|f| &f != r).unwrap_or(true));
-            if other && !req.reuse_window && stream.is_some() {
-                if let Some(s) = stream.as_mut() {
-                    let _ = s.write_all(b"new\n");
-                }
-                return;
+        let mine = |p: &Path| {
+            let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            self.roots.iter().any(|r| p.starts_with(r))
+        };
+        let empty = req.folder.is_none() && req.files.is_empty() && req.diff.is_none();
+        // Only the window of the project takes it (the others say "new"); `gcode` alone goes to
+        // a window without a project, else to a new one.
+        let decline = if req.owner_only {
+            match &req.folder {
+                Some(f) => !mine(f) && !(req.add && stream.is_some()),
+                None if empty => !self.roots.is_empty(),
+                None => !req.files.iter().all(|t| mine(&t.path)),
             }
-            self.set_root(f.clone(), &[]);
+        } else {
+            req.folder.as_ref().is_some_and(|f| !mine(f) && !self.roots.is_empty() && !req.reuse_window && !req.add) && stream.is_some()
+        };
+        if decline {
+            if let Some(s) = stream.as_mut() {
+                let _ = s.write_all(b"new\n");
+            }
+            return;
+        }
+        if stream.is_some() {
+            self.raise = true;
+        }
+        if let Some(f) = &req.folder {
+            if req.add {
+                self.add_root(f.clone());
+            } else if !mine(f) {
+                self.set_root(f.clone(), &[]);
+            }
         }
         let mut last = None;
         for t in &req.files {
@@ -853,7 +993,7 @@ impl CodeApp {
         self.session_dirty = false;
         let files: Vec<PathBuf> = self.tabs.iter().filter_map(|t| t.path.clone()).collect();
         let current = self.tabs.get(self.active).and_then(|t| t.path.as_ref()).and_then(|p| files.iter().position(|f| f == p)).unwrap_or(0);
-        let s = Session { root: self.root.clone(), files, current, expanded: self.tree.expanded() };
+        let s = Session { root: self.roots.first().cloned(), files, current, expanded: self.tree.expanded(), roots: if self.roots.len() > 1 { self.roots.clone() } else { Vec::new() } };
         let _ = s.save();
     }
 
@@ -988,7 +1128,14 @@ impl CodeApp {
             }
             "app.quit" => self.quit(ui),
             "palette" => self.palette = Some(Palette::new(Mode::Commands, self.root.as_deref())),
-            "quick_open" => self.palette = Some(Palette::new(Mode::Files, self.root.as_deref())),
+            "quick_open" => self.palette = Some(Palette::files_of(&self.roots)),
+            "file.recent" => self.palette = Some(Palette::new(Mode::Projects, None)),
+            "file.new_window" => self.spawn_window(&[]),
+            "file.add_folder" => self.sheet = Some((FileBrowser::folder(self.root.clone()), SheetFor::AddFolder)),
+            "file.close_project" => match self.root.clone() {
+                Some(r) => self.remove_root(&r),
+                None => self.say(tr!("Nenhum projeto aberto nesta janela.").to_string()),
+            },
             "go.line" if has_tab => self.palette = Some(Palette::new(Mode::Line, None)),
             "language.choose" if has_tab => self.palette = Some(Palette::new(Mode::Language, None)),
             "go.back" => self.nav(true),
@@ -1024,6 +1171,14 @@ impl CodeApp {
             "view.explorer" => {
                 self.side = Side::Files;
                 self.side_visible = true;
+            }
+            "view.java" => {
+                if self.jview.is_java() {
+                    self.side = Side::Java;
+                    self.side_visible = true;
+                } else {
+                    self.say(tr!("A vista Java aparece num projeto Java.").to_string());
+                }
             }
             "view.sidebar" => self.side_visible = !self.side_visible,
             "view.terminal" => self.toggle_terminal(ui),
@@ -1433,9 +1588,10 @@ impl CodeApp {
     }
 
     fn sidebar(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) {
+        self.follow_project();
         ui.c.fill_rect(r.x, r.y, r.w, r.h, &solid(ch.side_bg));
         // Header: the two views.
-        let head = Rect::new(r.x, r.y, r.w, 28.0);
+        let head = Rect::new(r.x, r.y, r.w, 30.0);
         self.jview.refresh(self.root.as_deref());
         let java = self.jview.is_java();
         if !java && self.side == Side::Java {
@@ -1445,25 +1601,30 @@ impl CodeApp {
         if java {
             labels.push((tr!("JAVA"), Side::Java));
         }
-        let mut x = r.x + 10.0;
+        // The views as tabs: the active one with the line in the color of the system.
+        ui.c.fill_rect(head.x, head.y + head.h - 1.0, head.w, 1.0, &solid(ch.border));
+        let mut x = r.x + 4.0;
         for (l, side) in labels.iter() {
-            let w = ui.fonts.measure(l, 10.5, true) + 12.0;
-            let hr = Rect::new(x - 6.0, head.y + 4.0, w, 20.0);
+            let w = ui.fonts.measure(l, 10.5, true) + 20.0;
+            let hr = Rect::new(x, head.y, w, head.h - 1.0);
             let hit = ui.hit(hr);
             let on = *side == self.side;
-            if on {
-                ui.c.fill(rrect(hr.x, hr.y, hr.w, hr.h, 4.0), &solid(ch.row_hover));
+            if hit.hover && !on {
+                ui.c.fill_rect(hr.x, hr.y, hr.w, hr.h, &solid(ch.row_hover));
             }
-            ui.fonts.draw(ui.c, l, x, head.y + 18.0, 10.5, true, if on { ch.text } else { ch.dim });
+            if on {
+                ui.c.fill_rect(hr.x + 4.0, hr.y + hr.h - 1.0, hr.w - 8.0, 2.0, &solid(ch.accent));
+            }
+            ui.fonts.draw(ui.c, l, x + 10.0, head.y + 19.0, 10.5, true, if on { ch.text } else { ch.dim });
             if hit.clicked {
                 self.side = *side;
                 if *side == Side::Search {
                     self.search.focus = true;
                 }
             }
-            x += w + 6.0;
+            x += w;
         }
-        let body = Rect::new(r.x, r.y + 28.0, r.w, r.h - 28.0);
+        let body = Rect::new(r.x, r.y + 30.0, r.w, r.h - 30.0);
         match self.side {
             Side::Files => scoped(ui, "gcode-tree", |ui| self.tree_ui(ui, body, ch)),
             Side::Search => scoped(ui, "gcode-search", |ui| self.search_ui(ui, body, ch)),
@@ -1521,10 +1682,37 @@ impl CodeApp {
             if new {
                 self.run_main.push("java.new_project");
             }
+            // The projects of before, a click away.
+            let recent = crate::core::session::recent_projects();
+            if !recent.is_empty() {
+                let mut y = r.y + 112.0;
+                ui.fonts.draw(ui.c, &tr!("RECENTES"), r.x + 12.0, y, 10.5, true, ch.dim);
+                y += 8.0;
+                for p in recent.iter().take(10) {
+                    let rr = Rect::new(r.x, y, r.w, ROW_H);
+                    let hit = ui.hit(rr);
+                    if hit.hover {
+                        ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(ch.row_hover));
+                        ui.tooltip(rr, &p.display().to_string());
+                    }
+                    icons::draw(ui.c, ui.fonts, icons::file_icon(p, true), r.x + 12.0, y + 3.0, 16.0, None);
+                    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let name = ui.fonts.ellipsize(&name, 12.5, false, r.w - 44.0);
+                    ui.fonts.draw(ui.c, &name, r.x + 34.0, y + 15.5, 12.5, false, ch.text);
+                    if hit.clicked {
+                        self.set_root(p.clone(), &[]);
+                    }
+                    y += ROW_H;
+                }
+            }
             return;
         }
-        let root_name = self.tree.root.as_ref().map(|n| n.name.to_uppercase()).unwrap_or_default();
+        let several = self.roots.len() > 1;
+        let root_name = if several { tr!("PROJETOS").to_string() } else { self.tree.roots.first().map(|n| n.name.to_uppercase()).unwrap_or_default() };
+        let head = Rect::new(r.x, r.y, r.w, 22.0);
         ui.fonts.draw(ui.c, &root_name, r.x + 10.0, r.y + 14.0, 10.5, true, ch.dim);
+        // The header of one project is the project: its menu on the right button.
+        let head_menu = !several && ui.right_clicked(head);
         let list = Rect::new(r.x, r.y + 22.0, r.w, r.h - 22.0);
         let content = (self.tree.rows.len() + 1) as f32 * ROW_H;
         let sc = ui.scroll_in(list);
@@ -1563,8 +1751,12 @@ impl CodeApp {
                 glove_ui::disclosure_triangle(ui.c, x + 4.0, y + ROW_H / 2.0, row.expanded, ch.dim);
             }
             icons::draw(ui.c, ui.fonts, icons::file_icon(&row.path, row.is_dir), x + 12.0, y + 3.0, 16.0, None);
-            let name = ui.fonts.ellipsize(&row.name, 12.5, false, (list.x + list.w - x - 36.0).max(10.0));
-            ui.fonts.draw(ui.c, &name, x + 32.0, y + 15.5, 12.5, false, ch.text);
+            // A project (with several): in bold; the current one is the one of the active file.
+            let name = ui.fonts.ellipsize(&row.name, 12.5, row.is_root, (list.x + list.w - x - 36.0).max(10.0));
+            ui.fonts.draw(ui.c, &name, x + 32.0, y + 15.5, 12.5, row.is_root, ch.text);
+            if row.is_root && self.root.as_ref() == Some(&row.path) {
+                ui.c.fill_rect(rr.x, rr.y + 3.0, 2.0, rr.h - 6.0, &solid(ch.accent));
+            }
             if hit.clicked {
                 clicked = Some((row.path.clone(), row.is_dir, hit.double));
             }
@@ -1580,12 +1772,12 @@ impl CodeApp {
             }
         }
         if let Some((dir, None)) = &naming_row {
-            if Some(dir) == self.root.as_ref() {
+            if self.roots.len() == 1 && self.roots.contains(dir) {
                 naming_at = Some(Rect::new(list.x + 28.0, list.y - self.tree.scroll + 1.0 + rows.len() as f32 * ROW_H, list.w - 34.0, ROW_H - 2.0));
             }
         }
-        // Right click on the empty space: the root.
-        if right.is_none() && ui.right_clicked(list) {
+        // Right click on the empty space (or on the header): the project.
+        if right.is_none() && (ui.right_clicked(list) || head_menu) {
             if let Some(r) = &self.root {
                 right = Some((r.clone(), true));
             }
@@ -1604,7 +1796,33 @@ impl CodeApp {
                 self.open_file(&p, None);
             }
         }
-        if let Some((p, is_dir)) = right {
+        if let Some((p, is_dir)) = right.clone().filter(|(p, _)| self.roots.contains(p)) {
+            // The menu of a project.
+            let _ = is_dir;
+            self.tree.selected = Some(p.clone());
+            let at = ui.pointer();
+            let java = crate::core::java::build_of(&p.join("x")).is_some() || p.join("src").is_dir() && p.join(".classpath").is_file();
+            let mut items = vec![MenuItem::new("tree.new_file", &tr!("Novo Arquivo…"), ""), MenuItem::new("tree.new_folder", &tr!("Nova Pasta…"), "")];
+            if java {
+                items.push(MenuItem::new("proj.new_class", &tr!("Nova Classe Java…"), ""));
+            }
+            items.push(MenuItem::Separator);
+            items.push(MenuItem::new("proj.run", &tr!("Executar"), ""));
+            items.push(MenuItem::new("proj.test", &tr!("Testar"), ""));
+            items.push(MenuItem::Separator);
+            items.push(MenuItem::new("tree.terminal", &tr!("Abrir no Terminal"), ""));
+            items.push(MenuItem::new("tree.reveal", &tr!("Mostrar no Arquivos"), ""));
+            items.push(MenuItem::new("tree.copy_path", &tr!("Copiar o Caminho"), ""));
+            items.push(MenuItem::Separator);
+            items.push(MenuItem::new("proj.refresh", &tr!("Atualizar"), ""));
+            items.push(MenuItem::new("proj.collapse", &tr!("Recolher Tudo"), ""));
+            items.push(MenuItem::Separator);
+            items.push(MenuItem::new("proj.add", &tr!("Adicionar Pasta ao Projeto…"), ""));
+            items.push(MenuItem::new("proj.move_window", &tr!("Mover para Outra Janela"), ""));
+            items.push(MenuItem::new("proj.close", &tr!("Fechar Projeto"), ""));
+            ui.context_menu(at, &items);
+            self.tree_menu = Some((p, true, at));
+        } else if let Some((p, is_dir)) = right {
             self.tree.selected = Some(p.clone());
             let at = ui.pointer();
             let dir_items = is_dir;
@@ -1693,7 +1911,7 @@ impl CodeApp {
         let dir = if is_dir { p.clone() } else { p.parent().map(Path::to_path_buf).unwrap_or_default() };
         match id {
             "tree.new_file" | "tree.new_folder" => {
-                if is_dir && Some(&p) != self.root.as_ref() && !self.tree.rows.iter().any(|r| r.path == p && r.expanded) {
+                if is_dir && !self.roots.contains(&p) && !self.tree.rows.iter().any(|r| r.path == p && r.expanded) {
                     self.tree.toggle(&p);
                 }
                 self.naming = Some(Naming { dir, old: None, folder: id == "tree.new_folder", name: String::new(), fresh: true });
@@ -1731,6 +1949,27 @@ impl CodeApp {
             }
             "tree.terminal" => self.new_terminal(ui, Some(p.clone())),
             "tree.new_class" => self.open_new_class(ui, &dir),
+            "proj.new_class" => {
+                let src = if p.join("src/main/java").is_dir() { p.join("src/main/java") } else { p.join("src") };
+                self.open_new_class(ui, &src);
+            }
+            "proj.run" | "proj.test" => {
+                self.root = Some(p.clone());
+                self.project_run(&p, id == "proj.test");
+            }
+            "proj.refresh" => {
+                for d in self.tree.loaded_dirs().into_iter().filter(|d| d.starts_with(&p)) {
+                    self.tree.refresh(&d);
+                }
+                self.jview = Default::default();
+            }
+            "proj.collapse" => {
+                self.tree.collapse(&p);
+                self.session_dirty = true;
+            }
+            "proj.add" => self.sheet = Some((FileBrowser::folder(Some(p.clone())), SheetFor::AddFolder)),
+            "proj.move_window" => self.move_to_new_window(&p),
+            "proj.close" => self.remove_root(&p),
             _ => {}
         }
         self.tree_menu = None;
@@ -1739,7 +1978,19 @@ impl CodeApp {
     fn search_ui(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) {
         let field = Rect::new(r.x + 8.0, r.y + 4.0, r.w - 16.0, 24.0);
         let focus = std::mem::take(&mut self.search.focus);
+        let before = ui.focus_token();
         let (_, enter) = ui.text_field_in(field, &mut self.search.query, focus);
+        // Escape in the search (the field lets the keyboard go): back to the editor; with
+        // nothing searched, the files too.
+        if before.is_some() && ui.focus_token().is_none() && ui.keys().iter().any(|k| k.combo == "Escape") {
+            if self.search.query.is_empty() {
+                self.side = Side::Files;
+            }
+            if let Some(t) = self.tabs.get_mut(self.active) {
+                t.view.take_focus = true;
+            }
+            ui.redraw = true;
+        }
         let rfield = Rect::new(r.x + 8.0, r.y + 32.0, r.w - 16.0 - 70.0, 24.0);
         let (_, _) = ui.text_field_in(rfield, &mut self.search.replace, false);
         let mut do_replace = false;
@@ -1911,6 +2162,15 @@ impl CodeApp {
             ui.fonts.draw(ui.c, &msg, r.x + (r.w - w) / 2.0, r.y + r.h / 2.0, 13.0, false, rgba(140, 144, 150, 255));
             return None;
         };
+        // The pairs of the language and the Tab Out, as the settings say.
+        {
+            let t = &mut self.tabs[i];
+            let pairs = if self.s.autoclose { pairs_for(t.lang.id) } else { &[] };
+            if t.doc.pairs != pairs {
+                t.doc.pairs = pairs.to_vec();
+            }
+            t.doc.tab_out = self.s.tab_out;
+        }
         // The colors: ask for the new version, at most every 40 ms while typing.
         self.sync_tab(i);
         {
@@ -1961,11 +2221,18 @@ impl CodeApp {
         Some(resp)
     }
 
-    fn tabs_ui(&mut self, ui: &mut Ui, r: Rect) {
-        let titles: Vec<String> = self.tabs.iter().map(Tab::title).collect();
-        let act = scoped(ui, "gcode-tabs", |ui| ui.tab_strip(r, &titles, self.active));
+    fn tabs_ui(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) {
+        if std::mem::take(&mut self.raise) {
+            ui.bring_to_front();
+        }
+        let items: Vec<tabbar::TabItem> = self
+            .tabs
+            .iter()
+            .map(|t| tabbar::TabItem { title: t.name(), modified: t.doc.modified(), tip: t.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default() })
+            .collect();
+        let act = scoped(ui, "gcode-tabs", |ui| self.tabbar.ui(ui, r, &items, self.active, ch));
         match act {
-            Some(TabAction::Select(i)) => {
+            Some(tabbar::TabAct::Select(i)) => {
                 if i != self.active {
                     self.push_history();
                     self.active = i;
@@ -1976,8 +2243,8 @@ impl CodeApp {
                     }
                 }
             }
-            Some(TabAction::Close(i)) => self.close_tab(i),
-            Some(TabAction::New) => self.new_file(),
+            Some(tabbar::TabAct::Close(i)) => self.close_tab(i),
+            Some(tabbar::TabAct::New) => self.new_file(),
             None => {}
         }
     }
@@ -2079,8 +2346,15 @@ impl CodeApp {
                 self.open_file(&p, None);
             }
             SheetFor::OpenFolder => {
-                self.set_root(p, &[]);
+                // A window with a project: the folder opens in a window of its own (Adicionar
+                // Pasta ao Projeto puts it in this one).
+                if self.roots.is_empty() {
+                    self.set_root(p, &[]);
+                } else {
+                    self.spawn_window(&[p.into_os_string()]);
+                }
             }
+            SheetFor::AddFolder => self.add_root(p),
             SheetFor::SaveAs(id, close) => self.save_as(id, p, close),
         }
     }
@@ -2272,7 +2546,7 @@ impl glove_ui::App for CodeApp {
             }
         }
         let dark = self.dark();
-        let ch = Chrome::new(dark, ui.theme.highlight);
+        let ch = Chrome::new(dark, ui.theme.accent);
         let (w, h) = (ui.c.w, ui.c.h);
 
         // ---- Keys → commands ----
@@ -2303,7 +2577,7 @@ impl glove_ui::App for CodeApp {
         }
         let menu: Vec<String> = ui.menu_actions().to_vec();
         for a in &menu {
-            if a.starts_with("tree.") {
+            if a.starts_with("tree.") || a.starts_with("proj.") {
                 self.tree_action(ui, a);
             } else if let Some(c) = commands::all().iter().find(|c| c.id == a) {
                 acts.push(c.id);
@@ -2349,6 +2623,11 @@ impl glove_ui::App for CodeApp {
         let term_h = if self.term_open && !self.terms.is_empty() { self.s.terminal_height.clamp(80.0, (main.h - 120.0).max(80.0)) } else { 0.0 };
         let tabs_r = Rect::new(main.x, main.y, main.w, TAB_STRIP_H);
         let editor_r = Rect::new(main.x, main.y + TAB_STRIP_H, main.w, main.h - TAB_STRIP_H - term_h);
+        // A click out of the box closes it before anything else, and counts where it fell.
+        if ui.mouse_pressed() && self.palette.as_ref().is_some_and(|p| p.rect.is_some_and(|r| !r.contains(ui.pointer()))) {
+            self.palette = None;
+            ui.redraw = true;
+        }
         let overlay_open = self.palette.is_some();
         // A click in the editor takes the keyboard back from the terminal.
         if self.term_focus && ui.mouse_pressed() && editor_r.contains(ui.pointer()) {
@@ -2370,7 +2649,7 @@ impl glove_ui::App for CodeApp {
             self.run_gutter(ui, editor_r, &resp);
             self.after_editor(ui, &resp, editor_r);
         }
-        self.tabs_ui(ui, tabs_r);
+        self.tabs_ui(ui, tabs_r, ch);
         if term_h > 0.0 {
             let tr_ = Rect::new(main.x, main.y + main.h - term_h, main.w, term_h);
             let blocked = overlay_open || modal;
@@ -2446,6 +2725,15 @@ impl glove_ui::App for CodeApp {
                         Pick::Line(l, c) => {
                             self.push_history();
                             self.goto(l, c);
+                        }
+                        // A recent project: here if the window has none, else a window of its own.
+                        Pick::Project(p) => {
+                            if self.roots.contains(&p) {
+                            } else if self.roots.is_empty() {
+                                self.set_root(p, &[]);
+                            } else {
+                                self.spawn_window(&[p.into_os_string()]);
+                            }
                         }
                         Pick::Language(id) => {
                             let a = self.active;
@@ -2579,8 +2867,13 @@ impl glove_ui::App for CodeApp {
                     item("java.new_project", tr!("Novo Projeto…")),
                     item("java.new_class", tr!("Nova Classe Java…")),
                     MenuItem::Separator,
+                    item("file.new_window", tr!("Nova Janela")),
+                    MenuItem::Separator,
                     item("file.open", tr!("Abrir Arquivo…")),
                     item("file.open_folder", tr!("Abrir Pasta…")),
+                    item("file.recent", tr!("Abrir Recente…")),
+                    item("file.add_folder", tr!("Adicionar Pasta ao Projeto…")),
+                    item("file.close_project", tr!("Fechar Projeto")),
                     MenuItem::Separator,
                     item("file.save", tr!("Salvar")),
                     item("file.save_as", tr!("Salvar Como…")),
@@ -2684,5 +2977,17 @@ impl glove_ui::App for CodeApp {
             Menu::new(&tr!("Executar"), vec![item("java.run", tr!("Executar")), item("java.test", tr!("Testar")), item("java.run_configs", tr!("Configurações de Execução…")), MenuItem::Separator, item("lsp.restart", tr!("Reiniciar o Servidor da Linguagem"))]),
             Menu::new(&tr!("Ajuda"), vec![item("help", tr!("Ajuda do Glove Code"))]),
         ]
+    }
+}
+
+/// The pairs that close by themselves in a language: in Rust the quote is a lifetime, in plain
+/// text an apostrophe; the others have the usual ones.
+fn pairs_for(lang: &str) -> &'static [(char, char)] {
+    const NO_QUOTE: [(char, char); 5] = [('(', ')'), ('[', ']'), ('{', '}'), ('"', '"'), ('`', '`')];
+    const PLAIN: [(char, char); 4] = [('(', ')'), ('[', ']'), ('{', '}'), ('"', '"')];
+    match lang {
+        "rust" | "markdown" | "ocaml" | "haskell" | "lisp" | "clojure" | "scheme" => &NO_QUOTE,
+        "plaintext" | "text" => &PLAIN,
+        _ => &glove_ui::code::DEFAULT_PAIRS,
     }
 }

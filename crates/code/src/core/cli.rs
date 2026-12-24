@@ -24,6 +24,13 @@ pub struct Request {
     pub reuse_window: bool,
     pub wait: bool,
     pub diff: Option<(PathBuf, PathBuf)>,
+    /// Only the window that already has the folder (or the files, in one of its projects)
+    /// takes it; the others answer "new".
+    #[serde(default)]
+    pub owner_only: bool,
+    /// A project to add to the window (Arquivo ▸ Adicionar Pasta ao Projeto).
+    #[serde(default)]
+    pub add: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +102,11 @@ pub fn parse(args: &[String], cwd: &Path) -> Parsed {
                     i += 1;
                     continue;
                 }
+                "-a" | "--add" => {
+                    r.add = true;
+                    i += 1;
+                    continue;
+                }
                 "-r" | "--reuse-window" => {
                     r.reuse_window = true;
                     i += 1;
@@ -156,6 +168,7 @@ pub fn help_text() -> String {
          (arquivo:linha:coluna põe o cursor no lugar).\n\n\
          Opções:\n\
          \x20 -n, --new-window     abre outra janela\n\
+         \x20 -a, --add            acrescenta a pasta aos projetos da janela aberta\n\
          \x20 -r, --reuse-window   usa a janela aberta, mesmo com outra pasta\n\
          \x20 -w, --wait           espera a aba fechar (para o git commit)\n\
          \x20 -d, --diff A B       compara dois arquivos\n\
@@ -183,14 +196,74 @@ pub enum Reply {
     Nobody,
 }
 
-/// Sends the request to the open Glove Code. With `wait`, returns only when the tab closes.
+/// The socket of this window: the first window takes `glove-code.sock`, the others one with
+/// their process number.
+pub fn window_socket_path(pid: u32) -> PathBuf {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    dir.join(format!("glove-code-{pid}.sock"))
+}
+
+/// The sockets of the open windows: the first window's, then the others' (newest first).
+pub fn all_sockets() -> Vec<PathBuf> {
+    let main = socket_path();
+    let dir = main.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut others: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("glove-code-") && e.file_name().to_string_lossy().ends_with(".sock"))
+        .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()))
+        .collect();
+    others.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut out = vec![main];
+    out.extend(others.into_iter().map(|o| o.1));
+    out
+}
+
+/// Sends the request to the open windows. The window that has the folder (or the files) takes
+/// it; a folder nobody has, or `gcode` alone with a project in every window, starts a window
+/// of its own (`NewWindow`); files of no project go to the first window. With `wait`, returns
+/// only when the tab closes.
 pub fn send(req: &Request) -> Reply {
-    send_to(&socket_path(), req)
+    let socks = all_sockets();
+    if req.reuse_window {
+        return socks.iter().map(|s| send_to(s, req)).find(|r| *r != Reply::Nobody).unwrap_or(Reply::Nobody);
+    }
+    let mut anyone = false;
+    let mut probe = req.clone();
+    probe.owner_only = true;
+    for s in &socks {
+        match send_to(s, &probe) {
+            Reply::Done => return Reply::Done,
+            Reply::NewWindow => anyone = true,
+            Reply::Nobody => {}
+        }
+    }
+    if !anyone {
+        return Reply::Nobody;
+    }
+    if req.folder.is_some() || req.files.is_empty() && req.diff.is_none() {
+        return Reply::NewWindow;
+    }
+    // Loose files: the first window that answers.
+    for s in &socks {
+        match send_to(s, req) {
+            Reply::Nobody => continue,
+            r => return r,
+        }
+    }
+    Reply::Nobody
 }
 
 pub fn send_to(sock: &Path, req: &Request) -> Reply {
     use std::io::{BufRead, BufReader, Write};
-    let Ok(mut s) = std::os::unix::net::UnixStream::connect(sock) else { return Reply::Nobody };
+    let Ok(mut s) = std::os::unix::net::UnixStream::connect(sock) else {
+        // The socket of a window that is gone.
+        if sock.file_name().is_some_and(|n| n.to_string_lossy().starts_with("glove-code-")) {
+            let _ = std::fs::remove_file(sock);
+        }
+        return Reply::Nobody;
+    };
     let line = serde_json::to_string(req).unwrap_or_default();
     if s.write_all(format!("{line}\n").as_bytes()).is_err() {
         return Reply::Nobody;
