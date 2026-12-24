@@ -30,13 +30,13 @@
       um `.jar`.
 
 ## 4. Criar
-- [ ] 4.1 Janela Novo Projeto (própria): Java simples (Eclipse), Maven, Gradle, Spring Boot.
-- [ ] 4.2 Java simples e Maven escritos pelo gcode; testes do formato (`.project`, `.classpath`,
+- [x] 4.1 Janela Novo Projeto (própria): Java simples (Eclipse), Maven, Gradle, Spring Boot.
+- [x] 4.2 Java simples e Maven escritos pelo gcode; testes do formato (`.project`, `.classpath`,
       `pom.xml`).
 - [ ] 4.3 Gradle (`gradle init` ou a distribuição baixada).
-- [ ] 4.4 Spring Initializr: `GET /metadata/client` (versões, linguagens, dependências com busca),
+- [x] 4.4 Spring Initializr: `GET /metadata/client` (versões, linguagens, dependências com busca),
       `GET /starter.zip`, extrair e abrir; sem rede, uma mensagem clara.
-- [ ] 4.5 Novo arquivo Java (classe, interface, enum, record, anotação, pacote, `package-info`,
+- [x] 4.5 Novo arquivo Java (classe, interface, enum, record, anotação, pacote, `package-info`,
       `module-info`, teste JUnit da classe aberta), com o pacote pela pasta de código.
 
 ## 5. Escrever
@@ -78,3 +78,25 @@
 - Parte de 2.4: `jdt://` → `java/classFileContents` numa aba só de leitura.
 - 5.1: os imports ao completar e o organizar imports (Shift+Alt+O); a escolha entre dois candidatos ainda
   não (o jdtls escolhe sem `advancedOrganizeImportsSupport`).
+
+## Feito em 0.15.213
+- 4.1, 4.2, 4.4: a janela Novo Projeto (diálogo próprio, como o assistente do Eclipse) com Projeto Java
+  (`.project`, `.classpath`, `.settings/org.eclipse.jdt.core.prefs`, `src`, `lib`), Maven (`pom.xml` com o
+  JUnit 5 pelo BOM e `exec.mainClass`), Gradle e Spring Boot; o pacote acompanha o grupo e o nome. O Spring
+  Initializr pelo `/metadata/client` (só as versões lançadas) e pelo `starter.tgz` (o `tar` do sistema, sem
+  depender do `unzip`); sem rede, a mensagem na janela.
+- 4.3, em parte: o Gradle sem `gradle init` — o `build.gradle` e o `settings.gradle` escritos pelo gcode, e o
+  `gradle-wrapper.properties` com a versão atual (o jdtls/Buildship baixa essa distribuição); o Testar usa
+  o `gradlew`, o `gradle` do PATH ou o baixado em `~/.gradle/wrapper/dists`. Falta o `gradlew` (o jar do
+  wrapper).
+- 4.5: Nova Classe Java (classe, interface, enum, record, anotação, teste JUnit) com o pacote pela pasta; o
+  cursor no corpo. Faltam `package-info` e `module-info`.
+- 5.2, em parte: o Gerar pelas ações do jdtls (Ctrl+.): getters/setters, construtores, `toString`,
+  `hashCode`/`equals`; o código gerado é formatado (`rangeFormatting`) porque o jdtls copia o espaçamento
+  dos vizinhos. A janela com os campos marcados ainda não (pede os `*PromptSupport`).
+- 6.1, em parte: Executar (F5) com `java.project.getClasspaths` (escopo runtime) e um arquivo de argumentos
+  (`java @arquivo`), num terminal do painel que se reaproveita (Ctrl+C no que rodava, a linha 400 ms
+  depois); sem o servidor, `spring-boot:run`/`bootRun`, `exec:java`/`run` ou `javac`+`java`. Testar
+  (Ctrl+Shift+F10) com `mvn test -Dtest=` ou `gradle test --tests`. Faltam o code lens e os links das pilhas.
+- O terminal embutido (`glove-term`) volta os sinais ao padrão no shell: um app aberto em segundo plano por
+  um script herdava o SIGINT ignorado, e o Ctrl+C não parava o programa.

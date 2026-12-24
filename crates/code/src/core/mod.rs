@@ -8,6 +8,7 @@ pub mod edit;
 pub mod find;
 pub mod highlight;
 pub mod jsonc;
+pub mod java;
 pub mod lang;
 pub mod lsp;
 pub mod project;

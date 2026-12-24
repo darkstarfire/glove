@@ -5,6 +5,7 @@
 pub mod commands;
 mod findbar;
 mod ide;
+mod newproj;
 mod palette;
 mod prefs;
 mod tree;
@@ -225,6 +226,11 @@ pub struct CodeApp {
     redraw_main: bool,
     /// The language servers and what they show.
     ide: ide::Ide,
+    newproj: Option<newproj::ProjectWin>,
+    /// The terminal of Run (its fd).
+    run_term: Option<RawFd>,
+    run_later: Option<(RawFd, String, Instant)>,
+    newfile: Option<newproj::FileWin>,
 }
 
 fn mtime(p: &Path) -> Option<SystemTime> {
@@ -407,6 +413,10 @@ impl CodeApp {
             run_main: Vec::new(),
             redraw_main: false,
             ide: ide::Ide::default(),
+            newproj: None,
+            run_term: None,
+            run_later: None,
+            newfile: None,
             s,
         };
         let empty = req.folder.is_none() && req.files.is_empty() && req.diff.is_none();
@@ -878,6 +888,21 @@ impl CodeApp {
         let has_tab = !self.tabs.is_empty();
         match cmd {
             "file.new" => self.new_file(),
+            "java.new_project" => {
+                if self.newproj.is_none() {
+                    self.newproj = Some(newproj::ProjectWin::new(None));
+                }
+                ui.open_dialog_window(newproj::PROJECT_WIN, newproj::project_window());
+            }
+            "java.new_class" => {
+                let dir = self.tabs.get(self.active).and_then(|t| t.path.as_ref()).and_then(|p| p.parent().map(Path::to_path_buf)).or_else(|| self.root.as_ref().map(|r| if r.join("src/main/java").is_dir() { r.join("src/main/java") } else { r.join("src") }));
+                match dir {
+                    Some(d) => self.open_new_class(ui, &d),
+                    None => self.say(tr!("Abra antes a pasta de um projeto Java.").to_string()),
+                }
+            }
+            "java.run" => self.java_run(false),
+            "java.test" => self.java_run(true),
             "file.open" => self.sheet = Some((FileBrowser::open(self.root.clone(), &[]), SheetFor::OpenFile)),
             "file.open_folder" => self.sheet = Some((FileBrowser::folder(self.root.clone()), SheetFor::OpenFolder)),
             "file.save" if has_tab => {
@@ -1196,6 +1221,77 @@ impl CodeApp {
         scoped(ui, "gcode-term", |ui| t.ui_in(ui, area, keys, &skip));
     }
 
+    /// Runs a command in the terminal of Run: the same one each time (what ran there before
+    /// gets a Ctrl+C), a new one if it was closed.
+    fn run_in_terminal(&mut self, ui: &mut Ui, dir: &Path, cmd: &str) {
+        let line = format!("cd {} && {cmd}\r", crate::core::java::sh_quote(&dir.display().to_string()));
+        match self.run_term.and_then(|fd| self.terms.iter().position(|t| t.fd() == fd && !t.exited())) {
+            Some(i) => {
+                // Ctrl+C ends what runs there; the line goes a moment later (what the terminal
+                // gets with the Ctrl+C is thrown away).
+                self.terms[i].send_keys(b"\x03");
+                self.run_later = Some((self.terms[i].fd(), line, Instant::now()));
+                self.term_cur = i;
+                self.term_open = true;
+            }
+            None => {
+                self.new_terminal(ui, Some(dir.to_path_buf()));
+                if let Some(t) = self.terms.last_mut() {
+                    self.run_term = Some(t.fd());
+                    t.send_keys(line.as_bytes());
+                }
+            }
+        }
+        self.focus_editor();
+    }
+
+    fn open_new_class(&mut self, ui: &mut Ui, dir: &Path) {
+        self.newfile = Some(newproj::FileWin::new(dir));
+        ui.open_dialog_window(newproj::FILE_WIN, newproj::file_window());
+    }
+
+    /// The New Project and New Java Class windows.
+    fn java_window(&mut self, ui: &mut Ui) {
+        if ui.window_id() == newproj::PROJECT_WIN {
+            let Some(w) = &mut self.newproj else {
+                ui.close = true;
+                return;
+            };
+            match w.ui(ui) {
+                newproj::Done::None => {}
+                newproj::Done::Cancel => {
+                    self.newproj = None;
+                    ui.close = true;
+                }
+                newproj::Done::Created(dir, file) => {
+                    self.newproj = None;
+                    ui.close = true;
+                    self.set_root(dir, &[]);
+                    self.open_file(&file, None);
+                    self.redraw_main = true;
+                }
+            }
+            return;
+        }
+        let Some(w) = &mut self.newfile else {
+            ui.close = true;
+            return;
+        };
+        let (done, file) = w.ui(ui);
+        if done {
+            self.newfile = None;
+            ui.close = true;
+        }
+        if let Some(f) = file {
+            if let Some(d) = f.parent() {
+                self.tree.refresh(d);
+            }
+            let at = std::fs::read_to_string(&f).ok().and_then(|t| crate::core::java::body_position(&t)).map(|(l, c)| (l, Some(c)));
+            self.open_file(&f, at);
+            self.redraw_main = true;
+        }
+    }
+
     fn open_settings_window(&mut self, ui: &mut Ui) {
         if self.prefs.is_none() {
             self.prefs = Some(prefs::Prefs::new(&self.s));
@@ -1317,6 +1413,12 @@ impl CodeApp {
             if open {
                 self.sheet = Some((FileBrowser::folder(None), SheetFor::OpenFolder));
             }
+            let br = Rect::new(r.x + 12.0, r.y + 66.0, r.w - 24.0, 26.0);
+            let mut new = false;
+            ui.area(br, |ui| new = ui.button(&tr!("Novo Projeto…")));
+            if new {
+                self.run_main.push("java.new_project");
+            }
             return;
         }
         let root_name = self.tree.root.as_ref().map(|n| n.name.to_uppercase()).unwrap_or_default();
@@ -1404,7 +1506,11 @@ impl CodeApp {
             self.tree.selected = Some(p.clone());
             let at = ui.pointer();
             let dir_items = is_dir;
-            let mut items = vec![MenuItem::new("tree.new_file", &tr!("Novo Arquivo…"), ""), MenuItem::new("tree.new_folder", &tr!("Nova Pasta…"), ""), MenuItem::Separator];
+            let mut items = vec![MenuItem::new("tree.new_file", &tr!("Novo Arquivo…"), ""), MenuItem::new("tree.new_folder", &tr!("Nova Pasta…"), "")];
+            if p.iter().any(|c| c == "src") {
+                items.push(MenuItem::new("tree.new_class", &tr!("Nova Classe Java…"), ""));
+            }
+            items.push(MenuItem::Separator);
             if Some(&p) != self.root.as_ref() {
                 items.push(MenuItem::new("tree.rename", &tr!("Renomear…"), ""));
                 items.push(MenuItem::new("tree.trash", &tr!("Mover para a Lixeira"), ""));
@@ -1522,6 +1628,7 @@ impl CodeApp {
                 let _ = std::process::Command::new("glove-files").arg(if is_dir { &p } else { &dir }).spawn();
             }
             "tree.terminal" => self.new_terminal(ui, Some(p.clone())),
+            "tree.new_class" => self.open_new_class(ui, &dir),
             _ => {}
         }
         self.tree_menu = None;
@@ -1895,6 +2002,13 @@ fn changes_to_line_shifts(doc: &CodeDoc, changes: &[Change]) -> Vec<(usize, usiz
 
 impl glove_ui::App for CodeApp {
     fn ui(&mut self, ui: &mut Ui) {
+        if ui.window_id() == newproj::PROJECT_WIN || ui.window_id() == newproj::FILE_WIN {
+            self.java_window(ui);
+            if std::mem::take(&mut self.redraw_main) {
+                ui.redraw_all_windows();
+            }
+            return;
+        }
         if ui.window_id() == prefs::WIN {
             self.prefs_window(ui);
             if std::mem::take(&mut self.redraw_main) || !self.run_main.is_empty() {
@@ -1931,6 +2045,15 @@ impl glove_ui::App for CodeApp {
         }
         // What the language servers said (and the edits they follow).
         self.lsp_poll();
+        if let Some((dir, cmd)) = self.ide.run_queue.take() {
+            self.run_in_terminal(ui, &dir, &cmd);
+        }
+        if self.run_later.as_ref().is_some_and(|(_, _, t)| t.elapsed() >= Duration::from_millis(400)) {
+            let (fd, line, _) = self.run_later.take().unwrap();
+            if let Some(t) = self.terms.iter_mut().find(|t| t.fd() == fd) {
+                t.send_keys(line.as_bytes());
+            }
+        }
         let dark = self.dark();
         let ch = Chrome::new(dark, ui.theme.highlight);
         let (w, h) = (ui.c.w, ui.c.h);
@@ -2156,7 +2279,7 @@ impl glove_ui::App for CodeApp {
         if colors_due || (matches!(self.s.autosave, Autosave::AfterDelay(_)) && self.last_edit.is_some()) {
             return Some(Duration::from_millis(50));
         }
-        if self.ide.waiting() {
+        if self.ide.waiting() || self.run_later.is_some() || self.newproj.as_ref().is_some_and(|w| w.waiting()) {
             return Some(Duration::from_millis(100));
         }
         if self.s.cursor_blink && !self.tabs.is_empty() {
@@ -2183,10 +2306,16 @@ impl glove_ui::App for CodeApp {
         if id == prefs::WIN {
             self.prefs = None;
         }
+        if id == newproj::PROJECT_WIN {
+            self.newproj = None;
+        }
+        if id == newproj::FILE_WIN {
+            self.newfile = None;
+        }
     }
 
     fn close_window(&mut self, id: u32) -> bool {
-        if id == prefs::WIN {
+        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN {
             return true;
         }
         self.close_requested()
@@ -2213,6 +2342,9 @@ impl glove_ui::App for CodeApp {
                 &tr!("Arquivo"),
                 vec![
                     item("file.new", tr!("Novo Arquivo")),
+                    item("java.new_project", tr!("Novo Projeto…")),
+                    item("java.new_class", tr!("Nova Classe Java…")),
+                    MenuItem::Separator,
                     item("file.open", tr!("Abrir Arquivo…")),
                     item("file.open_folder", tr!("Abrir Pasta…")),
                     MenuItem::Separator,
@@ -2313,6 +2445,7 @@ impl glove_ui::App for CodeApp {
                     item("tab.prev", tr!("Aba Anterior")),
                 ],
             ),
+            Menu::new(&tr!("Executar"), vec![item("java.run", tr!("Executar")), item("java.test", tr!("Testar")), MenuItem::Separator, item("lsp.restart", tr!("Reiniciar o Servidor da Linguagem"))]),
             Menu::new(&tr!("Ajuda"), vec![item("help", tr!("Ajuda do Glove Code"))]),
         ]
     }

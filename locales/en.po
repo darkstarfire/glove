@@ -9502,3 +9502,156 @@ msgstr "{} reference(s)"
 msgid "{}: sem servidor"
 msgstr "{}: no server"
 
+msgid "Abra antes a pasta de um projeto Java."
+msgstr "Open the folder of a Java project first."
+
+msgid "Abra um arquivo do projeto para executar."
+msgstr "Open a file of the project to run it."
+
+msgid "Anotação"
+msgstr "Annotation"
+
+msgid "Buscar (web, jpa, security…)"
+msgstr "Search (web, jpa, security…)"
+
+msgid "Classe"
+msgstr "Class"
+
+msgid "Como o do Eclipse: src, bin e as bibliotecas em lib."
+msgstr "Like Eclipse's: src, bin and the libraries in lib."
+
+msgid "Construir com"
+msgstr "Build with"
+
+msgid "Criando o projeto…"
+msgstr "Creating the project…"
+
+msgid "Dependências"
+msgstr "Dependencies"
+
+msgid "Em {}"
+msgstr "In {}"
+
+msgid "Enum"
+msgstr "Enum"
+
+msgid "Escolher…"
+msgstr "Choose…"
+
+msgid "Escolhidas: {}"
+msgstr "Chosen: {}"
+
+msgid "Espere o Spring Initializr responder."
+msgstr "Wait for the Spring Initializr to answer."
+
+msgid "Executando {}…"
+msgstr "Running {}…"
+
+msgid "Executar: Executar"
+msgstr "Run: Run"
+
+msgid "Executar: Testar"
+msgstr "Run: Test"
+
+msgid "Grupo (groupId)"
+msgstr "Group (groupId)"
+
+msgid "Interface"
+msgstr "Interface"
+
+msgid "Java: Nova Classe…"
+msgstr "Java: New Class…"
+
+msgid "Java: Novo Projeto…"
+msgstr "Java: New Project…"
+
+msgid "Já existe uma pasta {} com arquivos: escolha outro nome."
+msgstr "There is already a folder {} with files: choose another name."
+
+msgid "Nenhuma classe com main neste projeto."
+msgstr "No class with main in this project."
+
+msgid "Nome do projeto"
+msgstr "Project name"
+
+msgid "Nova Classe Java"
+msgstr "New Java Class"
+
+msgid "Nova Classe Java…"
+msgstr "New Java Class…"
+
+msgid "Novo Projeto"
+msgstr "New Project"
+
+msgid "Novo Projeto…"
+msgstr "New Project…"
+
+msgid "Não achei o projeto Java deste arquivo (pom.xml, build.gradle ou .classpath)."
+msgstr "Could not find the Java project of this file (pom.xml, build.gradle or .classpath)."
+
+msgid "Não deu para abrir o projeto do Spring Initializr."
+msgstr "Could not open the project from the Spring Initializr."
+
+msgid "O Spring Initializr não respondeu: {}"
+msgstr "The Spring Initializr did not answer: {}"
+
+msgid "O nome do projeto só pode ter letras, números, - _ e ."
+msgstr "The project name can only have letters, digits, - _ and ."
+
+msgid "O projeto fica em {}"
+msgstr "The project goes in {}"
+
+msgid "O servidor do Java ainda não sabe o classpath do projeto: espere ele terminar de abrir."
+msgstr "The Java server does not know the classpath of the project yet: wait for it to finish opening."
+
+msgid "Os testes rodam pelo Maven ou pelo Gradle: este projeto não usa nenhum dos dois."
+msgstr "Tests run with Maven or Gradle: this project uses neither."
+
+msgid "Pacote"
+msgstr "Package"
+
+msgid "Pelo Spring Initializr (start.spring.io), com as dependências que você escolher."
+msgstr "From the Spring Initializr (start.spring.io), with the dependencies you choose."
+
+msgid "Perguntando ao Spring Initializr…"
+msgstr "Asking the Spring Initializr…"
+
+msgid "Projeto Gradle"
+msgstr "Gradle Project"
+
+msgid "Projeto Java"
+msgstr "Java Project"
+
+msgid "Projeto Maven"
+msgstr "Maven Project"
+
+msgid "Record"
+msgstr "Record"
+
+msgid "Sem resposta do Spring Initializr (start.spring.io)."
+msgstr "No answer from the Spring Initializr (start.spring.io)."
+
+msgid "Spring Boot"
+msgstr "Spring Boot"
+
+msgid "Teste (JUnit)"
+msgstr "Test (JUnit)"
+
+msgid "Versão do Java"
+msgstr "Java version"
+
+msgid "build.gradle, src/main/java, os testes com o JUnit."
+msgstr "build.gradle, src/main/java, tests with JUnit."
+
+msgid "pom.xml, src/main/java, os testes com o JUnit."
+msgstr "pom.xml, src/main/java, tests with JUnit."
+
+msgid "{}.java já existe."
+msgstr "{}.java already exists."
+
+msgid "“{}” não é um nome de classe do Java."
+msgstr "“{}” is not a Java class name."
+
+msgid "“{}” não é um nome de pacote do Java."
+msgstr "“{}” is not a Java package name."
+

@@ -134,6 +134,15 @@ fn spawn_shell(cols: u16, rows: u16, first: bool, dir: Option<&std::path::Path>)
             if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
                 return Err(std::io::Error::last_os_error());
             }
+            // The shell starts with the signals as a terminal gives them: what started the app
+            // may have left SIGINT ignored (a program in the background of a script), and then
+            // Ctrl+C would not stop what runs in the shell. The mask of the threads goes too.
+            for sig in [libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGHUP, libc::SIGPIPE, libc::SIGCHLD, libc::SIGTSTP, libc::SIGTTIN, libc::SIGTTOU] {
+                libc::signal(sig, libc::SIG_DFL);
+            }
+            let mut none: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut none);
+            libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
             Ok(())
         });
     }
@@ -596,6 +605,12 @@ impl Session {
 
     pub fn set_font_size(&mut self, px: f32) {
         self.px = px.clamp(6.0, 48.0);
+    }
+
+    /// Sends the bytes to the shell as keys (`\x03` is Ctrl+C, `\r` is Enter).
+    pub fn send_keys(&mut self, bytes: &[u8]) {
+        self.write(bytes);
+        self.term.scroll_display(Scroll::Bottom);
     }
 
     /// Types `text` in the shell (as if pasted).

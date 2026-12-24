@@ -59,6 +59,17 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - F2 renames the name under the cursor in the whole project.
 - Command palette ▸ Restart the Language Server, when the server gets lost. In settings.json, enable_language_server, hover_popover_enabled and show_completions_on_input turn on and off the server, the documentation when the mouse rests and the list as you type.
 
+## Java projects
+
+- File ▸ New Project… (or the New Project… button when no folder is open) opens the projects window, like the one of Eclipse: Java Project (src, bin, lib and the .project and .classpath files of Eclipse), Maven Project (pom.xml), Gradle Project (build.gradle) and Spring Boot.
+- Type the name of the project and the folder it goes in; the package follows the group and the name (com.example and my-api give com.example.myapi), and you can type it too. The Java version lists the JDKs of the system.
+- Spring Boot comes from the Spring Initializr (start.spring.io), the same as in IntelliJ and VS Code: pick Maven or Gradle, the Spring Boot version and the dependencies (the search finds Web, JPA, Security, Lombok and the others). It needs the internet.
+- Create opens the project with its main class in a tab; the Java server imports the project by itself (the Maven and Gradle libraries download the first time).
+- File ▸ New Java Class… (or right-click a folder of src in the tree) creates a class, interface, enum, record, annotation or JUnit test, with the package of the folder; the cursor goes inside the class.
+- Run ▸ Run (F5) runs the class with main of the open file, or the one of the project (the Spring Boot one, for example), in the terminal below, with the libraries the Java server knows. Running again stops what is running (Ctrl+C) and starts again in the same terminal.
+- Run ▸ Test (Ctrl+Shift+F10) runs the tests with Maven or Gradle (the project's mvnw and gradlew when it has them): those of the open class if it is a test class, otherwise all of them.
+- Ctrl+. on the line of a field or of the class brings what can be generated: getters and setters, constructors, toString, hashCode and equals, the missing methods of an interface; the generated code comes formatted.
+
 ## Find and replace
 
 - Ctrl+F opens the find bar of the file, at the top right, with the selected word already in it. The places found are marked in the text and the bar shows “3 de 12”. Enter goes to the next and Shift+Enter to the previous; F3 and Shift+F3 too, with the bar closed.

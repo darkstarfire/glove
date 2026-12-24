@@ -59,6 +59,17 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - F2 renomeia o nome do cursor em todo o projeto.
 - Paleta de comandos ▸ Reiniciar o Servidor da Linguagem, quando o servidor se perde. No settings.json, enable_language_server, hover_popover_enabled e show_completions_on_input ligam e desligam o servidor, a documentação ao parar o mouse e a lista enquanto se digita.
 
+## Projetos Java
+
+- Arquivo ▸ Novo Projeto… (ou o botão Novo Projeto… quando nenhuma pasta está aberta) abre a janela dos projetos, como a do Eclipse: Projeto Java (src, bin, lib e os arquivos .project e .classpath do Eclipse), Projeto Maven (pom.xml), Projeto Gradle (build.gradle) e Spring Boot.
+- Escreva o nome do projeto e a pasta onde ele fica; o pacote acompanha o grupo e o nome (com.exemplo e minha-api dão com.exemplo.minhaapi), e se escreve à mão também. A versão do Java lista os JDKs do sistema.
+- Spring Boot vem do Spring Initializr (start.spring.io), o mesmo do IntelliJ e do VS Code: escolha Maven ou Gradle, a versão do Spring Boot e as dependências (a busca acha Web, JPA, Security, Lombok e as outras). Precisa da internet.
+- Criar abre o projeto com a classe principal numa aba; o servidor do Java importa o projeto sozinho (as bibliotecas do Maven e do Gradle baixam na primeira vez).
+- Arquivo ▸ Nova Classe Java… (ou o botão direito numa pasta de src na árvore) cria uma classe, interface, enum, record, anotação ou teste do JUnit, já com o package da pasta; o cursor fica dentro da classe.
+- Executar ▸ Executar (F5) roda a classe com main do arquivo aberto, ou a do projeto (a do Spring Boot, por exemplo), no terminal embaixo, com as bibliotecas que o servidor do Java conhece. Executar de novo para o que está rodando (Ctrl+C) e começa outra vez no mesmo terminal.
+- Executar ▸ Testar (Ctrl+Shift+F10) roda os testes pelo Maven ou pelo Gradle (o mvnw e o gradlew do projeto quando ele tem): os da classe aberta, se ela é de testes, senão todos.
+- Ctrl+. na linha de um campo ou da classe traz o que se gera: getters e setters, construtores, toString, hashCode e equals, os métodos que faltam da interface; o código gerado já vem formatado.
+
 ## Buscar e substituir
 
 - Ctrl+F abre a busca no arquivo, no alto à direita, já com a palavra escolhida. Os lugares achados ficam marcados no texto e a barra mostra “3 de 12”. Enter vai para o próximo e Shift+Enter para o anterior; F3 e Shift+F3 também, com a barra fechada.

@@ -129,6 +129,7 @@ enum Method {
     Rename,
     Symbols,
     ClassFile,
+    Command,
     Other,
 }
 
@@ -148,6 +149,7 @@ pub enum Event {
     Symbols { id: u64, items: Vec<Symbol> },
     /// The source of a class of a library (jdtls decompiles it).
     ClassFile { id: u64, text: String },
+    CommandResult { id: u64, value: Value },
     /// A message to show (`window/showMessage`, a failed request), and whether it is an error.
     Message { text: String, error: bool },
     /// Work going on (jdtls importing the project): the text, or None when it ended.
@@ -942,6 +944,17 @@ impl Client {
         self.request(Method::Other, "workspace/executeCommand", params);
     }
 
+    /// A command of the server whose answer is wanted (`Event::CommandResult`).
+    pub fn command(&mut self, command: &str, arguments: Value) -> u64 {
+        self.request(Method::Command, "workspace/executeCommand", json!({ "command": command, "arguments": arguments }))
+    }
+
+    /// Formats only the lines `from..=to` (the code an action generated).
+    pub fn range_formatting(&mut self, path: &Path, from: u32, to: u32, tab_size: usize, spaces: bool) -> u64 {
+        let params = json!({ "textDocument": { "uri": uri(path) }, "range": { "start": { "line": from, "character": 0 }, "end": { "line": to + 1, "character": 0 } }, "options": { "tabSize": tab_size, "insertSpaces": spaces, "trimTrailingWhitespace": true } });
+        self.request(Method::Format, "textDocument/rangeFormatting", params)
+    }
+
     pub fn formatting(&mut self, path: &Path, tab_size: usize, spaces: bool) -> u64 {
         let params = json!({ "textDocument": { "uri": uri(path) }, "options": { "tabSize": tab_size, "insertSpaces": spaces, "trimTrailingWhitespace": true, "insertFinalNewline": true } });
         self.request(Method::Format, "textDocument/formatting", params)
@@ -1078,6 +1091,7 @@ impl Client {
                 out.push(Event::Symbols { id, items: v });
             }
             Method::ClassFile => out.push(Event::ClassFile { id, text: r.as_str().unwrap_or("").to_string() }),
+            Method::Command => out.push(Event::CommandResult { id, value: r.clone() }),
             Method::Other => {}
         }
     }

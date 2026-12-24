@@ -10,6 +10,7 @@
 use glove_config::tr;
 use super::*;
 use crate::core::lsp::{self, CodeAction, Completion, Diagnostic, Event, Location, Severity, Signature, WorkspaceEdit};
+use crate::core::java;
 use crate::core::servers::{self, Spec};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
@@ -41,6 +42,7 @@ enum Pending {
     Rename,
     Signature,
     ClassFile,
+    Classpath,
 }
 
 pub(super) struct CompletionList {
@@ -128,6 +130,10 @@ pub(super) struct Ide {
     format_save: Option<(u64, Instant)>,
     /// Whether the server of each kind is installed (asked once, again after an install).
     installed: std::cell::RefCell<HashMap<&'static str, bool>>,
+    /// A run waiting for the classpath: (main class, root of the build).
+    run_info: HashMap<(usize, u64), (String, PathBuf)>,
+    /// A command to run in a new terminal (folder, command line).
+    pub run_queue: Option<(PathBuf, String)>,
 }
 
 impl Ide {
@@ -604,7 +610,7 @@ impl CodeApp {
             }
             other => {
                 let id = match &other {
-                    Event::Hover { id, .. } | Event::Locations { id, .. } | Event::Signature { id, .. } | Event::Actions { id, .. } | Event::ActionResolved { id, .. } | Event::Edit { id, .. } | Event::Symbols { id, .. } | Event::ClassFile { id, .. } => *id,
+                    Event::Hover { id, .. } | Event::Locations { id, .. } | Event::Signature { id, .. } | Event::Actions { id, .. } | Event::ActionResolved { id, .. } | Event::Edit { id, .. } | Event::Symbols { id, .. } | Event::ClassFile { id, .. } | Event::CommandResult { id, .. } => *id,
                     _ => 0,
                 };
                 let pending = self.ide.pending.remove(&(s, id));
@@ -643,10 +649,9 @@ impl CodeApp {
                         }
                     }
                     (Event::ActionResolved { action, .. }, Some((Pending::ResolveAction, tab))) => {
-                        if let Some(edit) = action.edit {
-                            self.apply_workspace_edit(s, edit, Some(tab));
-                        }
-                        if let Some(c) = action.command {
+                        if action.edit.is_some() {
+                            self.run_action(s, tab, action);
+                        } else if let Some(c) = action.command {
                             self.run_server_command(s, &c);
                         }
                     }
@@ -661,6 +666,18 @@ impl CodeApp {
                     (Event::ClassFile { text, .. }, Some((Pending::ClassFile, _))) => {
                         if let Some((title, loc)) = self.ide.class_title.remove(&(s, id)) {
                             self.open_class(s, title, text, loc);
+                        }
+                    }
+                    (Event::CommandResult { value, .. }, Some((Pending::Classpath, _))) => {
+                        if let Some((class, root)) = self.ide.run_info.remove(&(s, id)) {
+                            let list = |k: &str| value[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
+                            let cp = list("classpaths");
+                            if cp.is_empty() {
+                                self.say(tr!("O servidor do Java ainda não sabe o classpath do projeto: espere ele terminar de abrir.").to_string());
+                            } else {
+                                let cmd = java::run_command(&java_program(), &cp, &list("modulepaths"), &class);
+                                self.ide.run_queue = Some((root, cmd));
+                            }
                         }
                     }
                     (Event::Message { text, .. }, _) => self.say(text),
@@ -746,7 +763,20 @@ impl CodeApp {
 
     fn run_action(&mut self, s: usize, tab: u64, a: CodeAction) {
         if let Some(edit) = a.edit.clone() {
+            // The code an action generates (getters, constructors, toString…) comes with the
+            // spacing of its neighbors: it is formatted after (the blank lines between methods).
+            let generated = a.title.starts_with("Generate") || a.kind.starts_with("source.generate");
+            let span = generated.then(|| generated_lines(&edit, self.tabs.iter().find(|t| t.id == tab).and_then(|t| t.path.clone()))).flatten();
             self.apply_workspace_edit(s, edit, Some(tab));
+            if let (Some((from, to)), Some(i)) = (span, self.tab_index(tab)) {
+                self.sync_tab(i);
+                let t = &self.tabs[i];
+                let (path, size, spaces) = (t.path.clone().unwrap_or_default(), t.doc.tab_size, t.doc.soft_tabs);
+                if let Some(srv) = self.ide.servers.get_mut(s).filter(|x| x.client.can("documentRangeFormattingProvider")) {
+                    let id = srv.client.range_formatting(&path, from, to, size, spaces);
+                    self.ide.pending.insert((s, id), (Pending::Format, tab));
+                }
+            }
             if let Some(c) = a.command {
                 self.run_server_command(s, &c);
             }
@@ -1881,4 +1911,102 @@ mod edit_tests {
         assert_eq!(d.text(), "String texto = 1;\nf(texto);\n");
         assert_eq!(d.line_of(d.primary_sel().head), 0);
     }
+}
+
+/// The lines (in the text after the edit) that an edit of a file writes.
+fn generated_lines(edit: &WorkspaceEdit, path: Option<PathBuf>) -> Option<(u32, u32)> {
+    let path = path?;
+    let edits = &edit.iter().find(|(p, _)| *p == path || p.as_os_str().is_empty())?.1;
+    let mut edits: Vec<&lsp::TextEdit> = edits.iter().collect();
+    edits.sort_by_key(|e| e.start);
+    // Each edit moves the lines of those after it.
+    let (mut shift, mut from, mut to) = (0i64, u32::MAX, 0u32);
+    for e in edits {
+        let added = e.text.matches('\n').count() as i64;
+        let removed = e.end.0 as i64 - e.start.0 as i64;
+        let start = (e.start.0 as i64 + shift).max(0) as u32;
+        from = from.min(start);
+        to = to.max(start + added as u32);
+        shift += added - removed;
+    }
+    (from != u32::MAX).then_some((from, to))
+}
+
+/// The `java` that runs the project: the one of JAVA_HOME, else the one in the PATH.
+fn java_program() -> String {
+    if let Some(h) = std::env::var_os("JAVA_HOME") {
+        let j = PathBuf::from(h).join("bin/java");
+        if j.is_file() {
+            return j.display().to_string();
+        }
+    }
+    "java".into()
+}
+
+impl CodeApp {
+    /// Run (F5 / Ctrl+F5) the class of the tab, or the class with `main` of the project; Test
+    /// runs the tests of the class (or of the project) with Maven or Gradle.
+    pub(super) fn java_run(&mut self, test: bool) {
+        let i = self.active;
+        let Some(path) = self.tabs.get(i).and_then(|t| t.path.clone()) else {
+            self.say(tr!("Abra um arquivo do projeto para executar.").to_string());
+            return;
+        };
+        if self.tabs[i].doc.modified() && !self.save(i) {
+            return;
+        }
+        let Some((build, root)) = java::build_of(&path).or_else(|| self.root.clone().filter(|r| r.join("src").is_dir()).map(|r| (java::Build::Eclipse, r))) else {
+            self.say(tr!("Não achei o projeto Java deste arquivo (pom.xml, build.gradle ou .classpath).").to_string());
+            return;
+        };
+        let text = self.tabs[i].doc.text();
+        let is_java = path.extension().is_some_and(|e| e == "java");
+        if test {
+            let class = (is_java && text.contains("@Test")).then(|| java::class_of(&text, &path));
+            match java::test_command(build, &root, class.as_deref()) {
+                Some(cmd) => self.ide.run_queue = Some((root, cmd)),
+                None => self.say(tr!("Os testes rodam pelo Maven ou pelo Gradle: este projeto não usa nenhum dos dois.").to_string()),
+            }
+            return;
+        }
+        // The class to run: this one if it has main, else the first of the project.
+        let (class, file) = match is_java.then(|| java::main_of(&text, &path)).flatten() {
+            Some(c) => (c, path.clone()),
+            None => {
+                let src = if build == java::Build::Eclipse { root.join("src") } else { root.join("src/main/java") };
+                match java::find_main(&src) {
+                    Some(f) => {
+                        let t = std::fs::read_to_string(&f).unwrap_or_default();
+                        (java::class_of(&t, &f), f)
+                    }
+                    None => {
+                        self.say(tr!("Nenhuma classe com main neste projeto.").to_string());
+                        return;
+                    }
+                }
+            }
+        };
+        // With the language server: java with the classpath it knows (as the VS Code does).
+        if let Some(s) = self.tabs[i].lsp.filter(|s| self.ide.servers.get(*s).is_some_and(|srv| srv.client.ready && srv.client.runs("java.project.getClasspaths"))) {
+            let id = self.ide.servers[s].client.command("java.project.getClasspaths", serde_json::json!([lsp::uri(&file), "{\"scope\":\"runtime\"}"]));
+            self.ide.pending.insert((s, id), (Pending::Classpath, self.tabs[i].id));
+            self.ide.run_info.insert((s, id), (class, root));
+            self.say(tr!("Executando {}…", class_short(&self.ide.run_info, s, id)).to_string());
+            return;
+        }
+        let tool = java::tool(build, &root);
+        let spring = text.contains("@SpringBootApplication") || std::fs::read_to_string(&file).is_ok_and(|t| t.contains("@SpringBootApplication"));
+        let cmd = match build {
+            java::Build::Maven if spring => format!("{tool} spring-boot:run"),
+            java::Build::Maven => format!("{tool} -q compile exec:java -Dexec.mainClass={class}"),
+            java::Build::Gradle if spring => format!("{tool} bootRun"),
+            java::Build::Gradle => format!("{tool} run"),
+            java::Build::Eclipse => format!("mkdir -p bin && javac -d bin -cp 'lib/*' $(find src -name '*.java') && {} -cp 'bin:lib/*' {class}", java_program()),
+        };
+        self.ide.run_queue = Some((root, cmd));
+    }
+}
+
+fn class_short(info: &HashMap<(usize, u64), (String, PathBuf)>, s: usize, id: u64) -> String {
+    info.get(&(s, id)).map(|(c, _)| c.rsplit('.').next().unwrap_or(c).to_string()).unwrap_or_default()
 }
