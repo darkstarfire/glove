@@ -18,7 +18,7 @@ if [ -n "${GLOVE_USE_PACKAGES:-}" ]; then
         debootstrap cpio file rsync xorriso squashfs-tools mtools dosfstools
 else
     apt-get install -y --no-install-recommends \
-        build-essential pkg-config libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev \
+        build-essential pkg-config cmake libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev \
         libxkbcommon-dev libegl-dev libgles-dev fontconfig fonts-dejavu-core \
         ca-certificates curl git sudo dpkg-dev debian-archive-keyring gpgv xz-utils zstd \
         debootstrap cpio file rsync xorriso squashfs-tools mtools dosfstools

@@ -7,7 +7,7 @@
 set -e
 cd "$(dirname "$0")/.."
 . ci/comum.sh
-pacman -Syu --noconfirm --needed base-devel pkgconf systemd-libs libinput seatd mesa libdrm \
+pacman -Syu --noconfirm --needed base-devel pkgconf cmake systemd-libs libinput seatd mesa libdrm \
     libxkbcommon fontconfig ttf-dejavu zstd curl
 instalar_rust
 GLOVE_NO_MAKEPKG=1 ./glove-setup-tool.sh arch

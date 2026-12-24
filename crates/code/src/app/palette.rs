@@ -3,6 +3,7 @@
 //! of the file. Up and Down choose, Enter opens, Escape closes.
 
 use crate::core::project;
+use glove_config::tr;
 use glove_ui::paint::draw::{rgba, rrect, solid};
 use glove_ui::paint::Color;
 use glove_ui::ui::Key;
@@ -17,6 +18,8 @@ pub enum Mode {
     Language,
     /// The projects opened before (Abrir Recente).
     Projects,
+    /// The color themes (Glove's and the Zed's of the extensions).
+    Theme,
 }
 
 pub enum Pick {
@@ -25,6 +28,7 @@ pub enum Pick {
     Line(usize, Option<usize>),
     Language(&'static str),
     Project(PathBuf),
+    Theme(String),
 }
 
 pub enum Outcome {
@@ -47,6 +51,7 @@ enum PickKey {
     File(PathBuf),
     Command(&'static str),
     Language(&'static str),
+    Theme(String),
 }
 
 pub struct Palette {
@@ -72,6 +77,8 @@ pub struct Ctx<'a> {
     pub recent: &'a [PathBuf],
     pub lines: usize,
     pub languages: &'a [(&'static str, &'static str)],
+    /// The themes: name and whether dark.
+    pub themes: &'a [(String, bool)],
     pub dark: bool,
 }
 
@@ -116,7 +123,7 @@ impl Palette {
 
     /// The mode by the first letter typed (">" commands, ":" line), as in the VS Code.
     fn effective(&self) -> (Mode, String) {
-        if self.mode == Mode::Language || self.mode == Mode::Projects {
+        if self.mode == Mode::Language || self.mode == Mode::Projects || self.mode == Mode::Theme {
             return (self.mode, self.query.clone());
         }
         if let Some(q) = self.query.strip_prefix('>') {
@@ -195,6 +202,13 @@ impl Palette {
                     scored.sort_by(|a, b| b.0.cmp(&a.0));
                 }
                 scored.into_iter().map(|(_, (id, name))| Item { label: name.to_string(), detail: id.to_string(), key: String::new(), pick: PickKey::Language(id) }).collect()
+            }
+            Mode::Theme => {
+                let mut scored: Vec<(i64, &(String, bool))> = ctx.themes.iter().filter_map(|t| project::score(&q, &t.0).map(|s| (s, t))).collect();
+                if !q.is_empty() {
+                    scored.sort_by(|a, b| b.0.cmp(&a.0));
+                }
+                scored.into_iter().map(|(_, (name, dark))| Item { label: name.clone(), detail: if *dark { tr!("escuro").to_string() } else { tr!("claro").to_string() }, key: String::new(), pick: PickKey::Theme(name.clone()) }).collect()
             }
             Mode::Line => Vec::new(),
         }
@@ -310,6 +324,7 @@ fn pick_of(item: &Item) -> Pick {
         PickKey::Project(p) => Pick::Project(p.clone()),
         PickKey::Command(id) => Pick::Command(id),
         PickKey::Language(id) => Pick::Language(id),
+        PickKey::Theme(n) => Pick::Theme(n.clone()),
     }
 }
 
@@ -357,7 +372,7 @@ mod tests {
         assert_eq!(p.effective(), (Mode::Line, "12".into()));
         let cmds = vec![("file.save", "Arquivo: Salvar".to_string(), "Ctrl+S".to_string(), "file.save workspace::Save".to_string()), ("edit.copy_down", "Editar: Copiar a Linha para Baixo".to_string(), String::new(), "edit.copy_down editor::DuplicateLineDown".to_string())];
         p.query = ">salvar".into();
-        let ctx = Ctx { root: None, commands: &cmds, recent: &[], lines: 1, languages: &[], dark: false };
+        let ctx = Ctx { root: None, commands: &cmds, recent: &[], lines: 1, languages: &[], themes: &[], dark: false };
         let items = p.items(&ctx);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].label, "Arquivo: Salvar");
@@ -375,7 +390,7 @@ mod tests {
         }
         let mut p = Palette::new(Mode::Files, Some(&dir));
         p.query = "usrctl".into();
-        let ctx = Ctx { root: Some(&dir), commands: &[], recent: &[], lines: 1, languages: &[], dark: false };
+        let ctx = Ctx { root: Some(&dir), commands: &[], recent: &[], lines: 1, languages: &[], themes: &[], dark: false };
         let items = p.items(&ctx);
         assert_eq!(items[0].label, "UserController.java");
         let _ = std::fs::remove_dir_all(&dir);

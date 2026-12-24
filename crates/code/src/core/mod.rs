@@ -26,6 +26,7 @@ pub mod settings;
 pub mod springls;
 pub mod store;
 pub mod syntax;
+pub mod themes;
 pub mod wasm_ext;
 pub mod watch;
 

@@ -10330,3 +10330,6 @@ msgstr "{} installed."
 msgid "{} removida."
 msgstr "{} removed."
 
+msgid "Tema de Cores…"
+msgstr "Color Theme…"
+

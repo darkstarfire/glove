@@ -97,6 +97,7 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 
 - Arquivo ▸ Extensões… (Ctrl+Shift+X) abre a loja numa janela própria: as extensões do Zed, as mesmas da loja dele. Escreva e Enter busca; Instalar, Atualizar e Remover trabalham sem travar o editor. Instaladas lista as suas.
 - Uma extensão pode trazer uma linguagem nova (as cores pela gramática dela, os comentários, as extensões dos arquivos), o servidor da linguagem (que ela instala sozinha ao abrir o arquivo, como os outros), temas e trechos. As cores de uma linguagem que o Glove Code já conhece passam a vir da gramática da extensão, mais precisas.
+- Arquivo ▸ Tema de Cores… (Ctrl+K Ctrl+T) escolhe entre o tema do Glove e os temas das extensões (e os de ~/.config/zed/themes). Um tema escuro vale para o modo escuro e um claro para o claro; escolher um do outro modo troca o modo. No settings.json fica como no Zed: "theme": { "mode": "system", "light": "…", "dark": "…" }.
 - Valem as extensões com a interface 0.6 ou 0.7 do Zed, e as sem código (só linguagens, temas, trechos); as outras aparecem como Incompatível.
 - As extensões instaladas no próprio Zed também valem aqui, só para leitura (atualize e remova pelo Zed). As do Glove Code ficam em ~/.local/share/glove/code/extensions.
 

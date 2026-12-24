@@ -282,6 +282,11 @@ pub struct CodeApp {
     movewin: Option<movewin::MoveWin>,
     /// The Extensions window.
     storewin: Option<storewin::StoreWin>,
+    /// The Zed color theme in use, and the name it was read for.
+    color_theme: Option<crate::core::themes::ColorTheme>,
+    color_theme_name: Option<String>,
+    /// The themes shown in the palette (read when it opens in that mode).
+    theme_list: Option<Vec<(String, bool)>>,
     sigwin: Option<changesig::SigWin>,
     /// The JAVA view of the side bar.
     jview: javaview::JavaView,
@@ -327,6 +332,8 @@ fn detect_indent(text: &str) -> Option<(bool, usize)> {
 struct Deco<'a> {
     spans: &'a LineSpans,
     dark: bool,
+    /// The syntax colors of the Zed theme chosen (the Glove's where it has none).
+    syntax: Option<&'a std::collections::HashMap<highlight::Kind, [u8; 4]>>,
     matches: &'a [(usize, usize)],
     match_bg: Color,
     diags: &'a [crate::core::lsp::Diagnostic],
@@ -340,7 +347,7 @@ impl Decorate for Deco<'_> {
         let mut st = LineStyle::default();
         if let Some(sp) = self.spans.get(line) {
             for (a, b, k) in sp {
-                let c = highlight::color(*k, self.dark);
+                let c = self.syntax.and_then(|m| m.get(k).copied()).unwrap_or_else(|| highlight::color(*k, self.dark));
                 st.colors.push((*a, *b, rgba(c[0], c[1], c[2], c[3])));
             }
         }
@@ -490,6 +497,9 @@ impl CodeApp {
             runwin: None,
             movewin: None,
             storewin: None,
+            color_theme: None,
+            color_theme_name: None,
+            theme_list: None,
             sigwin: None,
             s,
             tabbar: tabbar::TabBar::default(),
@@ -1170,6 +1180,7 @@ impl CodeApp {
             "palette" => self.palette = Some(Palette::new(Mode::Commands, self.root.as_deref())),
             "quick_open" => self.palette = Some(Palette::files_of(&self.roots)),
             "file.recent" => self.palette = Some(Palette::new(Mode::Projects, None)),
+            "theme.choose" => self.palette = Some(Palette::new(Mode::Theme, None)),
             "file.new_window" => self.spawn_window(&[]),
             "file.add_folder" => self.sheet = Some((FileBrowser::folder(self.root.clone()), SheetFor::AddFolder)),
             "file.close_project" => match self.root.clone() {
@@ -1581,6 +1592,7 @@ impl CodeApp {
         }
         self.ide.auto_tried.clear();
         self.ide.installed.borrow_mut().clear();
+        self.color_theme_name = None;
         self.redraw_main = true;
     }
 
@@ -1640,6 +1652,50 @@ impl CodeApp {
 
     fn commands_for_palette(&self) -> Vec<(&'static str, String, String, String)> {
         commands::all().into_iter().map(|c| (c.id, c.title.to_string(), commands::shortcut_of(&self.keymap, c.id), format!("{} {}", c.id, c.zed.join(" ")))).collect()
+    }
+
+    /// The Zed theme of the mode now (read again when the name changes).
+    fn refresh_color_theme(&mut self) {
+        let name = if self.dark() { self.s.theme_dark.clone() } else { self.s.theme_light.clone() };
+        if self.color_theme_name.as_deref() != Some(name.as_str()) {
+            self.color_theme = crate::core::themes::find(&name);
+            self.color_theme_name = Some(name);
+        }
+    }
+
+    /// The colors of the editor: the Glove's, with the chosen theme's over them.
+    fn code_colors(&self, dark: bool) -> CodeColors {
+        let mut c = if dark { CodeColors::dark() } else { CodeColors::light() };
+        if let Some(t) = &self.color_theme {
+            let set = |dst: &mut Color, src: Option<[u8; 4]>| {
+                if let Some(v) = src {
+                    *dst = rgba(v[0], v[1], v[2], v[3]);
+                }
+            };
+            set(&mut c.bg, t.background);
+            set(&mut c.gutter_bg, t.gutter.or(t.background));
+            set(&mut c.fg, t.foreground);
+            set(&mut c.gutter_fg, t.line_number);
+            set(&mut c.gutter_current, t.active_line_number.or(t.foreground));
+            set(&mut c.current_line, t.active_line);
+            set(&mut c.cursor, t.cursor);
+            set(&mut c.match_bg, t.highlight);
+            set(&mut c.guide, t.guide);
+            set(&mut c.guide_active, t.guide_active);
+            set(&mut c.whitespace, t.whitespace);
+            if let Some(v) = t.selection {
+                // The Zed's selections are see-through; the editor's are drawn under the
+                // text, so they go solid over the background.
+                let bg = t.background.unwrap_or(if dark { [30, 30, 30, 255] } else { [255, 255, 255, 255] });
+                let a = v[3] as f32 / 255.0;
+                let mix = |i: usize| (v[i] as f32 * a + bg[i] as f32 * (1.0 - a)).round() as u8;
+                c.selection = rgba(mix(0), mix(1), mix(2), 255);
+            }
+            if let Some(b) = t.background {
+                c.sticky_bg = rgba(b[0], b[1], b[2], 255);
+            }
+        }
+        c
     }
 
     fn dark(&self) -> bool {
@@ -2262,7 +2318,7 @@ impl CodeApp {
                 t.asked = Some((t.doc.version, Instant::now()));
             }
         }
-        let colors = if dark { CodeColors::dark() } else { CodeColors::light() };
+        let colors = self.code_colors(dark);
         let blink_on = !self.s.cursor_blink || (self.activity.elapsed().as_millis() / BLINK.as_millis()) % 2 == 0;
         let look = CodeLook {
             font: &self.mono,
@@ -2297,7 +2353,7 @@ impl CodeApp {
             t.view.center_line(l, (look.px * look.line_height).round(), r.h);
         }
         let marks = t.doc.mark_lines();
-        let mut deco = Deco { spans: &t.spans, dark, matches, match_bg, diags, utf8, marks: &marks };
+        let mut deco = Deco { spans: &t.spans, dark, syntax: self.color_theme.as_ref().map(|t| &t.syntax), matches, match_bg, diags, utf8, marks: &marks };
         let skip = |k: &glove_ui::ui::KeyPress| modal || taken.iter().any(|c| c == &k.combo);
         let resp = scoped(ui, "gcode-editor", |ui| ui.code_view(&mut t.doc, &mut t.view, &look, &mut deco, &skip, r));
         if resp.moved {
@@ -2646,7 +2702,9 @@ impl glove_ui::App for CodeApp {
             }
         }
         let dark = self.dark();
-        let ch = Chrome::new(dark, ui.theme.accent);
+        self.refresh_color_theme();
+        let mut ch = Chrome::new(dark, ui.theme.accent);
+        ch.editor_bg = self.code_colors(dark).bg;
         let (w, h) = (ui.c.w, ui.c.h);
 
         // ---- Keys → commands ----
@@ -2858,7 +2916,18 @@ impl glove_ui::App for CodeApp {
             let languages: Vec<(&'static str, &'static str)> = lang::LANGUAGES.iter().chain(lang::extension_languages()).map(|l| (l.id, l.name)).collect();
             let lines = self.tabs.get(self.active).map(|t| t.doc.lines()).unwrap_or(1);
             let root = self.root.clone();
-            let ctx = palette::Ctx { root: root.as_deref(), commands: &commands, recent: &recent, lines, languages: &languages, dark };
+            let themes: Vec<(String, bool)> = if self.palette.as_ref().is_some_and(|p| p.mode == Mode::Theme) {
+                if self.theme_list.is_none() {
+                    let mut l = vec![(crate::core::themes::GLOVE.to_string(), dark)];
+                    l.extend(crate::core::themes::color_themes().into_iter().map(|t| (t.name, t.dark)));
+                    self.theme_list = Some(l);
+                }
+                self.theme_list.clone().unwrap_or_default()
+            } else {
+                self.theme_list = None;
+                Vec::new()
+            };
+            let ctx = palette::Ctx { root: root.as_deref(), commands: &commands, recent: &recent, lines, languages: &languages, themes: &themes, dark };
             let out = scoped(ui, "gcode-palette", |ui| self.palette.as_mut().unwrap().ui(ui, main, &ctx));
             match out {
                 Outcome::Nothing => {}
@@ -2890,6 +2959,22 @@ impl glove_ui::App for CodeApp {
                             } else {
                                 self.spawn_window(&[p.into_os_string()]);
                             }
+                        }
+                        Pick::Theme(name) => {
+                            let glove = name == crate::core::themes::GLOVE;
+                            let theme_dark = if glove { dark } else { themes.iter().find(|t| t.0 == name).is_some_and(|t| t.1) };
+                            let name = if glove { String::new() } else { name };
+                            if theme_dark {
+                                self.s.theme_dark = name;
+                            } else {
+                                self.s.theme_light = name;
+                            }
+                            // A theme of the other mode turns the mode (as in the Zed).
+                            if theme_dark != dark {
+                                self.s.theme = if theme_dark { ThemeMode::Dark } else { ThemeMode::Light };
+                            }
+                            let _ = self.s.save();
+                            self.color_theme_name = None;
                         }
                         Pick::Language(id) => {
                             let a = self.active;
@@ -3047,6 +3132,7 @@ impl glove_ui::App for CodeApp {
                     MenuItem::Separator,
                     item("settings", tr!("Preferências…")),
                     item("extensions", tr!("Extensões…")),
+                    item("theme.choose", tr!("Tema de Cores…")),
                     item("settings.keymap", tr!("Atalhos de Teclado…")),
                     item("settings.import_vscode", tr!("Importar do VS Code")),
                     item("settings.import_zed", tr!("Importar do Zed")),

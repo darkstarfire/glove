@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
-    build-essential pkg-config libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev \
+    build-essential pkg-config cmake libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev \
     libxkbcommon-dev libegl-dev libgles-dev fontconfig fonts-dejavu-core \
     ca-certificates curl git dpkg-dev zip gtk-update-icon-cache
 # Rust pelo rustup (o do Debian é mais velho que o mínimo das dependências).

@@ -84,20 +84,20 @@ install_deps() {
     d=$(distro)
     msg "$(t "Instalando o que falta para compilar ($d)" "Installing what’s missing to build ($d)")"
     case $d in
-        debian) root apt-get install -y build-essential pkg-config libudev-dev libinput-dev libseat-dev \
+        debian) root apt-get install -y build-essential pkg-config cmake libudev-dev libinput-dev libseat-dev \
                     libgbm-dev libdrm-dev libxkbcommon-dev libegl-dev libgles-dev fontconfig fonts-dejavu-core ;;
-        fedora) root dnf install -y gcc pkgconf-pkg-config systemd-devel libinput-devel libseat-devel \
+        fedora) root dnf install -y gcc pkgconf-pkg-config cmake systemd-devel libinput-devel libseat-devel \
                     mesa-libgbm-devel libdrm-devel libxkbcommon-devel mesa-libEGL-devel fontconfig dejavu-sans-fonts ;;
-        arch)   root pacman -S --needed --noconfirm base-devel pkgconf systemd-libs libinput seatd mesa libdrm \
+        arch)   root pacman -S --needed --noconfirm base-devel pkgconf cmake systemd-libs libinput seatd mesa libdrm \
                     libxkbcommon fontconfig ttf-dejavu ;;
-        suse)   root zypper install -y gcc pkg-config systemd-devel libinput-devel libseat-devel libgbm-devel \
+        suse)   root zypper install -y gcc pkg-config cmake systemd-devel libinput-devel libseat-devel libgbm-devel \
                     libdrm-devel libxkbcommon-devel Mesa-libEGL-devel fontconfig dejavu-fonts ;;
-        void)   root xbps-install -Sy base-devel pkg-config eudev-libudev-devel libinput-devel libseat-devel \
+        void)   root xbps-install -Sy base-devel pkg-config cmake eudev-libudev-devel libinput-devel libseat-devel \
                     mesa-devel libdrm-devel libxkbcommon-devel fontconfig dejavu-fonts-ttf ;;
-        alpine) root apk add build-base pkgconf eudev-dev libinput-dev seatd-dev mesa-dev libdrm-dev \
+        alpine) root apk add build-base pkgconf cmake eudev-dev libinput-dev seatd-dev mesa-dev libdrm-dev \
                     libxkbcommon-dev fontconfig font-dejavu ;;
         slackware) echo "$(t "Slackware: a instalação completa já traz quase tudo; falta só o seatd (libseat), pelo SlackBuilds.org." "Slackware: a full installation already has almost everything; only seatd (libseat) is missing, from SlackBuilds.org.")" ;;
-        *) echo "$(t "Instale: compilador C, pkg-config e os pacotes de desenvolvimento de udev, libinput, libseat, gbm, libdrm, xkbcommon e EGL." "Install: a C compiler, pkg-config and the development packages for udev, libinput, libseat, gbm, libdrm, xkbcommon and EGL.")" ;;
+        *) echo "$(t "Instale: compilador C, pkg-config, cmake e os pacotes de desenvolvimento de udev, libinput, libseat, gbm, libdrm, xkbcommon e EGL." "Install: a C compiler, pkg-config, cmake and the development packages for udev, libinput, libseat, gbm, libdrm, xkbcommon and EGL.")" ;;
     esac
     if ! has cargo; then
         echo
@@ -843,7 +843,7 @@ url="$url"
 license=('GPL-3.0-or-later')
 depends=($(echo "$deps_arch" | sed "s/[^ ]*/'&'/g"))
 optdepends=($(echo "$opt_arch" | tr ' ' '\n' | sed "s/_/ /g; s/^/'/; s/\$/'/; s/:/: /" | tr '\n' ' '))
-makedepends=('cargo' 'pkgconf')
+makedepends=('cargo' 'pkgconf' 'cmake')
 install=glove.install
 source=("git+$url.git#tag=v$version")
 sha256sums=('SKIP')

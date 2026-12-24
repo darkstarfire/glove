@@ -35,7 +35,7 @@
       configurações.
 - [x] 4.3 Do mide `src/code/store.rs` + `bin/mide-code/store_ui.rs` (referência): a loja em janela
       própria.
-- [ ] 4.4 Temas do Zed aplicados ao editor; o tema do Glove (claro e escuro) como padrão.
+- [x] 4.4 Temas do Zed aplicados ao editor; o tema do Glove (claro e escuro) como padrão.
 
 ## 5. Servidores
 - [x] 5.1 Tabela dos servidores conhecidos (do mide `config.rs` `default_servers`, mais `eslint`,

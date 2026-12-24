@@ -40,6 +40,10 @@ pub struct Settings {
     pub autosave: Autosave,
     pub format_on_save: bool,
     pub theme: ThemeMode,
+    /// The color theme of each mode (a Zed theme of an extension; "Glove" or empty: the
+    /// Glove's own colors).
+    pub theme_light: String,
+    pub theme_dark: String,
     pub terminal_font_size: f32,
     /// Height of the terminal panel (points).
     pub terminal_height: f32,
@@ -131,6 +135,8 @@ impl Default for Settings {
             autosave: Autosave::Off,
             format_on_save: false,
             theme: ThemeMode::System,
+            theme_light: String::new(),
+            theme_dark: String::new(),
             terminal_font_size: 12.0,
             terminal_height: 240.0,
             tree_width: 240.0,
@@ -314,6 +320,13 @@ impl Settings {
                 "dark" => ThemeMode::Dark,
                 _ => ThemeMode::System,
             };
+            let name = |k: &str| t.get(k).and_then(Value::as_str).filter(|n| *n != crate::core::themes::GLOVE).map(str::to_string);
+            if let Some(n) = name("light") {
+                s.theme_light = n;
+            }
+            if let Some(n) = name("dark") {
+                s.theme_dark = n;
+            }
         }
         if let Some(n) = v.pointer("/terminal/font_size").and_then(num) {
             s.terminal_font_size = (n as f32).clamp(6.0, 48.0);
@@ -385,7 +398,7 @@ impl Settings {
             "snippet_completions": self.snippet_completions,
             "autosave": autosave,
             "format_on_save": if self.format_on_save { "on" } else { "off" },
-            "theme": theme,
+            "theme": { "mode": theme, "light": if self.theme_light.is_empty() { crate::core::themes::GLOVE } else { &self.theme_light }, "dark": if self.theme_dark.is_empty() { crate::core::themes::GLOVE } else { &self.theme_dark } },
             "terminal": { "font_size": self.terminal_font_size, "default_height": self.terminal_height },
             "project_panel": { "default_width": self.tree_width },
             "restore_on_startup": if self.restore_session { "last_session" } else { "none" },
