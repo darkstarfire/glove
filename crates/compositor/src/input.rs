@@ -1974,6 +1974,7 @@ fn debug_keycode(k: &str) -> (u32, bool) {
         "[" => return (27, false),
         "]" => return (43, false),
         ">" => return (52, true),
+        "<" => return (51, true),
         "\"" => return (41, true),
         "'" => return (41, false),
         "(" => return (10, true),

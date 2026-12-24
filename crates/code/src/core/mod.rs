@@ -5,6 +5,8 @@
 pub mod cli;
 pub mod colorizer;
 pub mod edit;
+pub mod editorconfig;
+pub mod emmet;
 pub mod find;
 pub mod highlight;
 pub mod jsonc;
@@ -18,6 +20,7 @@ pub mod runconf;
 pub mod search;
 pub mod servers;
 pub mod session;
+pub mod snippets;
 pub mod settings;
 pub mod springls;
 pub mod watch;

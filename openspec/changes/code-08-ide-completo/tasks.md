@@ -20,7 +20,7 @@
       uma janela nova com ele) e Fechar Projeto (remover desta janela).
 
 ## B. Edição (o resto da mudança 2)
-- [ ] B.1 As tarefas abertas de `code-02-vscode-editing/tasks.md`, na ordem.
+- [x] B.1 As tarefas abertas de `code-02-vscode-editing/tasks.md`, na ordem.
 
 ## C. Linguagens e extensões (o resto da mudança 3)
 - [ ] C.1 As tarefas abertas de `code-03-languages-extensions/tasks.md`, na ordem.

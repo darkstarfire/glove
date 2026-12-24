@@ -72,6 +72,42 @@ pub fn all() -> Vec<Cmd> {
         c("edit.outdent", tr!("Editar: Desfazer o Recuo"), &["Ctrl+bracketleft"], &["editor::Outdent"]),
         c("edit.next_match", tr!("Seleção: Mais um Cursor na Próxima Ocorrência"), &["Ctrl+D"], &["editor::SelectNext"]),
         c("edit.all_matches", tr!("Seleção: Cursores em Todas as Ocorrências"), &["Ctrl+Shift+L"], &["editor::SelectAllMatches"]),
+        c("edit.skip_match", tr!("Seleção: Pular para a Próxima Ocorrência"), &["Ctrl+K Ctrl+D"], &["editor::SelectNext"]),
+        c("edit.expand", tr!("Seleção: Expandir a Seleção"), &["Alt+Shift+Right"], &["editor::SelectLargerSyntaxNode"]),
+        c("edit.shrink", tr!("Seleção: Encolher a Seleção"), &["Alt+Shift+Left"], &["editor::SelectSmallerSyntaxNode"]),
+        c("cursor.undo", tr!("Seleção: Desfazer o Último Movimento do Cursor"), &["Ctrl+U"], &["editor::UndoSelection"]),
+        c("go.bracket", tr!("Ir para o Par do Colchete"), &["Ctrl+Shift+backslash", "Ctrl+Shift+bar"], &["editor::MoveToEnclosingBracket"]),
+        c("edit.block_comment", tr!("Editar: Comentário de Bloco"), &["Alt+Shift+A"], &["editor::ToggleBlockComments"]),
+        c("edit.join", tr!("Editar: Juntar as Linhas"), &[], &["editor::JoinLines"]),
+        c("edit.sort_asc", tr!("Editar: Ordenar as Linhas (A–Z)"), &[], &["editor::SortLinesCaseInsensitive"]),
+        c("edit.sort_desc", tr!("Editar: Ordenar as Linhas (Z–A)"), &[], &["editor::ReverseLines"]),
+        c("edit.sort_unique", tr!("Editar: Ordenar e Tirar as Linhas Repetidas"), &[], &["editor::UniqueLinesCaseInsensitive"]),
+        c("edit.upper", tr!("Editar: Maiúsculas"), &[], &["editor::ConvertToUpperCase"]),
+        c("edit.lower", tr!("Editar: Minúsculas"), &[], &["editor::ConvertToLowerCase"]),
+        c("edit.title", tr!("Editar: Iniciais Maiúsculas"), &[], &["editor::ConvertToTitleCase"]),
+        c("edit.trim", tr!("Editar: Tirar os Espaços do Fim das Linhas"), &["Ctrl+K Ctrl+X"], &["editor::RemoveTrailingWhitespace"]),
+        c("fold.fold", tr!("Dobrar a Região"), &["Ctrl+Shift+bracketleft", "Ctrl+Shift+braceleft"], &["editor::Fold"]),
+        c("fold.unfold", tr!("Desdobrar a Região"), &["Ctrl+Shift+bracketright", "Ctrl+Shift+braceright"], &["editor::UnfoldLines"]),
+        c("fold.toggle", tr!("Dobrar ou Desdobrar a Região"), &["Ctrl+K Ctrl+L"], &["editor::ToggleFold"]),
+        c("fold.all", tr!("Dobrar Tudo"), &["Ctrl+K Ctrl+0"], &["editor::FoldAll"]),
+        c("fold.level1", tr!("Dobrar o Nível 1"), &["Ctrl+K Ctrl+1"], &[]),
+        c("fold.level2", tr!("Dobrar o Nível 2"), &["Ctrl+K Ctrl+2"], &[]),
+        c("fold.level3", tr!("Dobrar o Nível 3"), &["Ctrl+K Ctrl+3"], &[]),
+        c("fold.unfold_all", tr!("Desdobrar Tudo"), &["Ctrl+K Ctrl+J"], &["editor::UnfoldAll"]),
+        c("bookmark.toggle", tr!("Marcador: Marcar ou Desmarcar a Linha"), &["Ctrl+Alt+K"], &[]),
+        c("bookmark.next", tr!("Marcador: Ir para o Próximo"), &["Ctrl+Alt+L"], &[]),
+        c("bookmark.prev", tr!("Marcador: Ir para o Anterior"), &["Ctrl+Alt+J"], &[]),
+        c("bookmark.clear", tr!("Marcador: Tirar Todos"), &[], &[]),
+        c("snippet.insert", tr!("Inserir Trecho…"), &[], &["snippets::InsertSnippet"]),
+        c("snippet.configure", tr!("Configurar os Trechos da Linguagem"), &[], &["snippets::ConfigureSnippets"]),
+        c("emmet.expand", tr!("Emmet: Expandir a Abreviação"), &[], &["emmet::ExpandAbbreviation"]),
+        c("view.wrap", tr!("Ver: Quebrar as Linhas Longas"), &["Alt+Z", "Alt+z"], &["editor::ToggleSoftWrap"]),
+        c("view.minimap", tr!("Ver: Minimapa"), &[], &["editor::ToggleMinimap"]),
+        c("view.sticky", tr!("Ver: Cabeçalhos Fixos (Sticky Scroll)"), &[], &[]),
+        c("view.breadcrumbs", tr!("Ver: Caminho e Blocos no Alto (Breadcrumbs)"), &[], &["breadcrumbs::Toggle"]),
+        c("view.guides", tr!("Ver: Guias de Recuo"), &[], &["editor::ToggleIndentGuides"]),
+        c("view.zen", tr!("Ver: Modo Zen"), &["Ctrl+K Z", "Ctrl+K z"], &["workspace::ToggleCenteredLayout"]),
+        c("lsp.format_selection", tr!("Formatar a Seleção"), &["Ctrl+K Ctrl+F"], &["editor::FormatSelections"]),
         c("edit.indentation", tr!("Editar: Trocar o Recuo (Espaços ou Tabulação)"), &[], &[]),
         c("edit.line_endings", tr!("Editar: Trocar o Fim de Linha (LF ou CRLF)"), &[], &[]),
         c("language.choose", tr!("Mudar a Linguagem do Arquivo…"), &[], &["language_selector::Toggle"]),
@@ -128,6 +164,10 @@ pub fn keymap(user: &[(String, String)]) -> HashMap<String, &'static str> {
 /// A shortcut with its modifiers in the order the window gives them (Ctrl, Alt, Shift,
 /// Super): "Shift+Alt+O" is "Alt+Shift+O".
 pub fn canonical(combo: &str) -> String {
+    // A chord: each key of it.
+    if combo.contains(' ') {
+        return combo.split_whitespace().map(canonical).collect::<Vec<_>>().join(" ");
+    }
     let parts: Vec<&str> = combo.split('+').collect();
     if parts.len() < 2 {
         return combo.to_string();

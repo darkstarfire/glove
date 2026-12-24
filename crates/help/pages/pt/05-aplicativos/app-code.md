@@ -45,6 +45,29 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - Tab Out: com o cursor logo antes de ), ], }, >, aspas, crase ou ;, Tab pula para depois dele (in|) vira in)|). tab_out no settings.json desliga.
 - O recuo de cada arquivo é descoberto ao abrir (espaços ou tabulação, e quantos).
 - Ctrl+= e Ctrl+- aumentam e diminuem a fonte; Ctrl+0 volta ao tamanho das Preferências.
+- Linhas (Editar ▸ Linhas): Juntar as Linhas, Ordenar (A–Z e Z–A), Ordenar e Tirar as Repetidas e Tirar os Espaços do Fim (Ctrl+K Ctrl+X). Editar ▸ Maiúsculas e Minúsculas muda o texto escolhido. Shift+Alt+A põe ou tira um comentário de bloco (/* */, <!-- -->).
+- Seleção: Shift+Alt+→ expande a seleção (a palavra, o que está entre aspas ou entre os colchetes, a linha, o arquivo) e Shift+Alt+← volta um passo. Ctrl+K Ctrl+D pula a ocorrência escolhida e vai para a próxima; Ctrl+U desfaz o último movimento do cursor.
+- Colar várias linhas leva o bloco ao recuo do cursor, mantendo o desenho dele (auto_indent_on_paste no settings.json desliga).
+- Os atalhos com duas teclas (Ctrl+K e depois outra) mostram na barra de baixo que estão esperando a segunda.
+
+## Escrever mais rápido
+
+- Trechos: digite o nome de um trecho (def, fn, for, main, psvm, sout…) e escolha-o na lista; Tab vai para o próximo campo e Shift+Tab volta; Esc termina. Os trechos ficam em ~/.config/glove/code/snippets, um arquivo por linguagem (python.json), no formato do VS Code e do Zed; Editar ▸ Configurar os Trechos… abre o da linguagem do arquivo. Os trechos do Zed e do VS Code que já estiverem no computador também valem.
+- Emmet, no HTML, no CSS e no JSX: ul>li.item*3 e Tab (ou escolher na lista) escreve a lista inteira; div#topo.caixa, p{Olá}, a[href=#], lorem10, h$*3 e os grupos com () também valem. No CSS, m10 vira margin: 10px;.
+- Tags: digitar o > de uma tag a fecha (<div> vira <div>|</div>); digitar </ completa a tag aberta; mudar o nome de uma tag muda o da outra ponta junto. auto_close_tags e linked_edits no settings.json desligam.
+- O .editorconfig do projeto vale: o recuo, a quebra de linha (LF ou CRLF), os espaços do fim e a linha final de cada arquivo.
+
+## Ver o código
+
+- Dobrar: a seta na margem, ao lado do número, dobra ou desdobra o bloco; clicar no ⋯ também desdobra. Ctrl+Shift+[ dobra e Ctrl+Shift+] desdobra; Ctrl+K Ctrl+0 dobra tudo, Ctrl+K Ctrl+1, 2 e 3 dobram um nível, Ctrl+K Ctrl+J desdobra tudo (Visualizar ▸ Dobrar).
+- Alt+Z quebra as linhas longas na largura do editor. As setas andam pelas linhas da tela.
+- O minimapa, à direita, mostra o arquivo inteiro; clicar ou arrastar nele rola o editor.
+- Os cabeçalhos fixos: no alto do editor ficam a classe, o método e o bloco onde a tela está; clicar num deles vai até ele.
+- As guias de recuo marcam os níveis, e a do bloco do cursor fica mais forte. Os pares de colchetes ganham cores por nível, e o par do cursor ganha uma moldura.
+- O caminho no alto (breadcrumbs) mostra as pastas do arquivo e os blocos do cursor; clicar num bloco vai até ele.
+- Ctrl+K Z entra no modo Zen: só o editor, no centro da tela. Esc sai.
+- Marcadores: Ctrl+Alt+K marca ou desmarca a linha (fica azul na margem); Ctrl+Alt+L e Ctrl+Alt+J vão para o próximo e o anterior (Ir ▸ Marcadores). Ctrl+Shift+\ vai para o par do colchete.
+- Visualizar liga e desliga o minimapa, os cabeçalhos fixos, o caminho no alto e as guias; a escolha fica salva.
 
 ## Ir para
 

@@ -22,6 +22,10 @@ pub enum Kind {
     Tag,
     /// Ênfase do Markdown e macros (`println!`, `@decorador`, `#include`).
     Special,
+    /// Brackets by depth (the colors go around in three).
+    Bracket1,
+    Bracket2,
+    Bracket3,
 }
 
 /// Cor de um tipo de trecho, no tema claro ou escuro (RGBA).
@@ -36,6 +40,10 @@ pub fn color(kind: Kind, dark: bool) -> [u8; 4] {
         Kind::Key => ([100, 56, 32], [161, 103, 230]),
         Kind::Tag => ([15, 104, 160], [65, 161, 192]),
         Kind::Special => ([100, 56, 32], [253, 143, 63]),
+        // The colors of the VS Code for the bracket pairs.
+        Kind::Bracket1 => ([4, 49, 250], [255, 215, 0]),
+        Kind::Bracket2 => ([49, 147, 49], [218, 112, 214]),
+        Kind::Bracket3 => ([123, 56, 20], [23, 159, 255]),
     };
     let c = if dark { night } else { light };
     [c[0], c[1], c[2], 255]

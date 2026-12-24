@@ -9,6 +9,7 @@ mod ide;
 mod javaview;
 mod movewin;
 mod changesig;
+mod editing;
 mod newproj;
 mod palette;
 mod prefs;
@@ -74,6 +75,8 @@ struct Tab {
     lsp_tried: bool,
     /// A class of a library opened from the server (read only): its title.
     virt: Option<String>,
+    /// What the `.editorconfig` files say about it.
+    ec: crate::core::editorconfig::Props,
 }
 
 impl Tab {
@@ -240,6 +243,12 @@ pub struct CodeApp {
     future: Vec<(Option<PathBuf>, usize)>,
     /// Ctrl+D started from a word under an empty cursor (then it matches whole words).
     next_match_word: bool,
+    /// The first key of a chord (Ctrl+K …), waiting for the second.
+    chord: Option<(String, Instant)>,
+    /// The Zen mode: only the editor, in the middle.
+    zen: bool,
+    /// The tag linked to its pair (renaming one renames the other).
+    tag_link: Option<editing::TagLink>,
     settings_error: Option<String>,
     /// The path of the settings files, to apply them when they are saved here.
     last_edit: Option<Instant>,
@@ -319,6 +328,8 @@ struct Deco<'a> {
     match_bg: Color,
     diags: &'a [crate::core::lsp::Diagnostic],
     utf8: bool,
+    /// The lines with a bookmark.
+    marks: &'a [usize],
 }
 
 impl Decorate for Deco<'_> {
@@ -340,6 +351,9 @@ impl Decorate for Deco<'_> {
                 }
                 st.backgrounds.push((a.max(ls) - ls, b.min(le) - ls, self.match_bg));
             }
+        }
+        if self.marks.contains(&line) {
+            st.gutter_mark = Some(if self.dark { rgba(86, 156, 214, 255) } else { rgba(0, 110, 210, 255) });
         }
         if self.diags.iter().any(|d| d.start.0 as usize <= line && d.end.0 as usize >= line) {
             ide::diag_underlines(self.diags, line, &doc.line_text(line), self.utf8, self.dark, &mut st);
@@ -415,6 +429,9 @@ impl CodeApp {
             root: None,
             roots: Vec::new(),
             raise: false,
+            chord: None,
+            zen: false,
+            tag_link: None,
             tabs: Vec::new(),
             active: 0,
             closed: Vec::new(),
@@ -610,7 +627,8 @@ impl CodeApp {
         let mut doc = CodeDoc::new("");
         doc.tab_size = self.s.tab_size;
         doc.soft_tabs = !self.s.hard_tabs;
-        let tab = Tab { id: self.next_id, path: None, untitled: self.untitled, doc, view: focused_view(), lang: lang::plain(), spans: Vec::new(), colored: u64::MAX, asked: None, crlf: false, mtime: None, waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: false, virt: None };
+        doc.paste_reindent = self.s.auto_indent_on_paste;
+        let tab = Tab { id: self.next_id, path: None, untitled: self.untitled, doc, view: focused_view(), lang: lang::plain(), spans: Vec::new(), colored: u64::MAX, asked: None, crlf: false, mtime: None, waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: false, virt: None, ec: Default::default() };
         self.next_id += 1;
         let at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
         self.tabs.insert(at, tab);
@@ -670,6 +688,7 @@ impl CodeApp {
         let mut doc = CodeDoc::new(&text);
         doc.tab_size = self.s.tab_size;
         doc.soft_tabs = !self.s.hard_tabs;
+        doc.paste_reindent = self.s.auto_indent_on_paste;
         if let Some((hard, w)) = detect_indent(&text) {
             doc.soft_tabs = !hard;
             if !hard {
@@ -681,11 +700,12 @@ impl CodeApp {
             self.tabs.clear();
         }
         self.push_history();
-        let tab = Tab { id: self.next_id, path: Some(path.clone()), untitled: 0, doc, view: focused_view(), lang, spans: Vec::new(), colored: u64::MAX, asked: None, crlf, mtime: mtime(&path), waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: false, virt: None };
+        let tab = Tab { id: self.next_id, path: Some(path.clone()), untitled: 0, doc, view: focused_view(), lang, spans: Vec::new(), colored: u64::MAX, asked: None, crlf, mtime: mtime(&path), waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: false, virt: None, ec: Default::default() };
         self.next_id += 1;
         let at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
         self.tabs.insert(at, tab);
         self.active = at;
+        self.apply_editorconfig(at);
         if let Some((l, c)) = pos {
             self.goto(l, c);
         }
@@ -754,7 +774,7 @@ impl CodeApp {
             self.sheet = Some((FileBrowser::save(self.root.clone(), &t.title()), SheetFor::SaveAs(id, false)));
             return false;
         };
-        if self.s.trim_trailing_whitespace {
+        if t.ec.trim_trailing.unwrap_or(self.s.trim_trailing_whitespace) {
             let mut edits = Vec::new();
             for l in 0..t.doc.lines() {
                 let text = t.doc.line_text(l);
@@ -766,7 +786,7 @@ impl CodeApp {
             }
             t.doc.apply_edits(edits);
         }
-        if self.s.ensure_final_newline && !t.doc.is_empty() && t.doc.rope().char(t.doc.len() - 1) != '\n' {
+        if t.ec.final_newline.unwrap_or(self.s.ensure_final_newline) && !t.doc.is_empty() && t.doc.rope().char(t.doc.len() - 1) != '\n' {
             let n = t.doc.len();
             let keep = t.doc.sels().to_vec();
             t.doc.apply_edits_then(vec![(n, n, "\n".into())], keep);
@@ -786,6 +806,16 @@ impl CodeApp {
                 // The settings and the keymap count as soon as they are saved.
                 if path == settings::path() || path == settings::keymap_path() {
                     self.reload_settings();
+                }
+                // Saved snippets or .editorconfig: read again.
+                let p = path.to_string_lossy();
+                if p.contains("/snippets/") || p.ends_with(".code-snippets") {
+                    self.ide.snippets.clear();
+                }
+                if path.file_name().is_some_and(|n| n == ".editorconfig") {
+                    for k in 0..self.tabs.len() {
+                        self.apply_editorconfig(k);
+                    }
                 }
                 true
             }
@@ -1053,6 +1083,9 @@ impl CodeApp {
 
     fn run(&mut self, ui: &mut Ui, cmd: &str) {
         let has_tab = !self.tabs.is_empty();
+        if self.view_command(cmd) || self.edit_command(cmd) {
+            return;
+        }
         match cmd {
             "file.new" => self.new_file(),
             "java.new_project" => {
@@ -1234,7 +1267,12 @@ impl CodeApp {
             "edit.comment" if has_tab => {
                 let t = &mut self.tabs[self.active];
                 let prefix = t.lang.comment;
-                t.doc.toggle_comment(prefix);
+                let (o, c) = editing::block_comment(t.lang.id);
+                if prefix.is_empty() && !o.is_empty() {
+                    t.doc.toggle_block_comment(o, c);
+                } else {
+                    t.doc.toggle_comment(prefix);
+                }
             }
             "edit.copy_down" if has_tab => self.tabs[self.active].doc.duplicate_lines(true),
             "edit.copy_up" if has_tab => self.tabs[self.active].doc.duplicate_lines(false),
@@ -2180,7 +2218,7 @@ impl CodeApp {
             let pause = Duration::from_millis(40 + (t.doc.len() / 50_000) as u64);
             let due = t.asked.is_none_or(|(v, at)| v != t.doc.version && at.elapsed() > pause);
             if t.colored != t.doc.version && due && t.lang.id != "plaintext" {
-                self.colorizer.request(t.id, t.doc.version, t.doc.text(), t.lang);
+                self.colorizer.request(t.id, t.doc.version, t.doc.text(), t.lang, self.s.colorize_brackets);
                 t.asked = Some((t.doc.version, Instant::now()));
             }
         }
@@ -2196,6 +2234,12 @@ impl CodeApp {
             show_whitespace: self.s.show_whitespace,
             cursor_on: blink_on,
             rulers: self.s.rulers.clone(),
+            indent_guides: self.s.indent_guides,
+            wrap: self.s.soft_wrap,
+            minimap: self.s.minimap && !self.zen,
+            sticky_scroll: self.s.sticky_scroll,
+            folding: self.s.folding,
+            bracket_match: self.s.match_brackets,
         };
         let match_bg = if dark { rgba(100, 80, 20, 255) } else { rgba(255, 226, 140, 255) };
         let empty: Vec<(usize, usize)> = Vec::new();
@@ -2212,7 +2256,8 @@ impl CodeApp {
         if let Some(l) = t.center.take() {
             t.view.center_line(l, (look.px * look.line_height).round(), r.h);
         }
-        let mut deco = Deco { spans: &t.spans, dark, matches, match_bg, diags, utf8 };
+        let marks = t.doc.mark_lines();
+        let mut deco = Deco { spans: &t.spans, dark, matches, match_bg, diags, utf8, marks: &marks };
         let skip = |k: &glove_ui::ui::KeyPress| modal || taken.iter().any(|c| c == &k.combo);
         let resp = scoped(ui, "gcode-editor", |ui| ui.code_view(&mut t.doc, &mut t.view, &look, &mut deco, &skip, r));
         if resp.moved {
@@ -2555,11 +2600,45 @@ impl glove_ui::App for CodeApp {
         let mut acts: Vec<&'static str> = Vec::new();
         if !modal && self.palette.is_none() && !self.term_focus {
             self.lsp_keys(ui, &mut taken);
+            self.emmet_tab(ui, &mut taken);
+            // Esc in the Zen mode, with nothing else to close: back to the window.
+            if self.zen && ui.keys().iter().any(|k| k.combo == "Escape") && self.find.is_none() && self.ide.completion.is_none() && self.tabs.get(self.active).is_none_or(|t| t.doc.sels().len() == 1 && t.doc.primary_sel().is_empty() && !t.doc.snippet_active()) {
+                self.zen = false;
+                taken.push("Escape".into());
+            }
         }
         if !modal {
             for k in ui.keys().to_vec() {
                 if taken.contains(&k.combo) {
                     continue;
+                }
+                // A chord (Ctrl+K Ctrl+D): the first key waits for the second.
+                if is_modifier(&k.combo) {
+                    continue;
+                }
+                if let Some((first, at)) = self.chord.take() {
+                    if at.elapsed() < Duration::from_secs(4) {
+                        taken.push(k.combo.clone());
+                        self.status = None;
+                        if !k.combo.contains("Ctrl+") && !k.combo.contains("Alt+") {
+                            ui.drop_typed();
+                        }
+                        let full = format!("{first} {}", k.combo);
+                        match self.keymap.get(&full).copied() {
+                            Some(cmd) => acts.push(cmd),
+                            None => self.say(tr!("A combinação ({}) não é um comando.", full).to_string()),
+                        }
+                        continue;
+                    }
+                }
+                if !(self.term_focus && self.term_open) {
+                    let prefix = format!("{} ", k.combo);
+                    if self.keymap.keys().any(|c| c.starts_with(&prefix)) {
+                        self.chord = Some((k.combo.clone(), Instant::now()));
+                        self.say(tr!("({}) pressionado. Esperando a segunda tecla…", k.combo).to_string());
+                        taken.push(k.combo.clone());
+                        continue;
+                    }
                 }
                 if let Some(cmd) = self.keymap.get(&k.combo).copied() {
                     if self.palette.is_some() && !matches!(cmd, "palette" | "quick_open" | "go.line") {
@@ -2596,10 +2675,11 @@ impl glove_ui::App for CodeApp {
         }
 
         // ---- Layout ----
+        let zen = self.zen;
         let status = Rect::new(0.0, h - STATUS_H, w, STATUS_H);
-        let side_w = if self.side_visible { self.s.tree_width.clamp(140.0, (w * 0.6).max(140.0)) } else { 0.0 };
-        let main = Rect::new(side_w, 0.0, w - side_w, h - STATUS_H);
-        if self.side_visible {
+        let side_w = if self.side_visible && !zen { self.s.tree_width.clamp(140.0, (w * 0.6).max(140.0)) } else { 0.0 };
+        let main = Rect::new(side_w, 0.0, w - side_w, h - if zen { 0.0 } else { STATUS_H });
+        if self.side_visible && !zen {
             self.sidebar(ui, Rect::new(0.0, 0.0, side_w, h - STATUS_H), ch);
             ui.c.fill_rect(side_w - 1.0, 0.0, 1.0, h - STATUS_H, &solid(ch.border));
             // The divider drags.
@@ -2620,9 +2700,26 @@ impl glove_ui::App for CodeApp {
                 }
             }
         }
-        let term_h = if self.term_open && !self.terms.is_empty() { self.s.terminal_height.clamp(80.0, (main.h - 120.0).max(80.0)) } else { 0.0 };
+        let term_h = if self.term_open && !self.terms.is_empty() && !zen { self.s.terminal_height.clamp(80.0, (main.h - 120.0).max(80.0)) } else { 0.0 };
         let tabs_r = Rect::new(main.x, main.y, main.w, TAB_STRIP_H);
-        let editor_r = Rect::new(main.x, main.y + TAB_STRIP_H, main.w, main.h - TAB_STRIP_H - term_h);
+        let tab_h = if zen { 0.0 } else { TAB_STRIP_H };
+        let crumbs_h = if self.s.breadcrumbs && !zen && !self.tabs.is_empty() { 24.0 } else { 0.0 };
+        let crumbs_r = Rect::new(main.x, main.y + tab_h, main.w, crumbs_h);
+        let mut editor_r = Rect::new(main.x, main.y + tab_h + crumbs_h, main.w, main.h - tab_h - crumbs_h - term_h);
+        if zen {
+            // The text in the middle, at most about 120 columns wide.
+            ui.c.fill_rect(main.x, main.y, main.w, main.h, &solid(ch.editor_bg));
+            let max = (self.font_size * 0.62 * 124.0).max(560.0);
+            if editor_r.w > max {
+                editor_r.x += (editor_r.w - max) / 2.0;
+                editor_r.w = max;
+            }
+            editor_r.y += 12.0;
+            editor_r.h -= 12.0;
+        }
+        if crumbs_h > 0.0 {
+            self.breadcrumbs(ui, crumbs_r, ch);
+        }
         // A click out of the box closes it before anything else, and counts where it fell.
         if ui.mouse_pressed() && self.palette.as_ref().is_some_and(|p| p.rect.is_some_and(|r| !r.contains(ui.pointer()))) {
             self.palette = None;
@@ -2648,8 +2745,11 @@ impl glove_ui::App for CodeApp {
         if let Some(resp) = resp.filter(|_| !overlay_open && !modal) {
             self.run_gutter(ui, editor_r, &resp);
             self.after_editor(ui, &resp, editor_r);
+            self.tags_follow(&resp);
         }
-        self.tabs_ui(ui, tabs_r, ch);
+        if !zen {
+            self.tabs_ui(ui, tabs_r, ch);
+        }
         if term_h > 0.0 {
             let tr_ = Rect::new(main.x, main.y + main.h - term_h, main.w, term_h);
             let blocked = overlay_open || modal;
@@ -2750,7 +2850,9 @@ impl glove_ui::App for CodeApp {
             }
         }
 
-        self.status_bar(ui, status, ch);
+        if !zen {
+            self.status_bar(ui, status, ch);
+        }
         self.asks(ui);
         self.sheets(ui);
 
@@ -2914,6 +3016,25 @@ impl glove_ui::App for CodeApp {
                     item("edit.indent", tr!("Recuar")),
                     item("edit.outdent", tr!("Desfazer o Recuo")),
                     item("edit.delete_line", tr!("Apagar a Linha")),
+                    item("edit.block_comment", tr!("Comentário de Bloco")),
+                    MenuItem::submenu(
+                        &tr!("Linhas"),
+                        vec![
+                            item("edit.join", tr!("Juntar as Linhas")),
+                            item("edit.sort_asc", tr!("Ordenar (A–Z)")),
+                            item("edit.sort_desc", tr!("Ordenar (Z–A)")),
+                            item("edit.sort_unique", tr!("Ordenar e Tirar as Repetidas")),
+                            item("edit.trim", tr!("Tirar os Espaços do Fim")),
+                        ],
+                    ),
+                    MenuItem::submenu(
+                        &tr!("Maiúsculas e Minúsculas"),
+                        vec![item("edit.upper", tr!("MAIÚSCULAS")), item("edit.lower", tr!("minúsculas")), item("edit.title", tr!("Iniciais Maiúsculas"))],
+                    ),
+                    MenuItem::Separator,
+                    item("snippet.insert", tr!("Inserir Trecho…")),
+                    item("emmet.expand", tr!("Expandir a Abreviação do Emmet")),
+                    item("snippet.configure", tr!("Configurar os Trechos…")),
                 ],
             ),
             Menu::new(
@@ -2926,6 +3047,11 @@ impl glove_ui::App for CodeApp {
                     raw(tr!("Mais um Cursor Abaixo"), "Ctrl+Alt+Down"),
                     item("edit.next_match", tr!("Mais um Cursor na Próxima Ocorrência")),
                     item("edit.all_matches", tr!("Cursores em Todas as Ocorrências")),
+                    item("edit.skip_match", tr!("Pular para a Próxima Ocorrência")),
+                    item("cursor.undo", tr!("Desfazer o Movimento do Cursor")),
+                    MenuItem::Separator,
+                    item("edit.expand", tr!("Expandir a Seleção")),
+                    item("edit.shrink", tr!("Encolher a Seleção")),
                     MenuItem::Separator,
                     item("edit.copy_up", tr!("Copiar a Linha para Cima")),
                     item("edit.copy_down", tr!("Copiar a Linha para Baixo")),
@@ -2948,6 +3074,26 @@ impl glove_ui::App for CodeApp {
                     item("view.zoom_reset", tr!("Tamanho Normal")),
                     item("view.whitespace", tr!("Mostrar os Espaços")),
                     MenuItem::Separator,
+                    item("view.wrap", tr!("Quebrar as Linhas Longas")).checked(self.s.soft_wrap.is_some()),
+                    item("view.minimap", tr!("Minimapa")).checked(self.s.minimap),
+                    item("view.sticky", tr!("Cabeçalhos Fixos")).checked(self.s.sticky_scroll),
+                    item("view.breadcrumbs", tr!("Caminho no Alto")).checked(self.s.breadcrumbs),
+                    item("view.guides", tr!("Guias de Recuo")).checked(self.s.indent_guides),
+                    item("view.zen", tr!("Modo Zen")).checked(self.zen),
+                    MenuItem::submenu(
+                        &tr!("Dobrar"),
+                        vec![
+                            item("fold.toggle", tr!("Dobrar ou Desdobrar")),
+                            item("fold.fold", tr!("Dobrar a Região")),
+                            item("fold.unfold", tr!("Desdobrar a Região")),
+                            MenuItem::Separator,
+                            item("fold.all", tr!("Dobrar Tudo")),
+                            item("fold.level1", tr!("Dobrar o Nível 1")),
+                            item("fold.level2", tr!("Dobrar o Nível 2")),
+                            item("fold.unfold_all", tr!("Desdobrar Tudo")),
+                        ],
+                    ),
+                    MenuItem::Separator,
                     item("language.choose", tr!("Linguagem do Arquivo…")),
                 ],
             ),
@@ -2959,6 +3105,16 @@ impl glove_ui::App for CodeApp {
                     MenuItem::Separator,
                     item("go.back", tr!("Voltar")),
                     item("go.forward", tr!("Avançar")),
+                    item("go.bracket", tr!("Ir para o Par do Colchete")),
+                    MenuItem::submenu(
+                        &tr!("Marcadores"),
+                        vec![
+                            item("bookmark.toggle", tr!("Marcar ou Desmarcar a Linha")),
+                            item("bookmark.next", tr!("Próximo Marcador")),
+                            item("bookmark.prev", tr!("Marcador Anterior")),
+                            item("bookmark.clear", tr!("Tirar Todos os Marcadores")),
+                        ],
+                    ),
                     MenuItem::Separator,
                     item("lsp.definition", tr!("Ir para a Definição")),
                     item("lsp.type_definition", tr!("Ir para a Definição do Tipo")),
@@ -2990,4 +3146,13 @@ fn pairs_for(lang: &str) -> &'static [(char, char)] {
         "plaintext" | "text" => &PLAIN,
         _ => &glove_ui::code::DEFAULT_PAIRS,
     }
+}
+
+/// A key that only modifies (it does not end a chord).
+fn is_modifier(combo: &str) -> bool {
+    let key = combo.rsplit('+').next().unwrap_or(combo);
+    if key.trim().is_empty() {
+        return true;
+    }
+    matches!(key, "Control_L" | "Control_R" | "Shift_L" | "Shift_R" | "Alt_L" | "Alt_R" | "Super_L" | "Super_R" | "Meta_L" | "Meta_R" | "ISO_Level3_Shift" | "Caps_Lock" | "Num_Lock")
 }

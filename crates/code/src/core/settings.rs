@@ -65,6 +65,32 @@ pub struct Settings {
     pub autoclose: bool,
     /// Tab right before a closing bracket or quote jumps over it.
     pub tab_out: bool,
+    pub indent_guides: bool,
+    /// The soft wrap: None off, Some(0) at the editor's width, Some(n) at the column n.
+    pub soft_wrap: Option<usize>,
+    /// The column of `preferred_line_length` (for the soft wrap at it).
+    pub preferred_line_length: usize,
+    pub minimap: bool,
+    pub sticky_scroll: bool,
+    /// The fold arrows in the gutter.
+    pub folding: bool,
+    pub match_brackets: bool,
+    /// The brackets in colors by depth.
+    pub colorize_brackets: bool,
+    /// The path and the symbol above the editor.
+    pub breadcrumbs: bool,
+    /// The abbreviations of the Emmet (HTML, JSX, CSS) expand with Tab.
+    pub emmet: bool,
+    /// The closing tag goes in as the opening one is typed (`<div>` → `</div>`).
+    pub auto_close_tags: bool,
+    /// Renaming the opening tag renames the closing one.
+    pub linked_edits: bool,
+    /// Pasted lines take the indent of the cursor (`auto_indent_on_paste`).
+    pub auto_indent_on_paste: bool,
+    /// The words of the file in the completion list.
+    pub word_completions: bool,
+    /// The snippets in the completion list.
+    pub snippet_completions: bool,
 }
 
 impl Default for Settings {
@@ -87,6 +113,21 @@ impl Default for Settings {
             completion_tab_accepts: false,
             autoclose: true,
             tab_out: true,
+            indent_guides: true,
+            soft_wrap: None,
+            preferred_line_length: 80,
+            minimap: true,
+            sticky_scroll: true,
+            folding: true,
+            match_brackets: true,
+            colorize_brackets: true,
+            breadcrumbs: true,
+            emmet: true,
+            auto_close_tags: true,
+            linked_edits: true,
+            auto_indent_on_paste: true,
+            word_completions: true,
+            snippet_completions: true,
             autosave: Autosave::Off,
             format_on_save: false,
             theme: ThemeMode::System,
@@ -194,6 +235,63 @@ impl Settings {
         if let Some(b) = v.get("tab_out").and_then(Value::as_bool) {
             s.tab_out = b;
         }
+        let enabled = |key: &str| -> Option<bool> {
+            match v.get(key) {
+                Some(Value::Bool(b)) => Some(*b),
+                Some(Value::Object(o)) => o.get("enabled").and_then(Value::as_bool).or_else(|| o.get("show").and_then(Value::as_str).map(|k| k != "never")),
+                Some(Value::String(k)) => Some(k != "never" && k != "off" && k != "none"),
+                _ => None,
+            }
+        };
+        if let Some(b) = enabled("indent_guides") {
+            s.indent_guides = b;
+        }
+        if let Some(n) = v.get("preferred_line_length").and_then(Value::as_u64) {
+            s.preferred_line_length = (n as usize).clamp(20, 400);
+        }
+        if let Some(k) = v.get("soft_wrap").and_then(Value::as_str) {
+            s.soft_wrap = match k {
+                "editor_width" => Some(0),
+                "preferred_line_length" | "bounded" => Some(s.preferred_line_length),
+                _ => None,
+            };
+        }
+        if let Some(b) = enabled("minimap") {
+            s.minimap = b;
+        }
+        if let Some(b) = enabled("sticky_scroll") {
+            s.sticky_scroll = b;
+        }
+        if let Some(b) = v.pointer("/gutter/folds").and_then(Value::as_bool) {
+            s.folding = b;
+        }
+        if let Some(b) = v.get("match_brackets").and_then(Value::as_bool) {
+            s.match_brackets = b;
+        }
+        if let Some(b) = v.get("colorize_brackets").and_then(Value::as_bool) {
+            s.colorize_brackets = b;
+        }
+        if let Some(b) = v.pointer("/toolbar/breadcrumbs").and_then(Value::as_bool) {
+            s.breadcrumbs = b;
+        }
+        if let Some(b) = v.get("emmet").and_then(Value::as_bool) {
+            s.emmet = b;
+        }
+        if let Some(b) = v.get("auto_close_tags").and_then(Value::as_bool) {
+            s.auto_close_tags = b;
+        }
+        if let Some(b) = v.get("linked_edits").and_then(Value::as_bool) {
+            s.linked_edits = b;
+        }
+        if let Some(b) = v.get("auto_indent_on_paste").and_then(Value::as_bool) {
+            s.auto_indent_on_paste = b;
+        }
+        if let Some(b) = v.get("word_completions").and_then(Value::as_bool) {
+            s.word_completions = b;
+        }
+        if let Some(b) = v.get("snippet_completions").and_then(Value::as_bool) {
+            s.snippet_completions = b;
+        }
         match v.get("autosave") {
             Some(Value::String(k)) if k == "on_focus_change" || k == "on_window_change" => s.autosave = Autosave::OnFocusChange,
             Some(Value::String(k)) if k == "off" => s.autosave = Autosave::Off,
@@ -259,7 +357,7 @@ impl Settings {
             "buffer_line_height": { "custom": ((self.line_height as f64) * 100.0).round() / 100.0 },
             "tab_size": self.tab_size,
             "hard_tabs": self.hard_tabs,
-            "gutter": { "line_numbers": self.line_numbers },
+            "gutter": { "line_numbers": self.line_numbers, "folds": self.folding },
             "current_line_highlight": if self.highlight_line { "all" } else { "none" },
             "show_whitespaces": if self.show_whitespace { "all" } else { "selection" },
             "wrap_guides": self.rulers,
@@ -271,6 +369,20 @@ impl Settings {
             "completion_tab": if self.completion_tab_accepts { "accept" } else { "next" },
             "use_autoclose": self.autoclose,
             "tab_out": self.tab_out,
+            "indent_guides": { "enabled": self.indent_guides },
+            "soft_wrap": match self.soft_wrap { None => "none", Some(0) => "editor_width", Some(_) => "preferred_line_length" },
+            "preferred_line_length": self.soft_wrap.filter(|n| *n > 0).unwrap_or(self.preferred_line_length),
+            "minimap": { "show": if self.minimap { "always" } else { "never" } },
+            "sticky_scroll": { "enabled": self.sticky_scroll },
+            "match_brackets": self.match_brackets,
+            "colorize_brackets": self.colorize_brackets,
+            "toolbar": { "breadcrumbs": self.breadcrumbs },
+            "emmet": self.emmet,
+            "auto_close_tags": self.auto_close_tags,
+            "linked_edits": self.linked_edits,
+            "auto_indent_on_paste": self.auto_indent_on_paste,
+            "word_completions": self.word_completions,
+            "snippet_completions": self.snippet_completions,
             "autosave": autosave,
             "format_on_save": if self.format_on_save { "on" } else { "off" },
             "theme": theme,
@@ -388,6 +500,48 @@ pub fn from_vscode(v: &Value) -> Value {
     if let Some(k) = get("editor.autoClosingBrackets").and_then(Value::as_str) {
         out.insert("use_autoclose".into(), json!(k != "never"));
     }
+    match get("editor.wordWrap").and_then(Value::as_str) {
+        Some("on") => {
+            out.insert("soft_wrap".into(), json!("editor_width"));
+        }
+        Some("wordWrapColumn") | Some("bounded") => {
+            out.insert("soft_wrap".into(), json!("preferred_line_length"));
+            if let Some(n) = get("editor.wordWrapColumn").and_then(Value::as_u64) {
+                out.insert("preferred_line_length".into(), json!(n));
+            }
+        }
+        Some("off") => {
+            out.insert("soft_wrap".into(), json!("none"));
+        }
+        _ => {}
+    }
+    for (vs, zed) in [("editor.minimap.enabled", "minimap"), ("editor.stickyScroll.enabled", "sticky_scroll"), ("editor.guides.indentation", "indent_guides")] {
+        if let Some(b) = get(vs).and_then(Value::as_bool) {
+            out.insert(zed.into(), if zed == "minimap" { json!({ "show": if b { "always" } else { "never" } }) } else { json!({ "enabled": b }) });
+        }
+    }
+    for (vs, key) in [("editor.bracketPairColorization.enabled", "colorize_brackets"), ("editor.linkedEditing", "linked_edits"), ("editor.autoIndentOnPaste", "auto_indent_on_paste"), ("html.autoClosingTags", "auto_close_tags"), ("emmet.showExpandedAbbreviation", "emmet")] {
+        match get(vs) {
+            Some(Value::Bool(b)) => {
+                out.insert(key.into(), json!(b));
+            }
+            Some(Value::String(k)) => {
+                out.insert(key.into(), json!(k != "never" && k != "off"));
+            }
+            _ => {}
+        }
+    }
+    if let Some(k) = get("editor.matchBrackets").and_then(Value::as_str) {
+        out.insert("match_brackets".into(), json!(k != "never"));
+    }
+    if let Some(b) = get("breadcrumbs.enabled").and_then(Value::as_bool) {
+        out.insert("toolbar".into(), json!({ "breadcrumbs": b }));
+    }
+    if let Some(b) = get("editor.folding").and_then(Value::as_bool) {
+        let mut g = out.get("gutter").cloned().unwrap_or_else(|| json!({}));
+        g["folds"] = json!(b);
+        out.insert("gutter".into(), g);
+    }
     if let Some(b) = get("editor.formatOnSave").and_then(Value::as_bool) {
         out.insert("format_on_save".into(), json!(if b { "on" } else { "off" }));
     }
@@ -466,10 +620,12 @@ pub fn load_keymap(file: &Path) -> Vec<(String, String)> {
 }
 
 /// "ctrl-shift-p" → "Ctrl+Shift+P" (the combos of the Glove: Ctrl, Alt, Shift, Super, then the
-/// key name of XKB). A sequence ("ctrl-k ctrl-d") is not supported yet.
+/// key name of XKB). A sequence ("ctrl-k ctrl-d") gives each key, with a space.
 pub fn zed_combo(keys: &str) -> Option<String> {
     if keys.contains(' ') {
-        return None;
+        // A chord ("ctrl-k ctrl-d"): each key.
+        let parts: Option<Vec<String>> = keys.split_whitespace().map(zed_combo).collect();
+        return parts.map(|p| p.join(" "));
     }
     let parts: Vec<&str> = keys.split('-').collect();
     let (mods, key) = parts.split_at(parts.len().checked_sub(1)?);
@@ -586,6 +742,6 @@ mod tests {
         assert_eq!(zed_combo("ctrl-/").as_deref(), Some("Ctrl+slash"));
         assert_eq!(zed_combo("alt-up").as_deref(), Some("Alt+Up"));
         assert_eq!(zed_combo("f12").as_deref(), Some("F12"));
-        assert_eq!(zed_combo("ctrl-k ctrl-d"), None);
+        assert_eq!(zed_combo("ctrl-k ctrl-d").as_deref(), Some("Ctrl+K Ctrl+D"));
     }
 }

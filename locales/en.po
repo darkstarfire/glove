@@ -10057,3 +10057,219 @@ msgstr "Collapse All"
 msgid "Ver: Java"
 msgstr "View: Java"
 
+msgid "({}) pressionado. Esperando a segunda tecla…"
+msgstr "({}) pressed. Waiting for the second key…"
+
+msgid "A combinação ({}) não é um comando."
+msgstr "({}) is not a command."
+
+msgid "Cabeçalhos Fixos"
+msgstr "Sticky Headers"
+
+msgid "Caminho no Alto"
+msgstr "Breadcrumbs"
+
+msgid "Comentário de Bloco"
+msgstr "Block Comment"
+
+msgid "Configurar os Trechos da Linguagem"
+msgstr "Configure the Language's Snippets"
+
+msgid "Configurar os Trechos…"
+msgstr "Configure Snippets…"
+
+msgid "Desdobrar Tudo"
+msgstr "Unfold All"
+
+msgid "Desdobrar a Região"
+msgstr "Unfold Region"
+
+msgid "Desfazer o Movimento do Cursor"
+msgstr "Undo Cursor Move"
+
+msgid "Dobrar"
+msgstr "Fold"
+
+msgid "Dobrar Tudo"
+msgstr "Fold All"
+
+msgid "Dobrar a Região"
+msgstr "Fold Region"
+
+msgid "Dobrar o Nível 1"
+msgstr "Fold Level 1"
+
+msgid "Dobrar o Nível 2"
+msgstr "Fold Level 2"
+
+msgid "Dobrar o Nível 3"
+msgstr "Fold Level 3"
+
+msgid "Dobrar ou Desdobrar"
+msgstr "Toggle Fold"
+
+msgid "Dobrar ou Desdobrar a Região"
+msgstr "Toggle Fold of the Region"
+
+msgid "Editar: Comentário de Bloco"
+msgstr "Edit: Block Comment"
+
+msgid "Editar: Iniciais Maiúsculas"
+msgstr "Edit: Title Case"
+
+msgid "Editar: Juntar as Linhas"
+msgstr "Edit: Join Lines"
+
+msgid "Editar: Maiúsculas"
+msgstr "Edit: Upper Case"
+
+msgid "Editar: Minúsculas"
+msgstr "Edit: Lower Case"
+
+msgid "Editar: Ordenar as Linhas (A–Z)"
+msgstr "Edit: Sort Lines (A–Z)"
+
+msgid "Editar: Ordenar as Linhas (Z–A)"
+msgstr "Edit: Sort Lines (Z–A)"
+
+msgid "Editar: Ordenar e Tirar as Linhas Repetidas"
+msgstr "Edit: Sort and Remove Duplicate Lines"
+
+msgid "Editar: Tirar os Espaços do Fim das Linhas"
+msgstr "Edit: Trim Trailing Whitespace"
+
+msgid "Emmet: Expandir a Abreviação"
+msgstr "Emmet: Expand Abbreviation"
+
+msgid "Encolher a Seleção"
+msgstr "Shrink Selection"
+
+msgid "Este servidor não formata só uma parte do arquivo."
+msgstr "This server does not format part of a file."
+
+msgid "Exemplo"
+msgstr "Example"
+
+msgid "Expandir a Abreviação do Emmet"
+msgstr "Expand Emmet Abbreviation"
+
+msgid "Expandir a Seleção"
+msgstr "Expand Selection"
+
+msgid "Formatar a Seleção"
+msgstr "Format Selection"
+
+msgid "Guias de Recuo"
+msgstr "Indent Guides"
+
+msgid "Iniciais Maiúsculas"
+msgstr "Title Case"
+
+msgid "Inserir Trecho…"
+msgstr "Insert Snippet…"
+
+msgid "Ir para o Par do Colchete"
+msgstr "Go to Matching Bracket"
+
+msgid "Juntar as Linhas"
+msgstr "Join Lines"
+
+msgid "Linhas"
+msgstr "Lines"
+
+msgid "MAIÚSCULAS"
+msgstr "UPPER CASE"
+
+msgid "Maiúsculas e Minúsculas"
+msgstr "Upper and Lower Case"
+
+msgid "Marcador Anterior"
+msgstr "Previous Bookmark"
+
+msgid "Marcador: Ir para o Anterior"
+msgstr "Bookmark: Go to Previous"
+
+msgid "Marcador: Ir para o Próximo"
+msgstr "Bookmark: Go to Next"
+
+msgid "Marcador: Marcar ou Desmarcar a Linha"
+msgstr "Bookmark: Toggle on the Line"
+
+msgid "Marcador: Tirar Todos"
+msgstr "Bookmark: Clear All"
+
+msgid "Marcar ou Desmarcar a Linha"
+msgstr "Toggle Bookmark"
+
+msgid "Minimapa"
+msgstr "Minimap"
+
+msgid "Modo Zen"
+msgstr "Zen Mode"
+
+msgid "Nenhum marcador neste arquivo (Ctrl+Alt+K marca a linha)."
+msgstr "No bookmarks in this file (Ctrl+Alt+K marks the line)."
+
+msgid "Nenhum trecho para esta linguagem (Configurar os Trechos cria um)."
+msgstr "No snippets for this language (Configure Snippets creates one)."
+
+msgid "Não há uma abreviação do Emmet antes do cursor."
+msgstr "There is no Emmet abbreviation before the cursor."
+
+msgid "Ordenar (A–Z)"
+msgstr "Sort (A–Z)"
+
+msgid "Ordenar (Z–A)"
+msgstr "Sort (Z–A)"
+
+msgid "Ordenar e Tirar as Repetidas"
+msgstr "Sort and Remove Duplicates"
+
+msgid "Pular para a Próxima Ocorrência"
+msgstr "Skip to Next Occurrence"
+
+msgid "Quebrar as Linhas Longas"
+msgstr "Wrap Long Lines"
+
+msgid "Seleção: Desfazer o Último Movimento do Cursor"
+msgstr "Selection: Undo the Last Cursor Move"
+
+msgid "Seleção: Encolher a Seleção"
+msgstr "Selection: Shrink Selection"
+
+msgid "Seleção: Expandir a Seleção"
+msgstr "Selection: Expand Selection"
+
+msgid "Seleção: Pular para a Próxima Ocorrência"
+msgstr "Selection: Skip to Next Occurrence"
+
+msgid "Tirar Todos os Marcadores"
+msgstr "Clear All Bookmarks"
+
+msgid "Tirar os Espaços do Fim"
+msgstr "Trim Trailing Whitespace"
+
+msgid "Trechos do Glove Code para esta linguagem, no formato do VS Code e do Zed."
+msgstr "Glove Code snippets for this language, in the VS Code and Zed format."
+
+msgid "Ver: Cabeçalhos Fixos (Sticky Scroll)"
+msgstr "View: Sticky Scroll"
+
+msgid "Ver: Caminho e Blocos no Alto (Breadcrumbs)"
+msgstr "View: Breadcrumbs"
+
+msgid "Ver: Guias de Recuo"
+msgstr "View: Indent Guides"
+
+msgid "Ver: Minimapa"
+msgstr "View: Minimap"
+
+msgid "Ver: Modo Zen"
+msgstr "View: Zen Mode"
+
+msgid "Ver: Quebrar as Linhas Longas"
+msgstr "View: Toggle Soft Wrap"
+
+msgid "minúsculas"
+msgstr "lower case"
+

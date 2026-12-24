@@ -45,6 +45,29 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - Tab Out: with the cursor right before ), ], }, >, quotes, a backtick or ;, Tab jumps after it (in|) becomes in)|). tab_out in settings.json turns it off.
 - The indentation of each file is found when it opens (spaces or tabs, and how many).
 - Ctrl+= and Ctrl+- make the font bigger and smaller; Ctrl+0 goes back to the size of the Preferences.
+- Lines (Edit ▸ Lines): Join Lines, Sort (A–Z and Z–A), Sort and Remove Duplicates and Trim Trailing Spaces (Ctrl+K Ctrl+X). Edit ▸ Upper and Lower Case changes the selected text. Shift+Alt+A adds or removes a block comment (/* */, <!-- -->).
+- Selection: Shift+Alt+→ expands the selection (the word, what is between quotes or brackets, the line, the file) and Shift+Alt+← goes back one step. Ctrl+K Ctrl+D skips the selected occurrence and moves to the next; Ctrl+U undoes the last cursor move.
+- Pasting several lines moves the block to the cursor's indent, keeping its shape (auto_indent_on_paste in settings.json turns it off).
+- Two-key shortcuts (Ctrl+K, then another key) show in the status bar that they are waiting for the second key.
+
+## Writing faster
+
+- Snippets: type a snippet's name (def, fn, for, main, psvm, sout…) and pick it in the list; Tab goes to the next field and Shift+Tab back; Esc ends it. Snippets live in ~/.config/glove/code/snippets, one file per language (python.json), in the VS Code and Zed format; Edit ▸ Configure Snippets… opens the one of the file's language. The Zed and VS Code snippets already on the computer work too.
+- Emmet, in HTML, CSS and JSX: ul>li.item*3 and Tab (or picking it in the list) writes the whole list; div#top.box, p{Hello}, a[href=#], lorem10, h$*3 and groups with () work too. In CSS, m10 becomes margin: 10px;.
+- Tags: typing the > of a tag closes it (<div> becomes <div>|</div>); typing </ completes the open tag; renaming a tag renames the other end with it. auto_close_tags and linked_edits in settings.json turn these off.
+- The project's .editorconfig applies: each file's indent, line ending (LF or CRLF), trailing spaces and final newline.
+
+## Viewing the code
+
+- Folding: the arrow in the gutter, next to the number, folds or unfolds the block; clicking the ⋯ unfolds too. Ctrl+Shift+[ folds and Ctrl+Shift+] unfolds; Ctrl+K Ctrl+0 folds everything, Ctrl+K Ctrl+1, 2 and 3 fold a level, Ctrl+K Ctrl+J unfolds everything (View ▸ Fold).
+- Alt+Z wraps long lines at the editor's width. The arrows move by screen lines.
+- The minimap, on the right, shows the whole file; clicking or dragging on it scrolls the editor.
+- Sticky headers: the top of the editor keeps the class, method and block the screen is in; clicking one goes to it.
+- Indent guides mark the levels, and the cursor's block guide is stronger. Bracket pairs get a color per level, and the cursor's pair gets a box.
+- The path at the top (breadcrumbs) shows the file's folders and the cursor's blocks; clicking a block goes to it.
+- Ctrl+K Z enters Zen mode: only the editor, centered on the screen. Esc leaves it.
+- Bookmarks: Ctrl+Alt+K marks or unmarks the line (blue in the gutter); Ctrl+Alt+L and Ctrl+Alt+J go to the next and the previous (Go ▸ Bookmarks). Ctrl+Shift+\ goes to the matching bracket.
+- View turns the minimap, sticky headers, breadcrumbs and guides on and off; the choice is saved.
 
 ## Going to
 

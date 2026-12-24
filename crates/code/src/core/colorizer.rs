@@ -26,6 +26,7 @@ struct Job {
     version: u64,
     text: String,
     lang: &'static Language,
+    brackets: bool,
 }
 
 /// A pipe that wakes the window: the threads write a byte, the window reads them all.
@@ -90,7 +91,7 @@ impl Colorizer {
                         }
                     }
                     for j in std::iter::once(job).chain(later) {
-                        let lines = line_spans(&j.text, j.lang);
+                        let lines = line_spans_with(&j.text, j.lang, j.brackets);
                         if tx.send(Colored { doc: j.doc, version: j.version, lines }).is_err() {
                             return;
                         }
@@ -102,11 +103,11 @@ impl Colorizer {
         Self { jobs, done }
     }
 
-    pub fn request(&self, doc: u64, version: u64, text: String, lang: &'static Language) {
+    pub fn request(&self, doc: u64, version: u64, text: String, lang: &'static Language, brackets: bool) {
         if text.len() > MAX_CHARS {
             return;
         }
-        let _ = self.jobs.send(Job { doc, version, text, lang });
+        let _ = self.jobs.send(Job { doc, version, text, lang, brackets });
     }
 
     pub fn poll(&self) -> Vec<Colored> {
@@ -116,7 +117,55 @@ impl Colorizer {
 
 /// The colors of the whole text, split by line, in char offsets.
 pub fn line_spans(text: &str, lang: &Language) -> LineSpans {
-    let spans = highlight(text, lang);
+    line_spans_with(text, lang, false)
+}
+
+/// The brackets outside strings and comments, colored by depth (each kind of bracket counts
+/// its own depth, as the VS Code does).
+fn bracket_spans(text: &str, spans: &[(std::ops::Range<usize>, Kind)]) -> Vec<(std::ops::Range<usize>, Kind)> {
+    const KINDS: [Kind; 3] = [Kind::Bracket1, Kind::Bracket2, Kind::Bracket3];
+    let mut out = Vec::new();
+    let mut depth = [0usize; 3];
+    let mut si = 0;
+    for (b, ch) in text.char_indices() {
+        let k = match ch {
+            '(' | ')' => 0,
+            '[' | ']' => 1,
+            '{' | '}' => 2,
+            _ => continue,
+        };
+        while si < spans.len() && spans[si].0.end <= b {
+            si += 1;
+        }
+        if si < spans.len() && spans[si].0.start <= b && matches!(spans[si].1, Kind::String | Kind::Comment) {
+            continue;
+        }
+        if si < spans.len() && spans[si].0.start <= b {
+            continue;
+        }
+        let open = matches!(ch, '(' | '[' | '{');
+        let d = if open {
+            depth[k] += 1;
+            depth[k] - 1
+        } else {
+            depth[k] = depth[k].saturating_sub(1);
+            depth[k]
+        };
+        out.push((b..b + 1, KINDS[d % 3]));
+    }
+    out
+}
+
+/// The colors, with the brackets by depth when `brackets`.
+pub fn line_spans_with(text: &str, lang: &Language, brackets: bool) -> LineSpans {
+    let mut spans = highlight(text, lang);
+    if brackets && lang.id != "plaintext" && lang.id != "markdown" {
+        let b = bracket_spans(text, &spans);
+        if !b.is_empty() {
+            spans.extend(b);
+            spans.sort_by_key(|s| s.0.start);
+        }
+    }
     let mut out: LineSpans = vec![Vec::new()];
     // Walk the text once, keeping the line and the char column of each byte.
     let mut si = 0;
@@ -187,7 +236,7 @@ mod tests {
     fn the_thread_answers_and_wakes() {
         let w = Waker::new().unwrap();
         let c = Colorizer::new(w.handle());
-        c.request(1, 7, "fn main() {}\n".into(), by_id("rust").unwrap());
+        c.request(1, 7, "fn main() {}\n".into(), by_id("rust").unwrap(), true);
         let mut got = Vec::new();
         for _ in 0..200 {
             got = c.poll();

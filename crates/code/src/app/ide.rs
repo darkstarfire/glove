@@ -128,7 +128,7 @@ pub(super) struct Ide {
     servers: Vec<Server>,
     pub diags: HashMap<PathBuf, Vec<Diagnostic>>,
     pending: HashMap<(usize, u64), (Pending, u64)>,
-    completion: Option<CompletionList>,
+    pub(super) completion: Option<CompletionList>,
     accepting: Option<Accepting>,
     signature: Option<(u64, Signature)>,
     hover: Option<HoverBox>,
@@ -141,6 +141,8 @@ pub(super) struct Ide {
     install_queue: Vec<&'static servers::Spec>,
     /// The servers installed by themselves in this session (tried once).
     auto_tried: std::collections::HashSet<&'static str>,
+    /// The snippets of each language, read once (saving a snippets file reads them again).
+    pub snippets: HashMap<&'static str, Vec<crate::core::snippets::Snippet>>,
     caret: Option<Caret>,
     /// Where the popups were drawn in the last frame (the editor leaves the mouse there).
     pub reserved: Vec<Rect>,
@@ -229,7 +231,9 @@ pub(super) fn rank(items: &[Completion], prefix: &str) -> Vec<usize> {
         let score = if p.is_empty() {
             Some(0)
         } else if f == prefix {
-            Some(3500)
+            // A snippet with exactly the name typed comes before the keyword of the same name
+            // (`def`, `for`): it writes the whole block.
+            Some(if it.kind == 15 && it.snippet { 3600 } else { 3500 })
         } else if f.starts_with(prefix) {
             Some(3000)
         } else if f.to_lowercase().starts_with(&prefix.to_lowercase()) {
@@ -675,8 +679,15 @@ impl CodeApp {
                 }
             }
             Event::Completions { id, items, incomplete } => {
-                let Some(list) = self.ide.completion.as_mut().filter(|l| l.req == id && l.server == s) else { return };
-                list.resolved = vec![false; items.len()];
+                let Some(list) = self.ide.completion.as_ref().filter(|l| l.req == id && l.server == s) else { return };
+                let (tab, start) = (list.tab, list.start);
+                let mut items = items;
+                let n = items.len();
+                items.extend(self.local_items(tab, start, false));
+                let Some(list) = self.ide.completion.as_mut() else { return };
+                let mut resolved = vec![false; n];
+                resolved.resize(items.len(), true);
+                list.resolved = resolved;
                 list.items = items;
                 list.incomplete = incomplete;
                 list.resolving = None;
@@ -1190,6 +1201,114 @@ impl CodeApp {
         }
     }
 
+    /// The completion of a file without a server (and Inserir Trecho): its snippets and words.
+    pub(super) fn local_completion(&mut self, snippets_only: bool) {
+        let i = self.active;
+        let Some(t) = self.tabs.get(i) else { return };
+        if t.doc.sels().len() > 1 {
+            return;
+        }
+        let head = t.doc.primary_sel().head;
+        let rope = t.doc.rope();
+        let mut start = head;
+        while start > 0 && ident(rope.char(start - 1)) {
+            start -= 1;
+        }
+        let tab = t.id;
+        let items = self.local_items(tab, start, snippets_only);
+        if items.is_empty() {
+            if snippets_only {
+                self.say(tr!("Nenhum trecho para esta linguagem (Configurar os Trechos cria um).").to_string());
+            }
+            return;
+        }
+        let n = items.len();
+        self.ide.completion = Some(CompletionList { server: usize::MAX, tab, start, items, shown: Vec::new(), sel: 0, top: 0, req: 0, incomplete: false, resolving: None, resolved: vec![true; n] });
+        self.completion_follow(true);
+    }
+
+    /// What the Glove Code adds to a completion list: the snippets of the language, the Emmet
+    /// abbreviation before the cursor and (without a server) the words of the file.
+    pub(super) fn local_items(&mut self, tab: u64, start: usize, snippets_only: bool) -> Vec<Completion> {
+        let Some(t) = self.tabs.iter().find(|t| t.id == tab) else { return Vec::new() };
+        let mut out = Vec::new();
+        let lang = t.lang.id;
+        if self.s.snippet_completions || snippets_only {
+            if !self.ide.snippets.contains_key(lang) {
+                let list = crate::core::snippets::for_language(lang, &[]);
+                self.ide.snippets.insert(lang, list);
+            }
+            for sn in &self.ide.snippets[lang] {
+                let preview = glove_ui::code::parse_snippet(&sn.body, &|_| None).text;
+                out.push(Completion {
+                    label: sn.prefix.clone(),
+                    detail: if sn.description.is_empty() { sn.name.clone() } else { sn.description.clone() },
+                    insert: sn.body.clone(),
+                    snippet: true,
+                    kind: 15,
+                    doc: format!("```\n{preview}\n```"),
+                    sort: format!("~{}", sn.prefix),
+                    filter: sn.prefix.clone(),
+                    ..Default::default()
+                });
+            }
+        }
+        if snippets_only {
+            return out;
+        }
+        let Some(t) = self.tabs.iter().find(|t| t.id == tab) else { return out };
+        // The Emmet abbreviation before the cursor, first.
+        if self.s.emmet {
+            let ext = t.path.as_ref().and_then(|p| p.extension()).and_then(|e| e.to_str()).unwrap_or("");
+            let syn = if matches!(ext, "jsx" | "tsx") { Some(crate::core::emmet::Syntax::Jsx) } else { crate::core::emmet::syntax_of(lang) };
+            if let Some(syn) = syn {
+                let head = t.doc.primary_sel().head;
+                let ls = t.doc.line_start(t.doc.line_of(head));
+                if let Some((s0, ab)) = crate::core::emmet::abbreviation_before(&t.doc.slice(ls, head), syn) {
+                    if let Some(body) = crate::core::emmet::expand(&ab, syn) {
+                        let preview = glove_ui::code::parse_snippet(&body, &|_| None).text;
+                        out.insert(0, Completion {
+                            label: ab.clone(),
+                            detail: "Emmet".into(),
+                            insert: body,
+                            snippet: true,
+                            kind: 15,
+                            doc: format!("```\n{preview}\n```"),
+                            sort: "!".into(),
+                            filter: ab.chars().rev().take_while(|c| ident(*c)).collect::<Vec<_>>().into_iter().rev().collect(),
+                            raw: serde_json::json!({ "emmet_start": ls + s0 }),
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
+        }
+        // The words of the file (without a server).
+        if self.s.word_completions && t.lsp.is_none() && t.doc.len() < 2_000_000 {
+            let head = t.doc.primary_sel().head;
+            let text = t.doc.text();
+            let mut seen = std::collections::HashSet::new();
+            let typed: String = t.doc.slice(start, head);
+            let mut word = String::new();
+            let mut count = 0;
+            for ch in text.chars().chain(std::iter::once(' ')) {
+                if ident(ch) {
+                    word.push(ch);
+                    continue;
+                }
+                if word.chars().count() >= 3 && !word.chars().next().is_some_and(|c| c.is_ascii_digit()) && word != typed && seen.insert(word.clone()) {
+                    out.push(Completion { label: word.clone(), insert: word.clone(), kind: 1, sort: format!("~~{word}"), filter: word.clone(), ..Default::default() });
+                    count += 1;
+                    if count > 5000 {
+                        break;
+                    }
+                }
+                word.clear();
+            }
+        }
+        out
+    }
+
     /// The list follows the typing: filtered by the word, closed when the cursor leaves it.
     fn completion_follow(&mut self, arrived: bool) {
         let Some(list) = self.ide.completion.as_mut() else { return };
@@ -1272,6 +1391,43 @@ impl CodeApp {
         };
         if a > head {
             a = start.min(head);
+        }
+        // An Emmet abbreviation replaces from where it starts.
+        if let Some(e) = item.raw.get("emmet_start").and_then(serde_json::Value::as_u64) {
+            a = (e as usize).min(head);
+        }
+        // A snippet with fields: they are filled one by one (Tab goes to the next).
+        if item.snippet && item.insert.contains('$') {
+            let mut extra = Vec::new();
+            let mut shift: isize = 0;
+            for e in lsp::to_char_edits(rope, &item.extra, utf8) {
+                if e.1 <= a {
+                    shift += e.2.chars().count() as isize - (e.1 - e.0) as isize;
+                    extra.push(e);
+                } else if e.0 >= b {
+                    extra.push(e);
+                }
+            }
+            t.doc.break_undo();
+            if !extra.is_empty() {
+                let keep = t.doc.sels().to_vec();
+                t.doc.apply_edits_then(extra, keep);
+            }
+            let (a2, b2) = ((a as isize + shift).max(0) as usize, (b as isize + shift).max(0) as usize);
+            t.doc.set_sels(vec![Sel::new(a2, b2)]);
+            let line = t.doc.line_of(a2);
+            let cx = crate::core::snippets::Ctx { path: t.path.as_deref(), root: self.root.as_deref(), selected: String::new(), line: t.doc.line_text(line), word: String::new(), line_index: line, line_comment: t.lang.comment };
+            t.doc.insert_snippet(&item.insert, &|n| crate::core::snippets::var(n, &cx));
+            t.doc.break_undo();
+            self.sync_tab(i);
+            if let Some(c) = &item.command {
+                let tab = self.tabs[i].id;
+                self.run_server_command(s, c, tab);
+            }
+            if item.insert.contains('(') {
+                self.request_signature();
+            }
+            return;
         }
         let (text, stop) = if item.snippet { lsp::expand_snippet(&item.insert) } else { (item.insert.clone(), None) };
         let mut edits = vec![(a, b, text.clone())];
@@ -1379,7 +1535,13 @@ impl CodeApp {
     }
 
     fn typed(&mut self, c: char) {
-        let Some((i, s)) = self.current() else { return };
+        let Some((i, s)) = self.current() else {
+            // No server: the words of the file and the snippets.
+            if ident(c) && self.ide.completion.is_none() && self.s.suggest_on_type {
+                self.local_completion(false);
+            }
+            return;
+        };
         if self.tabs[i].doc.sels().len() > 1 {
             return;
         }
@@ -1579,7 +1741,8 @@ impl CodeApp {
         match cmd {
             "lsp.complete" => {
                 if self.current().is_none() {
-                    self.no_server();
+                    self.ide.completion = None;
+                    self.local_completion(false);
                     return;
                 }
                 self.ide.completion = None;
@@ -1649,6 +1812,25 @@ impl CodeApp {
                 let t = &self.tabs[i];
                 let (tab, path, size, spaces) = (t.id, t.path.clone().unwrap_or_default(), t.doc.tab_size, t.doc.soft_tabs);
                 let id = self.ide.servers[s].client.formatting(&path, size, spaces);
+                self.ide.pending.insert((s, id), (Pending::Format, tab));
+            }
+            "lsp.format_selection" => {
+                let Some((i, s)) = self.current() else {
+                    self.no_server();
+                    return;
+                };
+                let t = &self.tabs[i];
+                let sel = t.doc.primary_sel();
+                if sel.is_empty() {
+                    self.lsp_command("lsp.format");
+                    return;
+                }
+                if !self.ide.servers[s].client.can("documentRangeFormattingProvider") {
+                    self.say(tr!("Este servidor não formata só uma parte do arquivo.").to_string());
+                    return;
+                }
+                let (tab, path, size, spaces) = (t.id, t.path.clone().unwrap_or_default(), t.doc.tab_size, t.doc.soft_tabs);
+                let id = self.ide.servers[s].client.range_formatting_chars(&path, sel.start(), sel.end(), size, spaces);
                 self.ide.pending.insert((s, id), (Pending::Format, tab));
             }
             "lsp.rename" => {
@@ -2704,11 +2886,10 @@ impl CodeApp {
         let green = rgba(46, 160, 67, 255);
         let mut clicked = None;
         let old = Self::clip(ui, r);
+        let _ = (first, last, scroll);
         for (line, mark) in marks {
-            if line < first || line > last {
-                continue;
-            }
-            let y = r.y + line as f32 * lh - scroll;
+            // Where the view drew the line (folds and wrap move it).
+            let Some(&(_, y)) = resp.line_y.iter().find(|(l, _)| *l == line) else { continue };
             let s = (lh * 0.5).clamp(8.0, 12.0);
             let hit_r = Rect::new(r.x, y, s + 6.0, lh);
             let hit = ui.unreserved(|ui| ui.hit(hit_r));

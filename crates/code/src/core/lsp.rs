@@ -1000,6 +1000,13 @@ impl Client {
         self.request(Method::Format, "textDocument/formatting", params)
     }
 
+    /// Formats a part of the file (`textDocument/rangeFormatting`), from and to char positions.
+    pub fn range_formatting_chars(&mut self, path: &Path, from: usize, to: usize, tab_size: usize, spaces: bool) -> u64 {
+        let (a, b) = self.docs.get(path).map(|d| (position(&d.rope, from, self.utf8), position(&d.rope, to, self.utf8))).unwrap_or(((0, 0), (0, 0)));
+        let params = json!({ "textDocument": { "uri": uri(path) }, "range": { "start": { "line": a.0, "character": a.1 }, "end": { "line": b.0, "character": b.1 } }, "options": { "tabSize": tab_size, "insertSpaces": spaces } });
+        self.request(Method::Format, "textDocument/rangeFormatting", params)
+    }
+
     pub fn rename(&mut self, path: &Path, ch: usize, new_name: &str) -> u64 {
         let mut p = self.at(path, ch);
         p["newName"] = json!(new_name);
