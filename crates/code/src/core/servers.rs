@@ -50,6 +50,72 @@ pub const KNOWN: &[Spec] = &[
     Spec { id: "dockerfile", name: "Dockerfile", langs: &["dockerfile"], program: "docker-langserver", args: &["--stdio"], install: Install::Npm("dockerfile-language-server-nodejs") },
 ];
 
+/// The servers that go with the main one of a file, when the project uses them: their
+/// problems, completions and fixes are given with the main one's.
+pub const EXTRA: &[Spec] = &[
+    Spec { id: "eslint", name: "ESLint", langs: &["javascript", "typescript"], program: "vscode-eslint-language-server", args: &["--stdio"], install: Install::Npm("vscode-langservers-extracted") },
+    Spec { id: "tailwindcss", name: "Tailwind CSS", langs: &["html", "css", "javascript", "typescript"], program: "tailwindcss-language-server", args: &["--stdio"], install: Install::Npm("@tailwindcss/language-server") },
+];
+
+const ESLINT_FLAT: &[&str] = &["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", "eslint.config.mts", "eslint.config.cts"];
+const ESLINT_OLD: &[&str] = &[".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml"];
+const TAILWIND: &[&str] = &["tailwind.config.js", "tailwind.config.cjs", "tailwind.config.mjs", "tailwind.config.ts"];
+
+/// The folder (from the file up to the project) that has one of these files, or a
+/// package.json that names `dep`.
+fn uses(path: &Path, root: &Path, files: &[&str], dep: &str) -> Option<PathBuf> {
+    let mut d = path.parent();
+    while let Some(p) = d {
+        if files.iter().any(|f| p.join(f).is_file()) || std::fs::read_to_string(p.join("package.json")).is_ok_and(|t| t.contains(dep)) {
+            return Some(p.to_path_buf());
+        }
+        if p == root {
+            break;
+        }
+        d = p.parent();
+    }
+    None
+}
+
+/// The extra servers of a file: ESLint in a project with its configuration, Tailwind CSS in
+/// one that uses it.
+pub fn extras_for(path: &Path, lang: &str, root: &Path) -> Vec<&'static Spec> {
+    EXTRA
+        .iter()
+        .filter(|s| s.langs.contains(&lang))
+        .filter(|s| match s.id {
+            "eslint" => uses(path, root, &[ESLINT_FLAT, ESLINT_OLD].concat(), "\"eslintConfig\"").is_some(),
+            "tailwindcss" => uses(path, root, TAILWIND, "\"tailwindcss\"").is_some(),
+            _ => false,
+        })
+        .collect()
+}
+
+/// The settings of ESLint as the VS Code sends them (it asks them with the section "").
+fn eslint_settings(root: &Path) -> Value {
+    let flat = ESLINT_FLAT.iter().any(|f| root.join(f).is_file());
+    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    json!({
+        "validate": "on",
+        "packageManager": "npm",
+        "useESLintClass": false,
+        "experimental": { "useFlatConfig": flat },
+        "useFlatConfig": flat,
+        "codeAction": { "disableRuleComment": { "enable": true, "location": "separateLine" }, "showDocumentation": { "enable": true } },
+        "codeActionOnSave": { "enable": false, "mode": "all" },
+        "format": false,
+        "quiet": false,
+        "onIgnoredFiles": "off",
+        "options": {},
+        "rulesCustomizations": [],
+        "run": "onType",
+        "problems": { "shortenToSingleLine": false },
+        "nodePath": null,
+        "workspaceFolder": { "name": name, "uri": super::lsp::uri(root) },
+        "workingDirectory": { "mode": "location" },
+    })
+}
+
 pub fn for_lang(lang: &str) -> Option<&'static Spec> {
     KNOWN.iter().find(|s| s.langs.contains(&lang)).or_else(|| extension_servers().into_iter().find(|s| s.langs.contains(&lang)))
 }
@@ -154,7 +220,7 @@ pub fn for_file(path: &Path, lang: &str) -> Option<&'static Spec> {
 }
 
 pub fn by_id(id: &str) -> Option<&'static Spec> {
-    KNOWN.iter().find(|s| s.id == id).or_else(|| extension_servers().into_iter().find(|s| s.id == id))
+    KNOWN.iter().chain(EXTRA).find(|s| s.id == id).or_else(|| extension_servers().into_iter().find(|s| s.id == id))
 }
 
 fn home() -> PathBuf {
@@ -470,7 +536,13 @@ pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
             return Some(Launch { program: native, args: vec!["--lsp".into(), "--stdio".into()], env, init, settings: Value::Null });
         }
     }
-    Some(Launch { program, args: spec.args.iter().map(|a| a.to_string()).collect(), env, init, settings: Value::Null })
+    let settings = match spec.id {
+        // ESLint works from the folder of its configuration.
+        "eslint" => eslint_settings(&uses(&root.join("x"), root, &[ESLINT_FLAT, ESLINT_OLD].concat(), "\"eslintConfig\"").unwrap_or_else(|| root.to_path_buf())),
+        "tailwindcss" => json!({ "tailwindCSS": { "emmetCompletions": false, "validate": true }, "editor": { "tabSize": 2 } }),
+        _ => Value::Null,
+    };
+    Some(Launch { program, args: spec.args.iter().map(|a| a.to_string()).collect(), env, init, settings })
 }
 
 /// The `node_modules` with the typescript installed beside the server.
@@ -667,6 +739,21 @@ mod tests {
     }
 
     #[test]
+    fn the_extra_servers_go_with_the_projects_that_use_them() {
+        let d = std::env::temp_dir().join(format!("gcode-extras-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("src")).unwrap();
+        let f = d.join("src/a.ts");
+        assert!(extras_for(&f, "typescript", &d).is_empty());
+        std::fs::write(d.join("eslint.config.js"), "export default []").unwrap();
+        std::fs::write(d.join("package.json"), r#"{ "devDependencies": { "tailwindcss": "4" } }"#).unwrap();
+        let ids: Vec<&str> = extras_for(&f, "typescript", &d).iter().map(|s| s.id).collect();
+        assert_eq!(ids, vec!["eslint", "tailwindcss"]);
+        assert_eq!(extras_for(&d.join("src/a.css"), "css", &d).iter().map(|s| s.id).collect::<Vec<_>>(), vec!["tailwindcss"]);
+        assert_eq!(eslint_settings(&d)["useFlatConfig"], true);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn every_language_has_one_server() {
         assert_eq!(for_lang("java").unwrap().id, "jdtls");
         assert_eq!(for_lang("javascript").unwrap().id, "typescript");
@@ -683,5 +770,8 @@ mod tests {
         }
         assert_eq!(for_file(Path::new("/p/src/main/resources/application-dev.yml"), "yaml").unwrap().id, "spring-properties");
         assert_eq!(for_file(Path::new("/p/config.yml"), "yaml").unwrap().id, "yaml");
+        for s in EXTRA {
+            assert!(seen.insert(s.id));
+        }
     }
 }

@@ -77,6 +77,9 @@ struct Tab {
     /// The language server that follows this file, and whether it was looked for.
     lsp: Option<usize>,
     lsp_tried: bool,
+    /// The extra servers of the file (ESLint, Tailwind CSS) and whether they were looked for.
+    lsp_extra: Vec<usize>,
+    extra_tried: bool,
     /// A class of a library opened from the server (read only): its title.
     virt: Option<String>,
     /// What the `.editorconfig` files say about it.
@@ -700,7 +703,7 @@ impl CodeApp {
         doc.tab_size = self.s.tab_size;
         doc.soft_tabs = !self.s.hard_tabs;
         doc.paste_reindent = self.s.auto_indent_on_paste;
-        let tab = Tab { id: self.next_id, path: None, untitled: self.untitled, doc, view: focused_view(), lang: lang::plain(), spans: Vec::new(), colored: u64::MAX, asked: None, crlf: false, mtime: None, waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: false, virt: None, ec: Default::default() };
+        let tab = Tab { id: self.next_id, path: None, untitled: self.untitled, doc, view: focused_view(), lang: lang::plain(), spans: Vec::new(), colored: u64::MAX, asked: None, crlf: false, mtime: None, waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: false, lsp_extra: Vec::new(), extra_tried: false, virt: None, ec: Default::default() };
         self.next_id += 1;
         let at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
         self.tabs.insert(at, tab);
@@ -774,7 +777,7 @@ impl CodeApp {
             self.tabs.clear();
         }
         self.push_history();
-        let tab = Tab { id: self.next_id, path: Some(path.clone()), untitled: 0, doc, view: focused_view(), lang, spans: Vec::new(), colored: u64::MAX, asked: None, crlf, mtime: mtime(&path), waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: false, virt: None, ec: Default::default() };
+        let tab = Tab { id: self.next_id, path: Some(path.clone()), untitled: 0, doc, view: focused_view(), lang, spans: Vec::new(), colored: u64::MAX, asked: None, crlf, mtime: mtime(&path), waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: false, lsp_extra: Vec::new(), extra_tried: false, virt: None, ec: Default::default() };
         self.next_id += 1;
         let at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
         self.tabs.insert(at, tab);
@@ -3112,9 +3115,11 @@ impl glove_ui::App for CodeApp {
         let zen = self.zen;
         let status = Rect::new(0.0, h - STATUS_H, w, STATUS_H);
         // The side bar and the terminal slide to (and from) the edge.
-        let now = Instant::now();
+        // The clock of the frame (the same in all its passes); a late frame moves on at most
+        // 50 ms, so the slide keeps its time and does not jump.
+        let now = glove_ui::transition::now();
         let first = self.anim_at.is_none();
-        let dt = self.anim_at.map(|t| now.duration_since(t).as_secs_f32()).unwrap_or(1.0).min(1.0 / 30.0);
+        let dt = self.anim_at.map(|t| now.saturating_duration_since(t).as_secs_f32()).unwrap_or(1.0).min(0.05);
         self.anim_at = Some(now);
         // The first frame shows them where they are, without sliding.
         let animate = glove_config::window_animations() && !first;
@@ -3122,8 +3127,10 @@ impl glove_ui::App for CodeApp {
         let term_target = if self.term_open && !self.terms.is_empty() && !zen { 1.0 } else { 0.0 };
         self.side_anim = slide(self.side_anim, side_target, dt, animate);
         self.term_anim = slide(self.term_anim, term_target, dt, animate);
+        // The next frame, as the kit's transitions ask it (not `redraw`, which draws the
+        // same frame again, up to three times, each moving the slide only a little).
         if self.side_anim != side_target || self.term_anim != term_target {
-            ui.redraw = true;
+            ui.wake_after(Duration::from_millis(16));
         }
         let side_full = self.s.tree_width.clamp(140.0, (w * 0.6).max(140.0));
         let side_w = (side_full * ease(self.side_anim)).round();

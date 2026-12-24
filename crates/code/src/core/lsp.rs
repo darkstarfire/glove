@@ -1386,6 +1386,9 @@ impl Client {
                 }
                 self.reply(id, Value::Null);
             }
+            // ESLint asks before running the library of the project: approved (4).
+            "eslint/confirmESLintExecution" => self.reply(id, json!(4)),
+            "eslint/openDoc" => self.reply(id, json!({})),
             // window/workDoneProgress/create, client/registerCapability and the others.
             _ => self.reply(id, Value::Null),
         }

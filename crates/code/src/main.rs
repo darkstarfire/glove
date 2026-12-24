@@ -95,6 +95,10 @@ fn start_detached(req: &Request) {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    // For measuring (GLOVE_PROF and the others): the errors of the window in a file.
+    if let Some(f) = std::env::var_os("GLOVE_CODE_STDERR").and_then(|p| std::fs::File::create(p).ok()) {
+        c.stderr(f);
+    }
     unsafe {
         c.pre_exec(|| {
             libc::setsid();

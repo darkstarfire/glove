@@ -140,6 +140,9 @@ pub(super) struct Caret {
 pub(super) struct Ide {
     servers: Vec<Server>,
     pub diags: HashMap<PathBuf, Vec<Diagnostic>>,
+    /// The problems of each file by server (the main one and the extra ones): `diags` is
+    /// all of them together.
+    diag_parts: HashMap<PathBuf, std::collections::BTreeMap<usize, Vec<Diagnostic>>>,
     pending: HashMap<(usize, u64), (Pending, u64)>,
     pub(super) completion: Option<CompletionList>,
     accepting: Option<Accepting>,
@@ -317,6 +320,7 @@ impl Ide {
     pub(super) fn server_rows(&self) -> Vec<ServerRow> {
         servers::KNOWN
             .iter()
+            .chain(servers::EXTRA)
             .chain(servers::extension_servers())
             .map(|spec| {
                 let running: Vec<&Server> = self.servers.iter().filter(|s| s.spec.id == spec.id).collect();
@@ -635,9 +639,11 @@ impl CodeApp {
                 self.last_edit = Some(Instant::now());
             }
             self.activity = Instant::now();
-            if let (Some(s), Some(p)) = (t.lsp, t.path.clone()) {
-                if let Some(srv) = self.ide.servers.get_mut(s).filter(|s| s.dead.is_none()) {
-                    srv.client.did_change(&p, &changes);
+            if let Some(p) = t.path.clone() {
+                for s in t.lsp.into_iter().chain(t.lsp_extra.iter().copied()) {
+                    if let Some(srv) = self.ide.servers.get_mut(s).filter(|s| s.dead.is_none()) {
+                        srv.client.did_change(&p, &changes);
+                    }
                 }
             }
         }
@@ -651,14 +657,45 @@ impl CodeApp {
     }
 
     fn ensure_lsp(&mut self, i: usize) {
-        let t = &mut self.tabs[i];
-        if t.lsp.is_some() || t.lsp_tried || !self.s.lsp {
+        if !self.s.lsp {
             return;
         }
+        let t = &mut self.tabs[i];
         let Some(path) = t.path.clone() else { return };
+        // The extra servers (once; again after an install).
+        if !t.extra_tried && t.virt.is_none() {
+            t.extra_tried = true;
+            let root = project_root(self.root.as_deref(), &path);
+            let lang = t.lang.id;
+            for spec in servers::extras_for(&path, lang, &root) {
+                if self.tabs[i].lsp_extra.iter().any(|&s| self.ide.servers.get(s).is_some_and(|x| x.spec.id == spec.id && x.dead.is_none())) {
+                    continue;
+                }
+                if let Some(idx) = self.server_for(spec, &root) {
+                    let t = &mut self.tabs[i];
+                    let language = lsp_language(&path, t.lang);
+                    self.ide.servers[idx].client.did_open(&path, &language, t.doc.rope());
+                    t.lsp_extra.push(idx);
+                }
+            }
+        }
+        let t = &mut self.tabs[i];
+        if t.lsp.is_some() || t.lsp_tried {
+            return;
+        }
         t.lsp_tried = true;
         let Some(spec) = servers::for_file(&path, t.lang.id) else { return };
         let root = project_root(self.root.as_deref(), &path);
+        let Some(idx) = self.server_for(spec, &root) else { return };
+        let t = &mut self.tabs[i];
+        let language = lsp_language(&path, t.lang);
+        self.ide.servers[idx].client.did_open(&path, &language, t.doc.rope());
+        t.lsp = Some(idx);
+    }
+
+    /// The running server of `spec` for the project, started (or installed) if needed.
+    fn server_for(&mut self, spec: &'static servers::Spec, root: &Path) -> Option<usize> {
+        let root = root.to_path_buf();
         let idx = match self.ide.servers.iter().position(|s| s.spec.id == spec.id && s.root == root && s.dead.is_none()) {
             Some(x) => x,
             None => {
@@ -667,9 +704,9 @@ impl CodeApp {
                     if self.s.auto_install && !matches!(spec.install, servers::Install::Manual(_) | servers::Install::Builtin) && self.ide.auto_tried.insert(spec.id) {
                         self.install_spec(spec);
                     }
-                    return;
+                    return None;
                 }
-                let Some(l) = servers::launch(spec, &root) else { return };
+                let l = servers::launch(spec, &root)?;
                 match lsp::Client::start(&l.program, &l.args, &root, &l.env, l.init, l.settings, self.waker.handle()) {
                     Ok(mut client) => {
                         // The Spring properties: the jars the Java server knows.
@@ -683,15 +720,12 @@ impl CodeApp {
                     }
                     Err(e) => {
                         self.say(tr!("Não deu para iniciar {}: {}", spec.name, e).to_string());
-                        return;
+                        return None;
                     }
                 }
             }
         };
-        let t = &mut self.tabs[i];
-        let language = lsp_language(&path, t.lang);
-        self.ide.servers[idx].client.did_open(&path, &language, t.doc.rope());
-        t.lsp = Some(idx);
+        Some(idx)
     }
 
     /// The tab is going away (closed, renamed, another language).
@@ -704,16 +738,20 @@ impl CodeApp {
             }
         }
         self.ide.diags.retain(|p, _| !p.starts_with(root));
+        self.ide.diag_parts.retain(|p, _| !p.starts_with(root));
     }
 
     pub(super) fn lsp_forget(&mut self, i: usize) {
         let Some(t) = self.tabs.get_mut(i) else { return };
-        if let (Some(s), Some(p)) = (t.lsp.take(), t.path.clone()) {
-            if let Some(srv) = self.ide.servers.get_mut(s) {
-                srv.client.did_close(&p);
+        if let Some(p) = t.path.clone() {
+            for s in t.lsp.take().into_iter().chain(std::mem::take(&mut t.lsp_extra)) {
+                if let Some(srv) = self.ide.servers.get_mut(s) {
+                    srv.client.did_close(&p);
+                }
             }
         }
         t.lsp_tried = false;
+        t.extra_tried = false;
         let id = t.id;
         if self.ide.completion.as_ref().is_some_and(|c| c.tab == id) {
             self.ide.completion = None;
@@ -722,9 +760,11 @@ impl CodeApp {
 
     pub(super) fn lsp_saved(&mut self, i: usize) {
         let Some(t) = self.tabs.get(i) else { return };
-        if let (Some(s), Some(p)) = (t.lsp, t.path.clone()) {
-            if let Some(srv) = self.server_mut(s) {
-                srv.client.did_save(&p);
+        if let Some(p) = t.path.clone() {
+            for s in t.lsp.into_iter().chain(t.lsp_extra.clone()) {
+                if let Some(srv) = self.server_mut(s) {
+                    srv.client.did_save(&p);
+                }
             }
         }
         // The other servers of the folder hear of it as a change on the disk: the pom.xml
@@ -821,6 +861,7 @@ impl CodeApp {
                         if t.lsp.is_none() {
                             t.lsp_tried = false;
                         }
+                        t.extra_tried = false;
                     }
                     self.sync_all();
                 }
@@ -837,10 +878,18 @@ impl CodeApp {
         match e {
             Event::Ready => {}
             Event::Diagnostics { path, items } => {
+                let parts = self.ide.diag_parts.entry(path.clone()).or_default();
                 if items.is_empty() {
-                    self.ide.diags.remove(&path);
+                    parts.remove(&s);
                 } else {
-                    self.ide.diags.insert(path, items);
+                    parts.insert(s, items);
+                }
+                let all: Vec<Diagnostic> = parts.values().flatten().cloned().collect();
+                if all.is_empty() {
+                    self.ide.diags.remove(&path);
+                    self.ide.diag_parts.remove(&path);
+                } else {
+                    self.ide.diags.insert(path, all);
                 }
             }
             Event::Completions { id, items, incomplete } => {
@@ -1149,6 +1198,7 @@ impl CodeApp {
                             if t.lsp == Some(s) {
                                 t.lsp = None;
                             }
+                            t.lsp_extra.retain(|&x| x != s);
                         }
                         let msg = if tail.trim().is_empty() { tr!("O servidor {} parou.", name).to_string() } else { tr!("O servidor {} parou: {}", name, tail.trim()).to_string() };
                         self.say(msg);
@@ -2272,8 +2322,14 @@ impl CodeApp {
                         t.lsp = None;
                         t.lsp_tried = false;
                     }
+                    let before = t.lsp_extra.len();
+                    t.lsp_extra.retain(|&x| self.ide.servers.get(x).is_some_and(|s| s.dead.is_none()));
+                    if t.lsp_extra.len() != before {
+                        t.extra_tried = false;
+                    }
                 }
                 self.ide.diags.clear();
+                self.ide.diag_parts.clear();
                 self.say(tr!("Reiniciando {}…", spec.name).to_string());
         }
     }
