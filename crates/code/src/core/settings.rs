@@ -48,6 +48,8 @@ pub struct Settings {
     /// Glove's own colors).
     pub theme_light: String,
     pub theme_dark: String,
+    /// The icon theme (of an extension; empty: the Glove's icons).
+    pub icon_theme: String,
     pub terminal_font_size: f32,
     /// Height of the terminal panel (points).
     pub terminal_height: f32,
@@ -147,6 +149,7 @@ impl Default for Settings {
             theme: ThemeMode::System,
             theme_light: String::new(),
             theme_dark: String::new(),
+            icon_theme: String::new(),
             terminal_font_size: 12.0,
             terminal_height: 240.0,
             tree_width: 240.0,
@@ -367,6 +370,11 @@ impl Settings {
                 s.theme_dark = n;
             }
         }
+        // "icon_theme": "Nome", or { "mode", "light", "dark" } as the Zed writes it.
+        if let Some(t) = v.get("icon_theme") {
+            let name = t.as_str().or_else(|| t.get("dark").and_then(Value::as_str)).or_else(|| t.get("light").and_then(Value::as_str)).unwrap_or("");
+            s.icon_theme = if name == "Zed (Default)" { String::new() } else { name.to_string() };
+        }
         if let Some(n) = v.pointer("/terminal/font_size").and_then(num) {
             s.terminal_font_size = (n as f32).clamp(6.0, 48.0);
         }
@@ -447,6 +455,9 @@ impl Settings {
         // Out of the macro (its recursion has a limit).
         v["code_lens"] = json!(self.code_lens);
         v["semantic_tokens"] = json!(self.semantic_tokens);
+        if !self.icon_theme.is_empty() {
+            v["icon_theme"] = json!(self.icon_theme);
+        }
         if !self.languages.is_empty() {
             v["languages"] = Value::Object(self.languages.iter().map(|(k, x)| (k.clone(), x.clone())).collect());
         }

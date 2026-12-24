@@ -459,7 +459,54 @@ pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
         return Some(Launch { program: std::env::current_exe().ok()?, args: Vec::new(), env, init: Value::Null, settings: Value::Null });
     }
     let program = find_program(spec.program)?;
-    Some(Launch { program, args: spec.args.iter().map(|a| a.to_string()).collect(), env, init: Value::Null, settings: Value::Null })
+    let mut init = Value::Null;
+    // The TypeScript server looks for the tsserver only in the project and beside itself: a
+    // project without its own typescript uses the one installed with the server. The
+    // TypeScript 7 has no tsserver: it is a server itself (`tsc --lsp --stdio`).
+    if spec.id == "typescript" && !root.join("node_modules/typescript/lib/tsserver.js").is_file() {
+        if let Some(lib) = tsserver_lib(&program) {
+            init = json!({ "tsserver": { "path": lib.join("tsserver.js") } });
+        } else if let Some(native) = ts_native(&root.join("node_modules")).or_else(|| ts_installed(&program).and_then(|m| ts_native(&m))) {
+            return Some(Launch { program: native, args: vec!["--lsp".into(), "--stdio".into()], env, init, settings: Value::Null });
+        }
+    }
+    Some(Launch { program, args: spec.args.iter().map(|a| a.to_string()).collect(), env, init, settings: Value::Null })
+}
+
+/// The `node_modules` with the typescript installed beside the server.
+fn ts_installed(program: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(program).unwrap_or_else(|_| program.to_path_buf());
+    real.ancestors().find(|p| p.file_name().is_some_and(|n| n == "node_modules") && p.join("typescript/package.json").is_file()).map(Path::to_path_buf)
+}
+
+/// The program of the TypeScript 7 (native) in a `node_modules`: the `@typescript/typescript-<os>-<arch>`
+/// beside the typescript or inside it.
+fn ts_native(modules: &Path) -> Option<PathBuf> {
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        a => a,
+    };
+    let name = format!("typescript-{}-{arch}", std::env::consts::OS);
+    [modules.join("typescript/node_modules/@typescript").join(&name), modules.join("@typescript").join(&name)].into_iter().map(|d| d.join("lib/tsc")).find(|p| p.is_file())
+}
+
+/// The `lib` of the typescript installed beside the server (`…/lib/node_modules/typescript/lib`).
+fn tsserver_lib(program: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(program).unwrap_or_else(|_| program.to_path_buf());
+    let mut d = real.parent();
+    while let Some(p) = d {
+        let lib = p.join("typescript/lib");
+        if p.file_name().is_some_and(|n| n == "node_modules") && lib.join("tsserver.js").is_file() {
+            return Some(lib);
+        }
+        let lib = p.join("lib/node_modules/typescript/lib");
+        if lib.join("tsserver.js").is_file() {
+            return Some(lib);
+        }
+        d = p.parent();
+    }
+    None
 }
 
 pub fn installed(spec: &Spec) -> bool {

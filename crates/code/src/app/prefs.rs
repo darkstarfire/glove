@@ -105,7 +105,7 @@ fn others(sec: Section) -> Vec<(&'static str, &'static str)> {
             (tr!("Réguas (colunas)"), "wrap_guides"),
             (tr!("Quebrar as linhas longas"), "soft_wrap"),
         ],
-        Section::Look => vec![(tr!("Tema"), "theme.mode"), (tr!("Tema de cores"), "theme.light theme.dark")],
+        Section::Look => vec![(tr!("Tema"), "theme.mode"), (tr!("Tema de cores"), "theme.light theme.dark"), (tr!("Tema de ícones"), "icon_theme")],
         Section::Files => vec![(tr!("Salvar sozinho"), "autosave"), (tr!("Esconder na árvore"), "file_scan_exclusions")],
         Section::Terminal => vec![(tr!("Tamanho da fonte"), "terminal.font_size")],
         Section::Keys => vec![(tr!("Atalhos do teclado"), "keymap.json bindings")],
@@ -133,6 +133,8 @@ pub struct Prefs {
     recording: Option<&'static str>,
     keymap: Option<(std::collections::HashMap<String, &'static str>, Vec<(String, String)>)>,
     keys_msg: String,
+    /// The icon themes of the extensions (read when Aparência first shows).
+    icon_themes: Option<Vec<String>>,
 }
 
 /// What the window asks of the app.
@@ -170,6 +172,7 @@ impl Prefs {
             recording: None,
             keymap: None,
             keys_msg: String::new(),
+            icon_themes: None,
         }
     }
 
@@ -417,7 +420,16 @@ impl Prefs {
                         *ask = Ask::Run("theme.choose");
                     }
                 });
-                ui.form_note(lw, tr!("Os temas do Zed vêm das extensões (Extensões…, Ctrl+Shift+X)."));
+                let names = self.icon_themes.get_or_insert_with(|| crate::core::icontheme::all().into_iter().map(|t| t.name).collect());
+                ui.form_row(tr!("Tema de ícones"), lw, |ui| {
+                    let mut opts = vec![tr!("Os do Glove").to_string()];
+                    opts.extend(names.iter().cloned());
+                    let mut i = names.iter().position(|n| *n == s.icon_theme).map_or(0, |i| i + 1);
+                    if ui.popup(&mut i, &opts, 240.0) {
+                        s.icon_theme = if i == 0 { String::new() } else { names[i - 1].clone() };
+                    }
+                });
+                ui.form_note(lw, tr!("Os temas de cores e de ícones vêm das extensões (Ctrl+Shift+X)."));
             }
             Section::Terminal => {
                 ui.form_row(tr!("Tamanho da fonte"), lw, |ui| {
@@ -427,7 +439,7 @@ impl Prefs {
                         ui.label(&format!("{} pt", s.terminal_font_size));
                     });
                 });
-                ui.form_note(lw, tr!("As cores do terminal são as do Terminal do Glove (Preferências do Glove ▸ Terminal)."));
+                ui.form_note(lw, tr!("O terminal tem as cores do tema do editor."));
             }
             Section::Keys => self.keys_ui(ui, ask),
             Section::Import => {

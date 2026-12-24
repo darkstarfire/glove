@@ -661,6 +661,19 @@ impl Session {
         self.px = px.clamp(6.0, 48.0);
     }
 
+    /// The colors of the app it is in (the Glove Code: those of the editor), with the
+    /// light or the dark colors of the programs.
+    pub fn set_colors(&mut self, bg: (u8, u8, u8), fg: (u8, u8, u8), dark: bool) {
+        if self.theme.bg == bg && self.theme.fg == fg {
+            return;
+        }
+        let mut t = glove_config::term_theme(if dark { "pro" } else { "basic" });
+        t.bg = bg;
+        t.fg = fg;
+        t.cursor = fg;
+        self.theme = t;
+    }
+
     /// Sends the bytes to the shell as keys (`\x03` is Ctrl+C, `\r` is Enter).
     pub fn send_keys(&mut self, bytes: &[u8]) {
         self.write(bytes);

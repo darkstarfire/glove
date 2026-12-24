@@ -11,6 +11,7 @@ pub mod extensions;
 pub mod find;
 pub mod highlight;
 pub mod jsonc;
+pub mod icontheme;
 pub mod java;
 pub mod intellij;
 pub mod jproject;

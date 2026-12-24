@@ -38,7 +38,7 @@
 - [x] E.4 O ▶ na margem para as outras linguagens.
 
 ## F. Fim
-- [ ] F.1 Os critérios do proposal, Ajuda (pt e en), traduções, versão do Glove OS.
+- [x] F.1 Os critérios do proposal, Ajuda (pt e en), traduções, versão do Glove OS.
 
 ## Feito (etapa A)
 - A.1: `auto_install_language_servers` (padrão ligado): o servidor que falta instala sozinho ao abrir um
@@ -59,3 +59,12 @@
   projeto em todas abrem uma janela nova; Arquivo ▸ Nova Janela (Ctrl+Shift+N); `gcode -a pasta`.
 - A.9: vários projetos na árvore (uma linha por projeto, a atual marcada); o menu do projeto;
   Mover para Outra Janela; Ir para arquivo em todos; a sessão guarda os projetos.
+
+## Feito (etapas E e F)
+- E (0.15.229): `core/runner.rs` (os comandos de Executar e Testar e o ▶ por linguagem), `core/tasks.rs`
+  (tasks.json do Zed e do VS Code, npm, cargo, make), a paleta de tarefas e a aba PROJETO.
+- F (0.15.230): os critérios conferidos na sessão oculta: o `.ts` sem servidor (o TypeScript 7 nativo,
+  `tsc --lsp`, e os diagnósticos pedidos, `textDocument/diagnostic`, juntos com os enviados); o tema claro
+  e o escuro (o terminal embutido com as cores do editor); três extensões reais pela loja (php com o
+  servidor em WASM, catppuccin, material-icon-theme, com os temas de ícones na árvore); Rust, Go, Python,
+  Node e C rodando e testando; a auditoria de CPU: 0 pixels pintados na CPU, quadro médio de 2,2 ms.

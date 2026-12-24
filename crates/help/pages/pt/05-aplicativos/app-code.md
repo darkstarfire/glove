@@ -102,6 +102,8 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - Arquivo ▸ Extensões… (Ctrl+Shift+X) abre a loja numa janela própria: as extensões do Zed, as mesmas da loja dele. Escreva e Enter busca; Instalar, Atualizar e Remover trabalham sem travar o editor. Instaladas lista as suas.
 - Uma extensão pode trazer uma linguagem nova (as cores pela gramática dela, os comentários, as extensões dos arquivos), o servidor da linguagem (que ela instala sozinha ao abrir o arquivo, como os outros), temas e trechos. As cores de uma linguagem que o Glove Code já conhece passam a vir da gramática da extensão, mais precisas.
 - Arquivo ▸ Tema de Cores… (Ctrl+K Ctrl+T) escolhe entre o tema do Glove e os temas das extensões (e os de ~/.config/zed/themes). Um tema escuro vale para o modo escuro e um claro para o claro; escolher um do outro modo troca o modo. No settings.json fica como no Zed: "theme": { "mode": "system", "light": "…", "dark": "…" }.
+- Os temas de ícones das extensões (o Material Icon Theme, por exemplo) mudam os ícones da árvore, da busca e dos projetos recentes: Configurações ▸ Aparência ▸ Tema de ícones, ou "icon_theme" no settings.json.
+- O servidor do TypeScript e do JavaScript usa o TypeScript do projeto (node_modules) e, sem ele, o instalado pelo Glove Code; o TypeScript 7 roda como o servidor ele mesmo (tsc --lsp), mais rápido.
 - Valem as extensões com a interface 0.6 ou 0.7 do Zed, e as sem código (só linguagens, temas, trechos); as outras aparecem como Incompatível.
 - As extensões instaladas no próprio Zed também valem aqui, só para leitura (atualize e remova pelo Zed). As do Glove Code ficam em ~/.local/share/glove/code/extensions.
 
@@ -172,7 +174,7 @@ A aba JAVA da barra lateral aparece nos projetos Java:
 - Ctrl+` (ou Ctrl+' e Ctrl+J) abre o terminal embaixo do editor, com o shell na pasta do projeto. De novo, com o terminal em uso, esconde o painel.
 - O teclado vai para o terminal enquanto ele está em uso; um clique no editor o devolve ao editor. Ctrl+P, Ctrl+Shift+P, Ctrl+B e Ctrl+` continuam valendo no terminal.
 - O + do painel (ou Ctrl+Shift+`) abre outro shell; o × fecha o shell; o ˅ esconde o painel. A borda de cima do painel se arrasta para mudar a altura.
-- As cores do terminal são as do Terminal do Glove (Preferências ▸ Terminal).
+- O terminal tem as cores do tema do editor (o fundo e o texto dele, claros ou escuros), sem transparência.
 
 ## Salvar
 

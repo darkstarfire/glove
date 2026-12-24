@@ -102,6 +102,8 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - File ▸ Extensions… (Ctrl+Shift+X) opens the store in its own window: the Zed extensions, the same as in its store. Type and press Enter to search; Install, Update and Remove work without blocking the editor. Installed lists yours.
 - An extension can bring a new language (colors from its grammar, comments, file extensions), the language server (installed on its own when a file opens, like the others), themes and snippets. A language Glove Code already knows gets its colors from the extension's grammar, more precise.
 - File ▸ Color Theme… (Ctrl+K Ctrl+T) picks between the Glove theme and the extensions' themes (and those in ~/.config/zed/themes). A dark theme is used in dark mode and a light one in light mode; picking one of the other mode switches the mode. In settings.json it is as in Zed: "theme": { "mode": "system", "light": "…", "dark": "…" }.
+- The icon themes of the extensions (Material Icon Theme, for example) change the icons of the tree, the search and the recent projects: Settings ▸ Look ▸ Icon theme, or "icon_theme" in settings.json.
+- The TypeScript and JavaScript server uses the project's TypeScript (node_modules) and, without it, the one installed by Glove Code; TypeScript 7 runs as the server itself (tsc --lsp), faster.
 - Extensions with Zed's 0.6 or 0.7 interface work, and those with no code (only languages, themes, snippets); the others show as Incompatible.
 - Extensions installed in Zed itself work here too, read only (update and remove them in Zed). Glove Code's own live in ~/.local/share/glove/code/extensions.
 
@@ -172,7 +174,7 @@ The JAVA tab of the side bar shows in Java projects:
 - Ctrl+` (or Ctrl+' and Ctrl+J) opens the terminal below the editor, with the shell in the folder of the project. Again, with the terminal in use, it hides the panel.
 - The keyboard goes to the terminal while it is in use; a click in the editor gives it back to the editor. Ctrl+P, Ctrl+Shift+P, Ctrl+B and Ctrl+` keep working in the terminal.
 - The + of the panel (or Ctrl+Shift+`) opens another shell; the × closes the shell; the ˅ hides the panel. Drag the top edge of the panel to change its height.
-- The colors of the terminal are the ones of the Glove Terminal (Preferences ▸ Terminal).
+- The terminal has the colors of the editor theme (its background and text, light or dark), without transparency.
 
 ## Saving
 

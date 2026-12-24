@@ -10651,3 +10651,15 @@ msgstr "TASKS"
 
 msgid "Tarefa…"
 msgstr "Task…"
+
+msgid "O terminal tem as cores do tema do editor."
+msgstr "The terminal has the colors of the editor theme."
+
+msgid "Os do Glove"
+msgstr "Glove's"
+
+msgid "Os temas de cores e de ícones vêm das extensões (Ctrl+Shift+X)."
+msgstr "The color and icon themes come from the extensions (Ctrl+Shift+X)."
+
+msgid "Tema de ícones"
+msgstr "Icon theme"

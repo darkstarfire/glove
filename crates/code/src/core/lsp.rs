@@ -149,6 +149,8 @@ enum Method {
     ResolveLens,
     SemanticTokens,
     Folding,
+    /// `textDocument/diagnostic` (the servers that give the problems only when asked).
+    PullDiagnostics,
     Other,
 }
 
@@ -160,6 +162,16 @@ pub struct Lens {
     pub title: Option<String>,
     pub command: Option<Value>,
     pub raw: Value,
+}
+
+fn diagnostic_of(d: &Value) -> Diagnostic {
+    let (start, end) = range_of(&d["range"]);
+    let code = match &d["code"] {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    };
+    Diagnostic { start, end, severity: severity(&d["severity"]), message: d["message"].as_str().unwrap_or("").to_string(), source: d["source"].as_str().unwrap_or("").to_string(), code, raw: d.clone() }
 }
 
 fn lens_of(v: &Value) -> Lens {
@@ -220,6 +232,13 @@ pub struct Client {
     exited: bool,
     /// The last lines the server wrote to its error output (shown when it dies).
     stderr: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// The pulled problems: the file of each request, the files being asked and the ones
+    /// changed meanwhile (asked again when the answer comes).
+    pulls: HashMap<u64, PathBuf>,
+    pull_again: std::collections::HashSet<PathBuf>,
+    /// The problems of each file by the two ways (sent and asked), given together.
+    pushed: HashMap<PathBuf, Vec<Diagnostic>>,
+    pulled: HashMap<PathBuf, Vec<Diagnostic>>,
 }
 
 /// `file://` address of a path (with the `%XX` LSP expects).
@@ -747,7 +766,7 @@ impl Client {
         let (outbox, to_write) = mpsc::channel::<Vec<u8>>();
         std::thread::spawn(move || write_messages(stdin, to_write, trace));
         let name = command.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut client = Self { child, outbox, rx, next_id: 1, pending: HashMap::new(), utf8: false, ready: false, queued: Vec::new(), name, caps: Value::Null, settings, docs: HashMap::new(), exited: false, stderr: errs };
+        let mut client = Self { child, outbox, rx, next_id: 1, pending: HashMap::new(), utf8: false, ready: false, queued: Vec::new(), name, caps: Value::Null, settings, docs: HashMap::new(), exited: false, stderr: errs, pulls: HashMap::new(), pull_again: Default::default(), pushed: HashMap::new(), pulled: HashMap::new() };
         let root_name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let params = json!({
             "processId": std::process::id(),
@@ -763,6 +782,7 @@ impl Client {
                 "textDocument": {
                     "synchronization": { "didSave": true, "willSave": false, "dynamicRegistration": false },
                     "publishDiagnostics": { "relatedInformation": false, "tagSupport": { "valueSet": [1, 2] } },
+                    "diagnostic": { "dynamicRegistration": false, "relatedDocumentSupport": false },
                     "completion": {
                         "completionItem": {
                             "snippetSupport": true,
@@ -872,6 +892,7 @@ impl Client {
         let s = Synced { rope: rope.clone(), version: 1 };
         self.notify("textDocument/didOpen", json!({ "textDocument": { "uri": uri(path), "languageId": language, "version": 1, "text": rope.to_string() } }));
         self.docs.insert(path.to_path_buf(), s);
+        self.pull(path);
     }
 
     /// The edits of the editor, in the order they were made.
@@ -910,6 +931,38 @@ impl Client {
         d.version += 1;
         let v = d.version;
         self.notify("textDocument/didChange", json!({ "textDocument": { "uri": uri(path), "version": v }, "contentChanges": content }));
+        self.pull(path);
+    }
+
+    /// Asks the problems of the file, if the server gives them only when asked (the
+    /// TypeScript 7 one, for example): one request at a time per file; a change meanwhile
+    /// asks again when the answer comes.
+    fn pull(&mut self, path: &Path) {
+        // Before `initialize` answers the server is not known: asked when it does.
+        if self.ready && self.caps.get("diagnosticProvider").is_none_or(Value::is_null) {
+            return;
+        }
+        if self.pulls.values().any(|p| p == path) {
+            self.pull_again.insert(path.to_path_buf());
+            return;
+        }
+        let id = self.request(Method::PullDiagnostics, "textDocument/diagnostic", json!({ "textDocument": { "uri": uri(path) } }));
+        self.pulls.insert(id, path.to_path_buf());
+    }
+
+    /// The problems of a file: the sent ones and the asked ones.
+    fn diagnostics_of(&self, path: PathBuf) -> Event {
+        let mut items = self.pushed.get(&path).cloned().unwrap_or_default();
+        items.extend(self.pulled.get(&path).into_iter().flatten().cloned());
+        Event::Diagnostics { path, items }
+    }
+
+    fn pull_done(&mut self, id: u64) -> Option<PathBuf> {
+        let path = self.pulls.remove(&id)?;
+        if self.pull_again.remove(&path) && self.docs.contains_key(&path) {
+            self.pull(&path);
+        }
+        Some(path)
     }
 
     /// The document now has `rope` (a reload): sent whole.
@@ -919,6 +972,7 @@ impl Client {
         d.version += 1;
         let v = d.version;
         self.notify("textDocument/didChange", json!({ "textDocument": { "uri": uri(path), "version": v }, "contentChanges": [{ "text": rope.to_string() }] }));
+        self.pull(&path.to_path_buf());
     }
 
     pub fn did_save(&mut self, path: &Path) {
@@ -1171,6 +1225,14 @@ impl Client {
                         if kind == Method::Initialize {
                             out.push(Event::Exited(text));
                         }
+                        if kind == Method::PullDiagnostics {
+                            // Cancelled (the server asks to ask again): asked again.
+                            if let Some(path) = self.pulls.remove(&n) {
+                                if (code == -32802 || code == -32800 || self.pull_again.remove(&path)) && self.docs.contains_key(&path) {
+                                    self.pull(&path);
+                                }
+                            }
+                        }
                         continue;
                     }
                     self.answer(kind, n, &msg["result"], &mut out);
@@ -1191,6 +1253,15 @@ impl Client {
                 if !self.settings.is_null() {
                     let s = self.settings.clone();
                     self.send(&json!({ "jsonrpc": "2.0", "method": "workspace/didChangeConfiguration", "params": { "settings": s } }));
+                }
+                // Without the problems on request, the queued ones go away.
+                if self.caps.get("diagnosticProvider").is_none_or(Value::is_null) {
+                    let ids: Vec<u64> = self.pulls.drain().map(|(id, _)| id).collect();
+                    self.queued.retain(|m| !m["id"].as_u64().is_some_and(|i| ids.contains(&i)));
+                    for i in ids {
+                        self.pending.remove(&i);
+                    }
+                    self.pull_again.clear();
                 }
                 for m in std::mem::take(&mut self.queued) {
                     self.send(&m);
@@ -1233,6 +1304,15 @@ impl Client {
             Method::Command => out.push(Event::CommandResult { id, value: r.clone() }),
             Method::Lenses => out.push(Event::Lenses { id, items: r.as_array().map(|a| a.iter().map(lens_of).collect()).unwrap_or_default() }),
             Method::ResolveLens => out.push(Event::LensResolved { id, lens: lens_of(r) }),
+            Method::PullDiagnostics => {
+                let Some(path) = self.pull_done(id) else { return };
+                // "unchanged": the ones given before stay.
+                if r["kind"].as_str() == Some("full") || r["items"].is_array() {
+                    let items = r["items"].as_array().map(|a| a.iter().map(diagnostic_of).collect()).unwrap_or_default();
+                    self.pulled.insert(path.clone(), items);
+                    out.push(self.diagnostics_of(path));
+                }
+            }
             Method::Folding => out.push(Event::Folds { id, ranges: r.as_array().map(|a| a.iter().filter_map(|f| Some((f["startLine"].as_u64()? as usize, f["endLine"].as_u64()? as usize))).collect()).unwrap_or_default() }),
             Method::SemanticTokens => out.push(Event::SemanticTokens { id, data: r["data"].as_array().map(|a| a.iter().map(|x| x.as_u64().unwrap_or(0) as u32).collect()).unwrap_or_default() }),
             Method::Other => {}
@@ -1243,23 +1323,9 @@ impl Client {
         match m {
             "textDocument/publishDiagnostics" => {
                 let Some(path) = p["uri"].as_str().and_then(path_of) else { return };
-                let items = p["diagnostics"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .map(|d| {
-                                let (start, end) = range_of(&d["range"]);
-                                let code = match &d["code"] {
-                                    Value::String(s) => s.clone(),
-                                    Value::Number(n) => n.to_string(),
-                                    _ => String::new(),
-                                };
-                                Diagnostic { start, end, severity: severity(&d["severity"]), message: d["message"].as_str().unwrap_or("").to_string(), source: d["source"].as_str().unwrap_or("").to_string(), code, raw: d.clone() }
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                out.push(Event::Diagnostics { path, items });
+                let items = p["diagnostics"].as_array().map(|a| a.iter().map(diagnostic_of).collect()).unwrap_or_default();
+                self.pushed.insert(path.clone(), items);
+                out.push(self.diagnostics_of(path));
             }
             "window/showMessage" => {
                 let t = p["type"].as_u64().unwrap_or(3);
@@ -1553,6 +1619,71 @@ while True:
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert_eq!(last, "ZZXb\n\nc");
+        drop(c);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A server that gives the problems only when asked (as the TypeScript 7), and sends
+    /// others too: the client asks after each change and gives the two together.
+    #[test]
+    fn asks_the_problems_of_a_server_that_does_not_send_them() {
+        let dir = std::env::temp_dir().join(format!("glove-code-pull-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("fake.py");
+        std::fs::write(
+            &script,
+            r#"import sys, json
+def read():
+    n = 0
+    while True:
+        l = sys.stdin.buffer.readline()
+        if not l: sys.exit(0)
+        l = l.strip()
+        if not l: break
+        if l.lower().startswith(b"content-length:"): n = int(l.split(b":")[1])
+    return json.loads(sys.stdin.buffer.read(n))
+def send(m):
+    b = json.dumps(m).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(b) + b); sys.stdout.buffer.flush()
+def diag(msg): return {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}, "severity": 1, "message": msg}
+text = ""
+while True:
+    m = read()
+    meth = m.get("method")
+    if meth == "initialize":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"capabilities": {"textDocumentSync": 1, "diagnosticProvider": {"interFileDependencies": False, "workspaceDiagnostics": False}}}})
+    elif meth == "textDocument/didOpen":
+        text = m["params"]["textDocument"]["text"]
+        send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": m["params"]["textDocument"]["uri"], "diagnostics": [diag("enviado")]}})
+    elif meth == "textDocument/didChange":
+        text = m["params"]["contentChanges"][-1]["text"]
+    elif meth == "textDocument/diagnostic":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": {"kind": "full", "items": [diag("pedido: " + text)]}})
+    elif meth == "shutdown":
+        send({"jsonrpc": "2.0", "id": m["id"], "result": None})
+"#,
+        )
+        .unwrap();
+        let w = super::super::colorizer::Waker::new().unwrap();
+        let mut c = Client::start(Path::new("python3"), &[script.to_string_lossy().into_owned()], &dir, &[], Value::Null, Value::Null, w.handle()).unwrap();
+        let path = dir.join("a.ts");
+        c.did_open(&path, "typescript", &Rope::from_str("um"));
+        let wait = |c: &mut Client, want: &[&str]| {
+            let mut last = Vec::new();
+            let start = std::time::Instant::now();
+            while last != want && start.elapsed().as_secs() < 10 {
+                for e in c.poll() {
+                    if let Event::Diagnostics { items, .. } = e {
+                        last = items.iter().map(|d| d.message.clone()).collect::<Vec<_>>();
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            last
+        };
+        assert_eq!(wait(&mut c, &["enviado", "pedido: um"]), vec!["enviado", "pedido: um"]);
+        c.did_change(&path, &[Change { start: 2, removed: String::new(), inserted: " dois".into() }]);
+        assert_eq!(wait(&mut c, &["enviado", "pedido: um dois"]), vec!["enviado", "pedido: um dois"]);
         drop(c);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -11,6 +11,7 @@ mod movewin;
 mod serverswin;
 mod storewin;
 mod fontwin;
+mod fileicons;
 mod changesig;
 mod editing;
 mod newproj;
@@ -33,7 +34,7 @@ use glove_config::tr;
 use glove_ui::code::{Change, CodeDoc, Sel};
 use glove_ui::menu::{Menu, MenuItem};
 use glove_ui::paint::draw::{rgba, rrect, solid};
-use glove_ui::paint::{icons, Color, Fonts};
+use glove_ui::paint::{Color, Fonts};
 use glove_ui::{AlertKind, Choice, CodeColors, CodeLook, CodeViewState, Decorate, FileBrowser, LineStyle, Rect, Ui, TAB_STRIP_H};
 use palette::{Mode, Outcome, Palette, Pick};
 use std::collections::HashMap;
@@ -1569,7 +1570,16 @@ impl CodeApp {
         if let Some(i) = close {
             self.close_terminal(i);
         }
+        // The colors of the editor (its theme), not those of the Terminal of the system.
+        let dark = self.dark();
+        let cc = self.code_colors(dark);
+        let tup = |c: Color| {
+            let u = c.to_color_u8();
+            (u.red(), u.green(), u.blue())
+        };
+        let (bg, fg) = (tup(cc.bg), tup(cc.fg));
         let Some(t) = self.terms.get_mut(self.term_cur) else { return };
+        t.set_colors(bg, fg, dark);
         let area = Rect::new(r.x, r.y + head_h, r.w, r.h - head_h);
         if ui.mouse_pressed() && area.contains(ui.pointer()) {
             self.term_focus = true;
@@ -1889,6 +1899,8 @@ impl CodeApp {
     }
 
     fn sidebar(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) {
+        // The icon theme chosen (read again only when it changes).
+        fileicons::set(&self.s.icon_theme);
         self.follow_project();
         ui.c.fill_rect(r.x, r.y, r.w, r.h, &solid(ch.side_bg));
         // Header: the two views.
@@ -2010,7 +2022,7 @@ impl CodeApp {
                         ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(ch.row_hover));
                         ui.tooltip(rr, &p.display().to_string());
                     }
-                    icons::draw(ui.c, ui.fonts, icons::file_icon(p, true), r.x + 12.0, y + 3.0, 16.0, None);
+                    fileicons::draw(ui, p, true, false, r.x + 12.0, y + 3.0, 16.0);
                     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let name = ui.fonts.ellipsize(&name, 12.5, false, r.w - 44.0);
                     ui.fonts.draw(ui.c, &name, r.x + 34.0, y + 15.5, 12.5, false, ch.text);
@@ -2065,7 +2077,7 @@ impl CodeApp {
             if row.is_dir {
                 glove_ui::disclosure_triangle(ui.c, x + 4.0, y + ROW_H / 2.0, row.expanded, ch.dim);
             }
-            icons::draw(ui.c, ui.fonts, icons::file_icon(&row.path, row.is_dir), x + 12.0, y + 3.0, 16.0, None);
+            fileicons::draw(ui, &row.path, row.is_dir, row.expanded, x + 12.0, y + 3.0, 16.0);
             // A project (with several): in bold; the current one is the one of the active file.
             let name = ui.fonts.ellipsize(&row.name, 12.5, row.is_root, (list.x + list.w - x - 36.0).max(10.0));
             ui.fonts.draw(ui.c, &name, x + 32.0, y + 15.5, 12.5, row.is_root, ch.text);
@@ -2448,7 +2460,7 @@ impl CodeApp {
             let rr = Rect::new(list.x, ry, list.w, ROW_H);
             if *header {
                 let abs = root.as_ref().map(|r| r.join(&h.path)).unwrap_or_else(|| h.path.clone());
-                icons::draw(ui.c, ui.fonts, icons::file_icon(&abs, false), list.x + 8.0, ry + 3.0, 16.0, None);
+                fileicons::draw(ui, &abs, false, false, list.x + 8.0, ry + 3.0, 16.0);
                 let name = h.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 ui.fonts.draw(ui.c, &name, list.x + 28.0, ry + 15.5, 12.0, true, ch.text);
                 let nw = ui.fonts.measure(&name, 12.0, true);
