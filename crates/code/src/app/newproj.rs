@@ -418,7 +418,7 @@ impl ProjectWin {
 // New Java Class
 // ----------------------------------------------------------------------
 
-const FILE_KINDS: [FileKind; 6] = [FileKind::Class, FileKind::Interface, FileKind::Enum, FileKind::Record, FileKind::Annotation, FileKind::Test];
+const FILE_KINDS: [FileKind; 8] = [FileKind::Class, FileKind::Interface, FileKind::Enum, FileKind::Record, FileKind::Annotation, FileKind::Test, FileKind::PackageInfo, FileKind::ModuleInfo];
 
 fn file_kind_name(k: FileKind) -> &'static str {
     match k {
@@ -428,6 +428,8 @@ fn file_kind_name(k: FileKind) -> &'static str {
         FileKind::Record => tr!("Record"),
         FileKind::Annotation => tr!("Anotação"),
         FileKind::Test => tr!("Teste (JUnit)"),
+        FileKind::PackageInfo => "package-info",
+        FileKind::ModuleInfo => "module-info",
     }
 }
 
@@ -473,16 +475,27 @@ impl FileWin {
         ui.area(Rect::new(20.0, 14.0, w - 40.0, h - 60.0), |ui| {
             ui.form_row(tr!("Tipo"), lw, |ui| {
                 let opts: Vec<String> = FILE_KINDS.iter().map(|k| file_kind_name(*k).to_string()).collect();
+                let before = self.kind;
                 ui.popup(&mut self.kind, &opts, 160.0);
+                // A module is named as a package (the project's).
+                if self.kind != before && FILE_KINDS[self.kind] == FileKind::ModuleInfo && !java::valid_package(&self.name) || self.kind != before && FILE_KINDS[self.kind] == FileKind::ModuleInfo && self.name.chars().next().is_some_and(char::is_uppercase) {
+                    self.name = if self.package.is_empty() { "app".into() } else { self.package.clone() };
+                }
             });
-            ui.form_row(tr!("Nome"), lw, |ui| {
-                let r = ui.alloc(260.0, 22.0);
-                let n = self.name.chars().count();
-                if fresh { ui.text_field_in_selected(r, &mut self.name, true, 0..n) } else { ui.text_field_in(r, &mut self.name, false) };
-            });
-            ui.form_row(tr!("Pacote"), lw, |ui| {
-                ui.text_field(&mut self.package, 260.0);
-            });
+            let kind = FILE_KINDS[self.kind];
+            if kind != FileKind::PackageInfo {
+                let label = if kind == FileKind::ModuleInfo { tr!("Módulo") } else { tr!("Nome") };
+                ui.form_row(label, lw, |ui| {
+                    let r = ui.alloc(260.0, 22.0);
+                    let n = self.name.chars().count();
+                    if fresh { ui.text_field_in_selected(r, &mut self.name, true, 0..n) } else { ui.text_field_in(r, &mut self.name, false) };
+                });
+            }
+            if kind != FileKind::ModuleInfo {
+                ui.form_row(tr!("Pacote"), lw, |ui| {
+                    ui.text_field(&mut self.package, 260.0);
+                });
+            }
             ui.form_note(lw, &tr!("Em {}", home_short(&self.root)));
         });
         let by = h - 44.0;
@@ -500,6 +513,27 @@ impl FileWin {
         });
         if cancel {
             return (true, None);
+        }
+        let kind = FILE_KINDS[self.kind];
+        if create && matches!(kind, FileKind::PackageInfo | FileKind::ModuleInfo) {
+            let pkg = self.package.trim().to_string();
+            let name = self.name.trim().to_string();
+            let (dir, file) = if kind == FileKind::ModuleInfo { (self.root.clone(), "module-info.java") } else { (self.root.join(pkg.replace('.', "/")), "package-info.java") };
+            let path = dir.join(file);
+            if kind == FileKind::PackageInfo && !java::valid_package(&pkg) {
+                self.error = Some(tr!("“{}” não é um nome de pacote do Java.", pkg).to_string());
+            } else if kind == FileKind::ModuleInfo && !java::valid_package(&name) {
+                self.error = Some(tr!("“{}” não é um nome de módulo do Java.", name).to_string());
+            } else if path.exists() {
+                self.error = Some(tr!("{} já existe.", file).to_string());
+            } else {
+                let text = java::file_text(kind, &pkg, &name);
+                match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, text)) {
+                    Ok(()) => return (true, Some(path)),
+                    Err(e) => self.error = Some(e.to_string()),
+                }
+            }
+            return (false, None);
         }
         if create {
             let name = self.name.trim().trim_end_matches(".java").to_string();

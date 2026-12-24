@@ -16,6 +16,8 @@ pub enum Install {
     Jdtls,
     /// Only by hand (the hint says how).
     Manual(&'static str),
+    /// Inside the Glove Code itself (it starts itself as the server).
+    Builtin,
 }
 
 pub struct Spec {
@@ -42,11 +44,20 @@ pub const KNOWN: &[Spec] = &[
     Spec { id: "clangd", name: "C e C++", langs: &["c", "cpp"], program: "clangd", args: &[], install: Install::Manual("apt install clangd") },
     Spec { id: "kotlin", name: "Kotlin", langs: &["kotlin"], program: "kotlin-language-server", args: &[], install: Install::Manual("") },
     Spec { id: "lemminx", name: "XML", langs: &["xml"], program: "lemminx", args: &[], install: Install::Manual("") },
+    Spec { id: "spring-properties", name: "Spring Boot (propriedades)", langs: &["spring-properties"], program: "spring-properties", args: &[], install: Install::Builtin },
     Spec { id: "dockerfile", name: "Dockerfile", langs: &["dockerfile"], program: "docker-langserver", args: &["--stdio"], install: Install::Npm("dockerfile-language-server-nodejs") },
 ];
 
 pub fn for_lang(lang: &str) -> Option<&'static Spec> {
     KNOWN.iter().find(|s| s.langs.contains(&lang))
+}
+
+/// The server of a file: by its language, but the properties of Spring Boot have their own.
+pub fn for_file(path: &Path, lang: &str) -> Option<&'static Spec> {
+    if super::springls::is_spring_config(path) {
+        return by_id("spring-properties");
+    }
+    for_lang(lang)
 }
 
 pub fn by_id(id: &str) -> Option<&'static Spec> {
@@ -156,9 +167,24 @@ pub fn jdtls_java() -> Option<PathBuf> {
 pub fn system_jdks() -> Vec<(u32, PathBuf)> {
     let mut out: Vec<(u32, PathBuf)> = Vec::new();
     let default = find_program("java").and_then(|j| std::fs::canonicalize(j).ok()).and_then(|j| j.parent()?.parent().map(Path::to_path_buf));
-    let Ok(rd) = std::fs::read_dir("/usr/lib/jvm") else { return out };
-    for e in rd.flatten() {
-        let Ok(dir) = std::fs::canonicalize(e.path()) else { continue };
+    // Where the JDKs are: the packages of the system, SDKMAN!, the IntelliJ (~/.jdks), /opt
+    // and JAVA_HOME.
+    let mut places: Vec<PathBuf> = Vec::new();
+    let mut parents = vec![PathBuf::from("/usr/lib/jvm"), PathBuf::from("/opt"), PathBuf::from("/usr/local")];
+    let home = home();
+    parents.push(home.join(".sdkman/candidates/java"));
+    parents.push(home.join(".jdks"));
+    parents.push(home.join(".local/share/glove/code/jdks"));
+    for p in parents {
+        for e in std::fs::read_dir(&p).into_iter().flatten().flatten() {
+            places.push(e.path());
+        }
+    }
+    if let Some(j) = std::env::var_os("JAVA_HOME") {
+        places.push(PathBuf::from(j));
+    }
+    for e in places {
+        let Ok(dir) = std::fs::canonicalize(&e) else { continue };
         if out.iter().any(|(_, d)| *d == dir) || !dir.join("bin/javac").is_file() {
             continue;
         }
@@ -305,6 +331,10 @@ pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
         });
         return Some(Launch { program: java, args, env, init, settings });
     }
+    if spec.install == Install::Builtin {
+        env.push(("GLOVE_CODE_SERVER".to_string(), spec.program.to_string()));
+        return Some(Launch { program: std::env::current_exe().ok()?, args: Vec::new(), env, init: Value::Null, settings: Value::Null });
+    }
     let program = find_program(spec.program)?;
     Some(Launch { program, args: spec.args.iter().map(|a| a.to_string()).collect(), env, init: Value::Null, settings: Value::Null })
 }
@@ -312,6 +342,7 @@ pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
 pub fn installed(spec: &Spec) -> bool {
     match spec.install {
         Install::Jdtls => jdtls_home().is_some() && jdtls_java().is_some(),
+        Install::Builtin => true,
         _ => find_program(spec.program).is_some(),
     }
 }
@@ -414,6 +445,7 @@ pub fn install(spec: &Spec, say: &dyn Fn(String)) -> Result<(), String> {
             }
             Ok(())
         }
+        Install::Builtin => Ok(()),
     }
 }
 
@@ -469,9 +501,15 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for s in KNOWN {
             assert!(seen.insert(s.id));
+            // The built-in ones go by the name of the file (application.properties).
+            if s.install == Install::Builtin {
+                continue;
+            }
             for l in s.langs {
                 assert!(crate::core::lang::by_id(l).is_some(), "{l} is not a language");
             }
         }
+        assert_eq!(for_file(Path::new("/p/src/main/resources/application-dev.yml"), "yaml").unwrap().id, "spring-properties");
+        assert_eq!(for_file(Path::new("/p/config.yml"), "yaml").unwrap().id, "yaml");
     }
 }

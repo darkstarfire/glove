@@ -24,3 +24,5 @@ libc = "0.2"
 regex = "1"
 # The text as the language server has it (the same rope as the editor).
 ropey = "1.6"
+# The metadata of the Spring Boot properties, inside the jars.
+zip = { version = "2", default-features = false, features = ["deflate"] }

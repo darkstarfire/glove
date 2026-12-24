@@ -18,6 +18,11 @@ const DETACHED: &str = "GLOVE_CODE_DETACHED";
 const REQUEST: &str = "GLOVE_CODE_REQUEST";
 
 pub fn main() {
+    // The built-in language servers (started by the window itself).
+    if std::env::var("GLOVE_CODE_SERVER").is_ok_and(|v| v == "spring-properties") {
+        core::springls::serve();
+        return;
+    }
     // The window itself (started by the command, detached; or the CPU audit of the apps).
     if std::env::var_os("GLOVE_CPU_AUDIT").is_some() {
         window(Request::default());

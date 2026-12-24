@@ -654,7 +654,13 @@ impl Client {
     /// Starts the server (`command` with `args`) in the folder of the project and sends the
     /// `initialize`. `wake` is called whenever a message arrives.
     pub fn start(command: &Path, args: &[String], root: &Path, env: &[(String, String)], init_options: Value, settings: Value, wake: WakeHandle) -> std::io::Result<Self> {
-        let mut child = Command::new(command).args(args).envs(env.iter().map(|(k, v)| (k, v))).current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let mut cmd = Command::new(command);
+        // A built-in server is the Glove Code itself (one program for every app: the name says which).
+        if env.iter().any(|(k, _)| k == "GLOVE_CODE_SERVER") {
+            use std::os::unix::process::CommandExt;
+            cmd.arg0("gcode");
+        }
+        let mut child = cmd.args(args).envs(env.iter().map(|(k, v)| (k, v))).current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
         let stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("no stdin"))?;
         let stdout = child.stdout.take().ok_or_else(|| std::io::Error::other("no stdout"))?;
         let stderr = child.stderr.take();
@@ -860,6 +866,15 @@ impl Client {
     pub fn did_save(&mut self, path: &Path) {
         if self.docs.contains_key(path) {
             self.notify("textDocument/didSave", json!({ "textDocument": { "uri": uri(path) } }));
+        }
+    }
+
+    /// Files that changed on the disk and are not open here (the build files, new files):
+    /// 1 created, 2 changed, 3 deleted.
+    pub fn files_changed(&mut self, changes: &[(PathBuf, u8)]) {
+        let list: Vec<Value> = changes.iter().filter(|(p, _)| !self.docs.contains_key(p)).map(|(p, t)| json!({ "uri": uri(p), "type": t })).collect();
+        if !list.is_empty() {
+            self.notify("workspace/didChangeWatchedFiles", json!({ "changes": list }));
         }
     }
 

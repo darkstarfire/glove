@@ -9,19 +9,19 @@
       de classpath; passo do `code-bench` para o tempo do completar no petclinic.
 
 ## 2. JDK e jdtls
-- [ ] 2.1 Achar os JDKs (`/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `JAVA_HOME`) com a
+- [x] 2.1 Achar os JDKs (`/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `JAVA_HOME`) com a
       versão de cada um (o arquivo `release`); escolher o do projeto (pelo `pom.xml`, `build.gradle`,
       `.classpath`, `.iml`) e o que roda o jdtls (≥ 21).
 - [x] 2.2 Baixar o jdtls (milestone, soma conferida) e um JDK Temurin (API da Adoptium) para
       `~/.local/share/glove/code/`, sem sudo; a faixa "Instalar o Java" ao abrir um projeto Java sem JDK.
-- [ ] 2.3 Ligar o jdtls: a pasta de trabalho por projeto, `vmargs`, o Lombok, as
+- [x] 2.3 Ligar o jdtls: a pasta de trabalho por projeto, `vmargs`, o Lombok, as
       `extendedClientCapabilities` e a tabela dos comandos e pedidos do cliente, copiada do vscode-java
       (design, decisão 1).
-- [ ] 2.4 `jdt://` → `java/classFileContents` em aba só leitura; baixar as fontes; a barra "Fonte não
+- [x] 2.4 `jdt://` → `java/classFileContents` em aba só leitura; baixar as fontes; a barra "Fonte não
       encontrada: código descompilado".
 
 ## 3. Abrir projetos
-- [ ] 3.1 Eclipse, Maven, Gradle e vários módulos pelo jdtls; recarregar ao salvar o
+- [x] 3.1 Eclipse, Maven, Gradle e vários módulos pelo jdtls; recarregar ao salvar o
       `pom.xml`/`build.gradle` (`java/projectConfigurationUpdate`); o estado da importação na barra.
 - [ ] 3.2 Importar IntelliJ (`.idea/`, `.iml`, `libraries/*.xml`, `misc.xml`) para as opções de projeto
       não gerenciado; decidir com o corpus se os vários módulos pedem a reserva do design (decisão 3);
@@ -33,7 +33,7 @@
 - [x] 4.1 Janela Novo Projeto (própria): Java simples (Eclipse), Maven, Gradle, Spring Boot.
 - [x] 4.2 Java simples e Maven escritos pelo gcode; testes do formato (`.project`, `.classpath`,
       `pom.xml`).
-- [ ] 4.3 Gradle (`gradle init` ou a distribuição baixada).
+- [x] 4.3 Gradle (`gradle init` ou a distribuição baixada).
 - [x] 4.4 Spring Initializr: `GET /metadata/client` (versões, linguagens, dependências com busca),
       `GET /starter.zip`, extrair e abrir; sem rede, uma mensagem clara.
 - [x] 4.5 Novo arquivo Java (classe, interface, enum, record, anotação, pacote, `package-info`,
@@ -45,22 +45,22 @@
       `equals`/`hashCode`, sobrescrever/implementar, delegados.
 - [ ] 5.3 Refatorar: extrair (variável, constante, campo, método), inline, mover (com a escolha do
       pacote), mudar a assinatura, renomear com o arquivo.
-- [ ] 5.4 Hierarquia de tipos e de chamadas (mudança 3) com os pedidos próprios do jdtls; Javadoc no
+- [x] 5.4 Hierarquia de tipos e de chamadas (mudança 3) com os pedidos próprios do jdtls; Javadoc no
       hover.
 
 ## 6. Rodar e testar
-- [ ] 6.1 Code lens "Rodar | Testar"; rodar com o classpath do jdtls num terminal do painel; links das
+- [x] 6.1 Code lens "Rodar | Testar"; rodar com o classpath do jdtls num terminal do painel; links das
       pilhas.
-- [ ] 6.2 Configurações de execução (argumentos, variáveis, JDK, perfil do Spring) em
+- [x] 6.2 Configurações de execução (argumentos, variáveis, JDK, perfil do Spring) em
       `.glove/code/run.json` e lidas do `.vscode/launch.json` (só os campos de rodar); janela própria.
-- [ ] 6.3 Explorador de Testes: o JUnit Console Standalone, o relatório XML, a árvore, rodar de novo os
+- [x] 6.3 Explorador de Testes: o JUnit Console Standalone, o relatório XML, a árvore, rodar de novo os
       que falharam, ir para a linha do erro.
-- [ ] 6.4 Painel Maven/Gradle: fases do Maven, `gradlew tasks --all`, rodar no terminal do painel.
+- [x] 6.4 Painel Maven/Gradle: fases do Maven, `gradlew tasks --all`, rodar no terminal do painel.
 
 ## 7. Spring Boot
-- [ ] 7.1 Completar, hover e validar o `application.properties`/`.yml` pelos metadados dos `.jar`; os
+- [x] 7.1 Completar, hover e validar o `application.properties`/`.yml` pelos metadados dos `.jar`; os
       perfis (`application-<perfil>.properties`).
-- [ ] 7.2 Painel Spring: aplicações (rodar, parar, a porta lida da saída, "Abrir no navegador"),
+- [x] 7.2 Painel Spring: aplicações (rodar, parar, a porta lida da saída, "Abrir no navegador"),
       endpoints e beans.
 - [ ] 7.3 Spring Tools LS como extra opcional (instalar e ligar).
 
@@ -114,3 +114,41 @@
 - 6.1: o ▶ na margem (`main`, a classe de testes e cada `@Test`, com o filtro `Classe#metodo` do Maven e
   `Classe.metodo` do Gradle) e o Ctrl+clique no terminal nas pilhas, nos erros do `javac` e do Maven
   (`glove-term` entrega a linha clicada ao app que o embute).
+
+## Feito em 0.15.216
+- 2.1: os JDKs também do SDKMAN! (`~/.sdkman/candidates/java`), do IntelliJ (`~/.jdks`), de `/opt`,
+  `/usr/local` e do `JAVA_HOME`.
+- 2.4: "Fonte não encontrada: este é o código descompilado" na barra quando a classe vem do decompilador.
+- 3.1: o cliente manda `workspace/didChangeWatchedFiles` (o salvar e o que muda no disco); com o
+  `updateBuildConfiguration: automatic` o jdtls importa de novo ao salvar o `pom.xml`/`build.gradle`
+  (medido: a dependência nova aparece nas Dependências sem reabrir).
+- 3.3, em parte: as Dependências (do `java.project.getClasspaths`, escopo test) no painel JAVA, com o
+  artefato, a versão e o grupo tirados do caminho do cache do Maven e do Gradle.
+- 4.3: o `gradlew` (o `gradle wrapper` de um Gradle do computador, senão os três arquivos de um projeto
+  Gradle do Initializr), mantendo o `gradle-wrapper.properties`.
+- 4.5: `package-info.java` e `module-info.java` na Nova Classe Java.
+- 5.4: hierarquia de chamadas (Ctrl+Alt+H, Shift+Alt+H: `textDocument/prepareCallHierarchy`,
+  `incomingCalls`/`outgoingCalls`) e de tipos (Ctrl+Alt+U — o F4 do Eclipse é do Glove: `prepareTypeHierarchy`,
+  `subtypes`/`supertypes`) como árvore no painel JAVA, aberta sob demanda; um tipo de biblioteca abre
+  descompilado.
+- 6.2: Configurações de Execução (janela própria): argumentos, VM, variáveis, perfis do Spring, JDK, em
+  `.glove/code/run.json`; sem ele, as `java`/`launch` do `.vscode/launch.json`. Com o jdtls viram o
+  arquivo de argumentos do `java`; sem ele, as opções do `spring-boot:run` e do `bootRun`.
+- 6.3: Explorador de Testes no painel JAVA: as classes e os métodos lidos das fontes (sem servidor), os
+  resultados dos relatórios JUnit XML (`target/surefire-reports`, `build/test-results/test`, módulos
+  incluídos; uma rodada parcial junta com os resultados que já havia), Rodar Todos, Repetir as Falhas
+  (`-Dtest=A#m1+m2,B` / `--tests A.m`), o ▶ de cada um, a falha abre a linha da pilha; a margem vermelha.
+  O JUnit Console Standalone não foi preciso: os relatórios do Maven e do Gradle bastam.
+- 6.4: Painel Maven/Gradle: as fases e tarefas mais usadas e, no Gradle, `tasks --all`.
+- 7.1: servidor de propriedades do Spring embutido no próprio gcode (`GLOVE_CODE_SERVER=spring-properties`,
+  o mesmo executável): lê `META-INF/spring-configuration-metadata.json` (e o `additional-…`) dos jars do
+  Spring Boot da versão do projeto nos caches do Maven/Gradle (a pasta do usuário do `/etc/passwd` também:
+  é onde o Java põe o `~/.m2`) e do classpath do jdtls; completar das chaves (com o filtro pela palavra,
+  o YAML aninhado) e dos valores (dicas, true/false; abrem logo depois da chave), hover, aviso de chave
+  desconhecida (com o `relaxed binding`, os mapas e as listas) e de obsoleta com a substituta. Vale para
+  `application*.properties`, `application*.yml` e `bootstrap*`.
+- 7.2: Painel Spring: a aplicação (rodando ou parada pelo `tcgetpgrp` do terminal, a porta lida da saída
+  "started on port"), Executar, Parar (Ctrl+C), Reiniciar, Abrir no Navegador; endpoints (`@RequestMapping`
+  da classe + `@Get/Post/Put/Delete/PatchMapping`) e beans (estereótipos, `@Bean`, repositórios do Spring Data),
+  lidos das fontes.
+- 7.3: dispensado por ora: o servidor embutido cobre as propriedades sem o Spring Tools (~100 MB).

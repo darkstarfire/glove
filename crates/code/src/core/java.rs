@@ -189,6 +189,8 @@ pub fn create(np: &NewProject) -> Result<(PathBuf, PathBuf), String> {
                 "distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-{version}-bin.zip\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n"
             )))?;
             e(write(&dir.join(".gitignore"), GITIGNORE_GRADLE))?;
+            // gradlew and its jar: from a Gradle of the computer, or as the Initializr gives them.
+            wrapper_scripts(&dir);
             let main = dir.join("src/main/java").join(&pkg_path).join("App.java");
             e(write(&main, &main_class(&np.package)))?;
             e(write(&dir.join("src/test/java").join(&pkg_path).join("AppTest.java"), &test_class(&np.package)))?;
@@ -212,6 +214,49 @@ pub fn create(np: &NewProject) -> Result<(PathBuf, PathBuf), String> {
             let app = find_main(&dir.join("src/main/java")).unwrap_or_else(|| dir.join(if np.spring_gradle { "build.gradle" } else { "pom.xml" }));
             Ok((dir, app))
         }
+    }
+}
+
+/// Writes `gradlew`, `gradlew.bat` and `gradle/wrapper/gradle-wrapper.jar` in a Gradle project
+/// (keeping its `gradle-wrapper.properties`). Without them the project still opens (the IDE
+/// downloads the Gradle of the properties); best effort.
+pub fn wrapper_scripts(dir: &Path) {
+    if cfg!(test) {
+        return;
+    }
+    let props = dir.join("gradle/wrapper/gradle-wrapper.properties");
+    let keep = std::fs::read(&props).ok();
+    // A Gradle of the computer makes them.
+    let gradle = crate::core::servers::find_program("gradle").or_else(downloaded_gradle);
+    if let Some(g) = gradle {
+        let version = keep.as_deref().and_then(|p| String::from_utf8_lossy(p).split("gradle-").nth(1).and_then(|v| v.split("-bin").next()).map(String::from));
+        let mut c = std::process::Command::new(g);
+        c.arg("wrapper").arg("-q").arg("--offline");
+        if let Some(v) = version {
+            c.arg("--gradle-version").arg(v);
+        }
+        let ok = c.current_dir(dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        if ok && dir.join("gradlew").is_file() {
+            if let Some(k) = &keep {
+                let _ = std::fs::write(&props, k);
+            }
+            return;
+        }
+    }
+    // Else the Initializr: a Gradle project of it has them.
+    let tmp = dir.join(".wrapper.tgz");
+    let url = "https://start.spring.io/starter.tgz?type=gradle-project&language=java&dependencies=&baseDir=w";
+    let got = std::process::Command::new("curl").args(["-fsSL", "--max-time", "60", "-o"]).arg(&tmp).arg(url).status().is_ok_and(|s| s.success());
+    if got {
+        let x = std::process::Command::new("tar").arg("xzf").arg(&tmp).arg("-C").arg(dir).args(["--strip-components=1", "w/gradlew", "w/gradlew.bat", "w/gradle/wrapper/gradle-wrapper.jar"]).stderr(std::process::Stdio::null()).status();
+        if x.is_ok_and(|s| s.success()) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(dir.join("gradlew"), std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _ = std::fs::remove_file(&tmp);
+    if let Some(k) = &keep {
+        let _ = std::fs::write(&props, k);
     }
 }
 
@@ -299,6 +344,10 @@ pub enum FileKind {
     Record,
     Annotation,
     Test,
+    /// `package-info.java` (the documentation and the annotations of the package).
+    PackageInfo,
+    /// `module-info.java` at the source folder.
+    ModuleInfo,
 }
 
 /// The package of a folder: what comes after the source folder (`src/main/java`,
@@ -331,6 +380,8 @@ pub fn file_text(kind: FileKind, package: &str, name: &str) -> String {
         FileKind::Enum => format!("public enum {name} {{\n    \n}}\n"),
         FileKind::Record => format!("public record {name}() {{\n    \n}}\n"),
         FileKind::Annotation => format!("import java.lang.annotation.ElementType;\nimport java.lang.annotation.Retention;\nimport java.lang.annotation.RetentionPolicy;\nimport java.lang.annotation.Target;\n\n@Retention(RetentionPolicy.RUNTIME)\n@Target(ElementType.TYPE)\npublic @interface {name} {{\n    \n}}\n"),
+        FileKind::PackageInfo => return format!("/**\n * \n */\npackage {package};\n"),
+        FileKind::ModuleInfo => return format!("module {name} {{\n    \n}}\n"),
         FileKind::Test => format!("import static org.junit.jupiter.api.Assertions.*;\n\nimport org.junit.jupiter.api.Test;\n\nclass {name} {{\n\n    @Test\n    void teste() {{\n        \n    }}\n}}\n"),
     };
     format!("{head}{body}")
@@ -636,7 +687,17 @@ pub fn test_command(build: Build, root: &Path, class: Option<&str>) -> Option<St
 /// `java -cp … Class`, with the classpath the language server gives. A long classpath goes in
 /// an argument file (`java @file`), so the terminal shows a short line.
 pub fn run_command(java: &str, classpath: &[String], modulepath: &[String], class: &str) -> String {
+    run_command_with(java, classpath, modulepath, class, &[], &[])
+}
+
+/// [`run_command`] with options of the VM (in the argument file too) and of the program.
+pub fn run_command_with(java: &str, classpath: &[String], modulepath: &[String], class: &str, vm: &[String], program: &[String]) -> String {
+    let tail: String = program.iter().map(|a| format!(" {}", sh_quote(a))).collect();
     let mut args = String::new();
+    for v in vm {
+        args.push_str(&argfile_quote(v));
+        args.push('\n');
+    }
     if !modulepath.is_empty() {
         args.push_str(&format!("--module-path {}\n", argfile_quote(&modulepath.join(":"))));
     }
@@ -646,9 +707,13 @@ pub fn run_command(java: &str, classpath: &[String], modulepath: &[String], clas
     let dir = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache")).join("glove/code/run");
     let file = dir.join(format!("{class}.args"));
     if args.len() > 200 && std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&file, &args).is_ok() {
-        return format!("{} {} {}", sh_quote(java), sh_quote(&format!("@{}", file.display())), sh_quote(class));
+        return format!("{} {} {}{tail}", sh_quote(java), sh_quote(&format!("@{}", file.display())), sh_quote(class));
     }
     let mut c = sh_quote(java);
+    for v in vm {
+        c.push(' ');
+        c.push_str(&sh_quote(v));
+    }
     if !modulepath.is_empty() {
         c.push_str(&format!(" --module-path {}", sh_quote(&modulepath.join(":"))));
     }
@@ -657,6 +722,7 @@ pub fn run_command(java: &str, classpath: &[String], modulepath: &[String], clas
     }
     c.push(' ');
     c.push_str(&sh_quote(class));
+    c.push_str(&tail);
     c
 }
 

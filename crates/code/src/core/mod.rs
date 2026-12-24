@@ -9,13 +9,16 @@ pub mod find;
 pub mod highlight;
 pub mod jsonc;
 pub mod java;
+pub mod jproject;
 pub mod lang;
 pub mod lsp;
 pub mod project;
+pub mod runconf;
 pub mod search;
 pub mod servers;
 pub mod session;
 pub mod settings;
+pub mod springls;
 pub mod watch;
 
 use std::io::Write;

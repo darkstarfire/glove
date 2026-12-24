@@ -329,6 +329,40 @@ impl Session {
         (text, at)
     }
 
+    /// The text of the last `count` lines (the history included), one per line, the wrapped
+    /// ones joined.
+    pub fn recent_text(&self, count: usize) -> String {
+        let grid = self.term.grid();
+        let (top, bottom) = (-(grid.history_size() as i32), self.lines as i32 - 1);
+        let first = (bottom - count as i32 + 1).max(top);
+        let last = Column(self.cols - 1);
+        let mut text = String::new();
+        for l in first..=bottom {
+            let row = &grid[Line(l)];
+            let mut s = String::new();
+            for c in 0..self.cols {
+                let cell = &row[Column(c)];
+                if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                    s.push(cell.c);
+                }
+            }
+            text.push_str(s.trim_end());
+            if !row[last].flags.contains(Flags::WRAPLINE) {
+                text.push('\n');
+            }
+        }
+        text
+    }
+
+    /// A program runs in the shell (it is not waiting at the prompt).
+    pub fn busy(&self) -> bool {
+        if self.exited {
+            return false;
+        }
+        let pg = unsafe { libc::tcgetpgrp(self.pty.as_raw_fd()) };
+        pg > 0 && pg != self.child.id() as i32
+    }
+
     /// The line Ctrl+clicked (embedded), once.
     pub fn take_clicked(&mut self) -> Option<(String, usize)> {
         self.clicked.take()

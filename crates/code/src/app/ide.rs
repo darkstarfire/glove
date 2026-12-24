@@ -43,10 +43,14 @@ enum Pending {
     Signature,
     ClassFile,
     Classpath,
+    /// The libraries for the JAVA view.
+    Libs,
     /// The list of the Generate window (`java/checkToStringStatus`…).
     GenCheck,
     /// The code the Generate window asked for.
     GenEdit,
+    /// A hierarchy prepared (`tab` = 0) or the children of its node `tab - 1`.
+    Hier,
 }
 
 pub(super) struct CompletionList {
@@ -143,6 +147,8 @@ pub(super) struct Ide {
     gen_ctx: HashMap<(usize, u64), (super::generate::Kind, serde_json::Value)>,
     /// A Generate window to open (the app opens it, with the Ui).
     pub gen_new: Option<super::generate::GenWin>,
+    /// The kind of each hierarchy request.
+    hier_kind: HashMap<(usize, u64), super::javaview::HierKind>,
 }
 
 impl Ide {
@@ -456,7 +462,7 @@ impl CodeApp {
         }
         let Some(path) = t.path.clone() else { return };
         t.lsp_tried = true;
-        let Some(spec) = servers::for_lang(t.lang.id) else { return };
+        let Some(spec) = servers::for_file(&path, t.lang.id) else { return };
         let root = project_root(self.root.as_deref(), &path);
         let idx = match self.ide.servers.iter().position(|s| s.spec.id == spec.id && s.root == root && s.dead.is_none()) {
             Some(x) => x,
@@ -466,7 +472,13 @@ impl CodeApp {
                 }
                 let Some(l) = servers::launch(spec, &root) else { return };
                 match lsp::Client::start(&l.program, &l.args, &root, &l.env, l.init, l.settings, self.waker.handle()) {
-                    Ok(client) => {
+                    Ok(mut client) => {
+                        // The Spring properties: the jars the Java server knows.
+                        if spec.id == "spring-properties" {
+                            if let Some(libs) = &self.jview.libs {
+                                client.change_configuration(serde_json::json!({ "classpath": libs }));
+                            }
+                        }
                         self.ide.servers.push(Server { spec, root, client, progress: Vec::new(), dead: None });
                         self.ide.servers.len() - 1
                     }
@@ -503,6 +515,29 @@ impl CodeApp {
         if let (Some(s), Some(p)) = (t.lsp, t.path.clone()) {
             if let Some(srv) = self.server_mut(s) {
                 srv.client.did_save(&p);
+            }
+        }
+        // The other servers of the folder hear of it as a change on the disk: the pom.xml
+        // saved makes the Java one import the project again (and so the libraries change).
+        if let Some(p) = self.tabs.get(i).and_then(|t| t.path.clone()) {
+            self.files_changed(&[(p.clone(), 2)]);
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if ["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", ".classpath"].contains(&name.as_str()) {
+                self.jview.libs = None;
+                self.jview.libs_asked = false;
+            }
+        }
+    }
+
+    /// Tells the servers of the folders of these files that they changed on the disk.
+    pub(super) fn files_changed(&mut self, changes: &[(PathBuf, u8)]) {
+        for srv in &mut self.ide.servers {
+            if srv.dead.is_some() {
+                continue;
+            }
+            let mine: Vec<(PathBuf, u8)> = changes.iter().filter(|(p, _)| p.starts_with(&srv.root)).cloned().collect();
+            if !mine.is_empty() {
+                srv.client.files_changed(&mine);
             }
         }
     }
@@ -707,10 +742,43 @@ impl CodeApp {
                             if cp.is_empty() {
                                 self.say(tr!("O servidor do Java ainda não sabe o classpath do projeto: espere ele terminar de abrir.").to_string());
                             } else {
-                                let cmd = java::run_command(&java_program(), &cp, &list("modulepaths"), &class);
+                                // The run configuration of the class: VM, arguments, environment, JDK.
+                                let confs = crate::core::runconf::RunConfigs::load(&root);
+                                let rc = confs.for_class(&class).cloned().unwrap_or_default();
+                                let java = rc.java().unwrap_or_else(java_program);
+                                let cmd = format!("{}{}", rc.env_prefix(), java::run_command_with(&java, &cp, &list("modulepaths"), &class, &rc.vm_words(), &rc.arg_words()));
                                 self.ide.run_queue = Some((root, cmd));
                             }
                         }
+                    }
+                    (Event::CommandResult { value, .. }, Some((Pending::Hier, node))) => {
+                        if let Some(kind) = self.ide.hier_kind.remove(&(s, id)) {
+                            let items: Vec<serde_json::Value> = value.as_array().cloned().unwrap_or_default();
+                            if node != 0 {
+                                self.jview.hier_children(node as usize - 1, kind, &value);
+                            } else if items.is_empty() {
+                                self.say(tr!("Nada para mostrar aqui: ponha o cursor no nome de um método ou de uma classe.").to_string());
+                            } else {
+                                for idx in self.jview.hier_start(s, kind, &items) {
+                                    self.hier_expand(idx);
+                                }
+                                self.side = Side::Java;
+                                self.side_visible = true;
+                            }
+                        }
+                    }
+                    (Event::CommandResult { value, .. }, Some((Pending::Libs, _))) => {
+                        let list = |k: &str| value[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
+                        let mut libs = list("classpaths");
+                        libs.extend(list("modulepaths"));
+                        // The project's own folders first, then the jars by name.
+                        let root = self.root.clone().unwrap_or_default();
+                        libs.sort_by_key(|l| (!Path::new(l).starts_with(&root), Path::new(l).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()));
+                        libs.dedup();
+                        for srv in self.ide.servers.iter_mut().filter(|x| x.spec.id == "spring-properties" && x.dead.is_none()) {
+                            srv.client.change_configuration(serde_json::json!({ "classpath": libs }));
+                        }
+                        self.jview.libs = Some(libs);
                     }
                     (Event::Message { text, .. }, _) => self.say(text),
                     (Event::Progress { token, text }, _) => {
@@ -786,6 +854,11 @@ impl CodeApp {
                 self.ide.pending.insert((s, id), (Pending::GenCheck, tab));
                 self.ide.gen_ctx.insert((s, id), (kind, params));
             }
+            return;
+        }
+        if name == "editor.action.triggerSuggest" {
+            self.ide.completion = None;
+            self.request_completion(None);
             return;
         }
         if name == "editor.action.triggerParameterHints" {
@@ -1204,7 +1277,7 @@ impl CodeApp {
 
     fn no_server(&mut self) {
         let Some(t) = self.tabs.get(self.active) else { return };
-        let msg = match servers::for_lang(t.lang.id) {
+        let msg = match servers::for_file(t.path.as_deref().unwrap_or(Path::new("")), t.lang.id) {
             Some(spec) if !self.ide.installed(spec) => tr!("O servidor de {} não está instalado (veja a barra de status).", t.lang.label()).to_string(),
             Some(_) if t.path.is_none() => tr!("Salve o arquivo para usar o servidor da linguagem.").to_string(),
             Some(spec) => tr!("O servidor {} ainda está começando.", spec.name).to_string(),
@@ -1219,8 +1292,7 @@ impl CodeApp {
             if l.uri.starts_with("jdt://") {
                 if let Some(srv) = self.server_mut(s) {
                     let id = srv.client.class_file(&l.uri);
-                    let name = l.uri.split('/').next_back().unwrap_or("").split('?').next().unwrap_or("").replace("%24", "$");
-                    let name = name.trim_end_matches(".class").to_string();
+                    let name = class_name_of_uri(&l.uri);
                     self.ide.pending.insert((s, id), (Pending::ClassFile, 0));
                     self.ide.class_title.insert((s, id), (format!("{name}.class"), l));
                 }
@@ -1268,6 +1340,11 @@ impl CodeApp {
         t.doc.set_cursor(p, false);
         t.center = Some(t.doc.line_of(p));
         t.view.take_focus = true;
+        // No source in the jar (nor downloaded): the decompiler wrote it.
+        let head: String = t.doc.rope().slice(..t.doc.len().min(400)).to_string();
+        if head.contains("decompiler") || head.contains("Decompiled") || head.contains("Fernflower") || head.contains("ource code is unavailable") {
+            self.say(tr!("Fonte não encontrada: este é o código descompilado da classe.").to_string());
+        }
     }
 
     fn show_references(&mut self, s: usize, items: &[Location]) {
@@ -1313,6 +1390,26 @@ impl CodeApp {
             "lsp.implementation" => self.request_locations("textDocument/implementation", None),
             "lsp.type_definition" => self.request_locations("textDocument/typeDefinition", None),
             "lsp.references" => self.request_locations("textDocument/references", None),
+            "lsp.call_hierarchy" | "lsp.type_hierarchy" => {
+                let Some((i, s)) = self.current() else {
+                    self.no_server();
+                    return;
+                };
+                let calls = cmd == "lsp.call_hierarchy";
+                let cap = if calls { "callHierarchyProvider" } else { "typeHierarchyProvider" };
+                if !self.ide.servers[s].client.can(cap) {
+                    self.say(tr!("O servidor desta linguagem não dá a hierarquia.").to_string());
+                    return;
+                }
+                let t = &self.tabs[i];
+                let path = t.path.clone().unwrap_or_default();
+                let utf8 = self.utf8_of(s);
+                let pos = lsp::position(t.doc.rope(), t.doc.primary_sel().head, utf8);
+                let method = if calls { "textDocument/prepareCallHierarchy" } else { "textDocument/prepareTypeHierarchy" };
+                let id = self.ide.servers[s].client.raw_request(method, serde_json::json!({ "textDocument": { "uri": lsp::uri(&path) }, "position": { "line": pos.0, "character": pos.1 } }));
+                self.ide.pending.insert((s, id), (Pending::Hier, 0));
+                self.ide.hier_kind.insert((s, id), if calls { super::javaview::HierKind::Callers } else { super::javaview::HierKind::Subtypes });
+            }
             "lsp.signature" => self.request_signature(),
             "lsp.hover" => {
                 let (Some(t), Some(c)) = (self.tabs.get(self.active), self.ide.caret) else { return };
@@ -1389,7 +1486,7 @@ impl CodeApp {
             }
             "lsp.restart" => {
                 let Some(t) = self.tabs.get(self.active) else { return };
-                let Some(spec) = servers::for_lang(t.lang.id) else { return };
+                let Some(spec) = servers::for_file(t.path.as_deref().unwrap_or(Path::new("")), t.lang.id) else { return };
                 for s in &mut self.ide.servers {
                     if s.spec.id == spec.id && s.dead.is_none() {
                         s.client.kill();
@@ -1397,7 +1494,7 @@ impl CodeApp {
                     }
                 }
                 for t in &mut self.tabs {
-                    if servers::for_lang(t.lang.id).is_some_and(|x| x.id == spec.id) {
+                    if servers::for_file(t.path.as_deref().unwrap_or(Path::new("")), t.lang.id).is_some_and(|x| x.id == spec.id) {
                         t.lsp = None;
                         t.lsp_tried = false;
                     }
@@ -1413,7 +1510,7 @@ impl CodeApp {
 
     fn install_server(&mut self) {
         let Some(t) = self.tabs.get(self.active) else { return };
-        let Some(spec) = servers::for_lang(t.lang.id) else {
+        let Some(spec) = servers::for_file(t.path.as_deref().unwrap_or(Path::new("")), t.lang.id) else {
             self.say(tr!("Não há servidor para {}.", t.lang.label()).to_string());
             return;
         };
@@ -1855,7 +1952,7 @@ impl CodeApp {
         }
         if let Some(ins) = &self.ide.installing {
             items.push((ins.msg.lock().map(|m| m.clone()).unwrap_or_default(), ""));
-        } else if let Some(spec) = servers::for_lang(t.lang.id).filter(|_| t.path.is_some() && t.virt.is_none() && self.s.lsp) {
+        } else if let Some(spec) = servers::for_file(t.path.as_deref().unwrap_or(Path::new("")), t.lang.id).filter(|_| t.path.is_some() && t.virt.is_none() && self.s.lsp) {
             match t.lsp.and_then(|s| self.server(s)) {
                 Some(srv) => {
                     if let Some((_, p)) = srv.progress.last() {
@@ -1904,6 +2001,13 @@ mod tests {
 
     fn item(label: &str, sort: &str) -> Completion {
         Completion { label: label.into(), filter: label.into(), sort: sort.into(), insert: label.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn classes_of_jdt_addresses() {
+        assert_eq!(class_name_of_uri("jdt://contents/java.base/java.lang/Object.class?=minha-api/%2Fusr%2Flib"), "Object");
+        assert_eq!(class_name_of_uri("jdt://contents/x.jar/a.b/Outer$Inner.class?=p"), "Outer$Inner");
+        assert_eq!(class_name_of_uri("jdt://contents/x?=minha-api/%3Cjava.lang%28Object.class"), "Object");
     }
 
     #[test]
@@ -2022,6 +2126,28 @@ pub(super) struct RunGutter {
 }
 
 /// The `java` that runs the project: the one of JAVA_HOME, else the one in the PATH.
+/// The class of a `jdt://` address: `jdt://contents/rt.jar/java.lang/Object.class?…` and the
+/// handle form (`…%3Cjava.lang%28Object.class`) are both `Object`.
+fn class_name_of_uri(uri: &str) -> String {
+    let mut d = String::new();
+    let b = uri.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(x) = u8::from_str_radix(&uri[i + 1..i + 3], 16) {
+                d.push(x as char);
+                i += 3;
+                continue;
+            }
+        }
+        d.push(b[i] as char);
+        i += 1;
+    }
+    let end = d.rfind(".class").unwrap_or(d.len());
+    let start = d[..end].rfind(['/', '(', '<', '=', '[']).map(|x| x + 1).unwrap_or(0);
+    d[start..end].to_string()
+}
+
 fn java_program() -> String {
     if let Some(h) = std::env::var_os("JAVA_HOME") {
         let j = PathBuf::from(h).join("bin/java");
@@ -2080,22 +2206,97 @@ impl CodeApp {
 
     /// Runs `class` (whose source is `file`) of the project of the tab `i`.
     fn java_launch(&mut self, i: usize, class: String, file: PathBuf, build: java::Build, root: PathBuf, text: &str) {
+        let server = self.tabs[i].lsp.or_else(|| self.java_server());
+        let tab = self.tabs[i].id;
+        self.java_launch_with(server, tab, class, file, build, root, text);
+    }
+
+    /// The Java language server that is ready (for the views that have no tab).
+    pub(super) fn java_server(&self) -> Option<usize> {
+        self.ide.servers.iter().position(|srv| srv.dead.is_none() && srv.client.ready && srv.client.runs("java.project.getClasspaths"))
+    }
+
+    /// Runs the class with `main` of `file` (the JAVA view: the Spring application).
+    pub(super) fn java_launch_file(&mut self, file: &Path) {
+        self.save_all_quiet();
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        let Some((build, root)) = java::build_of(file) else { return };
+        let class = java::class_of(&text, file);
+        let server = self.java_server();
+        self.java_launch_with(server, 0, class, file.to_path_buf(), build, root, &text);
+    }
+
+    /// Asks the children of a node of the hierarchy.
+    pub(super) fn hier_expand(&mut self, idx: usize) {
+        let Some(h) = &self.jview.hier else { return };
+        let (s, kind) = (h.server, h.kind);
+        let Some(item) = h.nodes.get(idx).map(|n| n.item.clone()) else { return };
+        let Some(srv) = self.ide.servers.get_mut(s).filter(|x| x.dead.is_none()) else { return };
+        let id = srv.client.raw_request(kind.method(), serde_json::json!({ "item": item }));
+        self.ide.pending.insert((s, id), (Pending::Hier, idx as u64 + 1));
+        self.ide.hier_kind.insert((s, id), kind);
+    }
+
+    /// A node of the hierarchy that is a class of a library.
+    pub(super) fn open_hier_item(&mut self, item: &serde_json::Value) {
+        let Some(s) = self.jview.hier.as_ref().map(|h| h.server) else { return };
+        let pos = |v: &serde_json::Value| (v["line"].as_u64().unwrap_or(0) as u32, v["character"].as_u64().unwrap_or(0) as u32);
+        let uri = item["uri"].as_str().unwrap_or("").to_string();
+        let r = &item["selectionRange"];
+        let l = Location { path: lsp::path_of(&uri), uri, start: pos(&r["start"]), end: pos(&r["end"]) };
+        self.goto_location(s, l);
+    }
+
+    /// The hierarchy the other way, from its root.
+    pub(super) fn hier_switch(&mut self, kind: super::javaview::HierKind) {
+        let Some(h) = &mut self.jview.hier else { return };
+        if h.kind == kind {
+            return;
+        }
+        let roots: Vec<serde_json::Value> = h.nodes.iter().filter(|n| n.depth_is_root()).map(|n| n.item.clone()).collect();
+        let s = h.server;
+        for idx in self.jview.hier_start(s, kind, &roots) {
+            self.hier_expand(idx);
+        }
+    }
+
+    /// The libraries of the project, for the JAVA view.
+    pub(super) fn ask_libraries(&mut self) {
+        let Some(s) = self.java_server() else {
+            // Again when the server is ready.
+            self.jview.libs_asked = false;
+            return;
+        };
+        let Some(root) = self.root.clone() else { return };
+        let id = self.ide.servers[s].client.command("java.project.getClasspaths", serde_json::json!([lsp::uri(&root), "{\"scope\":\"test\"}"]));
+        self.ide.pending.insert((s, id), (Pending::Libs, 0));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn java_launch_with(&mut self, server: Option<usize>, tab: u64, class: String, file: PathBuf, build: java::Build, root: PathBuf, text: &str) {
         // With the language server: java with the classpath it knows (as the VS Code does).
-        if let Some(s) = self.tabs[i].lsp.filter(|s| self.ide.servers.get(*s).is_some_and(|srv| srv.client.ready && srv.client.runs("java.project.getClasspaths"))) {
+        if let Some(s) = server.filter(|s| self.ide.servers.get(*s).is_some_and(|srv| srv.client.ready && srv.client.runs("java.project.getClasspaths"))) {
             let id = self.ide.servers[s].client.command("java.project.getClasspaths", serde_json::json!([lsp::uri(&file), "{\"scope\":\"runtime\"}"]));
-            self.ide.pending.insert((s, id), (Pending::Classpath, self.tabs[i].id));
+            self.ide.pending.insert((s, id), (Pending::Classpath, tab));
             self.ide.run_info.insert((s, id), (class, root));
             self.say(tr!("Executando {}…", class_short(&self.ide.run_info, s, id)).to_string());
             return;
         }
         let tool = java::tool(build, &root);
         let spring = text.contains("@SpringBootApplication") || std::fs::read_to_string(&file).is_ok_and(|t| t.contains("@SpringBootApplication"));
+        let confs = crate::core::runconf::RunConfigs::load(&root);
+        let rc = confs.for_class(&class).cloned().unwrap_or_default();
+        let (env, opts) = (rc.env_prefix(), rc.build_options(build == java::Build::Gradle));
         let cmd = match build {
-            java::Build::Maven if spring => format!("{tool} spring-boot:run"),
-            java::Build::Maven => format!("{tool} -q compile exec:java -Dexec.mainClass={class}"),
-            java::Build::Gradle if spring => format!("{tool} bootRun"),
-            java::Build::Gradle => format!("{tool} run"),
-            java::Build::Eclipse => format!("mkdir -p bin && javac -d bin -cp 'lib/*' $(find src -name '*.java') && {} -cp 'bin:lib/*' {class}", java_program()),
+            java::Build::Maven if spring => format!("{env}{tool} spring-boot:run{opts}"),
+            java::Build::Maven => format!("{env}{tool} -q compile exec:java -Dexec.mainClass={class}{opts}"),
+            java::Build::Gradle if spring => format!("{}{tool} bootRun{opts}", rc.gradle_env()),
+            java::Build::Gradle => format!("{}{tool} run{opts}", rc.gradle_env()),
+            java::Build::Eclipse => {
+                let vm: String = rc.vm_words().iter().map(|v| format!(" {}", java::sh_quote(v))).collect();
+                let args: String = rc.arg_words().iter().map(|v| format!(" {}", java::sh_quote(v))).collect();
+                format!("mkdir -p bin && javac -d bin -cp 'lib/*' $(find src -name '*.java') && {env}{}{vm} -cp 'bin:lib/*' {class}{args}", rc.java().unwrap_or_else(java_program))
+            }
         };
         self.ide.run_queue = Some((root, cmd));
     }
@@ -2148,6 +2349,14 @@ impl CodeApp {
             pb.line_to(x0 + s * 0.85, cy);
             pb.line_to(x0, cy + s / 2.0);
             pb.close();
+            // A test that failed in the last run is red (as in the IntelliJ).
+            let failed = |key: &str| matches!(self.jview.results.get(key), Some(crate::core::jproject::Outcome::Failed { .. }));
+            let red = match &mark {
+                java::RunMark::Test(c, m) => failed(&format!("{c}#{m}")),
+                java::RunMark::Tests(c) => self.jview.results.keys().any(|k| k.strip_prefix(c.as_str()).is_some_and(|r| r.starts_with('#')) && failed(k)),
+                _ => false,
+            };
+            let green = if red { rgba(215, 58, 73, 255) } else { green };
             ui.c.fill(pb.finish(), &solid(green));
             if matches!(mark, java::RunMark::Tests(_)) {
                 // Two triangles: all the tests of the class.
@@ -2156,7 +2365,7 @@ impl CodeApp {
                 pb.line_to(x0 + 3.0 + s * 0.85, cy);
                 pb.line_to(x0 + 3.0, cy + s / 2.0);
                 pb.close();
-                ui.c.fill(pb.finish(), &solid(rgba(46, 160, 67, 140)));
+                ui.c.fill(pb.finish(), &solid(Color::from_rgba8((green.red() * 255.0) as u8, (green.green() * 255.0) as u8, (green.blue() * 255.0) as u8, 140)));
             }
             if hit.clicked {
                 clicked = Some(mark.clone());

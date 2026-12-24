@@ -72,6 +72,24 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - Ctrl+click on a line of the terminal that points to the code (the stack of an exception, at com.example.App.main(App.java:6), or an error of javac and Maven) opens the file at that line.
 - Ctrl+. on the line of the class or of a field brings Generate: Getters and Setters…, Constructors…, toString()…, hashCode() and equals()… and Override/Implement Methods… open a window with the fields (or the methods) to tick; the generated code comes formatted.
 - Ctrl+. with some code selected brings the refactorings: extract to a variable, field, constant or method, surround with try/catch and the others. After an extraction, Rename opens on the new name: type it and press Enter.
+- Run ▸ Run Configurations… keeps, per project, the arguments of the program and of the VM, the environment variables, the Spring profiles (dev, local) and the JDK of each configuration; Run uses the chosen one. A project with the .vscode/launch.json of the VS Code comes with its configurations.
+- New Java Class… also creates the package-info.java of a package and the module-info.java of the project.
+- Ctrl+Alt+H (or Shift+Alt+H) shows the call hierarchy of the method at the cursor: its callers and its callees, each level opened with the triangle. Ctrl+Alt+U shows the type hierarchy of the class: the subtypes and the supertypes. A click opens the place.
+
+## The Java panel
+
+The JAVA tab of the side bar shows in Java projects:
+
+- MAVEN or GRADLE: the phases and tasks used the most (clean, compile, test, package, install, spring-boot:run, bootRun); a click runs it in the terminal below. With Gradle, Read All Tasks lists every task of the project.
+- TESTS: the test classes and their tests, colored by the last result (green passed, red failed, grey not run yet). Run All, Rerun Failed, and the ▶ of each class or test (it shows under the mouse). A click on a failed test opens the line of the error; the message shows beside it. The gutter of the editor turns red on the tests that failed too.
+- SPRING BOOT: the application, whether it runs and on which port, with Run, Stop, Restart and Open in Browser; the endpoints of the controllers (GET /api/clientes…) and the beans (@Service, @Repository, @Component, @Configuration, @Bean), each one opening its place in the code.
+- DEPENDENCIES: the libraries of the project (from Maven or Gradle), with their group and version. Changed and saved the pom.xml or the build.gradle: the Java server imports again and the list follows.
+
+## Spring Boot properties
+
+- In application.properties and application.yml (and in those of the profiles, such as application-dev.properties) the Glove Code completes the Spring keys (server.port, spring.datasource.url…) with their type, documentation and default value, read from the libraries of the project. After the key come the known values (true and false, the log levels).
+- In YAML, the chosen key goes in already nested (spring:, datasource:, url:).
+- A key no library knows gets a warning, and a deprecated one says which to use instead. The mouse over a key shows its documentation.
 
 ## Find and replace
 

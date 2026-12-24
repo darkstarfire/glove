@@ -72,6 +72,24 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - Ctrl+clique numa linha do terminal que aponta para o código (a pilha de uma exceção, at com.exemplo.App.main(App.java:6), ou um erro do javac e do Maven) abre o arquivo naquela linha.
 - Ctrl+. na linha da classe ou de um campo traz o Gerar: Getters e Setters…, Construtores…, toString()…, hashCode() e equals()… e Sobrescrever ou Implementar Métodos… abrem uma janela com os campos (ou os métodos) para marcar; o código gerado já vem formatado.
 - Ctrl+. com um trecho escolhido traz as refatorações: extrair para variável, campo, constante ou método, envolver com try/catch e as outras. Depois de extrair, o Renomear abre no nome novo: escreva e tecle Enter.
+- Executar ▸ Configurações de Execução… guarda, por projeto, os argumentos do programa e da VM, as variáveis de ambiente, os perfis do Spring (dev, local) e o JDK de cada configuração; o Executar usa a escolhida. Um projeto com o .vscode/launch.json do VS Code já chega com as configurações dele.
+- Nova Classe Java… cria também o package-info.java de um pacote e o module-info.java do projeto.
+- Ctrl+Alt+H (ou Shift+Alt+H) mostra a hierarquia de chamadas do método do cursor: quem chama e o que ele chama, abrindo cada nível com o triângulo. Ctrl+Alt+U mostra a hierarquia de tipos da classe: os subtipos e os supertipos. Um clique abre o lugar.
+
+## O painel Java
+
+A aba JAVA da barra lateral aparece nos projetos Java:
+
+- MAVEN ou GRADLE: as fases e tarefas mais usadas (clean, compile, test, package, install, spring-boot:run, bootRun); um clique roda no terminal de baixo. No Gradle, Ler Todas as Tarefas lista todas as do projeto.
+- TESTES: as classes de teste e os seus testes, com a cor do último resultado (verde passou, vermelho falhou, cinza ainda não rodou). Rodar Todos, Repetir as Falhas, e o ▶ de cada classe ou teste (aparece com o mouse em cima). Um clique num teste que falhou abre a linha do erro; a mensagem aparece ao lado. A margem do editor também fica vermelha nos testes que falharam.
+- SPRING BOOT: a aplicação, se está rodando e em que porta, com Executar, Parar, Reiniciar e Abrir no Navegador; os endpoints dos controllers (GET /api/clientes…) e os beans (@Service, @Repository, @Component, @Configuration, @Bean), cada um abrindo o seu lugar no código.
+- DEPENDÊNCIAS: as bibliotecas do projeto (do Maven ou do Gradle), com o grupo e a versão. Mudou o pom.xml ou o build.gradle e salvou: o servidor do Java importa de novo e a lista se atualiza.
+
+## Propriedades do Spring Boot
+
+- No application.properties e no application.yml (e nos dos perfis, como application-dev.properties) o Glove Code completa as chaves do Spring (server.port, spring.datasource.url…) com o tipo, a documentação e o valor padrão, lidos das bibliotecas do projeto. Depois da chave vêm os valores conhecidos (true e false, os níveis do log).
+- No YAML, a chave escolhida entra já aninhada (spring:, datasource:, url:).
+- Uma chave que nenhuma biblioteca conhece ganha um aviso, e uma obsoleta diz qual usar no lugar. O mouse em cima de uma chave mostra a documentação dela.
 
 ## Buscar e substituir
 

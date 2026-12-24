@@ -9712,3 +9712,195 @@ msgstr "getter and setter"
 msgid "{} não está no projeto (é de uma biblioteca?)."
 msgstr "{} is not in the project (is it from a library?)."
 
+msgid "(sem nome)"
+msgstr "(no name)"
+
+msgid "A do arquivo aberto"
+msgstr "The one of the open file"
+
+msgid "Abra a pasta de um projeto Java."
+msgstr "Open the folder of a Java project."
+
+msgid "Argumentos"
+msgstr "Arguments"
+
+msgid "Argumentos da VM"
+msgstr "VM arguments"
+
+msgid "Beans"
+msgstr "Beans"
+
+msgid "Classe principal"
+msgstr "Main class"
+
+msgid "Como -Xmx512m -Dchave=valor"
+msgstr "Such as -Xmx512m -Dkey=value"
+
+msgid "Como CHAVE=valor OUTRA=valor"
+msgstr "Such as KEY=value OTHER=value"
+
+msgid "Como dev ou dev,local (spring.profiles.active)"
+msgstr "Such as dev or dev,local (spring.profiles.active)"
+
+msgid "Configurações de Execução"
+msgstr "Run Configurations"
+
+msgid "Configurações de Execução…"
+msgstr "Run Configurations…"
+
+msgid "DEPENDÊNCIAS"
+msgstr "DEPENDENCIES"
+
+msgid "Duas configurações com o mesmo nome."
+msgstr "Two configurations with the same name."
+
+msgid "Dê um nome a cada configuração."
+msgstr "Give each configuration a name."
+
+msgid "Endpoints"
+msgstr "Endpoints"
+
+msgid "Esperando o servidor do Java…"
+msgstr "Waiting for the Java server…"
+
+msgid "Executar: Configurações de Execução…"
+msgstr "Run: Run Configurations…"
+
+msgid "Fonte não encontrada: este é o código descompilado da classe."
+msgstr "Source not found: this is the decompiled code of the class."
+
+msgid "HIERARQUIA DE CHAMADAS"
+msgstr "CALL HIERARCHY"
+
+msgid "HIERARQUIA DE TIPOS"
+msgstr "TYPE HIERARCHY"
+
+msgid "Hierarquia de Chamadas"
+msgstr "Call Hierarchy"
+
+msgid "Hierarquia de Tipos"
+msgstr "Type Hierarchy"
+
+msgid "Ir: Hierarquia de Chamadas"
+msgstr "Go: Call Hierarchy"
+
+msgid "Ir: Hierarquia de Tipos"
+msgstr "Go: Type Hierarchy"
+
+msgid "JAVA"
+msgstr "JAVA"
+
+msgid "JDK"
+msgstr "JDK"
+
+msgid "Lendo as tarefas do Gradle…"
+msgstr "Reading the Gradle tasks…"
+
+msgid "Ler Todas as Tarefas"
+msgstr "Read All Tasks"
+
+msgid "Módulo"
+msgstr "Module"
+
+msgid "Nada aqui."
+msgstr "Nothing here."
+
+msgid "Nada para mostrar aqui: ponha o cursor no nome de um método ou de uma classe."
+msgstr "Nothing to show here: put the cursor on the name of a method or of a class."
+
+msgid "Nenhum teste (@Test) no projeto."
+msgstr "No tests (@Test) in the project."
+
+msgid "Nova configuração"
+msgstr "New configuration"
+
+msgid "O do projeto"
+msgstr "The project's"
+
+msgid "O que Chama"
+msgstr "Callees"
+
+msgid "O servidor desta linguagem não dá a hierarquia."
+msgstr "The server of this language gives no hierarchy."
+
+msgid "Obsoleta."
+msgstr "Deprecated."
+
+msgid "Os testes rodam pelo Maven ou pelo Gradle."
+msgstr "Tests run with Maven or Gradle."
+
+msgid "Padrão:"
+msgstr "Default:"
+
+msgid "Perfis do Spring"
+msgstr "Spring profiles"
+
+msgid "Propriedade desconhecida: {}"
+msgstr "Unknown property: {}"
+
+msgid "Quem Chama"
+msgstr "Callers"
+
+msgid "Repetir as Falhas"
+msgstr "Rerun Failed"
+
+msgid "Rodar Todos"
+msgstr "Run All"
+
+msgid "Salvar e Executar"
+msgstr "Save and Run"
+
+msgid "Subtipos"
+msgstr "Subtypes"
+
+msgid "Supertipos"
+msgstr "Supertypes"
+
+msgid "TESTES"
+msgstr "TESTS"
+
+msgid "Todas as tarefas"
+msgstr "All tasks"
+
+msgid "Use"
+msgstr "Use"
+
+msgid "Variáveis"
+msgstr "Variables"
+
+msgid "parada"
+msgstr "stopped"
+
+msgid "pasta"
+msgstr "folder"
+
+msgid "porta {}"
+msgstr "port {}"
+
+msgid "pulado"
+msgstr "skipped"
+
+msgid "rodando na porta {}"
+msgstr "running on port {}"
+
+msgid "rodando…"
+msgstr "running…"
+
+msgid "{} está obsoleta"
+msgstr "{} is deprecated"
+
+msgid "{} está obsoleta: use {}"
+msgstr "{} is deprecated: use {}"
+
+msgid "{} falha(s)"
+msgstr "{} failure(s)"
+
+msgid "{} já existe."
+msgstr "{} already exists."
+
+msgid "{} passaram"
+msgstr "{} passed"
+
+msgid "“{}” não é um nome de módulo do Java."
+msgstr "“{}” is not a Java module name."
+

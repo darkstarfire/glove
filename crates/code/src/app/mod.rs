@@ -6,9 +6,11 @@ pub mod commands;
 mod findbar;
 mod generate;
 mod ide;
+mod javaview;
 mod newproj;
 mod palette;
 mod prefs;
+mod runwin;
 mod tree;
 
 use crate::core::cli::{self, Request};
@@ -158,6 +160,7 @@ struct Naming {
 enum Side {
     Files,
     Search,
+    Java,
 }
 
 /// The project search (Ctrl+Shift+F) at the left.
@@ -235,6 +238,9 @@ pub struct CodeApp {
     run_dir: Option<PathBuf>,
     newfile: Option<newproj::FileWin>,
     genwin: Option<generate::GenWin>,
+    runwin: Option<runwin::RunWin>,
+    /// The JAVA view of the side bar.
+    jview: javaview::JavaView,
 }
 
 fn mtime(p: &Path) -> Option<SystemTime> {
@@ -387,6 +393,7 @@ impl CodeApp {
             palette: None,
             find: None,
             side: Side::Files,
+            jview: Default::default(),
             side_visible: true,
             search: ProjectSearch::default(),
             status: None,
@@ -423,6 +430,7 @@ impl CodeApp {
             run_dir: None,
             newfile: None,
             genwin: None,
+            runwin: None,
             s,
         };
         let empty = req.folder.is_none() && req.files.is_empty() && req.diff.is_none();
@@ -797,6 +805,13 @@ impl CodeApp {
         for d in &ch.dirs {
             self.tree.refresh(d);
         }
+        // The servers hear of the files changed by other programs (git, the build).
+        let disk: Vec<(PathBuf, u8)> = ch.files.iter().filter(|f| self.tabs.iter().all(|t| t.path.as_deref() != Some(f.as_path()) || !t.doc.modified())).map(|f| (f.clone(), if f.exists() { 2 } else { 3 })).collect();
+        self.files_changed(&disk);
+        if disk.iter().any(|(f, _)| f.file_name().is_some_and(|n| ["pom.xml", "build.gradle", "build.gradle.kts", ".classpath"].iter().any(|b| n == *b))) {
+            self.jview.libs = None;
+            self.jview.libs_asked = false;
+        }
         for f in &ch.files {
             let Some(i) = self.tabs.iter().position(|t| t.path.as_deref() == Some(f.as_path())) else { continue };
             let now = mtime(f);
@@ -909,6 +924,20 @@ impl CodeApp {
             }
             "java.run" => self.java_run(false),
             "java.test" => self.java_run(true),
+            "java.run_configs" => {
+                let root = self.tabs.get(self.active).and_then(|t| t.path.as_deref()).and_then(crate::core::java::build_of).map(|(_, r)| r).or_else(|| self.root.clone());
+                match root {
+                    Some(root) if self.runwin.is_none() => {
+                        self.jview.refresh(self.root.as_deref());
+                        let mains = self.jview.mains().into_iter().map(|(c, _)| c).collect();
+                        let spring = crate::core::jproject::is_spring(&root);
+                        self.runwin = Some(runwin::RunWin::new(root, mains, spring));
+                        ui.open_dialog_window(runwin::WIN, runwin::window());
+                    }
+                    Some(_) => {}
+                    None => self.say(tr!("Abra a pasta de um projeto Java.").to_string()),
+                }
+            }
             "file.open" => self.sheet = Some((FileBrowser::open(self.root.clone(), &[]), SheetFor::OpenFile)),
             "file.open_folder" => self.sheet = Some((FileBrowser::folder(self.root.clone()), SheetFor::OpenFolder)),
             "file.save" if has_tab => {
@@ -1401,20 +1430,28 @@ impl CodeApp {
         ui.c.fill_rect(r.x, r.y, r.w, r.h, &solid(ch.side_bg));
         // Header: the two views.
         let head = Rect::new(r.x, r.y, r.w, 28.0);
-        let labels = [tr!("ARQUIVOS"), tr!("BUSCAR")];
+        self.jview.refresh(self.root.as_deref());
+        let java = self.jview.is_java();
+        if !java && self.side == Side::Java {
+            self.side = Side::Files;
+        }
+        let mut labels = vec![(tr!("ARQUIVOS"), Side::Files), (tr!("BUSCAR"), Side::Search)];
+        if java {
+            labels.push((tr!("JAVA"), Side::Java));
+        }
         let mut x = r.x + 10.0;
-        for (i, l) in labels.iter().enumerate() {
+        for (l, side) in labels.iter() {
             let w = ui.fonts.measure(l, 10.5, true) + 12.0;
             let hr = Rect::new(x - 6.0, head.y + 4.0, w, 20.0);
             let hit = ui.hit(hr);
-            let on = (i == 0) == (self.side == Side::Files);
+            let on = *side == self.side;
             if on {
                 ui.c.fill(rrect(hr.x, hr.y, hr.w, hr.h, 4.0), &solid(ch.row_hover));
             }
             ui.fonts.draw(ui.c, l, x, head.y + 18.0, 10.5, true, if on { ch.text } else { ch.dim });
             if hit.clicked {
-                self.side = if i == 0 { Side::Files } else { Side::Search };
-                if i == 1 {
+                self.side = *side;
+                if *side == Side::Search {
                     self.search.focus = true;
                 }
             }
@@ -1424,6 +1461,40 @@ impl CodeApp {
         match self.side {
             Side::Files => scoped(ui, "gcode-tree", |ui| self.tree_ui(ui, body, ch)),
             Side::Search => scoped(ui, "gcode-search", |ui| self.search_ui(ui, body, ch)),
+            Side::Java => {
+                let run = self.run_term.and_then(|fd| self.terms.iter().find(|t| t.fd() == fd));
+                let busy = run.is_some_and(|t| t.busy());
+                self.jview.probe(busy, || run.map(|t| t.recent_text(400)).unwrap_or_default());
+                if let Some(a) = scoped(ui, "gcode-java", |ui| self.jview.ui(ui, body, ch)) {
+                    self.java_view_act(a);
+                }
+            }
+        }
+    }
+
+    fn java_view_act(&mut self, a: javaview::Act) {
+        match a {
+            javaview::Act::Run(dir, cmd) => {
+                if !cmd.is_empty() {
+                    self.save_all_quiet();
+                    self.ide.run_queue = Some((dir, cmd));
+                }
+            }
+            javaview::Act::Open(p, line) => {
+                self.open_file(&p, Some((line + 1, None)));
+            }
+            javaview::Act::Launch(file) => self.java_launch_file(&file),
+            javaview::Act::Stop => {
+                if let Some(t) = self.run_term.and_then(|fd| self.terms.iter_mut().find(|t| t.fd() == fd)) {
+                    t.send_keys(b"\x03");
+                }
+            }
+            javaview::Act::Url(u) => glove_ui::links::open_url(&u),
+            javaview::Act::AskLibs => self.ask_libraries(),
+            javaview::Act::HierExpand(i) => self.hier_expand(i),
+            javaview::Act::OpenItem(item) => self.open_hier_item(&item),
+            javaview::Act::HierSwitch(k) => self.hier_switch(k),
+            javaview::Act::Say(s) => self.say(s),
         }
     }
 
@@ -2033,6 +2104,32 @@ impl glove_ui::App for CodeApp {
             }
             return;
         }
+        if ui.window_id() == runwin::WIN {
+            let Some(w) = &mut self.runwin else {
+                ui.close = true;
+                return;
+            };
+            match w.ui(ui) {
+                runwin::Done::None => {}
+                runwin::Done::Cancel => {
+                    self.runwin = None;
+                    ui.close = true;
+                }
+                runwin::Done::Saved(run) => {
+                    let class = w.chosen_class();
+                    self.runwin = None;
+                    ui.close = true;
+                    if run {
+                        match self.jview.mains().into_iter().find(|(c, _)| *c == class) {
+                            Some((_, f)) => self.java_launch_file(&f),
+                            None => self.java_run(false),
+                        }
+                    }
+                    ui.redraw_all_windows();
+                }
+            }
+            return;
+        }
         if ui.window_id() == generate::WIN {
             let Some(w) = &mut self.genwin else {
                 ui.close = true;
@@ -2333,6 +2430,10 @@ impl glove_ui::App for CodeApp {
         if self.ide.waiting() || self.run_later.is_some() || self.newproj.as_ref().is_some_and(|w| w.waiting()) {
             return Some(Duration::from_millis(100));
         }
+        // The JAVA view follows the tests and the application of Run.
+        if self.side_visible && self.side == Side::Java {
+            return Some(if self.jview.waiting() { Duration::from_millis(500) } else { Duration::from_secs(2) }.min(if self.s.cursor_blink && !self.tabs.is_empty() { BLINK } else { Duration::MAX }));
+        }
         if self.s.cursor_blink && !self.tabs.is_empty() {
             return Some(BLINK);
         }
@@ -2366,10 +2467,13 @@ impl glove_ui::App for CodeApp {
         if id == generate::WIN {
             self.genwin = None;
         }
+        if id == runwin::WIN {
+            self.runwin = None;
+        }
     }
 
     fn close_window(&mut self, id: u32) -> bool {
-        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN || id == generate::WIN {
+        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN || id == generate::WIN || id == runwin::WIN {
             return true;
         }
         self.close_requested()
@@ -2491,6 +2595,8 @@ impl glove_ui::App for CodeApp {
                     item("lsp.type_definition", tr!("Ir para a Definição do Tipo")),
                     item("lsp.implementation", tr!("Ir para as Implementações")),
                     item("lsp.references", tr!("Achar Todas as Referências")),
+                    item("lsp.call_hierarchy", tr!("Hierarquia de Chamadas")),
+                    item("lsp.type_hierarchy", tr!("Hierarquia de Tipos")),
                     MenuItem::Separator,
                     item("lsp.next_problem", tr!("Próximo Problema")),
                     item("lsp.prev_problem", tr!("Problema Anterior")),
@@ -2499,7 +2605,7 @@ impl glove_ui::App for CodeApp {
                     item("tab.prev", tr!("Aba Anterior")),
                 ],
             ),
-            Menu::new(&tr!("Executar"), vec![item("java.run", tr!("Executar")), item("java.test", tr!("Testar")), MenuItem::Separator, item("lsp.restart", tr!("Reiniciar o Servidor da Linguagem"))]),
+            Menu::new(&tr!("Executar"), vec![item("java.run", tr!("Executar")), item("java.test", tr!("Testar")), item("java.run_configs", tr!("Configurações de Execução…")), MenuItem::Separator, item("lsp.restart", tr!("Reiniciar o Servidor da Linguagem"))]),
             Menu::new(&tr!("Ajuda"), vec![item("help", tr!("Ajuda do Glove Code"))]),
         ]
     }
