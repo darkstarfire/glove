@@ -474,6 +474,10 @@ impl Session {
 
     /// The alpha of the background (and of the scroll bar's track).
     fn bg_alpha(&self) -> u8 {
+        // Embedded (the Glove Code): always opaque, with nothing to blur behind it.
+        if self.embedded {
+            return 255;
+        }
         (self.opacity.clamp(0.5, 1.0) * 255.0).round() as u8
     }
 
@@ -846,15 +850,32 @@ impl Session {
         // baixo não fica sem nada (o fundo do Terminal é dele, transparente ali).
         let sb = Rect::new(r.x + w - 15.0, top, 15.0, h);
         let a = self.bg_alpha();
-        ui.c.fill_rect(sb.x, sb.y, sb.w, sb.h, &linear(sb.x, 0.0, sb.x + sb.w, 0.0, &[(0.0, rgba(210, 210, 214, a)), (0.5, rgba(240, 240, 242, a)), (1.0, rgba(220, 220, 224, a))]));
-        ui.c.vline(sb.x, sb.y, sb.h, rgba(150, 150, 156, a));
         let hist = self.term.grid().history_size();
-        if hist > 0 {
+        let thumb = (hist > 0).then(|| {
             let total = (hist + self.lines) as f32;
             let th = (sb.h * self.lines as f32 / total).max(28.0);
             let off = self.term.grid().display_offset() as f32;
-            let ty = sb.y + (sb.h - th) * (1.0 - off / hist as f32);
-            gel_rect(ui.c, sb.x + 2.0, ty + 1.0, sb.w - 3.0, th - 2.0, (sb.w - 3.0) / 2.0, accent);
+            (sb.y + (sb.h - th) * (1.0 - off / hist as f32), th)
+        });
+        if self.embedded {
+            // In the Glove Code: flat, only solid rectangles (the GPU draws them by itself;
+            // the panel slides without painting anything on the CPU).
+            // The colors of the terminal's own background, a little lighter (or darker).
+            let (r0, g0, b0) = self.theme.bg;
+            let dark = (r0 as u32 + g0 as u32 + b0 as u32) < 384;
+            let shift = |v: u8, d: i32| (v as i32 + if dark { d } else { -d }).clamp(0, 255) as u8;
+            let tone = |d: i32| rgba(shift(r0, d), shift(g0, d), shift(b0, d), 255);
+            ui.c.fill_rect(sb.x, sb.y, sb.w, sb.h, &solid(tone(10)));
+            ui.c.vline(sb.x, sb.y, sb.h, tone(28));
+            if let Some((ty, th)) = thumb {
+                ui.c.fill_rect(sb.x + 4.0, ty + 2.0, sb.w - 7.0, th - 4.0, &solid(tone(70)));
+            }
+        } else {
+            ui.c.fill_rect(sb.x, sb.y, sb.w, sb.h, &linear(sb.x, 0.0, sb.x + sb.w, 0.0, &[(0.0, rgba(210, 210, 214, a)), (0.5, rgba(240, 240, 242, a)), (1.0, rgba(220, 220, 224, a))]));
+            ui.c.vline(sb.x, sb.y, sb.h, rgba(150, 150, 156, a));
+            if let Some((ty, th)) = thumb {
+                gel_rect(ui.c, sb.x + 2.0, ty + 1.0, sb.w - 3.0, th - 2.0, (sb.w - 3.0) / 2.0, accent);
+            }
         }
     }
 

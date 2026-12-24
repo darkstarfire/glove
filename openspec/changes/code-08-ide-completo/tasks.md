@@ -26,10 +26,10 @@
 - [ ] C.1 As tarefas abertas de `code-03-languages-extensions/tasks.md`, na ordem.
 
 ## D. Configurações
-- [ ] D.1 A janela Configurações (Ctrl+,) com categorias e busca, gerada da tabela das opções.
-- [ ] D.2 As opções por linguagem (`languages` no `settings.json`).
-- [ ] D.3 Os atalhos numa tabela editável (`keymap.json`).
-- [ ] D.4 Importar as configurações do Zed e do VS Code.
+- [x] D.1 A janela Configurações (Ctrl+,) com categorias e busca, gerada da tabela das opções.
+- [x] D.2 As opções por linguagem (`languages` no `settings.json`).
+- [x] D.3 Os atalhos numa tabela editável (`keymap.json`).
+- [x] D.4 Importar as configurações do Zed e do VS Code (com as opções por linguagem e os atalhos; 0.15.228).
 
 ## E. Outras linguagens
 - [ ] E.1 Executar e Testar para Rust, Go, Python, Node, C/C++ e os arquivos soltos.

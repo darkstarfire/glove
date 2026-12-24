@@ -1361,7 +1361,8 @@ impl CodeApp {
     /// Saving with `format_on_save`: asks the format first (the save comes with its answer).
     /// False when there is nothing to format with (save now).
     pub(super) fn format_then_save(&mut self, i: usize) -> bool {
-        if !self.s.format_on_save || self.ide.format_save.is_some() || self.tabs.get(i).is_none_or(|t| t.path.is_none() || t.virt.is_some()) {
+        let fmt = self.tabs.get(i).is_some_and(|t| self.s.for_lang(t.lang.name, t.lang.id).format_on_save);
+        if !fmt || self.ide.format_save.is_some() || self.tabs.get(i).is_none_or(|t| t.path.is_none() || t.virt.is_some()) {
             return false;
         }
         self.sync_tab(i);

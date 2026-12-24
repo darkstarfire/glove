@@ -99,6 +99,9 @@ pub struct Settings {
     pub word_completions: bool,
     /// The snippets in the completion list.
     pub snippet_completions: bool,
+    /// The options of each language over the general ones (`"languages": { "Python": {
+    /// "tab_size": 4 } }`, as in the Zed), kept as they are in the file.
+    pub languages: std::collections::BTreeMap<String, Value>,
 }
 
 impl Default for Settings {
@@ -138,6 +141,7 @@ impl Default for Settings {
             auto_indent_on_paste: true,
             word_completions: true,
             snippet_completions: true,
+            languages: Default::default(),
             autosave: Autosave::Off,
             format_on_save: false,
             theme: ThemeMode::System,
@@ -189,6 +193,29 @@ impl Settings {
     /// Reads the keys it knows; the rest keeps the default.
     pub fn from_json(v: &Value) -> Self {
         let mut s = Self::default();
+        Self::apply(&mut s, v);
+        if let Some(o) = v.get("languages").and_then(Value::as_object) {
+            s.languages = o.iter().filter(|(_, x)| x.is_object()).map(|(k, x)| (k.clone(), x.clone())).collect();
+        }
+        s
+    }
+
+    /// The settings of a language: the general ones with that language's over them (by its
+    /// name, as the Zed writes it, or by its id).
+    pub fn for_lang(&self, name: &str, id: &str) -> std::borrow::Cow<'_, Settings> {
+        let o = self.languages.iter().find(|(k, _)| k.eq_ignore_ascii_case(name) || k.eq_ignore_ascii_case(id)).map(|(_, v)| v);
+        match o {
+            None => std::borrow::Cow::Borrowed(self),
+            Some(v) => {
+                let mut s = self.clone();
+                Self::apply(&mut s, v);
+                std::borrow::Cow::Owned(s)
+            }
+        }
+    }
+
+    /// Writes over `s` the keys of `v` it knows.
+    fn apply(s: &mut Self, v: &Value) {
         if let Some(f) = v.get("buffer_font_family").and_then(Value::as_str) {
             s.font_family = f.into();
         }
@@ -361,7 +388,6 @@ impl Settings {
         if let Some(b) = v.get("remove_trailing_whitespace_on_save").and_then(Value::as_bool) {
             s.trim_trailing_whitespace = b;
         }
-        s
     }
 
     /// The settings as JSON, with the keys of the Zed.
@@ -421,6 +447,9 @@ impl Settings {
         // Out of the macro (its recursion has a limit).
         v["code_lens"] = json!(self.code_lens);
         v["semantic_tokens"] = json!(self.semantic_tokens);
+        if !self.languages.is_empty() {
+            v["languages"] = Value::Object(self.languages.iter().map(|(k, x)| (k.clone(), x.clone())).collect());
+        }
         v
     }
 
@@ -600,7 +629,161 @@ pub fn from_vscode(v: &Value) -> Value {
         let dark = k.to_lowercase().contains("dark") || k.to_lowercase().contains("night");
         out.insert("theme".into(), json!(if dark { "dark" } else { "light" }));
     }
+    // The options of a language ("[python]": { "editor.tabSize": 4 }): in "languages", by the
+    // name of the Glove Code.
+    let mut langs = Map::new();
+    for (k, inner) in v.as_object().into_iter().flatten() {
+        let Some(ids) = k.strip_prefix('[').and_then(|k| k.strip_suffix(']')) else { continue };
+        let conv = from_vscode(inner);
+        if conv.as_object().is_none_or(|o| o.is_empty()) {
+            continue;
+        }
+        // "[javascript][typescript]": each one.
+        for id in ids.split("][") {
+            let id = match id {
+                "javascriptreact" => "javascript",
+                "typescriptreact" => "typescript",
+                x => x,
+            };
+            if let Some(l) = super::lang::LANGUAGES.iter().find(|l| l.id == id) {
+                langs.insert(l.name.to_string(), conv.clone());
+            }
+        }
+    }
+    if !langs.is_empty() {
+        out.insert("languages".into(), Value::Object(langs));
+    }
     Value::Object(out)
+}
+
+/// The shortcuts of the Zed (`~/.config/zed/keymap.json`), as (combo, action) pairs.
+pub fn zed_keymap() -> Vec<(String, String)> {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    load_keymap(&base.join("zed").join("keymap.json"))
+}
+
+/// The shortcuts of the VS Code (`keybindings.json`) whose command the Glove Code has, as
+/// (combo, command id) pairs; a "-command" (taking a default away) is left out.
+pub fn vscode_keymap() -> Vec<(String, String)> {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    let Some(file) = ["Code", "VSCodium", "Code - OSS"].iter().map(|d| base.join(d).join("User").join("keybindings.json")).find(|p| p.is_file()) else { return Vec::new() };
+    let Some(v) = std::fs::read_to_string(file).ok().and_then(|t| super::jsonc::parse(&t)) else { return Vec::new() };
+    vscode_bindings(&v)
+}
+
+/// The pairs of a `keybindings.json` of the VS Code.
+pub fn vscode_bindings(v: &Value) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for b in v.as_array().into_iter().flatten() {
+        let (Some(key), Some(cmd)) = (b.get("key").and_then(Value::as_str), b.get("command").and_then(Value::as_str)) else { continue };
+        let Some(id) = VSCODE_COMMANDS.iter().find(|(c, _)| *c == cmd).map(|(_, id)| *id) else { continue };
+        // "ctrl+shift+p" and chords "ctrl+k ctrl+d": the same keys as the Zed's, with + for -.
+        let zed = key.split_whitespace().map(|k| k.replace('+', "-")).collect::<Vec<_>>().join(" ");
+        if let Some(combo) = zed_combo(&zed) {
+            out.push((combo, id.to_string()));
+        }
+    }
+    out
+}
+
+/// The commands of the VS Code with an equivalent here.
+const VSCODE_COMMANDS: &[(&str, &str)] = &[
+    ("workbench.action.files.newUntitledFile", "file.new"),
+    ("workbench.action.files.openFile", "file.open"),
+    ("workbench.action.files.openFolder", "file.open_folder"),
+    ("workbench.action.openRecent", "file.recent"),
+    ("workbench.action.newWindow", "file.new_window"),
+    ("workbench.action.files.save", "file.save"),
+    ("workbench.action.files.saveAs", "file.save_as"),
+    ("workbench.action.files.saveAll", "file.save_all"),
+    ("workbench.action.closeActiveEditor", "file.close"),
+    ("workbench.action.closeAllEditors", "file.close_all"),
+    ("workbench.action.reopenClosedEditor", "file.reopen"),
+    ("workbench.action.quit", "app.quit"),
+    ("workbench.action.showCommands", "palette"),
+    ("workbench.action.quickOpen", "quick_open"),
+    ("workbench.action.gotoLine", "go.line"),
+    ("workbench.action.gotoSymbol", "go.symbol"),
+    ("workbench.action.showAllSymbols", "go.symbol_project"),
+    ("workbench.action.navigateBack", "go.back"),
+    ("workbench.action.navigateForward", "go.forward"),
+    ("actions.find", "find"),
+    ("editor.action.startFindReplaceAction", "replace"),
+    ("editor.action.nextMatchFindAction", "find.next"),
+    ("editor.action.previousMatchFindAction", "find.prev"),
+    ("workbench.action.findInFiles", "search.project"),
+    ("workbench.view.explorer", "view.explorer"),
+    ("workbench.action.toggleSidebarVisibility", "view.sidebar"),
+    ("workbench.action.terminal.toggleTerminal", "view.terminal"),
+    ("workbench.action.terminal.new", "terminal.new"),
+    ("workbench.action.zoomIn", "view.zoom_in"),
+    ("workbench.action.zoomOut", "view.zoom_out"),
+    ("workbench.action.zoomReset", "view.zoom_reset"),
+    ("workbench.action.nextEditor", "tab.next"),
+    ("workbench.action.previousEditor", "tab.prev"),
+    ("workbench.action.openSettings", "settings"),
+    ("workbench.view.extensions", "extensions"),
+    ("workbench.action.selectTheme", "theme.choose"),
+    ("editor.action.commentLine", "edit.comment"),
+    ("editor.action.blockComment", "edit.block_comment"),
+    ("editor.action.copyLinesDownAction", "edit.copy_down"),
+    ("editor.action.copyLinesUpAction", "edit.copy_up"),
+    ("editor.action.moveLinesDownAction", "edit.move_down"),
+    ("editor.action.moveLinesUpAction", "edit.move_up"),
+    ("editor.action.deleteLines", "edit.delete_line"),
+    ("editor.action.insertLineAfter", "edit.line_below"),
+    ("editor.action.insertLineBefore", "edit.line_above"),
+    ("editor.action.indentLines", "edit.indent"),
+    ("editor.action.outdentLines", "edit.outdent"),
+    ("editor.action.addSelectionToNextFindMatch", "edit.next_match"),
+    ("editor.action.selectHighlights", "edit.all_matches"),
+    ("editor.action.moveSelectionToNextFindMatch", "edit.skip_match"),
+    ("editor.action.smartSelect.expand", "edit.expand"),
+    ("editor.action.smartSelect.shrink", "edit.shrink"),
+    ("cursorUndo", "cursor.undo"),
+    ("editor.action.jumpToBracket", "go.bracket"),
+    ("editor.action.joinLines", "edit.join"),
+    ("editor.action.sortLinesAscending", "edit.sort_asc"),
+    ("editor.action.sortLinesDescending", "edit.sort_desc"),
+    ("editor.action.transformToUppercase", "edit.upper"),
+    ("editor.action.transformToLowercase", "edit.lower"),
+    ("editor.action.trimTrailingWhitespace", "edit.trim"),
+    ("editor.fold", "fold.fold"),
+    ("editor.unfold", "fold.unfold"),
+    ("editor.toggleFold", "fold.toggle"),
+    ("editor.foldAll", "fold.all"),
+    ("editor.unfoldAll", "fold.unfold_all"),
+    ("editor.action.toggleWordWrap", "view.wrap"),
+    ("editor.action.toggleMinimap", "view.minimap"),
+    ("workbench.action.toggleZenMode", "view.zen"),
+    ("editor.action.formatSelection", "lsp.format_selection"),
+    ("editor.action.formatDocument", "lsp.format"),
+    ("editor.action.triggerSuggest", "lsp.complete"),
+    ("editor.action.triggerParameterHints", "lsp.signature"),
+    ("editor.action.showHover", "lsp.hover"),
+    ("editor.action.revealDefinition", "lsp.definition"),
+    ("editor.action.goToTypeDefinition", "lsp.type_definition"),
+    ("editor.action.goToImplementation", "lsp.implementation"),
+    ("editor.action.goToReferences", "lsp.references"),
+    ("editor.showCallHierarchy", "lsp.call_hierarchy"),
+    ("editor.showTypeHierarchy", "lsp.type_hierarchy"),
+    ("editor.action.quickFix", "lsp.actions"),
+    ("editor.action.organizeImports", "lsp.organize_imports"),
+    ("editor.action.rename", "lsp.rename"),
+    ("editor.action.marker.nextInFiles", "lsp.next_problem"),
+    ("editor.action.marker.prevInFiles", "lsp.prev_problem"),
+    ("workbench.actions.view.problems", "lsp.problems"),
+];
+
+/// Writes imported shortcuts into `keymap.json` (each one over what was there).
+pub fn import_keymap(pairs: &[(String, String)]) -> std::io::Result<usize> {
+    let file = keymap_path();
+    for (combo, action) in pairs {
+        set_binding(&file, combo, if action.is_empty() { None } else { Some(action) })?;
+    }
+    Ok(pairs.len())
 }
 
 /// Merges imported settings into the file (the imported keys win).
@@ -646,6 +829,83 @@ pub fn load_keymap(file: &Path) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// "Ctrl+Shift+P" → "ctrl-shift-p" (the other way of [`zed_combo`]); a chord gives each key.
+pub fn zed_keys(combo: &str) -> String {
+    if combo.contains(' ') {
+        return combo.split_whitespace().map(zed_keys).collect::<Vec<_>>().join(" ");
+    }
+    let parts: Vec<&str> = combo.split('+').collect();
+    let (mods, key) = parts.split_at(parts.len() - 1);
+    let key = match key[0] {
+        "Return" => "enter".to_string(),
+        "Escape" => "escape".into(),
+        "BackSpace" => "backspace".into(),
+        "Prior" => "pageup".into(),
+        "Next" => "pagedown".into(),
+        "slash" => "/".into(),
+        "backslash" => "\\".into(),
+        "grave" => "`".into(),
+        "comma" => ",".into(),
+        "period" => ".".into(),
+        "bracketleft" => "[".into(),
+        "bracketright" => "]".into(),
+        "minus" => "-".into(),
+        "equal" => "=".into(),
+        "semicolon" => ";".into(),
+        "apostrophe" => "'".into(),
+        k => k.to_lowercase(),
+    };
+    let mut out: Vec<String> = mods.iter().map(|m| m.to_lowercase()).collect();
+    out.push(key);
+    out.join("-")
+}
+
+/// Changes one shortcut in `keymap.json`, keeping the rest of the file: `Some(action)` binds
+/// it, `None` takes it away from the defaults too (null, as in the Zed). The shortcut goes in
+/// the first block without a context (made when there is none).
+pub fn set_binding(file: &Path, combo: &str, action: Option<&str>) -> std::io::Result<()> {
+    edit_keymap(file, |blocks| {
+        let keys = zed_keys(combo);
+        remove_combo(blocks, combo);
+        let i = match blocks.iter().position(|b| b.get("context").is_none() && b.get("bindings").is_some_and(Value::is_object)) {
+            Some(i) => i,
+            None => {
+                blocks.insert(0, json!({ "bindings": {} }));
+                0
+            }
+        };
+        if let Some(b) = blocks[i].get_mut("bindings").and_then(Value::as_object_mut) {
+            b.insert(keys, action.map(|a| json!(a)).unwrap_or(Value::Null));
+        }
+    })
+}
+
+/// Takes a shortcut out of `keymap.json` (it goes back to the default, if it had one).
+pub fn reset_binding(file: &Path, combo: &str) -> std::io::Result<()> {
+    edit_keymap(file, |blocks| remove_combo(blocks, combo))
+}
+
+fn remove_combo(blocks: &mut [Value], combo: &str) {
+    for b in blocks.iter_mut() {
+        if let Some(m) = b.get_mut("bindings").and_then(Value::as_object_mut) {
+            m.retain(|k, _| zed_combo(k).as_deref() != Some(combo));
+        }
+    }
+}
+
+fn edit_keymap(file: &Path, f: impl FnOnce(&mut Vec<Value>)) -> std::io::Result<()> {
+    let mut blocks: Vec<Value> = std::fs::read_to_string(file).ok().and_then(|t| super::jsonc::parse(&t)).and_then(|v| v.as_array().cloned()).unwrap_or_default();
+    f(&mut blocks);
+    // The blocks left empty go away.
+    blocks.retain(|b| b.get("bindings").and_then(Value::as_object).is_none_or(|m| !m.is_empty()) || b.get("context").is_some());
+    if let Some(d) = file.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let body = serde_json::to_string_pretty(&Value::Array(blocks)).unwrap_or_else(|_| "[]".into());
+    let text = format!("// {}\n{body}\n", glove_config::tr!("Os atalhos do Glove Code, no formato do Zed (as ações pelo nome do Zed ou do Glove Code)."));
+    super::write_atomic(file, text.as_bytes())
 }
 
 /// "ctrl-shift-p" → "Ctrl+Shift+P" (the combos of the Glove: Ctrl, Alt, Shift, Super, then the
@@ -772,5 +1032,53 @@ mod tests {
         assert_eq!(zed_combo("alt-up").as_deref(), Some("Alt+Up"));
         assert_eq!(zed_combo("f12").as_deref(), Some("F12"));
         assert_eq!(zed_combo("ctrl-k ctrl-d").as_deref(), Some("Ctrl+K Ctrl+D"));
+    }
+
+    #[test]
+    fn the_options_of_a_language_are_over_the_general_ones() {
+        let v = json!({ "tab_size": 4, "languages": { "Python": { "tab_size": 2, "format_on_save": "on" }, "Go": { "hard_tabs": true } } });
+        let s = Settings::from_json(&v);
+        assert_eq!(s.tab_size, 4);
+        assert_eq!(s.for_lang("Python", "python").tab_size, 2);
+        assert!(s.for_lang("Python", "python").format_on_save);
+        assert!(s.for_lang("go", "go").hard_tabs);
+        assert_eq!(s.for_lang("Rust", "rust").tab_size, 4);
+        // And they go back to the file.
+        let back = Settings::from_json(&s.to_json());
+        assert_eq!(back.for_lang("Python", "python").tab_size, 2);
+    }
+
+    #[test]
+    fn shortcuts_are_written_and_read_back() {
+        for c in ["Ctrl+Shift+P", "Ctrl+slash", "Alt+Return", "Ctrl+K Ctrl+D", "F12", "Ctrl+grave"] {
+            assert_eq!(zed_combo(&zed_keys(c)).as_deref(), Some(c), "{c}");
+        }
+        let dir = std::env::temp_dir().join(format!("gcode-keymap-{}", std::process::id()));
+        let f = dir.join("keymap.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&f, r#"[{ "context": "Editor", "bindings": { "ctrl-q": "editor::Foo" } }]"#).unwrap();
+        set_binding(&f, "Ctrl+Shift+P", Some("file_finder::Toggle")).unwrap();
+        set_binding(&f, "Ctrl+N", None).unwrap();
+        let m = load_keymap(&f);
+        assert!(m.contains(&("Ctrl+Shift+P".to_string(), "file_finder::Toggle".to_string())));
+        assert!(m.contains(&("Ctrl+N".to_string(), String::new())));
+        assert!(m.contains(&("Ctrl+Q".to_string(), "editor::Foo".to_string())));
+        reset_binding(&f, "Ctrl+Shift+P").unwrap();
+        reset_binding(&f, "Ctrl+N").unwrap();
+        let m = load_keymap(&f);
+        assert_eq!(m, vec![("Ctrl+Q".to_string(), "editor::Foo".to_string())]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imports_the_languages_and_the_shortcuts_of_the_vs_code() {
+        let v = json!({ "editor.tabSize": 4, "[python]": { "editor.tabSize": 2, "editor.formatOnSave": true }, "[javascript][typescript]": { "editor.insertSpaces": false } });
+        let z = from_vscode(&v);
+        assert_eq!(z["languages"]["Python"]["tab_size"], 2);
+        assert_eq!(z["languages"]["Python"]["format_on_save"], "on");
+        assert_eq!(z["languages"]["TypeScript"]["hard_tabs"], true);
+        let k = json!([{ "key": "ctrl+shift+u", "command": "workbench.action.files.openFolder" }, { "key": "ctrl+k ctrl+c", "command": "editor.action.commentLine" }, { "key": "ctrl+q", "command": "something.unknown" }]);
+        let b = vscode_bindings(&k);
+        assert_eq!(b, vec![("Ctrl+Shift+U".to_string(), "file.open_folder".to_string()), ("Ctrl+K Ctrl+C".to_string(), "edit.comment".to_string())]);
     }
 }

@@ -174,11 +174,15 @@ The JAVA tab of the side bar shows in Java projects:
 - A file changed by another program is reloaded at once when it has no changes here; when it has, Glove Code asks whether to keep yours or reload from the disk.
 - Saving by itself is in Preferences ▸ Arquivos: after a pause or when switching tabs.
 
-## Preferences
+## Settings
 
-- Ctrl+, (or Arquivo ▸ Preferências…) opens the Preferences in a window of their own, with the sections Editor, Arquivos, Aparência, Terminal and Importar. Each change counts at once.
-- Editor: the font, the size, the line height, the indentation, the line numbers, the highlight of the cursor line, visible spaces, the blinking cursor and the rulers.
-- Arquivos: saving by itself, the line break at the end and the spaces at the end of the lines on save, reopening the last session, and what the tree hides.
-- Aparência: the theme of the editor (the one of Glove, light or dark).
-- Importar: brings the settings of VS Code or Zed, and opens settings.json and keymap.json.
+- Ctrl+, (or Arquivo ▸ Preferências…) opens the Settings in a window of their own, with the sections Editor, Edição, Completar, Linguagens, Aparência, Arquivos, Terminal, Atalhos and Importar. Each change counts at once.
+- The search at the top finds an option by its name or by its key in settings.json (minimap, tab_size), in all the sections; the number next to each section says how many were found there.
+- Editor: the font (in a window with the installed fonts), the size, the line height, the indentation, wrapping long lines, the rulers, the line numbers, the indent guides, the minimap, the sticky header, the fold arrows, colored brackets and the path above the editor.
+- Edição and Completar: closing brackets and quotes, Tab Out, Emmet, the HTML tags, the completion list while typing, Tab in the list, the words and the snippets.
+- Linguagens: the language servers, installing by themselves, the documentation under the mouse, code lens and the colors of the server. In Por linguagem, each language can have its own indentation, spaces or tabs, format on save, line wrapping and rulers; what stays "Como o geral" follows the other sections. In settings.json it is as in Zed: "languages": { "Python": { "tab_size": 4 } }.
+- Aparência: the theme (the one of Glove, light or dark) and the color theme of each mode.
+- Arquivos: saving by itself, the line break at the end and the spaces at the end of the lines on save, format on save, reopening the last session and what the tree hides.
+- Atalhos: every command with its shortcuts, searchable by name or by shortcut. Mudar records the next keys pressed (Esc gives up); if the shortcut belonged to another command, it now belongs to this one. Tirar leaves the command without a shortcut, and Padrão goes back to the default. Everything goes to keymap.json.
+- Importar: brings from VS Code or Zed the settings, the options of each language ("[python]" in VS Code) and the shortcuts (VS Code's keybindings.json, for the commands Glove Code has, and Zed's keymap.json); opens settings.json and keymap.json.
 - Everything is in ~/.config/glove/code/settings.json, in the format of Zed (the keys Glove Code does not use are kept). The shortcuts are in ~/.config/glove/code/keymap.json, in the format of the keymap.json of Zed: the name of the Zed action or the one of the Glove Code command; an empty action removes the shortcut. Both count as soon as they are saved in Glove Code itself.

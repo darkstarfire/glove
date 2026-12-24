@@ -26,11 +26,11 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - No meio, as abas e o editor. A aba ativa tem uma linha na cor do sistema; um ● no lugar do × marca o arquivo com mudanças por salvar. O × aparece na aba ativa e ao passar o mouse; o botão do meio também fecha; com muitas abas, a roda do mouse rola a faixa; um clique duplo no vazio abre um arquivo novo.
 - As janelinhas sobre o editor (a escolha da linguagem, Ir para Arquivo, a paleta, a lista do completar, a documentação) fecham com um clique fora delas, e o clique vale onde caiu.
 - Embaixo, a barra de status: a linha e a coluna do cursor (ou o número de cursores), o recuo (Espaços: 4 ou Tabulação), a codificação, o fim de linha (LF ou CRLF) e a linguagem. Um clique na linha e coluna abre Ir para Linha; no recuo troca espaços por tabulação; no fim de linha troca LF por CRLF; na linguagem escolhe outra.
-- Ao abrir de novo sem pasta nem arquivo, o Glove Code volta à pasta e aos arquivos da última vez (Preferências ▸ Arquivos ▸ Ao abrir).
+- Ao abrir de novo sem pasta nem arquivo, o Glove Code volta à pasta e aos arquivos da última vez (Configurações ▸ Arquivos).
 
 ## A árvore de arquivos
 
-- Um clique abre o arquivo ou abre e fecha a pasta. As pastas geradas (.git, node_modules, target, .gradle) ficam de fora; a lista está em Preferências ▸ Arquivos ▸ Esconder na árvore.
+- Um clique abre o arquivo ou abre e fecha a pasta. As pastas geradas (.git, node_modules, target, .gradle) ficam de fora; a lista está em Configurações ▸ Arquivos ▸ Esconder na árvore.
 - O botão direito traz Novo Arquivo…, Nova Pasta…, Renomear…, Mover para a Lixeira, Copiar o Caminho, Copiar o Caminho Relativo, Mostrar no Arquivos e Abrir no Terminal. O nome se digita na própria árvore; Enter confirma e Esc desiste.
 - A árvore acompanha o disco: um arquivo criado, apagado ou renomeado por outro programa aparece na hora.
 
@@ -44,7 +44,7 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - Pares: abrir (, [, {, aspas ou crase fecha sozinho; digitar o fechamento que já está à frente passa por cima dele; com texto escolhido, o par envolve o texto; Backspace num par vazio apaga os dois. As aspas depois de uma letra não fecham (é um apóstrofo). use_autoclose no settings.json desliga.
 - Tab Out: com o cursor logo antes de ), ], }, >, aspas, crase ou ;, Tab pula para depois dele (in|) vira in)|). tab_out no settings.json desliga.
 - O recuo de cada arquivo é descoberto ao abrir (espaços ou tabulação, e quantos).
-- Ctrl+= e Ctrl+- aumentam e diminuem a fonte; Ctrl+0 volta ao tamanho das Preferências. A fonte se escolhe em Preferências ▸ Editor ▸ Fonte, numa janela com as fontes instaladas (as de largura fixa; Mostrar todas traz as outras), cada uma com uma linha de código nela.
+- Ctrl+= e Ctrl+- aumentam e diminuem a fonte; Ctrl+0 volta ao tamanho das Preferências. A fonte se escolhe em Configurações ▸ Editor ▸ Fonte, numa janela com as fontes instaladas (as de largura fixa; Mostrar todas traz as outras), cada uma com uma linha de código nela.
 - Linhas (Editar ▸ Linhas): Juntar as Linhas, Ordenar (A–Z e Z–A), Ordenar e Tirar as Repetidas e Tirar os Espaços do Fim (Ctrl+K Ctrl+X). Editar ▸ Maiúsculas e Minúsculas muda o texto escolhido. Shift+Alt+A põe ou tira um comentário de bloco (/* */, <!-- -->).
 - Seleção: Shift+Alt+→ expande a seleção (a palavra, o que está entre aspas ou entre os colchetes, a linha, o arquivo) e Shift+Alt+← volta um passo. Ctrl+K Ctrl+D pula a ocorrência escolhida e vai para a próxima; Ctrl+U desfaz o último movimento do cursor.
 - Colar várias linhas leva o bloco ao recuo do cursor, mantendo o desenho dele (auto_indent_on_paste no settings.json desliga).
@@ -172,13 +172,17 @@ A aba JAVA da barra lateral aparece nos projetos Java:
 - Ctrl+S salva; Ctrl+Shift+S salva com outro nome; Ctrl+Alt+S salva todos os arquivos. O arquivo guarda as permissões e os links que já tinha, e o fim de linha (CRLF) com que abriu.
 - Ctrl+W fecha a aba; Ctrl+Shift+T reabre a última aba fechada. Fechar com mudanças pergunta: Não Salvar, Cancelar ou Salvar.
 - Um arquivo mudado por outro programa é recarregado na hora quando não tem mudanças aqui; quando tem, o Glove Code pergunta se mantém as suas ou recarrega do disco.
-- Salvar sozinho fica em Preferências ▸ Arquivos: depois de uma pausa ou ao trocar de aba.
+- Salvar sozinho fica em Configurações ▸ Arquivos: depois de uma pausa ou ao trocar de aba.
 
-## Preferências
+## Configurações
 
-- Ctrl+, (ou Arquivo ▸ Preferências…) abre as Preferências numa janela própria, com as seções Editor, Arquivos, Aparência, Terminal e Importar. Cada mudança vale na hora.
-- Editor: a fonte, o tamanho, a altura da linha, o recuo, os números de linha, o destaque da linha do cursor, os espaços visíveis, o cursor piscando e as réguas.
-- Arquivos: salvar sozinho, a quebra de linha no fim e os espaços do fim das linhas ao salvar, reabrir a última sessão e o que a árvore esconde.
-- Aparência: o tema do editor (o do Glove, claro ou escuro).
-- Importar: traz as configurações do VS Code ou do Zed, e abre o settings.json e o keymap.json.
+- Ctrl+, (ou Arquivo ▸ Preferências…) abre as Configurações numa janela própria, com as seções Editor, Edição, Completar, Linguagens, Aparência, Arquivos, Terminal, Atalhos e Importar. Cada mudança vale na hora.
+- A busca no alto (Buscar configuração) acha a opção pelo nome ou pela chave do settings.json (minimap, tab_size), em todas as seções; o número ao lado de cada seção diz quantas acharam lá.
+- Editor: a fonte (numa janela com as fontes instaladas), o tamanho, a altura da linha, o recuo, quebrar as linhas longas, as réguas, os números de linha, as guias do recuo, o minimapa, o cabeçalho fixo, as setas de dobrar, os parênteses coloridos e o caminho acima do editor.
+- Edição e Completar: fechar parênteses e aspas, Tab Out, Emmet, as tags do HTML, a lista do completar ao digitar, Tab na lista, as palavras e os trechos.
+- Linguagens: os servidores das linguagens, instalar sozinho, a documentação sob o mouse, code lens e as cores do servidor. Em Por linguagem, cada linguagem pode ter o seu recuo, recuar com espaços ou tabulações, formatar ao salvar, quebrar as linhas e as réguas; o que fica "Como o geral" segue as outras seções. No settings.json fica como no Zed: "languages": { "Python": { "tab_size": 4 } }.
+- Aparência: o tema (o do Glove, claro ou escuro) e o tema de cores de cada modo.
+- Arquivos: salvar sozinho, a quebra de linha no fim e os espaços do fim das linhas ao salvar, formatar ao salvar, reabrir a última sessão e o que a árvore esconde.
+- Atalhos: todos os comandos com os seus atalhos, e a busca pelo nome ou pelo atalho. Mudar grava as próximas teclas apertadas (Esc desiste); se o atalho era de outro comando, passa a ser deste. Tirar deixa o comando sem atalho, e Padrão volta ao de fábrica. Tudo vai para o keymap.json.
+- Importar: traz do VS Code ou do Zed as configurações, as opções de cada linguagem ("[python]" no VS Code) e os atalhos (o keybindings.json do VS Code, para os comandos que o Glove Code tem, e o keymap.json do Zed); abre o settings.json e o keymap.json.
 - Tudo fica em ~/.config/glove/code/settings.json, no formato do Zed (as chaves que o Glove Code não usa são mantidas). Os atalhos ficam em ~/.config/glove/code/keymap.json, no formato do keymap.json do Zed: o nome da ação do Zed ou o do comando do Glove Code; uma ação vazia tira o atalho. Os dois valem assim que são salvos no próprio Glove Code.

@@ -10459,3 +10459,168 @@ msgstr "No font with that name."
 msgid "Usar"
 msgstr "Use"
 
+msgid "1 atalho importado."
+msgstr "1 shortcut imported."
+
+msgid "Abrir em {}"
+msgstr "Open in {}"
+
+msgid "Aperte as teclas…"
+msgstr "Press the keys…"
+
+msgid "Aperte o novo atalho de \"{}\" (Esc desiste)."
+msgstr "Press the new shortcut of \"{}\" (Esc gives up)."
+
+msgid "Atalhos"
+msgstr "Shortcuts"
+
+msgid "Atalhos do teclado"
+msgstr "Keyboard shortcuts"
+
+msgid "Buscar comando ou atalho"
+msgstr "Search command or shortcut"
+
+msgid "Buscar configuração"
+msgstr "Search settings"
+
+msgid "Claro: {} · Escuro: {}…"
+msgstr "Light: {} · Dark: {}…"
+
+msgid "Como o geral"
+msgstr "Like the general"
+
+msgid "Completar"
+msgstr "Completion"
+
+msgid "Configurações do Glove Code"
+msgstr "Glove Code Settings"
+
+msgid "Edição"
+msgstr "Editing"
+
+msgid "Espaços"
+msgstr "Spaces"
+
+msgid "Formatar ao salvar"
+msgstr "Format on save"
+
+msgid "Linguagem"
+msgstr "Language"
+
+msgid "Na coluna da linha preferida"
+msgstr "At the preferred line length"
+
+msgid "Na largura do editor"
+msgstr "At the editor width"
+
+msgid "Nenhuma configuração com esse nome."
+msgstr "No setting with that name."
+
+msgid "O que fica \"Como o geral\" segue as outras seções."
+msgstr "What stays \"Like the general\" follows the other sections."
+
+msgid "Os atalhos do Glove Code, no formato do Zed (as ações pelo nome do Zed ou do Glove Code)."
+msgstr "The shortcuts of the Glove Code, in the format of the Zed (the actions by the name of the Zed or of the Glove Code)."
+
+msgid "Os temas do Zed vêm das extensões (Extensões…, Ctrl+Shift+X)."
+msgstr "The Zed themes come from the extensions (Extensions…, Ctrl+Shift+X)."
+
+msgid "Por linguagem"
+msgstr "Per language"
+
+msgid "Quebrar as linhas longas"
+msgstr "Wrap long lines"
+
+msgid "Recuar com"
+msgstr "Indent with"
+
+msgid "Tabulações"
+msgstr "Tabs"
+
+msgid "Tema de cores"
+msgstr "Color theme"
+
+msgid "Tirar"
+msgstr "Remove"
+
+msgid "Trazer as configurações do editor que você já usa (fonte, recuo, réguas, salvar sozinho, as opções de cada linguagem e os atalhos):"
+msgstr "Bring the settings of the editor you already use (font, indent, rulers, autosave, the options of each language and the shortcuts):"
+
+msgid "Um atalho só por tecla; as combinações de duas (Ctrl+K Ctrl+D) ficam no keymap.json."
+msgstr "One shortcut per key; the two-key combinations (Ctrl+K Ctrl+D) stay in the keymap.json."
+
+msgid "Vazio: as réguas gerais."
+msgstr "Empty: the general rulers."
+
+msgid "{} atalhos importados."
+msgstr "{} shortcuts imported."
+
+msgid "{} era de \"{}\": agora é deste."
+msgstr "{} was of \"{}\": now it is of this one."
+
+msgid "Guias do recuo"
+msgstr "Indent guides"
+
+msgid "Cabeçalho fixo do bloco (sticky scroll)"
+msgstr "Sticky header of the block (sticky scroll)"
+
+msgid "Setas de dobrar na margem"
+msgstr "Fold arrows in the gutter"
+
+msgid "Destacar o par do parêntese"
+msgstr "Highlight the matching bracket"
+
+msgid "Parênteses coloridos pela profundidade"
+msgstr "Brackets colored by depth"
+
+msgid "Caminho e símbolo acima do editor"
+msgstr "Path and symbol above the editor"
+
+msgid "Fechar parênteses e aspas"
+msgstr "Close brackets and quotes"
+
+msgid "Tab pula o fechamento (Tab Out)"
+msgstr "Tab jumps over the closing (Tab Out)"
+
+msgid "Recuar as linhas coladas"
+msgstr "Indent the pasted lines"
+
+msgid "Emmet no HTML e no CSS (Tab)"
+msgstr "Emmet in HTML and CSS (Tab)"
+
+msgid "Fechar as tags do HTML"
+msgstr "Close the HTML tags"
+
+msgid "Renomear a tag de fechamento junto"
+msgstr "Rename the closing tag too"
+
+msgid "Abrir a lista ao digitar"
+msgstr "Open the list while typing"
+
+msgid "Tab anda na lista (Shift+Tab volta)"
+msgstr "Tab moves in the list (Shift+Tab goes back)"
+
+msgid "As palavras do arquivo"
+msgstr "The words of the file"
+
+msgid "Os trechos (snippets)"
+msgstr "The snippets"
+
+msgid "Servidores das linguagens"
+msgstr "Language servers"
+
+msgid "Instalar sozinho o servidor que falta"
+msgstr "Install a missing server by itself"
+
+msgid "Documentação sob o mouse"
+msgstr "Documentation under the mouse"
+
+msgid "Code lens (referências, implementações, Executar)"
+msgstr "Code lens (references, implementations, Run)"
+
+msgid "As cores do servidor (semantic tokens)"
+msgstr "The colors of the server (semantic tokens)"
+
+msgid "Formatar ao salvar (com o servidor da linguagem)"
+msgstr "Format on save (with the language server)"
+

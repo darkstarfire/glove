@@ -745,9 +745,11 @@ impl CodeApp {
         let first = text.lines().next().unwrap_or("");
         let lang = lang::detect(&path, first);
         let mut doc = CodeDoc::new(&text);
-        doc.tab_size = self.s.tab_size;
-        doc.soft_tabs = !self.s.hard_tabs;
-        doc.paste_reindent = self.s.auto_indent_on_paste;
+        // The options of the language over the general ones.
+        let ls = self.s.for_lang(lang.name, lang.id);
+        doc.tab_size = ls.tab_size;
+        doc.soft_tabs = !ls.hard_tabs;
+        doc.paste_reindent = ls.auto_indent_on_paste;
         if let Some((hard, w)) = detect_indent(&text) {
             doc.soft_tabs = !hard;
             if !hard {
@@ -946,7 +948,19 @@ impl CodeApp {
         self.font_size = s.font_size;
         self.tree.exclude = s.exclude.clone();
         self.keymap = commands::keymap(&settings::load_keymap(&settings::keymap_path()));
+        self.reindent_tabs(&s);
         self.s = s;
+    }
+
+    /// The open tabs that follow the settings (not the file's own indent) take the new ones.
+    fn reindent_tabs(&mut self, s: &Settings) {
+        for t in &mut self.tabs {
+            let (old, new) = (self.s.for_lang(t.lang.name, t.lang.id), s.for_lang(t.lang.name, t.lang.id));
+            if t.doc.tab_size == old.tab_size && t.doc.soft_tabs == !old.hard_tabs {
+                t.doc.tab_size = new.tab_size;
+                t.doc.soft_tabs = !new.hard_tabs;
+            }
+        }
     }
 
     fn say(&mut self, msg: String) {
@@ -1326,16 +1340,29 @@ impl CodeApp {
                 self.open_file(&p, None);
             }
             "settings.import_vscode" | "settings.import_zed" => {
-                let v = if cmd == "settings.import_vscode" { settings::vscode_settings() } else { settings::zed_settings() };
-                match v {
-                    Some(v) => match settings::import(&v) {
-                        Ok(_) => {
-                            self.reload_settings();
-                            self.say(tr!("Configurações importadas.").to_string());
-                        }
-                        Err(e) => self.say(e.to_string()),
-                    },
-                    None => self.say(tr!("Não achei as configurações para importar.").to_string()),
+                let vscode = cmd == "settings.import_vscode";
+                let v = if vscode { settings::vscode_settings() } else { settings::zed_settings() };
+                // The shortcuts too (the keybindings.json of the VS Code, the keymap.json of the Zed).
+                let keys = if vscode { settings::vscode_keymap() } else { settings::zed_keymap() };
+                let mut msg = Vec::new();
+                if let Some(v) = &v {
+                    match settings::import(v) {
+                        Ok(_) => msg.push(tr!("Configurações importadas.").to_string()),
+                        Err(e) => msg.push(e.to_string()),
+                    }
+                }
+                if !keys.is_empty() {
+                    match settings::import_keymap(&keys) {
+                        Ok(1) => msg.push(tr!("1 atalho importado.").to_string()),
+                        Ok(n) => msg.push(tr!("{} atalhos importados.", n)),
+                        Err(e) => msg.push(e.to_string()),
+                    }
+                }
+                if v.is_none() && keys.is_empty() {
+                    self.say(tr!("Não achei as configurações para importar.").to_string());
+                } else {
+                    self.reload_settings();
+                    self.say(msg.join(" "));
                 }
             }
             "edit.comment" if has_tab => {
@@ -1684,7 +1711,11 @@ impl CodeApp {
 
     fn open_settings_window(&mut self, ui: &mut Ui) {
         if self.prefs.is_none() {
-            self.prefs = Some(prefs::Prefs::new(&self.s));
+            let mut p = prefs::Prefs::new(&self.s);
+            if let Some(t) = self.tabs.get(self.active) {
+                p.select_lang(t.lang.name);
+            }
+            self.prefs = Some(p);
         }
         ui.open_window(prefs::WIN, prefs::window());
     }
@@ -1713,6 +1744,7 @@ impl CodeApp {
                     }
                 }
                 self.tree.exclude = s.exclude.clone();
+                self.reindent_tabs(&s);
                 self.s = s;
                 if let Err(e) = self.s.save() {
                     self.say(e.to_string());
@@ -1727,6 +1759,14 @@ impl CodeApp {
                     self.s.ensure_file().unwrap_or_else(|_| settings::path())
                 };
                 self.open_file(&path, None);
+                self.redraw_main = true;
+            }
+            prefs::Ask::Keymap => {
+                self.keymap = commands::keymap(&settings::load_keymap(&settings::keymap_path()));
+                self.redraw_main = true;
+            }
+            prefs::Ask::Run(cmd) => {
+                self.run_main.push(cmd);
                 self.redraw_main = true;
             }
             prefs::Ask::ChooseFont => {
@@ -2409,6 +2449,14 @@ impl CodeApp {
             }
         }
         let colors = self.code_colors(dark);
+        // The options of the language of the tab over the general ones.
+        let (ws, rulers, guides, wrap) = {
+            let ls = match self.tabs.get(self.active) {
+                Some(t) => self.s.for_lang(t.lang.name, t.lang.id),
+                None => std::borrow::Cow::Borrowed(&self.s),
+            };
+            (ls.show_whitespace, ls.rulers.clone(), ls.indent_guides, ls.soft_wrap)
+        };
         let blink_on = !self.s.cursor_blink || (self.activity.elapsed().as_millis() / BLINK.as_millis()) % 2 == 0;
         let look = CodeLook {
             font: &self.mono,
@@ -2417,11 +2465,11 @@ impl CodeApp {
             colors,
             line_numbers: self.s.line_numbers,
             highlight_line: self.s.highlight_line,
-            show_whitespace: self.s.show_whitespace,
+            show_whitespace: ws,
             cursor_on: blink_on,
-            rulers: self.s.rulers.clone(),
-            indent_guides: self.s.indent_guides,
-            wrap: self.s.soft_wrap,
+            rulers,
+            indent_guides: guides,
+            wrap,
             minimap: self.s.minimap && !self.zen,
             sticky_scroll: self.s.sticky_scroll,
             folding: self.s.folding,
