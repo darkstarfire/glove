@@ -13,7 +13,7 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 
 - Arquivo ▸ Nova Janela (Ctrl+Shift+N) opens another Glove Code window, empty; in the Dock, Abrir Outra Instância (or Ctrl+click on the icon) does the same. Each window has its own projects, tabs and servers.
 - A window can have several projects, as in Eclipse: Arquivo ▸ Adicionar Pasta ao Projeto… adds one more. The tree shows one row per project (in bold), which opens and closes; the project of the active file is the current one (the colored mark), the one of the Java panel, of Run and of the search. Ctrl+P finds the files of all of them.
-- The right button on a project (or on its name at the top, with only one) brings Novo Arquivo, Nova Pasta, Nova Classe Java, Executar, Testar, Abrir no Terminal, Mostrar no Arquivos, Copiar o Caminho, Atualizar, Recolher Tudo, Adicionar Pasta ao Projeto, Mover para Outra Janela (takes the project out of this window and opens another one with just it and its files) and Fechar Projeto.
+- The right button on a project (or on its name at the top, with only one) brings Novo Arquivo, Nova Pasta, Novo Arquivo Java, Executar, Testar, Abrir no Terminal, Mostrar no Arquivos, Copiar o Caminho, Atualizar, Recolher Tudo, Adicionar Pasta ao Projeto, Mover para Outra Janela (takes the project out of this window and opens another one with just it and its files) and Fechar Projeto.
 - Arquivo ▸ Fechar Projeto takes the current project out of the window (saves its files and stops its servers). Arquivo ▸ Abrir Recente… (Ctrl+R) lists the projects of before; a window with no project shows the recent ones in the sidebar. Abrir Pasta… in a window that already has a project opens the folder in another window.
 - gcode -w file waits for the tab of the file to close before ending (for git commit: git config --global core.editor "gcode -w").
 - gcode -d a b opens both files; echo text … followed by gcode - opens the standard input in a tab.
@@ -101,7 +101,7 @@ Glove Code does for Java what you expect of Eclipse, IntelliJ and VS Code: the J
 - Type the name of the project and the folder it goes in; the package follows the group and the name (com.example and my-api give com.example.myapi), and you can type it too. The Java version lists the JDKs of the system.
 - Spring Boot comes from the Spring Initializr (start.spring.io), the same as in IntelliJ and VS Code: pick Maven or Gradle, the Spring Boot version and the dependencies (the search finds Web, JPA, Security, Lombok and the others). It needs the internet.
 - Create opens the project with its main class in a tab; the Java server imports the project by itself (the Maven and Gradle libraries download the first time).
-- File ▸ New Java Class… (or right-click a folder of src in the tree) creates a class, interface, enum, record, annotation or JUnit test, with the package of the folder; the cursor goes inside the class.
+- File ▸ New Java File… (or right-click a folder of src in the tree) creates a class, interface, enum, record, annotation or JUnit test, with the package of the folder; the cursor goes inside the class.
 - Run ▸ Run (F5) runs the class with main of the open file, or the one of the project (the Spring Boot one, for example), in the terminal below, with the libraries the Java server knows. Running again stops what is running (Ctrl+C) and starts again in the same terminal.
 - Run ▸ Test (Ctrl+Shift+F10) runs the tests with Maven or Gradle (the project's mvnw and gradlew when it has them): those of the open class if it is a test class, otherwise all of them.
 - A green ▶ in the gutter, beside main, runs the class; beside a @Test it runs only that test, and the double ▶ on the line of the class runs all its tests.
@@ -109,7 +109,7 @@ Glove Code does for Java what you expect of Eclipse, IntelliJ and VS Code: the J
 - Ctrl+. on the line of the class or of a field brings Generate: Getters and Setters…, Constructors…, toString()…, hashCode() and equals()…, Override/Implement Methods… and Delegate Methods… (the methods of a field that the class passes on to it) open a window with the fields (or the methods) to tick; the generated code comes formatted.
 - Ctrl+. with some code selected brings the refactorings: extract to a variable, field, constant or method, surround with try/catch and the others. After an extraction, Rename opens on the new name: type it and press Enter.
 - Run ▸ Run Configurations… keeps, per project, the arguments of the program and of the VM, the environment variables, the Spring profiles (dev, local) and the JDK of each configuration; Run uses the chosen one. A project with the .vscode/launch.json of the VS Code comes with its configurations.
-- New Java Class… also creates the package-info.java of a package and the module-info.java of the project.
+- New Java File… also creates the package-info.java of a package and the module-info.java of the project.
 - Ctrl+Alt+H (or Shift+Alt+H) shows the call hierarchy of the method at the cursor: its callers and its callees, each level opened with the triangle. Ctrl+Alt+U shows the type hierarchy of the class: the subtypes and the supertypes. A click opens the place.
 
 ## Refactoring

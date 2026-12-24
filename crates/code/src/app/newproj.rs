@@ -17,7 +17,7 @@ pub fn project_window() -> WindowOptions {
 }
 
 pub fn file_window() -> WindowOptions {
-    WindowOptions { title: tr!("Nova Classe Java").into(), app_id: "glove.Code".into(), size: (460, 200), fixed: true, min_size: None }
+    WindowOptions { title: tr!("Novo Arquivo Java").into(), app_id: "glove.Code".into(), size: (460, 200), fixed: true, min_size: None }
 }
 
 const KINDS: [Kind; 4] = [Kind::Plain, Kind::Maven, Kind::Gradle, Kind::Spring];

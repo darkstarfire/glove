@@ -10273,3 +10273,12 @@ msgstr "View: Toggle Soft Wrap"
 msgid "minúsculas"
 msgstr "lower case"
 
+msgid "Novo Arquivo Java"
+msgstr "New Java File"
+
+msgid "Novo Arquivo Java…"
+msgstr "New Java File…"
+
+msgid "Java: Novo Arquivo Java…"
+msgstr "Java: New Java File…"
+

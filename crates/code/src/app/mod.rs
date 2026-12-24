@@ -1842,7 +1842,7 @@ impl CodeApp {
             let java = crate::core::java::build_of(&p.join("x")).is_some() || p.join("src").is_dir() && p.join(".classpath").is_file();
             let mut items = vec![MenuItem::new("tree.new_file", &tr!("Novo Arquivo…"), ""), MenuItem::new("tree.new_folder", &tr!("Nova Pasta…"), "")];
             if java {
-                items.push(MenuItem::new("proj.new_class", &tr!("Nova Classe Java…"), ""));
+                items.push(MenuItem::new("proj.new_class", &tr!("Novo Arquivo Java…"), ""));
             }
             items.push(MenuItem::Separator);
             items.push(MenuItem::new("proj.run", &tr!("Executar"), ""));
@@ -1866,7 +1866,7 @@ impl CodeApp {
             let dir_items = is_dir;
             let mut items = vec![MenuItem::new("tree.new_file", &tr!("Novo Arquivo…"), ""), MenuItem::new("tree.new_folder", &tr!("Nova Pasta…"), "")];
             if p.iter().any(|c| c == "src") {
-                items.push(MenuItem::new("tree.new_class", &tr!("Nova Classe Java…"), ""));
+                items.push(MenuItem::new("tree.new_class", &tr!("Novo Arquivo Java…"), ""));
             }
             items.push(MenuItem::Separator);
             if Some(&p) != self.root.as_ref() {
@@ -2967,7 +2967,7 @@ impl glove_ui::App for CodeApp {
                 vec![
                     item("file.new", tr!("Novo Arquivo")),
                     item("java.new_project", tr!("Novo Projeto…")),
-                    item("java.new_class", tr!("Nova Classe Java…")),
+                    item("java.new_class", tr!("Novo Arquivo Java…")),
                     MenuItem::Separator,
                     item("file.new_window", tr!("Nova Janela")),
                     MenuItem::Separator,

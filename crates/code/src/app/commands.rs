@@ -127,7 +127,7 @@ pub fn all() -> Vec<Cmd> {
         c("lsp.next_problem", tr!("Ir para o Próximo Problema"), &["F8"], &["editor::GoToDiagnostic"]),
         c("lsp.prev_problem", tr!("Ir para o Problema Anterior"), &["Shift+F8"], &["editor::GoToPreviousDiagnostic"]),
         c("java.new_project", tr!("Java: Novo Projeto…"), &[], &[]),
-        c("java.new_class", tr!("Java: Nova Classe…"), &[], &[]),
+        c("java.new_class", tr!("Java: Novo Arquivo Java…"), &[], &[]),
         c("java.run", tr!("Executar: Executar"), &["F5", "Ctrl+F5"], &["task::Spawn"]),
         c("java.test", tr!("Executar: Testar"), &["Ctrl+Shift+F10"], &[]),
         c("java.run_configs", tr!("Executar: Configurações de Execução…"), &[], &[]),
