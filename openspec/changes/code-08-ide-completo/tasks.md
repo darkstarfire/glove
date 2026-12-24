@@ -23,7 +23,7 @@
 - [x] B.1 As tarefas abertas de `code-02-vscode-editing/tasks.md`, na ordem.
 
 ## C. Linguagens e extensões (o resto da mudança 3)
-- [ ] C.1 As tarefas abertas de `code-03-languages-extensions/tasks.md`, na ordem.
+- [x] C.1 As tarefas abertas de `code-03-languages-extensions/tasks.md`, na ordem.
 
 ## D. Configurações
 - [x] D.1 A janela Configurações (Ctrl+,) com categorias e busca, gerada da tabela das opções.

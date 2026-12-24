@@ -552,11 +552,18 @@ pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
         // not give the problems): the defaults of the VS Code.
         "css" => {
             let lint = json!({ "validate": true, "lint": { "compatibleVendorPrefixes": "ignore", "vendorPrefix": "warning", "duplicateProperties": "ignore", "emptyRules": "warning", "importStatement": "ignore", "boxModel": "ignore", "universalSelector": "ignore", "zeroUnits": "ignore", "fontFaceProperties": "warning", "hexColorLength": "error", "argumentsInColorFunction": "error", "unknownProperties": "warning", "validProperties": [], "ieHack": "ignore", "unknownVendorSpecificProperties": "ignore", "propertyIgnoredDueToDisplay": "warning", "important": "ignore", "float": "ignore", "idSelector": "ignore", "unknownAtRules": "warning" } });
+            let mut lint = lint;
+            lint["format"] = json!({ "enable": true, "newlineBetweenSelectors": true, "newlineBetweenRules": true, "spaceAroundSelectorSeparator": false, "braceStyle": "collapse", "preserveNewLines": true });
             json!({ "css": lint, "scss": lint, "less": lint })
         }
         "html" => json!({ "html": { "validate": { "scripts": true, "styles": true }, "autoClosingTags": true, "suggest": { "html5": true }, "format": { "enable": true, "wrapLineLength": 120, "unformatted": "wbr", "indentInnerHtml": false, "preserveNewLines": true, "indentHandlebars": false, "endWithNewline": false, "extraLiners": "head, body, /html", "wrapAttributes": "auto" } }, "css": { "validate": true }, "javascript": { "validate": { "enable": true } } }),
         "json" => json!({ "json": { "validate": { "enable": true }, "format": { "enable": true }, "schemas": [] } }),
         _ => Value::Null,
+    };
+    // The servers of the VS Code format only when asked to at the start.
+    let init = match spec.id {
+        "css" | "html" | "json" if init.is_null() => json!({ "provideFormatter": true }),
+        _ => init,
     };
     Some(Launch { program, args: spec.args.iter().map(|a| a.to_string()).collect(), env, init, settings })
 }

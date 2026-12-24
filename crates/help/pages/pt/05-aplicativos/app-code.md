@@ -92,7 +92,7 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - No fim da linha de uma declaração aparecem, em cinza, as contagens do servidor (3 referências, 1 implementação; no Rust, Executar e Depurar): um clique abre a lista na barra lateral. code_lens: false no settings.json tira.
 - O servidor também dá as cores de cada nome (tipo, campo, parâmetro, método, anotação) por cima das cores da sintaxe, como no VS Code; semantic_tokens: false no settings.json deixa só as da sintaxe.
 - Ctrl+. abre as correções rápidas da linha: importar a classe que falta, criar o método, acrescentar os tipos, e as outras do servidor.
-- Shift+Alt+O organiza os imports (tira os que sobram, põe os que faltam, em ordem). Ctrl+Shift+I (ou Shift+Alt+F) formata o arquivo; com Formatar ao salvar (format_on_save no settings.json) o Ctrl+S formata antes de salvar.
+- Shift+Alt+O organiza os imports (tira os que sobram, põe os que faltam, em ordem). Ctrl+Shift+I (ou Shift+Alt+F) formata o arquivo; com Formatar ao salvar (format_on_save no settings.json) o Ctrl+S formata antes de salvar; com Formatar o que é colado (format_on_paste, ou editor.formatOnPaste importado do VS Code) o texto colado sai formatado.
 - F2 renomeia o nome do cursor em todo o projeto.
 - Um arquivo pode ter mais de um servidor: num projeto com a configuração do ESLint, o ESLint vai junto com o do TypeScript e do JavaScript; num projeto que usa o Tailwind CSS, o do Tailwind vai junto no HTML, no CSS e nos scripts. Os erros de todos aparecem juntos, a lista do completar junta as sugestões (as classes do Tailwind dentro de class="", por exemplo) e o Ctrl+. junta as correções (as do ESLint com as do TypeScript).
 - Outro programa para um servidor, como no Zed: "lsp": {"rust": {"binary": {"path": "~/bin/rust-analyzer", "arguments": []}}} no settings.json (o nome é o da lista de Arquivo ▸ Servidores das Linguagens…).
@@ -184,6 +184,19 @@ A aba JAVA da barra lateral aparece nos projetos Java:
 - Ctrl+W fecha a aba; Ctrl+Shift+T reabre a última aba fechada. Fechar com mudanças pergunta: Não Salvar, Cancelar ou Salvar.
 - Um arquivo mudado por outro programa é recarregado na hora quando não tem mudanças aqui; quando tem, o Glove Code pergunta se mantém as suas ou recarrega do disco.
 - Salvar sozinho fica em Configurações ▸ Arquivos: depois de uma pausa ou ao trocar de aba.
+
+## Atalhos
+
+Os atalhos de fábrica, como no VS Code; Configurações ▸ Atalhos (Ctrl+,) mostra os que valem agora e muda qualquer um.
+
+- Arquivo: Ctrl+N Novo Arquivo · Ctrl+O Abrir Arquivo… · Ctrl+R Abrir Recente… · Ctrl+Shift+N Nova Janela · Ctrl+S Salvar · Ctrl+Shift+S Salvar Como… · Ctrl+Alt+S Salvar Tudo · Ctrl+W ou Ctrl+F4 Fechar a Aba · Ctrl+Shift+T Reabrir a Aba Fechada
+- Janela: Ctrl+Q Sair do Glove Code · Ctrl+Shift+P ou F1 Mostrar Todos os Comandos · Ctrl+, Preferências · Ctrl+Shift+X Extensões · Ctrl+K Ctrl+T Tema de Cores…
+- Ir: Ctrl+P ou Ctrl+E Ir para Arquivo… · Ctrl+G Ir para Linha… · Ctrl+Shift+O Ir para o Símbolo no Arquivo… · Ctrl+T Ir para o Símbolo no Projeto… · Alt+Left Voltar · Alt+Right Avançar · Ctrl+Tab ou Ctrl+PageDown Ir para a Próxima Aba · Ctrl+Shift+Tab ou Ctrl+PageUp Ir para a Aba Anterior · Ctrl+Shift+\ Ir para o Par do Colchete · Ctrl+Alt+K Marcar ou Desmarcar a Linha · Ctrl+Alt+L Ir para o Próximo · Ctrl+Alt+J Ir para o Anterior
+- Buscar: Ctrl+F Buscar · Ctrl+H Substituir · F3 Próximo · Shift+F3 Anterior · Ctrl+Shift+F Buscar no Projeto
+- Visualizar: Ctrl+Shift+E Arquivos · Ctrl+Shift+J Java · Ctrl+B Mostrar ou Esconder a Barra Lateral · Ctrl+` ou Ctrl+' ou Ctrl+J Terminal · Ctrl+Shift+` Novo Terminal · Ctrl+= ou Ctrl++ Aumentar a Fonte · Ctrl+- Diminuir a Fonte · Ctrl+0 Tamanho Normal da Fonte · Ctrl+Shift+[ Dobrar a Região · Ctrl+Shift+] Desdobrar a Região · Ctrl+K Ctrl+L Dobrar ou Desdobrar a Região · Ctrl+K Ctrl+0 Dobrar Tudo · Ctrl+K Ctrl+1 Dobrar o Nível 1 · Ctrl+K Ctrl+2 Dobrar o Nível 2 · Ctrl+K Ctrl+3 Dobrar o Nível 3 · Ctrl+K Ctrl+J Desdobrar Tudo · Alt+Z Quebrar as Linhas Longas · Ctrl+K Z Modo Zen
+- Editar: Ctrl+/ Comentar a Linha · Shift+Alt+Down Copiar a Linha para Baixo · Shift+Alt+Up Copiar a Linha para Cima · Alt+Down Mover a Linha para Baixo · Alt+Up Mover a Linha para Cima · Ctrl+Shift+K Apagar a Linha · Ctrl+Enter Linha Nova Abaixo · Ctrl+Shift+Enter Linha Nova Acima · Ctrl+] Recuar · Ctrl+[ Desfazer o Recuo · Ctrl+D Mais um Cursor na Próxima Ocorrência · Ctrl+Shift+L Cursores em Todas as Ocorrências · Ctrl+K Ctrl+D Pular para a Próxima Ocorrência · Alt+Shift+Right Expandir a Seleção · Alt+Shift+Left Encolher a Seleção · Ctrl+U Desfazer o Último Movimento do Cursor · Alt+Shift+A Comentário de Bloco · Ctrl+K Ctrl+X Tirar os Espaços do Fim das Linhas
+- Linguagem: Ctrl+K Ctrl+F Formatar a Seleção · Ctrl+Espaço Sugerir (Completar o Código) · Ctrl+Shift+Espaço Mostrar a Assinatura · Ctrl+K Ctrl+I Mostrar a Documentação · F12 Ir para a Definição · Ctrl+F12 Ir para as Implementações · Shift+F12 ou Alt+Shift+F12 Achar Todas as Referências · Ctrl+Alt+H ou Shift+Alt+H Hierarquia de Chamadas · Ctrl+Alt+U Hierarquia de Tipos · Ctrl+. Correção Rápida… · Alt+Shift+O Organizar os Imports · Ctrl+Shift+I ou Alt+Shift+F Formatar o Documento · F2 Renomear o Símbolo · F8 Ir para o Próximo Problema · Shift+F8 Ir para o Problema Anterior · Ctrl+Shift+M Problemas
+- Executar e Java: F5 ou Ctrl+F5 Executar · Ctrl+Shift+R Tarefa… · Ctrl+Alt+R Executar a Última Tarefa · Ctrl+Shift+F10 Testar
 
 ## Configurações
 

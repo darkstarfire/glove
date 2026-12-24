@@ -48,6 +48,8 @@ pub struct Settings {
     pub cursor_blink: bool,
     pub autosave: Autosave,
     pub format_on_save: bool,
+    /// The text pasted is formatted by the server (`format_on_paste`, `editor.formatOnPaste`).
+    pub format_on_paste: bool,
     pub theme: ThemeMode,
     /// The color theme of each mode (a Zed theme of an extension; "Glove" or empty: the
     /// Glove's own colors).
@@ -153,6 +155,7 @@ impl Default for Settings {
             languages: Default::default(),
             autosave: Autosave::Off,
             format_on_save: false,
+            format_on_paste: false,
             theme: ThemeMode::System,
             theme_light: String::new(),
             theme_dark: String::new(),
@@ -368,6 +371,9 @@ impl Settings {
             }
             _ => {}
         }
+        if let Some(b) = v.get("format_on_paste").and_then(Value::as_bool) {
+            s.format_on_paste = b;
+        }
         match v.get("format_on_save") {
             Some(Value::Bool(b)) => s.format_on_save = *b,
             Some(Value::String(k)) => s.format_on_save = k == "on",
@@ -472,6 +478,7 @@ impl Settings {
         });
         // Out of the macro (its recursion has a limit).
         v["code_lens"] = json!(self.code_lens);
+        v["format_on_paste"] = json!(self.format_on_paste);
         v["diagnostics"] = json!({ "inline": { "enabled": self.inline_diagnostics } });
         v["semantic_tokens"] = json!(self.semantic_tokens);
         if !self.icon_theme.is_empty() {
@@ -640,6 +647,9 @@ pub fn from_vscode(v: &Value) -> Value {
         let mut g = out.get("gutter").cloned().unwrap_or_else(|| json!({}));
         g["folds"] = json!(b);
         out.insert("gutter".into(), g);
+    }
+    if let Some(b) = get("editor.formatOnPaste").and_then(Value::as_bool) {
+        out.insert("format_on_paste".into(), json!(b));
     }
     if let Some(b) = get("editor.formatOnSave").and_then(Value::as_bool) {
         out.insert("format_on_save".into(), json!(if b { "on" } else { "off" }));

@@ -3230,6 +3230,9 @@ impl CodeApp {
             self.run_gutter(ui, editor_r, &resp);
             self.diag_gutter(ui, editor_r, &resp);
             self.lens_clicks(ui, &resp);
+            if let (Some((a, b)), true) = (resp.pasted, self.s.format_on_paste) {
+                self.format_pasted(a, b);
+            }
             self.after_editor(ui, &resp, editor_r);
             self.tags_follow(&resp);
         }

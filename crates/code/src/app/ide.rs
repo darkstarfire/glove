@@ -3434,6 +3434,19 @@ fn class_short(info: &HashMap<(usize, u64), (String, PathBuf)>, s: usize, id: u6
 }
 
 impl CodeApp {
+    /// `format_on_paste`: the server formats the text just pasted (when it formats a part of
+    /// a file; quietly nothing otherwise).
+    pub(super) fn format_pasted(&mut self, from: usize, to: usize) {
+        let Some((i, s)) = self.current() else { return };
+        if to <= from || !self.ide.servers[s].client.can("documentRangeFormattingProvider") {
+            return;
+        }
+        let t = &self.tabs[i];
+        let (tab, path, size, spaces) = (t.id, t.path.clone().unwrap_or_default(), t.doc.tab_size, t.doc.soft_tabs);
+        let id = self.ide.servers[s].client.range_formatting_chars(&path, from, to, size, spaces);
+        self.ide.pending.insert((s, id), (Pending::Format, tab));
+    }
+
     /// The ▶ in the gutter of a Java file (as in the IntelliJ): beside `main`, the class with
     /// tests and each `@Test`. A click runs it.
     pub(super) fn run_gutter(&mut self, ui: &mut Ui, r: Rect, resp: &glove_ui::CodeResponse) {

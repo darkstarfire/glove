@@ -10666,3 +10666,6 @@ msgstr "Icon theme"
 
 msgid "O problema da linha escrito no fim dela"
 msgstr "The line's problem written at its end"
+
+msgid "Formatar o que é colado (com o servidor da linguagem)"
+msgstr "Format pasted text (with the language server)"

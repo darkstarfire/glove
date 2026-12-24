@@ -92,7 +92,7 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - At the end of a declaration line the server's counts show in grey (3 references, 1 implementation; in Rust, Run and Debug): a click opens the list in the sidebar. code_lens: false in settings.json turns them off.
 - The server also gives the color of each name (type, field, parameter, method, annotation) over the syntax colors, as in VS Code; semantic_tokens: false in settings.json keeps only the syntax ones.
 - Ctrl+. opens the quick fixes of the line: import the missing class, create the method, add the types, and the server's others.
-- Shift+Alt+O organizes the imports (removes the unused ones, adds the missing ones, in order). Ctrl+Shift+I (or Shift+Alt+F) formats the file; with Format on save (format_on_save in settings.json) Ctrl+S formats before saving.
+- Shift+Alt+O organizes the imports (removes the unused ones, adds the missing ones, in order). Ctrl+Shift+I (or Shift+Alt+F) formats the file; with Format on save (format_on_save in settings.json) Ctrl+S formats before saving; with Format pasted text (format_on_paste, or editor.formatOnPaste imported from VS Code) the pasted text comes out formatted.
 - F2 renames the name under the cursor in the whole project.
 - A file can have more than one server: in a project with an ESLint configuration, ESLint goes along with the TypeScript and JavaScript one; in a project that uses Tailwind CSS, the Tailwind one goes along in HTML, CSS and scripts. The errors of all of them show together, the completion list joins the suggestions (the Tailwind classes inside class="", for example) and Ctrl+. joins the fixes (ESLint's with TypeScript's).
 - Another program for a server, as in Zed: "lsp": {"rust": {"binary": {"path": "~/bin/rust-analyzer", "arguments": []}}} in settings.json (the name is the one in the File ▸ Language Servers… list).
@@ -184,6 +184,19 @@ The JAVA tab of the side bar shows in Java projects:
 - Ctrl+W closes the tab; Ctrl+Shift+T reopens the last closed tab. Closing with changes asks: Não Salvar, Cancelar or Salvar.
 - A file changed by another program is reloaded at once when it has no changes here; when it has, Glove Code asks whether to keep yours or reload from the disk.
 - Saving by itself is in Preferences ▸ Arquivos: after a pause or when switching tabs.
+
+## Shortcuts
+
+The default shortcuts, as in VS Code; Settings ▸ Shortcuts (Ctrl+,) shows the ones in effect and changes any of them.
+
+- File: Ctrl+N New File · Ctrl+O Open File… · Ctrl+R Open Recent… · Ctrl+Shift+N New Window · Ctrl+S Save · Ctrl+Shift+S Save As… · Ctrl+Alt+S Save All · Ctrl+W or Ctrl+F4 Close Tab · Ctrl+Shift+T Reopen Closed Tab
+- Window: Ctrl+Q Quit Glove Code · Ctrl+Shift+P or F1 Show All Commands · Ctrl+, Preferences · Ctrl+Shift+X Extensions · Ctrl+K Ctrl+T Color Theme…
+- Go: Ctrl+P or Ctrl+E Go to File… · Ctrl+G Go to Line… · Ctrl+Shift+O Go to Symbol in File… · Ctrl+T Go to Symbol in Project… · Alt+Left Back · Alt+Right Forward · Ctrl+Tab or Ctrl+PageDown Go to Next Tab · Ctrl+Shift+Tab or Ctrl+PageUp Go to Previous Tab · Ctrl+Shift+\ Go to Matching Bracket · Ctrl+Alt+K Toggle on the Line · Ctrl+Alt+L Go to Next · Ctrl+Alt+J Go to Previous
+- Find: Ctrl+F Search · Ctrl+H Replace · F3 Next · Shift+F3 Previous · Ctrl+Shift+F Find in Project
+- View: Ctrl+Shift+E Files · Ctrl+Shift+J Java · Ctrl+B Show or Hide the Sidebar · Ctrl+` or Ctrl+' or Ctrl+J Terminal · Ctrl+Shift+` New Terminal · Ctrl+= or Ctrl++ Bigger Font · Ctrl+- Smaller Font · Ctrl+0 Normal Font Size · Ctrl+Shift+[ Fold Region · Ctrl+Shift+] Unfold Region · Ctrl+K Ctrl+L Toggle Fold of the Region · Ctrl+K Ctrl+0 Fold All · Ctrl+K Ctrl+1 Fold Level 1 · Ctrl+K Ctrl+2 Fold Level 2 · Ctrl+K Ctrl+3 Fold Level 3 · Ctrl+K Ctrl+J Unfold All · Alt+Z Toggle Soft Wrap · Ctrl+K Z Zen Mode
+- Edit: Ctrl+/ Toggle Line Comment · Shift+Alt+Down Copy Line Down · Shift+Alt+Up Copy Line Up · Alt+Down Move Line Down · Alt+Up Move Line Up · Ctrl+Shift+K Delete Line · Ctrl+Enter New Line Below · Ctrl+Shift+Enter New Line Above · Ctrl+] Indent · Ctrl+[ Outdent · Ctrl+D Add Cursor to Next Occurrence · Ctrl+Shift+L Cursors on All Occurrences · Ctrl+K Ctrl+D Skip to Next Occurrence · Alt+Shift+Right Expand Selection · Alt+Shift+Left Shrink Selection · Ctrl+U Undo the Last Cursor Move · Alt+Shift+A Block Comment · Ctrl+K Ctrl+X Trim Trailing Whitespace
+- Language: Ctrl+K Ctrl+F Format Selection · Ctrl+Space Suggest (Code Completion) · Ctrl+Shift+Space Show Signature · Ctrl+K Ctrl+I Show Documentation · F12 Go to Definition · Ctrl+F12 Go to Implementations · Shift+F12 or Alt+Shift+F12 Find All References · Ctrl+Alt+H or Shift+Alt+H Call Hierarchy · Ctrl+Alt+U Type Hierarchy · Ctrl+. Quick Fix… · Alt+Shift+O Organize Imports · Ctrl+Shift+I or Alt+Shift+F Format Document · F2 Rename Symbol · F8 Go to Next Problem · Shift+F8 Go to Previous Problem · Ctrl+Shift+M Problems
+- Run and Java: F5 or Ctrl+F5 Run · Ctrl+Shift+R Task… · Ctrl+Alt+R Run the Last Task · Ctrl+Shift+F10 Test
 
 ## Settings
 

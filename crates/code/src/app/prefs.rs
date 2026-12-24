@@ -91,6 +91,7 @@ const TOGGLES: &[Toggle] = &[
     toggle!(Files, "Terminar com uma quebra de linha", "ensure_final_newline_on_save", ensure_final_newline),
     toggle!(Files, "Tirar os espaços do fim das linhas", "remove_trailing_whitespace_on_save", trim_trailing_whitespace),
     toggle!(Files, "Formatar ao salvar (com o servidor da linguagem)", "format_on_save", format_on_save),
+    toggle!(Files, "Formatar o que é colado (com o servidor da linguagem)", "format_on_paste", format_on_paste),
     toggle!(Files, "Reabrir a pasta e os arquivos da última vez", "restore_on_startup", restore_session),
 ];
 
