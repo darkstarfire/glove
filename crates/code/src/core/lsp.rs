@@ -145,7 +145,25 @@ enum Method {
     Symbols,
     ClassFile,
     Command,
+    Lenses,
+    ResolveLens,
+    SemanticTokens,
     Other,
+}
+
+/// A code lens: a line of the file, and the command (with its title) once resolved; the raw
+/// lens is kept to resolve it.
+#[derive(Debug, Clone)]
+pub struct Lens {
+    pub start: Pos,
+    pub title: Option<String>,
+    pub command: Option<Value>,
+    pub raw: Value,
+}
+
+fn lens_of(v: &Value) -> Lens {
+    let title = v["command"]["title"].as_str().map(str::to_string);
+    Lens { start: pos_of(&v["range"]["start"]), title, command: v.get("command").filter(|c| c.is_object()).cloned(), raw: v.clone() }
 }
 
 #[derive(Debug, Clone)]
@@ -162,6 +180,10 @@ pub enum Event {
     /// Edits asked (format, rename: `id`) or sent by the server (`applyEdit`: id 0).
     Edit { id: u64, edit: WorkspaceEdit },
     Symbols { id: u64, items: Vec<Symbol> },
+    Lenses { id: u64, items: Vec<Lens> },
+    /// The semantic tokens of a file: the raw numbers (5 for each token, relative).
+    SemanticTokens { id: u64, data: Vec<u32> },
+    LensResolved { id: u64, lens: Lens },
     /// The source of a class of a library (jdtls decompiles it).
     ClassFile { id: u64, text: String },
     CommandResult { id: u64, value: Value },
@@ -618,7 +640,7 @@ fn code_action(v: &Value) -> Option<CodeAction> {
     })
 }
 
-fn locations(v: &Value) -> Vec<Location> {
+pub fn locations(v: &Value) -> Vec<Location> {
     let one = |l: &Value| -> Option<Location> {
         let (u, r) = if l["targetUri"].is_string() { (l["targetUri"].as_str()?, &l["targetSelectionRange"]) } else { (l["uri"].as_str()?, &l["range"]) };
         let (start, end) = range_of(r);
@@ -761,6 +783,15 @@ impl Client {
                     "formatting": {},
                     "rangeFormatting": {},
                     "rename": { "prepareSupport": false },
+                    "codeLens": {},
+                    "semanticTokens": {
+                        "requests": { "full": true, "range": false },
+                        "tokenTypes": ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "annotation", "record", "recordComponent"],
+                        "tokenModifiers": ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"],
+                        "formats": ["relative"],
+                        "overlappingTokenSupport": false,
+                        "multilineTokenSupport": false
+                    },
                     "codeAction": {
                         "codeActionLiteralSupport": { "codeActionKind": { "valueSet": ["", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports", "source.generate"] } },
                         "isPreferredSupport": true,
@@ -1017,6 +1048,30 @@ impl Client {
         self.request(Method::Rename, "textDocument/rename", p)
     }
 
+    /// The semantic tokens of a file (`textDocument/semanticTokens/full`).
+    pub fn semantic_tokens(&mut self, path: &Path) -> u64 {
+        self.request(Method::SemanticTokens, "textDocument/semanticTokens/full", json!({ "textDocument": { "uri": uri(path) } }))
+    }
+
+    /// The server gives the semantic tokens of a whole file, and the names of their types.
+    pub fn semantic_legend(&self) -> Option<Vec<String>> {
+        let p = &self.caps["semanticTokensProvider"];
+        if p["full"].is_null() || p["full"] == Value::Bool(false) {
+            return None;
+        }
+        Some(p["legend"]["tokenTypes"].as_array()?.iter().map(|t| t.as_str().unwrap_or("").to_string()).collect())
+    }
+
+    /// The code lenses of a file (`textDocument/codeLens`).
+    pub fn code_lenses(&mut self, path: &Path) -> u64 {
+        self.request(Method::Lenses, "textDocument/codeLens", json!({ "textDocument": { "uri": uri(path) } }))
+    }
+
+    /// The command of a lens that came without it (`codeLens/resolve`).
+    pub fn resolve_lens(&mut self, raw: &Value) -> u64 {
+        self.request(Method::ResolveLens, "codeLens/resolve", raw.clone())
+    }
+
     /// The symbols of the project whose name matches (`workspace/symbol`).
     pub fn workspace_symbols(&mut self, query: &str) -> u64 {
         self.request(Method::Symbols, "workspace/symbol", json!({ "query": query }))
@@ -1029,6 +1084,11 @@ impl Client {
     /// The text of a `jdt://` class (jdtls: `java/classFileContents`).
     pub fn class_file(&mut self, uri: &str) -> u64 {
         self.request(Method::ClassFile, "java/classFileContents", json!({ "uri": uri }))
+    }
+
+    /// The server resolves the lenses that come without their command.
+    pub fn can_resolve_lens(&self) -> bool {
+        self.caps["codeLensProvider"]["resolveProvider"].as_bool() == Some(true)
     }
 
     /// The server runs the command (`executeCommandProvider`).
@@ -1162,6 +1222,9 @@ impl Client {
             }
             Method::ClassFile => out.push(Event::ClassFile { id, text: r.as_str().unwrap_or("").to_string() }),
             Method::Command => out.push(Event::CommandResult { id, value: r.clone() }),
+            Method::Lenses => out.push(Event::Lenses { id, items: r.as_array().map(|a| a.iter().map(lens_of).collect()).unwrap_or_default() }),
+            Method::ResolveLens => out.push(Event::LensResolved { id, lens: lens_of(r) }),
+            Method::SemanticTokens => out.push(Event::SemanticTokens { id, data: r["data"].as_array().map(|a| a.iter().map(|x| x.as_u64().unwrap_or(0) as u32).collect()).unwrap_or_default() }),
             Method::Other => {}
         }
     }

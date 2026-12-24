@@ -42,6 +42,10 @@ enum Pending {
     Rename,
     /// The symbols for Go to Symbol (of the file or of the project).
     Symbols,
+    Lenses,
+    SemanticTokens,
+    /// The lens of this index of the tab's list.
+    ResolveLens(usize),
     Signature,
     ClassFile,
     Classpath,
@@ -190,8 +194,80 @@ pub(super) struct Ide {
     symbols_have: String,
     symbols_asked: Option<(usize, u64, String)>,
     pub symbols_server: usize,
+    /// The code lenses of each tab: the version they are of, the lenses, and the version asked.
+    pub lenses: HashMap<u64, LensSet>,
+    /// The semantic tokens of each tab.
+    pub sem: HashMap<u64, SemSet>,
+    /// Where the lenses were drawn in the last frame (the editor leaves those clicks to them).
+    pub lens_rects: Vec<Rect>,
     /// The kind of each hierarchy request.
     hier_kind: HashMap<(usize, u64), super::javaview::HierKind>,
+}
+
+/// The semantic colors of a tab: by line, the hash of the text of the line they were made for
+/// (a line edited since keeps the syntax colors until the next answer) and the spans (chars;
+/// None: the plain color, for a name the syntax colored wrong).
+#[derive(Default)]
+pub(super) struct SemSet {
+    asked: Option<u64>,
+    pub lines: HashMap<usize, (u64, Vec<(usize, usize, Option<crate::core::highlight::Kind>)>)>,
+}
+
+pub(super) fn line_hash(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
+
+/// The kind of the syntax for a type of semantic token: None leaves the syntax's color,
+/// Some(None) puts the plain one.
+fn sem_kind(name: &str) -> Option<Option<crate::core::highlight::Kind>> {
+    use crate::core::highlight::Kind;
+    Some(match name {
+        "type" | "class" | "enum" | "interface" | "struct" | "typeParameter" | "record" => Some(Kind::Type),
+        "parameter" | "variable" | "recordComponent" => None,
+        "property" => Some(Kind::Key),
+        "enumMember" | "number" => Some(Kind::Number),
+        "function" | "method" => Some(Kind::Function),
+        "macro" | "decorator" | "annotation" | "annotationMember" => Some(Kind::Special),
+        "keyword" | "modifier" => Some(Kind::Keyword),
+        "comment" => Some(Kind::Comment),
+        "string" => Some(Kind::String),
+        _ => return None,
+    })
+}
+
+#[derive(Default)]
+pub(super) struct LensSet {
+    pub items: Vec<lsp::Lens>,
+    pub server: usize,
+    asked: Option<u64>,
+    resolving: std::collections::HashSet<usize>,
+}
+
+/// The titles the servers give in English, in the language of the Glove ("3 references").
+fn lens_title(t: &str) -> String {
+    let t = t.trim_start_matches(|c: char| !c.is_alphanumeric()).trim();
+    if let Some((n, what)) = t.split_once(' ') {
+        if let Ok(n) = n.parse::<usize>() {
+            return match (what, n) {
+                ("reference" | "references", 1) => tr!("1 referência").to_string(),
+                ("reference" | "references", _) => tr!("{} referências", n).to_string(),
+                ("implementation" | "implementations", 1) => tr!("1 implementação").to_string(),
+                ("implementation" | "implementations", _) => tr!("{} implementações", n).to_string(),
+                _ => t.to_string(),
+            };
+        }
+    }
+    match t {
+        "Run" => tr!("Executar").to_string(),
+        "Debug" => tr!("Depurar").to_string(),
+        "Run Test" | "Run test" => tr!("Executar o Teste").to_string(),
+        "Debug Test" | "Debug test" => tr!("Depurar o Teste").to_string(),
+        "Run Tests" | "Run tests" => tr!("Executar os Testes").to_string(),
+        _ => t.to_string(),
+    }
 }
 
 /// A line of the Language Servers window.
@@ -800,7 +876,7 @@ impl CodeApp {
             }
             other => {
                 let id = match &other {
-                    Event::Hover { id, .. } | Event::Locations { id, .. } | Event::Signature { id, .. } | Event::Actions { id, .. } | Event::ActionResolved { id, .. } | Event::Edit { id, .. } | Event::Symbols { id, .. } | Event::ClassFile { id, .. } | Event::CommandResult { id, .. } => *id,
+                    Event::Hover { id, .. } | Event::Locations { id, .. } | Event::Signature { id, .. } | Event::Actions { id, .. } | Event::ActionResolved { id, .. } | Event::Edit { id, .. } | Event::Symbols { id, .. } | Event::Lenses { id, .. } | Event::LensResolved { id, .. } | Event::SemanticTokens { id, .. } | Event::ClassFile { id, .. } | Event::CommandResult { id, .. } => *id,
                     _ => 0,
                 };
                 let pending = self.ide.pending.remove(&(s, id));
@@ -823,6 +899,62 @@ impl CodeApp {
                         None => self.say(tr!("Nenhuma definição encontrada.").to_string()),
                     },
                     (Event::Locations { items, .. }, Some((Pending::References, _))) => self.show_references(s, &items),
+                    (Event::SemanticTokens { data, .. }, Some((Pending::SemanticTokens, tab))) => {
+                        let legend = self.ide.servers.get(s).and_then(|x| x.client.semantic_legend()).unwrap_or_default();
+                        let utf8 = self.ide_utf8(s).unwrap_or(false);
+                        if let Some(i) = self.tab_index(tab) {
+                            let doc = &self.tabs[i].doc;
+                            let mut lines: HashMap<usize, (u64, Vec<(usize, usize, Option<crate::core::highlight::Kind>)>)> = HashMap::new();
+                            let (mut line, mut start) = (0usize, 0usize);
+                            let mut cur: Option<(usize, Vec<char>)> = None;
+                            for t in data.chunks_exact(5) {
+                                if t[0] > 0 {
+                                    line += t[0] as usize;
+                                    start = t[1] as usize;
+                                } else {
+                                    start += t[1] as usize;
+                                }
+                                let Some(kind) = legend.get(t[3] as usize).and_then(|n| sem_kind(n)) else { continue };
+                                if line >= doc.lines() {
+                                    break;
+                                }
+                                if cur.as_ref().is_none_or(|c| c.0 != line) {
+                                    let text: String = doc.line_text(line).to_string();
+                                    lines.entry(line).or_insert_with(|| (line_hash(&text), Vec::new()));
+                                    cur = Some((line, text.chars().collect()));
+                                }
+                                let chars = &cur.as_ref().unwrap().1;
+                                // The columns of the server (UTF-16 units, or bytes) in chars.
+                                let col = |units: usize| -> usize {
+                                    let mut u = 0;
+                                    for (ci, ch) in chars.iter().enumerate() {
+                                        if u >= units {
+                                            return ci;
+                                        }
+                                        u += if utf8 { ch.len_utf8() } else { ch.len_utf16() };
+                                    }
+                                    chars.len()
+                                };
+                                let (a, b) = (col(start), col(start + t[2] as usize));
+                                if a < b {
+                                    lines.get_mut(&line).unwrap().1.push((a, b, kind));
+                                }
+                            }
+                            self.ide.sem.entry(tab).or_default().lines = lines;
+                        }
+                    }
+                    (Event::Lenses { items, .. }, Some((Pending::Lenses, tab))) => {
+                        let set = self.ide.lenses.entry(tab).or_default();
+                        set.items = items;
+                        set.server = s;
+                        set.resolving.clear();
+                    }
+                    (Event::LensResolved { lens, .. }, Some((Pending::ResolveLens(i), tab))) => {
+                        if let Some(l) = self.ide.lenses.get_mut(&tab).and_then(|set| set.items.get_mut(i)) {
+                            l.title = Some(lens.title.unwrap_or_default());
+                            l.command = lens.command;
+                        }
+                    }
                     (Event::Symbols { items, .. }, Some((Pending::Symbols, _))) => {
                         if let Some((srv, _, key)) = self.ide.symbols_asked.take() {
                             self.ide.symbols = items;
@@ -2003,6 +2135,84 @@ impl CodeApp {
         }
         self.ide.pending.insert((s, id), (Pending::Symbols, tab));
         self.ide.symbols_asked = Some((s, id, key));
+    }
+
+    /// The semantic tokens of the active tab, asked when the text rests.
+    pub(super) fn sem_tick(&mut self, idle: bool) {
+        if !self.s.semantic_tokens || !idle {
+            return;
+        }
+        let Some(t) = self.tabs.get(self.active) else { return };
+        let Some(s) = t.lsp else { return };
+        let (tab, version, path) = (t.id, t.doc.version, t.path.clone().unwrap_or_default());
+        let Some(srv) = self.ide.servers.get_mut(s).filter(|x| x.dead.is_none() && x.client.semantic_legend().is_some()) else { return };
+        let set = self.ide.sem.entry(tab).or_default();
+        if set.asked != Some(version) {
+            let id = srv.client.semantic_tokens(&path);
+            set.asked = Some(version);
+            self.ide.pending.insert((s, id), (Pending::SemanticTokens, tab));
+        }
+    }
+
+    /// The code lenses of the active tab: asked when the text rests, resolved when on screen.
+    pub(super) fn lens_tick(&mut self, visible: (usize, usize), idle: bool) {
+        if !self.s.code_lens {
+            return;
+        }
+        let Some(t) = self.tabs.get(self.active) else { return };
+        let Some(s) = t.lsp else { return };
+        let (tab, version, path) = (t.id, t.doc.version, t.path.clone().unwrap_or_default());
+        let Some(srv) = self.ide.servers.get_mut(s).filter(|x| x.dead.is_none() && x.client.can("codeLensProvider")) else { return };
+        let set = self.ide.lenses.entry(tab).or_default();
+        if idle && set.asked != Some(version) {
+            let id = srv.client.code_lenses(&path);
+            set.asked = Some(version);
+            self.ide.pending.insert((s, id), (Pending::Lenses, tab));
+            return;
+        }
+        let resolve = srv.client.can_resolve_lens();
+        if !resolve {
+            return;
+        }
+        let todo: Vec<usize> = set.items.iter().enumerate().filter(|(i, l)| l.title.is_none() && !set.resolving.contains(i) && (l.start.0 as usize) >= visible.0 && (l.start.0 as usize) <= visible.1).map(|(i, _)| i).take(20).collect();
+        for i in todo {
+            let id = srv.client.resolve_lens(&set.items[i].raw);
+            set.resolving.insert(i);
+            self.ide.pending.insert((s, id), (Pending::ResolveLens(i), tab));
+        }
+    }
+
+    /// The text of the lenses of each line of a tab ("3 references | 1 implementation").
+    pub(super) fn lens_lines(&self, tab: u64) -> HashMap<usize, Vec<String>> {
+        let mut out: HashMap<usize, Vec<String>> = HashMap::new();
+        if !self.s.code_lens {
+            return out;
+        }
+        if let Some(set) = self.ide.lenses.get(&tab) {
+            for l in &set.items {
+                if let Some(t) = l.title.as_deref().filter(|t| !t.is_empty()) {
+                    out.entry(l.start.0 as usize).or_default().push(lens_title(t));
+                }
+            }
+        }
+        out
+    }
+
+    /// A click on the `k`-th lens of a line.
+    pub(super) fn run_lens(&mut self, tab: u64, line: usize, k: usize) {
+        let Some(set) = self.ide.lenses.get(&tab) else { return };
+        let s = set.server;
+        let Some(c) = set.items.iter().filter(|l| l.start.0 as usize == line && l.title.as_deref().is_some_and(|t| !t.is_empty())).nth(k).and_then(|l| l.command.clone()) else { return };
+        let name = c["command"].as_str().unwrap_or("");
+        // References and implementations: the list comes in the arguments (the client shows it).
+        if matches!(name, "java.show.references" | "java.show.implementations" | "editor.action.showReferences") || c["arguments"][2].is_array() {
+            let items = lsp::locations(&c["arguments"][2]);
+            if !items.is_empty() {
+                self.show_references(s, &items);
+                return;
+            }
+        }
+        self.run_server_command(s, &c, tab);
     }
 
     /// Go to Symbol chose one.

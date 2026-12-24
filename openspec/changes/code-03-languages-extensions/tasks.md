@@ -13,10 +13,10 @@
       chamada, os diagnósticos alinhados à direita (as correções da revisão do mide de 03/11/2026, em
       `docs/code-revisao-2026-11-03.md` do mide).
 - [x] 2.3 Referências, implementação, definição de tipo e o painel Referências.
-- [ ] 2.4 Símbolos do projeto (Ctrl+T), semantic tokens, folding e selection ranges (alimentam a
+- [ ] 2.4 Símbolos do projeto (Ctrl+T, feito em 0.15.224), semantic tokens (feito em 0.15.225), folding e selection ranges (alimentam a
       mudança 2).
 - [x] 2.5 Hierarquia de chamadas e de tipos.
-- [ ] 2.6 Code lens (no `code_view`: uma linha fina acima da declaração, clicável).
+- [x] 2.6 Code lens (no `code_view`: uma linha fina acima da declaração, clicável).
 - [ ] 2.7 `workspace/executeCommand`, `applyEdit`, `didChangeWatchedFiles`, `configuration`, vários
       servidores por arquivo e a mesclagem dos completares.
 

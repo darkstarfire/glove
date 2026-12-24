@@ -343,15 +343,42 @@ struct Deco<'a> {
     utf8: bool,
     /// The lines with a bookmark.
     marks: &'a [usize],
+    /// The code lenses of each line, and their color.
+    lenses: &'a HashMap<usize, Vec<String>>,
+    lens_color: Color,
+    /// The semantic colors of the server, and the plain color.
+    sem: Option<&'a HashMap<usize, (u64, Vec<(usize, usize, Option<highlight::Kind>)>)>>,
+    fg: Color,
 }
+
+/// Between two code lenses of a line.
+const LENS_SEP: &str = "  |  ";
 
 impl Decorate for Deco<'_> {
     fn style(&mut self, doc: &CodeDoc, line: usize) -> LineStyle {
         let mut st = LineStyle::default();
+        if let Some(v) = self.lenses.get(&line) {
+            st.eol = Some((v.join(LENS_SEP), self.lens_color));
+        }
         if let Some(sp) = self.spans.get(line) {
             for (a, b, k) in sp {
                 let c = self.syntax.and_then(|m| m.get(k).copied()).unwrap_or_else(|| highlight::color(*k, self.dark));
                 st.colors.push((*a, *b, rgba(c[0], c[1], c[2], c[3])));
+            }
+        }
+        // The server's colors, over them, while the line is as they were made for.
+        if let Some((h, spans)) = self.sem.and_then(|m| m.get(&line)) {
+            if *h == ide::line_hash(&doc.line_text(line).to_string()) {
+                for (a, b, k) in spans {
+                    let col = match k {
+                        Some(k) => {
+                            let c = self.syntax.and_then(|m| m.get(k).copied()).unwrap_or_else(|| highlight::color(*k, self.dark));
+                            rgba(c[0], c[1], c[2], c[3])
+                        }
+                        None => self.fg,
+                    };
+                    st.colors.push((*a, *b, col));
+                }
             }
         }
         if !self.matches.is_empty() {
@@ -1580,6 +1607,42 @@ impl CodeApp {
         }
     }
 
+    /// The code lenses drawn this frame: the hand over them, a click runs one; then ask for
+    /// the lenses of the text when it rests.
+    fn lens_clicks(&mut self, ui: &mut Ui, resp: &glove_ui::CodeResponse) {
+        let Some(tab) = self.tabs.get(self.active).map(|t| t.id) else { return };
+        let lines = self.lens_lines(tab);
+        self.ide.lens_rects.clear();
+        let mut run: Option<(usize, usize)> = None;
+        for (line, r) in &resp.eol_rects {
+            let Some(titles) = lines.get(line) else { continue };
+            self.ide.lens_rects.push(*r);
+            // Each lens has its part of the text (the font is monospaced).
+            let total: usize = titles.iter().map(|t| t.chars().count()).sum::<usize>() + LENS_SEP.chars().count() * titles.len().saturating_sub(1);
+            let cw = r.w / total.max(1) as f32;
+            let mut x = r.x;
+            for (k, t) in titles.iter().enumerate() {
+                let w = t.chars().count() as f32 * cw;
+                let part = Rect::new(x, r.y, w, r.h);
+                let hit = ui.unreserved(|ui| ui.hit(part));
+                if hit.hover {
+                    ui.set_cursor(glove_ui::Cursor::Hand);
+                    ui.c.fill_rect(part.x, (part.y + part.h - 3.0).round(), part.w, 1.0, &solid(rgba(120, 126, 136, 255)));
+                }
+                if hit.clicked {
+                    run = Some((*line, k));
+                }
+                x += w + LENS_SEP.chars().count() as f32 * cw;
+            }
+        }
+        if let Some((line, k)) = run {
+            self.run_lens(tab, line, k);
+        }
+        let idle = self.activity.elapsed() > Duration::from_millis(700);
+        self.lens_tick(resp.visible, idle);
+        self.sem_tick(idle);
+    }
+
     /// An extension came or went: its languages, servers, grammars and snippets count now, in
     /// the tabs already open too.
     fn extensions_changed(&mut self) {
@@ -2359,13 +2422,16 @@ impl CodeApp {
         let utf8 = self.tabs[i].lsp.and_then(|s| self.ide_utf8(s)).unwrap_or(false);
         let no_diags = Vec::new();
         let diags = self.tabs[i].path.as_ref().and_then(|p| self.ide.diags.get(p)).unwrap_or(&no_diags);
+        let lenses = self.lens_lines(self.tabs[i].id);
         let t = &mut self.tabs[i];
         t.view.inactive = inactive;
         if let Some(l) = t.center.take() {
             t.view.center_line(l, (look.px * look.line_height).round(), r.h);
         }
         let marks = t.doc.mark_lines();
-        let mut deco = Deco { spans: &t.spans, dark, syntax: self.color_theme.as_ref().map(|t| &t.syntax), matches, match_bg, diags, utf8, marks: &marks };
+        let lens_color = if dark { rgba(140, 146, 156, 255) } else { rgba(120, 126, 136, 255) };
+        let sem = self.ide.sem.get(&t.id).map(|s| &s.lines);
+        let mut deco = Deco { lenses: &lenses, lens_color, sem, fg: look.colors.fg, spans: &t.spans, dark, syntax: self.color_theme.as_ref().map(|t| &t.syntax), matches, match_bg, diags, utf8, marks: &marks };
         let skip = |k: &glove_ui::ui::KeyPress| modal || taken.iter().any(|c| c == &k.combo);
         let resp = scoped(ui, "gcode-editor", |ui| ui.code_view(&mut t.doc, &mut t.view, &look, &mut deco, &skip, r));
         if resp.moved {
@@ -2888,7 +2954,7 @@ impl glove_ui::App for CodeApp {
         }
         // The popups of the language servers keep the mouse where they are.
         // The box at the top keeps its clicks (a pick does not move the cursor below it).
-        for r in self.ide.reserved.clone().into_iter().chain(self.ide.gutter.rects.iter().map(|g| g.0)).chain(self.ide.lamps.clone()).chain(self.palette.as_ref().and_then(|p| p.rect)) {
+        for r in self.ide.reserved.clone().into_iter().chain(self.ide.gutter.rects.iter().map(|g| g.0)).chain(self.ide.lamps.clone()).chain(self.ide.lens_rects.clone()).chain(self.palette.as_ref().and_then(|p| p.rect)) {
             ui.reserve(r);
         }
         let lsp_modal = self.lsp_modal();
@@ -2897,6 +2963,7 @@ impl glove_ui::App for CodeApp {
         if let Some(resp) = resp.filter(|_| !overlay_open && !modal) {
             self.run_gutter(ui, editor_r, &resp);
             self.diag_gutter(ui, editor_r, &resp);
+            self.lens_clicks(ui, &resp);
             self.after_editor(ui, &resp, editor_r);
             self.tags_follow(&resp);
         }

@@ -34,6 +34,10 @@ pub struct Settings {
     pub hard_tabs: bool,
     pub line_numbers: bool,
     pub highlight_line: bool,
+    /// The code lenses of the server (references, implementations, run) at the end of the line.
+    pub code_lens: bool,
+    /// The colors of the language server (types, fields, parameters) over the syntax's.
+    pub semantic_tokens: bool,
     pub show_whitespace: bool,
     pub rulers: Vec<usize>,
     pub cursor_blink: bool,
@@ -107,6 +111,8 @@ impl Default for Settings {
             hard_tabs: false,
             line_numbers: true,
             highlight_line: true,
+            code_lens: true,
+            semantic_tokens: true,
             show_whitespace: false,
             rulers: Vec::new(),
             cursor_blink: true,
@@ -210,6 +216,12 @@ impl Settings {
         }
         if let Some(k) = v.get("current_line_highlight").and_then(Value::as_str) {
             s.highlight_line = k != "none";
+        }
+        if let Some(b) = v.get("code_lens").and_then(Value::as_bool) {
+            s.code_lens = b;
+        }
+        if let Some(b) = v.get("semantic_tokens").and_then(Value::as_bool) {
+            s.semantic_tokens = b;
         }
         if let Some(k) = v.get("show_whitespaces").and_then(Value::as_str) {
             s.show_whitespace = k == "all";
@@ -364,7 +376,7 @@ impl Settings {
             ThemeMode::Light => "light",
             ThemeMode::Dark => "dark",
         };
-        json!({
+        let mut v = json!({
             "buffer_font_family": self.font_family,
             "buffer_font_size": self.font_size,
             "buffer_line_height": { "custom": ((self.line_height as f64) * 100.0).round() / 100.0 },
@@ -405,7 +417,11 @@ impl Settings {
             "file_scan_exclusions": self.exclude,
             "ensure_final_newline_on_save": self.ensure_final_newline,
             "remove_trailing_whitespace_on_save": self.trim_trailing_whitespace,
-        })
+        });
+        // Out of the macro (its recursion has a limit).
+        v["code_lens"] = json!(self.code_lens);
+        v["semantic_tokens"] = json!(self.semantic_tokens);
+        v
     }
 
     /// The file text: a comment on top, then every option with its value.
@@ -528,7 +544,7 @@ pub fn from_vscode(v: &Value) -> Value {
         }
         _ => {}
     }
-    for (vs, zed) in [("editor.minimap.enabled", "minimap"), ("editor.stickyScroll.enabled", "sticky_scroll"), ("editor.guides.indentation", "indent_guides")] {
+    for (vs, zed) in [("editor.codeLens", "code_lens"), ("editor.semanticHighlighting.enabled", "semantic_tokens"), ("editor.minimap.enabled", "minimap"), ("editor.stickyScroll.enabled", "sticky_scroll"), ("editor.guides.indentation", "indent_guides")] {
         if let Some(b) = get(vs).and_then(Value::as_bool) {
             out.insert(zed.into(), if zed == "minimap" { json!({ "show": if b { "always" } else { "never" } }) } else { json!({ "enabled": b }) });
         }

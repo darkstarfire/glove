@@ -10414,3 +10414,27 @@ msgstr "enum member"
 msgid "variável"
 msgstr "variable"
 
+msgid "1 implementação"
+msgstr "1 implementation"
+
+msgid "1 referência"
+msgstr "1 reference"
+
+msgid "Depurar"
+msgstr "Debug"
+
+msgid "Depurar o Teste"
+msgstr "Debug Test"
+
+msgid "Executar o Teste"
+msgstr "Run Test"
+
+msgid "Executar os Testes"
+msgstr "Run Tests"
+
+msgid "{} implementações"
+msgstr "{} implementations"
+
+msgid "{} referências"
+msgstr "{} references"
+
