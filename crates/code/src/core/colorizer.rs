@@ -4,6 +4,7 @@
 //! descriptor), so nothing polls.
 
 use super::highlight::{highlight, Kind};
+use super::syntax::Syntax;
 use super::lang::Language;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -22,6 +23,7 @@ pub struct Colored {
 }
 
 struct Job {
+    /// 0 with no text: the extensions changed (the grammars are looked for again).
     doc: u64,
     version: u64,
     text: String,
@@ -79,7 +81,15 @@ impl Colorizer {
         std::thread::Builder::new()
             .name("gcode-cores".into())
             .spawn(move || {
+                // The tree-sitter grammars of the extensions (made on the first use).
+                let mut syntax: Option<Syntax> = None;
                 while let Ok(mut job) = rx.recv() {
+                    if job.doc == 0 {
+                        if let Some(s) = syntax.as_mut() {
+                            s.reset();
+                        }
+                        continue;
+                    }
                     // Only the newest request of each document counts.
                     let mut later = Vec::new();
                     while let Ok(j) = rx.try_recv() {
@@ -91,7 +101,15 @@ impl Colorizer {
                         }
                     }
                     for j in std::iter::once(job).chain(later) {
-                        let lines = line_spans_with(&j.text, j.lang, j.brackets);
+                        if j.doc == 0 {
+                            continue;
+                        }
+                        let s = syntax.get_or_insert_with(Syntax::new);
+                        let ts = if j.lang.id == "plaintext" { None } else { s.highlight_doc(j.doc, &j.text, j.lang) };
+                        let lines = match ts {
+                            Some(spans) => spans_to_lines(&j.text, spans, j.lang, j.brackets),
+                            None => line_spans_with(&j.text, j.lang, j.brackets),
+                        };
                         if tx.send(Colored { doc: j.doc, version: j.version, lines }).is_err() {
                             return;
                         }
@@ -108,6 +126,11 @@ impl Colorizer {
             return;
         }
         let _ = self.jobs.send(Job { doc, version, text, lang, brackets });
+    }
+
+    /// The extensions changed (installed or removed).
+    pub fn extensions_changed(&self) {
+        let _ = self.jobs.send(Job { doc: 0, version: 0, text: String::new(), lang: super::lang::plain(), brackets: false });
     }
 
     pub fn poll(&self) -> Vec<Colored> {
@@ -158,7 +181,11 @@ fn bracket_spans(text: &str, spans: &[(std::ops::Range<usize>, Kind)]) -> Vec<(s
 
 /// The colors, with the brackets by depth when `brackets`.
 pub fn line_spans_with(text: &str, lang: &Language, brackets: bool) -> LineSpans {
-    let mut spans = highlight(text, lang);
+    spans_to_lines(text, highlight(text, lang), lang, brackets)
+}
+
+/// The spans of the whole text (bytes) by line (chars), with the brackets by depth.
+pub fn spans_to_lines(text: &str, mut spans: Vec<(std::ops::Range<usize>, Kind)>, lang: &Language, brackets: bool) -> LineSpans {
     if brackets && lang.id != "plaintext" && lang.id != "markdown" {
         let b = bracket_spans(text, &spans);
         if !b.is_empty() {

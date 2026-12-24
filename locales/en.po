@@ -10282,3 +10282,51 @@ msgstr "New Java File…"
 msgid "Java: Novo Arquivo Java…"
 msgstr "Java: New Java File…"
 
+msgid "A loja não respondeu: {}"
+msgstr "The store did not answer: {}"
+
+msgid "As extensões do Zed instaladas no Zed também valem aqui (só leitura)."
+msgstr "Extensions installed in Zed work here too (read only)."
+
+msgid "Buscar extensões (Enter)…"
+msgstr "Search extensions (Enter)…"
+
+msgid "Do Zed"
+msgstr "From Zed"
+
+msgid "Extensões"
+msgstr "Extensions"
+
+msgid "Extensões…"
+msgstr "Extensions…"
+
+msgid "Incompatível"
+msgstr "Incompatible"
+
+msgid "Instaladas ({})"
+msgstr "Installed ({})"
+
+msgid "Nenhuma extensão instalada."
+msgstr "No extension installed."
+
+msgid "do Zed (só leitura)"
+msgstr "from Zed (read only)"
+
+msgid "servidor"
+msgstr "server"
+
+msgid "temas"
+msgstr "themes"
+
+msgid "trechos"
+msgstr "snippets"
+
+msgid "{} downloads"
+msgstr "{} downloads"
+
+msgid "{} instalada."
+msgstr "{} installed."
+
+msgid "{} removida."
+msgstr "{} removed."
+

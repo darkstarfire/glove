@@ -7,6 +7,7 @@ pub mod colorizer;
 pub mod edit;
 pub mod editorconfig;
 pub mod emmet;
+pub mod extensions;
 pub mod find;
 pub mod highlight;
 pub mod jsonc;
@@ -23,6 +24,9 @@ pub mod session;
 pub mod snippets;
 pub mod settings;
 pub mod springls;
+pub mod store;
+pub mod syntax;
+pub mod wasm_ext;
 pub mod watch;
 
 use std::io::Write;

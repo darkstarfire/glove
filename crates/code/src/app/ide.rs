@@ -145,7 +145,7 @@ pub(super) struct Ide {
     /// The servers waiting to install, after the one installing.
     install_queue: Vec<&'static servers::Spec>,
     /// The servers installed by themselves in this session (tried once).
-    auto_tried: std::collections::HashSet<&'static str>,
+    pub(super) auto_tried: std::collections::HashSet<&'static str>,
     /// The snippets of each language, read once (saving a snippets file reads them again).
     pub snippets: HashMap<&'static str, Vec<crate::core::snippets::Snippet>>,
     caret: Option<Caret>,
@@ -156,7 +156,7 @@ pub(super) struct Ide {
     /// A save waiting for the format (tab, since).
     format_save: Option<(u64, Instant)>,
     /// Whether the server of each kind is installed (asked once, again after an install).
-    installed: std::cell::RefCell<HashMap<&'static str, bool>>,
+    pub(super) installed: std::cell::RefCell<HashMap<&'static str, bool>>,
     /// A run waiting for the classpath: (main class, root of the build).
     run_info: HashMap<(usize, u64), (String, PathBuf)>,
     /// A command to run in a new terminal (folder, command line).

@@ -26,3 +26,9 @@ regex = "1"
 ropey = "1.6"
 # The metadata of the Spring Boot properties, inside the jars.
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# Zed extensions: the grammars (tree-sitter in WebAssembly) and the code of the extensions
+# (the `zed:extension` interface, a component of WebAssembly), as the mide had them.
+tree-sitter = { version = "0.25", features = ["wasm"] }
+wasmtime = { version = "29.0.1", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
+wasmtime-wasi = "29.0.1"
+anyhow = "1"

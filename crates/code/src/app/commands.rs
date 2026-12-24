@@ -56,6 +56,7 @@ pub fn all() -> Vec<Cmd> {
         c("tab.next", tr!("Ir para a Próxima Aba"), &["Ctrl+Tab", "Ctrl+Next"], &["pane::ActivateNextItem"]),
         c("tab.prev", tr!("Ir para a Aba Anterior"), &["Ctrl+Shift+ISO_Left_Tab", "Ctrl+Shift+Tab", "Ctrl+Prior"], &["pane::ActivatePrevItem"]),
         c("settings", tr!("Preferências"), &["Ctrl+comma"], &["zed::OpenSettings"]),
+        c("extensions", tr!("Extensões"), &["Ctrl+Shift+X"], &["zed::Extensions"]),
         c("settings.json", tr!("Preferências: Abrir o settings.json"), &[], &["zed::OpenSettingsFile"]),
         c("settings.keymap", tr!("Preferências: Abrir o keymap.json"), &[], &["zed::OpenKeymap"]),
         c("settings.import_vscode", tr!("Preferências: Importar do VS Code"), &[], &[]),

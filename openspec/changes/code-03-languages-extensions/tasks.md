@@ -15,13 +15,13 @@
 - [x] 2.3 Referências, implementação, definição de tipo e o painel Referências.
 - [ ] 2.4 Símbolos do projeto (Ctrl+T), semantic tokens, folding e selection ranges (alimentam a
       mudança 2).
-- [ ] 2.5 Hierarquia de chamadas e de tipos.
+- [x] 2.5 Hierarquia de chamadas e de tipos.
 - [ ] 2.6 Code lens (no `code_view`: uma linha fina acima da declaração, clicável).
 - [ ] 2.7 `workspace/executeCommand`, `applyEdit`, `didChangeWatchedFiles`, `configuration`, vários
       servidores por arquivo e a mesclagem dos completares.
 
 ## 3. Tree-sitter
-- [ ] 3.1 Do mide `src/code/syntax.rs` e `colorizer.rs`: as gramáticas WASM das extensões e as cores
+- [x] 3.1 Do mide `src/code/syntax.rs` e `colorizer.rs`: as gramáticas WASM das extensões e as cores
       numa thread, com o `shift_spans` para não piscar.
 - [ ] 3.2 Dobrar, expandir a seleção e recuo pelas consultas (`folds.scm`, `indents.scm`,
       `brackets.scm`).
@@ -30,19 +30,19 @@
 ## 4. Extensões do Zed
 - [ ] 4.1 Do mide `src/code/extensions.rs`, `themes.rs`, `snippets.rs`: ler as extensões em
       `~/.local/share/glove/code/extensions/` e, só para leitura, as do Zed.
-- [ ] 4.2 Do mide `src/code/wasm_ext.rs` (o host da interface `zed:extension`, com o WIT em
+- [x] 4.2 Do mide `src/code/wasm_ext.rs` (o host da interface `zed:extension`, com o WIT em
       `data/zed-extension-api/` do mide): servidores das extensões, `initialization_options` e
       configurações.
-- [ ] 4.3 Do mide `src/code/store.rs` + `bin/mide-code/store_ui.rs` (referência): a loja em janela
+- [x] 4.3 Do mide `src/code/store.rs` + `bin/mide-code/store_ui.rs` (referência): a loja em janela
       própria.
 - [ ] 4.4 Temas do Zed aplicados ao editor; o tema do Glove (claro e escuro) como padrão.
 
 ## 5. Servidores
-- [ ] 5.1 Tabela dos servidores conhecidos (do mide `config.rs` `default_servers`, mais `eslint`,
+- [x] 5.1 Tabela dos servidores conhecidos (do mide `config.rs` `default_servers`, mais `eslint`,
       `tailwindcss-language-server`, `emmet-language-server`, `@angular/language-server`,
       `svelte-language-server`, `@vue/language-server`, `lemminx`): como achar, como instalar e a
       versão.
-- [ ] 5.2 Instalar para a pasta do usuário (npm com prefixo próprio, ou o lançamento do GitHub com a
+- [x] 5.2 Instalar para a pasta do usuário (npm com prefixo próprio, ou o lançamento do GitHub com a
       soma conferida); atualizar; remover.
 - [ ] 5.3 A faixa "Instalar o servidor de X", o painel de estado dos servidores e o registro de cada um.
 

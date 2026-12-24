@@ -93,6 +93,13 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - F2 renames the name under the cursor in the whole project.
 - Command palette ▸ Restart the Language Server, when the server gets lost. In settings.json, enable_language_server, hover_popover_enabled and show_completions_on_input turn on and off the server, the documentation when the mouse rests and the list as you type.
 
+## Extensions
+
+- File ▸ Extensions… (Ctrl+Shift+X) opens the store in its own window: the Zed extensions, the same as in its store. Type and press Enter to search; Install, Update and Remove work without blocking the editor. Installed lists yours.
+- An extension can bring a new language (colors from its grammar, comments, file extensions), the language server (installed on its own when a file opens, like the others), themes and snippets. A language Glove Code already knows gets its colors from the extension's grammar, more precise.
+- Extensions with Zed's 0.6 or 0.7 interface work, and those with no code (only languages, themes, snippets); the others show as Incompatible.
+- Extensions installed in Zed itself work here too, read only (update and remove them in Zed). Glove Code's own live in ~/.local/share/glove/code/extensions.
+
 ## Java in Glove Code
 
 Glove Code does for Java what you expect of Eclipse, IntelliJ and VS Code: the Java server (the same Eclipse JDT as VS Code, with Lombok) completes, points out the errors as you type, organizes the imports, generates and refactors the code; Maven, Gradle, Eclipse and IntelliJ projects open without conversion; the tests, Spring Boot and the dependencies are in the Java panel. The server installs from the status bar the first time a .java file opens, with no password.

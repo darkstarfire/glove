@@ -18,6 +18,8 @@ pub enum Install {
     Manual(&'static str),
     /// Inside the Glove Code itself (it starts itself as the server).
     Builtin,
+    /// From a Zed extension: its code says the command (and downloads the server).
+    Extension,
 }
 
 pub struct Spec {
@@ -49,7 +51,98 @@ pub const KNOWN: &[Spec] = &[
 ];
 
 pub fn for_lang(lang: &str) -> Option<&'static Spec> {
-    KNOWN.iter().find(|s| s.langs.contains(&lang))
+    KNOWN.iter().find(|s| s.langs.contains(&lang)).or_else(|| extension_servers().into_iter().find(|s| s.langs.contains(&lang)))
+}
+
+/// The servers the installed extensions bring (`[language_servers.<id>]` of an extension with
+/// code): the program of each is `<extension>/<server>`.
+static EXT_SERVERS: std::sync::RwLock<Vec<&'static Spec>> = std::sync::RwLock::new(Vec::new());
+
+pub fn extension_servers() -> Vec<&'static Spec> {
+    EXT_SERVERS.read().map(|v| v.clone()).unwrap_or_default()
+}
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+/// Reads the servers of the extensions again (at the start and after the store changes).
+pub fn reload_extension_servers() {
+    let old = extension_servers();
+    let mut out: Vec<&'static Spec> = Vec::new();
+    for ext in super::extensions::installed() {
+        if !ext.has_code() {
+            continue;
+        }
+        for (sid, entry) in &ext.manifest.language_servers {
+            let program = format!("{}/{sid}", ext.manifest.id);
+            let langs: Vec<String> = entry.all_languages().iter().map(|n| super::extensions::lang_id(n)).collect();
+            if let Some(o) = old.iter().find(|o| o.program == program && o.langs.iter().map(|x| x.to_string()).eq(langs.iter().cloned())) {
+                out.push(o);
+                continue;
+            }
+            let name = if entry.name.is_empty() { sid.clone() } else { entry.name.clone() };
+            let langs: Vec<&'static str> = langs.into_iter().map(leak).collect();
+            out.push(Box::leak(Box::new(Spec {
+                id: leak(format!("ext:{program}")),
+                name: leak(name),
+                langs: Box::leak(langs.into_boxed_slice()),
+                program: leak(program),
+                args: &[],
+                install: Install::Extension,
+            })));
+        }
+    }
+    if let Ok(mut v) = EXT_SERVERS.write() {
+        *v = out;
+    }
+}
+
+/// Where the command an extension gave for a server is kept (`work/<extension>/`).
+fn ext_cache(spec: &Spec) -> Option<PathBuf> {
+    let (ext, server) = spec.program.split_once('/')?;
+    Some(super::wasm_ext::work_dir(ext)?.join(format!(".glove-server-{server}.json")))
+}
+
+/// The extension's code runs (it may download the server) and its command is kept.
+fn install_from_extension(spec: &Spec, say: &dyn Fn(String)) -> Result<(), String> {
+    let (ext_id, server) = spec.program.split_once('/').ok_or("servidor de extensão sem nome")?;
+    let ext = super::extensions::installed().into_iter().find(|e| e.manifest.id == ext_id).ok_or_else(|| format!("a extensão {ext_id} não está instalada"))?;
+    say(format!("Rodando a extensão {}…", ext.manifest.name));
+    let engine = wasmtime::Engine::default();
+    let root = home();
+    let mut w = super::wasm_ext::WasmExtension::load(&engine, ext_id, &ext.dir, &root).map_err(|e| format!("a extensão {ext_id} não carregou: {e}"))?;
+    say(format!("Instalando {} (pela extensão)…", spec.name));
+    let (program, args, env) = w.language_server_command(server).map_err(|e| {
+        let st = w.status().join("; ");
+        if st.is_empty() { e } else { format!("{e} ({st})") }
+    })?;
+    let init = w.initialization_options(server).unwrap_or(Value::Null);
+    let settings = w.workspace_configuration(server).unwrap_or(Value::Null);
+    let cache = ext_cache(spec).ok_or("sem pasta de dados")?;
+    let v = json!({ "program": program, "args": args, "env": env, "init": init, "settings": settings });
+    std::fs::write(&cache, serde_json::to_vec_pretty(&v).unwrap_or_default()).map_err(|e| e.to_string())
+}
+
+/// The command kept for a server of an extension.
+fn ext_launch(spec: &Spec) -> Option<Launch> {
+    let v: Value = serde_json::from_slice(&std::fs::read(ext_cache(spec)?).ok()?).ok()?;
+    let program = PathBuf::from(v["program"].as_str()?);
+    let program = if program.is_absolute() { program } else { find_program(&program.to_string_lossy())? };
+    if !program.is_file() {
+        return None;
+    }
+    let args = v["args"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let mut env: Vec<(String, String)> = vec![("PATH".to_string(), server_path_env())];
+    if let Some(a) = v["env"].as_array() {
+        for p in a {
+            if let (Some(k), Some(val)) = (p[0].as_str(), p[1].as_str()) {
+                env.retain(|(x, _)| x != k);
+                env.push((k.to_string(), val.to_string()));
+            }
+        }
+    }
+    Some(Launch { program, args, env, init: v["init"].clone(), settings: v["settings"].clone() })
 }
 
 /// The server of a file: by its language, but the properties of Spring Boot have their own.
@@ -61,7 +154,7 @@ pub fn for_file(path: &Path, lang: &str) -> Option<&'static Spec> {
 }
 
 pub fn by_id(id: &str) -> Option<&'static Spec> {
-    KNOWN.iter().find(|s| s.id == id)
+    KNOWN.iter().find(|s| s.id == id).or_else(|| extension_servers().into_iter().find(|s| s.id == id))
 }
 
 fn home() -> PathBuf {
@@ -98,7 +191,7 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
 }
 
 /// PATH for the servers (npm servers run with `node`, found there too).
-fn server_path_env() -> String {
+pub fn server_path_env() -> String {
     std::env::join_paths(search_path()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
@@ -358,6 +451,9 @@ pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
         });
         return Some(Launch { program: java, args, env, init, settings });
     }
+    if spec.install == Install::Extension {
+        return ext_launch(spec);
+    }
     if spec.install == Install::Builtin {
         env.push(("GLOVE_CODE_SERVER".to_string(), spec.program.to_string()));
         return Some(Launch { program: std::env::current_exe().ok()?, args: Vec::new(), env, init: Value::Null, settings: Value::Null });
@@ -370,6 +466,7 @@ pub fn installed(spec: &Spec) -> bool {
     match spec.install {
         Install::Jdtls => jdtls_home().is_some() && jdtls_java().is_some(),
         Install::Builtin => true,
+        Install::Extension => ext_launch(spec).is_some(),
         _ => find_program(spec.program).is_some(),
     }
 }
@@ -473,6 +570,7 @@ pub fn install(spec: &Spec, say: &dyn Fn(String)) -> Result<(), String> {
             Ok(())
         }
         Install::Builtin => Ok(()),
+        Install::Extension => install_from_extension(spec, say),
     }
 }
 

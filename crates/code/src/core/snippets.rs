@@ -76,6 +76,21 @@ pub fn for_language(lang: &str, extra: &[PathBuf]) -> Vec<Snippet> {
             })
     };
     let mut out: Vec<Snippet> = Vec::new();
+    // The extensions' own: each file is of its language ("python.json") or of all.
+    for ext in super::extensions::installed() {
+        for f in ext.snippet_files() {
+            if !wanted(&f) {
+                continue;
+            }
+            if let Ok(t) = std::fs::read_to_string(&f) {
+                for s in parse(&t) {
+                    if !out.iter().any(|o| o.prefix == s.prefix && o.body == s.body) {
+                        out.push(s);
+                    }
+                }
+            }
+        }
+    }
     for d in dirs(extra) {
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
         let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| wanted(p)).collect();

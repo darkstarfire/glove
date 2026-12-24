@@ -145,9 +145,57 @@ pub fn plain() -> &'static Language {
     &LANGUAGES[0]
 }
 
-/// Languages brought by extensions (change 03). None yet.
-pub fn extension_languages() -> &'static [&'static Language] {
-    &[]
+/// The languages brought by the extensions (theirs and the Zed's): the ones the Glove Code
+/// does not know already, from `languages/<x>/config.toml`.
+static EXTENSION_LANGUAGES: std::sync::RwLock<Vec<&'static Language>> = std::sync::RwLock::new(Vec::new());
+
+pub fn extension_languages() -> Vec<&'static Language> {
+    EXTENSION_LANGUAGES.read().map(|v| v.clone()).unwrap_or_default()
+}
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_string().into_boxed_str())
+}
+
+/// Reads the languages of the installed extensions again (at the start and after the store
+/// installs or removes one). A language already made keeps its place (they live to the end).
+pub fn reload_extension_languages() {
+    let mut out: Vec<&'static Language> = Vec::new();
+    let old = extension_languages();
+    for ext in super::extensions::installed() {
+        for cfg in ext.languages() {
+            let id = cfg.id();
+            if id.is_empty() || LANGUAGES.iter().any(|l| l.id == id || l.name.eq_ignore_ascii_case(&cfg.name)) || out.iter().any(|l| l.id == id) {
+                continue;
+            }
+            let exts: Vec<&'static str> = cfg.path_suffixes.iter().map(|e| leak(e)).collect();
+            if let Some(l) = old.iter().find(|l| l.id == id && l.exts == exts.as_slice()) {
+                out.push(l);
+                continue;
+            }
+            let comment = cfg.line_comments.first().map(|c| c.trim()).unwrap_or("");
+            let family = match comment {
+                "//" => Family::CLike,
+                "#" => Family::Hash,
+                "--" => Family::Sql,
+                _ => Family::Plain,
+            };
+            let lang: &'static Language = Box::leak(Box::new(Language {
+                id: leak(&id),
+                name: leak(&cfg.name),
+                exts: Box::leak(exts.into_boxed_slice()),
+                files: &[],
+                family,
+                comment: leak(comment),
+                keywords: &[],
+                types: &[],
+            }));
+            out.push(lang);
+        }
+    }
+    if let Ok(mut v) = EXTENSION_LANGUAGES.write() {
+        *v = out;
+    }
 }
 
 /// Linguagem pelo id do LSP (`rust`, `python`...).
@@ -166,7 +214,7 @@ pub fn detect(path: &Path, first_line: &str) -> &'static Language {
         // Linguagens das extensões (as do Zed também): as de extensão composta
         // (`blade.php`) antes da simples (`php`); depois as do mide; depois o resto.
         let lower = name.to_lowercase();
-        let ends = |l: &&&Language, compound: bool| l.exts.iter().any(|e| e.contains('.') == compound && lower.ends_with(&format!(".{e}")));
+        let ends = |l: &&'static Language, compound: bool| l.exts.iter().any(|e| e.contains('.') == compound && lower.ends_with(&format!(".{e}")));
         if let Some(l) = extension_languages().iter().find(|l| ends(l, true)) {
             return l;
         }

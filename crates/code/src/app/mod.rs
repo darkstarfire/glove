@@ -8,6 +8,7 @@ mod generate;
 mod ide;
 mod javaview;
 mod movewin;
+mod storewin;
 mod changesig;
 mod editing;
 mod newproj;
@@ -279,6 +280,8 @@ pub struct CodeApp {
     genwin: Option<generate::GenWin>,
     runwin: Option<runwin::RunWin>,
     movewin: Option<movewin::MoveWin>,
+    /// The Extensions window.
+    storewin: Option<storewin::StoreWin>,
     sigwin: Option<changesig::SigWin>,
     /// The JAVA view of the side bar.
     jview: javaview::JavaView,
@@ -415,6 +418,9 @@ fn move_to_trash(p: &Path) -> Result<(), String> {
 
 impl CodeApp {
     pub fn new(req: Request, listener: Option<UnixListener>) -> Self {
+        // The languages and servers of the installed extensions (theirs and the Zed's).
+        crate::core::lang::reload_extension_languages();
+        crate::core::servers::reload_extension_servers();
         let (s, settings_error) = Settings::load();
         let _ = s.ensure_file();
         let keymap = commands::keymap(&settings::load_keymap(&settings::keymap_path()));
@@ -483,6 +489,7 @@ impl CodeApp {
             genwin: None,
             runwin: None,
             movewin: None,
+            storewin: None,
             sigwin: None,
             s,
             tabbar: tabbar::TabBar::default(),
@@ -1239,6 +1246,12 @@ impl CodeApp {
                 self.tabs[self.active].view.take_focus = true;
             }
             "settings" => self.open_settings_window(ui),
+            "extensions" => {
+                if self.storewin.is_none() {
+                    self.storewin = Some(storewin::StoreWin::new(self.waker.handle()));
+                }
+                ui.open_window(storewin::WIN, storewin::window());
+            }
             "settings.json" => {
                 let p = self.s.ensure_file().unwrap_or_else(|_| settings::path());
                 self.open_file(&p, None);
@@ -1542,6 +1555,33 @@ impl CodeApp {
             self.open_file(&f, at);
             self.redraw_main = true;
         }
+    }
+
+    /// An extension came or went: its languages, servers, grammars and snippets count now, in
+    /// the tabs already open too.
+    fn extensions_changed(&mut self) {
+        crate::core::lang::reload_extension_languages();
+        crate::core::servers::reload_extension_servers();
+        self.colorizer.extensions_changed();
+        self.ide.snippets.clear();
+        for i in 0..self.tabs.len() {
+            let t = &mut self.tabs[i];
+            if t.virt.is_some() {
+                continue;
+            }
+            if let Some(p) = t.path.clone() {
+                if t.lang.id == "plaintext" {
+                    let first = t.doc.line_text(0).to_string();
+                    t.lang = lang::detect(&p, &first);
+                }
+            }
+            t.lsp_tried = false;
+            t.colored = u64::MAX;
+            t.asked = None;
+        }
+        self.ide.auto_tried.clear();
+        self.ide.installed.borrow_mut().clear();
+        self.redraw_main = true;
     }
 
     fn open_settings_window(&mut self, ui: &mut Ui) {
@@ -2523,6 +2563,21 @@ impl glove_ui::App for CodeApp {
             }
             return;
         }
+        if ui.window_id() == storewin::WIN {
+            let Some(w) = &mut self.storewin else {
+                ui.close = true;
+                return;
+            };
+            if let storewin::Done::Changed = w.ui(ui) {
+                self.extensions_changed();
+                ui.redraw_all_windows();
+            }
+            return;
+        }
+        if self.storewin.is_some() {
+            // The answers of the store wake the app: its window draws them.
+            ui.redraw_all_windows();
+        }
         if ui.window_id() == prefs::WIN {
             self.prefs_window(ui);
             if std::mem::take(&mut self.redraw_main) || !self.run_main.is_empty() {
@@ -2800,7 +2855,7 @@ impl glove_ui::App for CodeApp {
                 }
                 v
             };
-            let languages: Vec<(&'static str, &'static str)> = lang::LANGUAGES.iter().map(|l| (l.id, l.name)).collect();
+            let languages: Vec<(&'static str, &'static str)> = lang::LANGUAGES.iter().chain(lang::extension_languages()).map(|l| (l.id, l.name)).collect();
             let lines = self.tabs.get(self.active).map(|t| t.doc.lines()).unwrap_or(1);
             let root = self.root.clone();
             let ctx = palette::Ctx { root: root.as_deref(), commands: &commands, recent: &recent, lines, languages: &languages, dark };
@@ -2919,6 +2974,9 @@ impl glove_ui::App for CodeApp {
         if id == prefs::WIN {
             self.prefs = None;
         }
+        if id == storewin::WIN {
+            self.storewin = None;
+        }
         if id == newproj::PROJECT_WIN {
             self.newproj = None;
         }
@@ -2940,7 +2998,7 @@ impl glove_ui::App for CodeApp {
     }
 
     fn close_window(&mut self, id: u32) -> bool {
-        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN || id == generate::WIN || id == runwin::WIN || id == movewin::WIN || id == changesig::WIN {
+        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN || id == generate::WIN || id == runwin::WIN || id == movewin::WIN || id == changesig::WIN || id == storewin::WIN {
             return true;
         }
         self.close_requested()
@@ -2988,6 +3046,7 @@ impl glove_ui::App for CodeApp {
                     item("file.reopen", tr!("Reabrir a Aba Fechada")),
                     MenuItem::Separator,
                     item("settings", tr!("Preferências…")),
+                    item("extensions", tr!("Extensões…")),
                     item("settings.keymap", tr!("Atalhos de Teclado…")),
                     item("settings.import_vscode", tr!("Importar do VS Code")),
                     item("settings.import_zed", tr!("Importar do Zed")),
