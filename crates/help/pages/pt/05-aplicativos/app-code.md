@@ -74,6 +74,7 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - Ctrl+P (ou Ctrl+E) abre Ir para Arquivo: digite parte do nome (as letras em ordem bastam, como usrctl para UserController.java). Sem nada digitado, a lista começa pelos arquivos abertos.
 - Ctrl+Shift+P (ou F1) abre a paleta com todos os comandos e os atalhos de cada um. Os comandos também se acham pelo nome em inglês do Zed (por exemplo, dupl acha Copiar a Linha para Baixo).
 - Ctrl+G abre Ir para Linha: 42, ou 42:7 para a coluna. Na caixa de Ir para Arquivo, > muda para os comandos e : para a linha.
+- Ctrl+Shift+O (ou @ na caixa) lista os símbolos do arquivo (classes, métodos, campos, funções), com o recuo de cada um; escreva para filtrar e Enter vai até ele. Ctrl+T (ou #) busca os símbolos do projeto inteiro pelo nome e abre o arquivo de cada um. Os dois vêm do servidor da linguagem.
 - Alt+← e Alt+→ voltam e avançam pelos lugares visitados.
 - Ctrl+Tab e Ctrl+Page Down vão para a próxima aba; Ctrl+Shift+Tab e Ctrl+Page Up, para a anterior.
 
@@ -91,6 +92,7 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - Ctrl+. abre as correções rápidas da linha: importar a classe que falta, criar o método, acrescentar os tipos, e as outras do servidor.
 - Shift+Alt+O organiza os imports (tira os que sobram, põe os que faltam, em ordem). Ctrl+Shift+I (ou Shift+Alt+F) formata o arquivo; com Formatar ao salvar (format_on_save no settings.json) o Ctrl+S formata antes de salvar.
 - F2 renomeia o nome do cursor em todo o projeto.
+- Arquivo ▸ Servidores das Linguagens… mostra todos os servidores (os do Glove Code e os das extensões): os que estão rodando e em qual projeto, o que estão fazendo, os instalados, os que faltam e os que pararam (um clique na linha mostra as últimas linhas do registro do servidor), com Instalar, Reinstalar e Reiniciar.
 - Paleta de comandos ▸ Reiniciar o Servidor da Linguagem, quando o servidor se perde. No settings.json, enable_language_server, hover_popover_enabled e show_completions_on_input ligam e desligam o servidor, a documentação ao parar o mouse e a lista enquanto se digita.
 
 ## Extensões

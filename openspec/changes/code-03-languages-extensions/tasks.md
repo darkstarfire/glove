@@ -28,7 +28,7 @@
 - [ ] 3.3 Testes de instantâneo das cores.
 
 ## 4. Extensões do Zed
-- [ ] 4.1 Do mide `src/code/extensions.rs`, `themes.rs`, `snippets.rs`: ler as extensões em
+- [x] 4.1 Do mide `src/code/extensions.rs`, `themes.rs`, `snippets.rs`: ler as extensões em
       `~/.local/share/glove/code/extensions/` e, só para leitura, as do Zed.
 - [x] 4.2 Do mide `src/code/wasm_ext.rs` (o host da interface `zed:extension`, com o WIT em
       `data/zed-extension-api/` do mide): servidores das extensões, `initialization_options` e
@@ -44,7 +44,7 @@
       versão.
 - [x] 5.2 Instalar para a pasta do usuário (npm com prefixo próprio, ou o lançamento do GitHub com a
       soma conferida); atualizar; remover.
-- [ ] 5.3 A faixa "Instalar o servidor de X", o painel de estado dos servidores e o registro de cada um.
+- [x] 5.3 A faixa "Instalar o servidor de X", o painel de estado dos servidores e o registro de cada um.
 
 ## 6. Painéis
 - [x] 6.1 Problemas (Ctrl+Shift+M), Estrutura e o estado na barra de status.

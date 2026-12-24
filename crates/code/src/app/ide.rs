@@ -40,6 +40,8 @@ enum Pending {
     /// Format, then save (`format_on_save`).
     FormatSave,
     Rename,
+    /// The symbols for Go to Symbol (of the file or of the project).
+    Symbols,
     Signature,
     ClassFile,
     Classpath,
@@ -182,11 +184,85 @@ pub(super) struct Ide {
     pub move_later: Option<(Instant, super::movewin::MoveWin, serde_json::Value)>,
     /// A dialog window has news from a server (it draws again).
     pub redraw_dialogs: bool,
+    /// Go to Symbol: what the server gave, what it is for ("doc:<tab>:<version>" or
+    /// "ws:<query>"), the request out (server, id, key) and the server it came from.
+    pub symbols: Vec<lsp::Symbol>,
+    symbols_have: String,
+    symbols_asked: Option<(usize, u64, String)>,
+    pub symbols_server: usize,
     /// The kind of each hierarchy request.
     hier_kind: HashMap<(usize, u64), super::javaview::HierKind>,
 }
 
+/// A line of the Language Servers window.
+pub(super) struct ServerRow {
+    pub spec: &'static Spec,
+    pub state: ServerState,
+    /// The projects it runs for, what it is doing, and the last lines of its log.
+    pub roots: Vec<String>,
+    pub work: String,
+    pub log: Vec<String>,
+}
+
+#[derive(PartialEq, Clone)]
+pub(super) enum ServerState {
+    Running,
+    Installed,
+    Missing,
+    Installing(String),
+    Queued,
+    Died(String),
+}
+
+impl CodeApp {
+    pub(super) fn server_rows(&self) -> Vec<ServerRow> {
+        let mut rows = self.ide.server_rows();
+        // The ones at work first, then the installed, then the rest.
+        let rank = |s: &ServerState| match s {
+            ServerState::Running => 0,
+            ServerState::Installing(_) | ServerState::Queued => 1,
+            ServerState::Died(_) => 2,
+            ServerState::Installed => 3,
+            ServerState::Missing => 4,
+        };
+        rows.sort_by_key(|r| rank(&r.state));
+        rows
+    }
+}
+
 impl Ide {
+    /// The state of every server the Glove Code knows (its own and the extensions').
+    pub(super) fn server_rows(&self) -> Vec<ServerRow> {
+        servers::KNOWN
+            .iter()
+            .chain(servers::extension_servers())
+            .map(|spec| {
+                let running: Vec<&Server> = self.servers.iter().filter(|s| s.spec.id == spec.id).collect();
+                let alive: Vec<&&Server> = running.iter().filter(|s| s.dead.is_none()).collect();
+                let state = if let Some(i) = self.installing.as_ref().filter(|i| i.spec.id == spec.id) {
+                    ServerState::Installing(i.msg.lock().map(|m| m.clone()).unwrap_or_default())
+                } else if self.install_queue.iter().any(|q| q.id == spec.id) {
+                    ServerState::Queued
+                } else if !alive.is_empty() {
+                    ServerState::Running
+                } else if let Some(d) = running.iter().filter_map(|s| s.dead.clone()).find(|d| !d.is_empty()) {
+                    ServerState::Died(d)
+                } else if self.installed(spec) {
+                    ServerState::Installed
+                } else {
+                    ServerState::Missing
+                };
+                ServerRow {
+                    spec,
+                    state,
+                    roots: alive.iter().map(|s| s.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect(),
+                    work: alive.iter().flat_map(|s| s.progress.iter().map(|p| p.1.clone())).next().unwrap_or_default(),
+                    log: running.last().map(|s| s.client.stderr_tail(4)).unwrap_or_default(),
+                }
+            })
+            .collect()
+    }
+
     fn installed(&self, spec: &'static Spec) -> bool {
         *self.installed.borrow_mut().entry(spec.id).or_insert_with(|| servers::installed(spec))
     }
@@ -747,6 +823,13 @@ impl CodeApp {
                         None => self.say(tr!("Nenhuma definição encontrada.").to_string()),
                     },
                     (Event::Locations { items, .. }, Some((Pending::References, _))) => self.show_references(s, &items),
+                    (Event::Symbols { items, .. }, Some((Pending::Symbols, _))) => {
+                        if let Some((srv, _, key)) = self.ide.symbols_asked.take() {
+                            self.ide.symbols = items;
+                            self.ide.symbols_have = key;
+                            self.ide.symbols_server = srv;
+                        }
+                    }
                     (Event::Signature { sig, .. }, Some((Pending::Signature, tab))) => {
                         self.ide.signature = sig.map(|g| (tab, g));
                     }
@@ -1881,6 +1964,67 @@ impl CodeApp {
             "lsp.restart" => {
                 let Some(t) = self.tabs.get(self.active) else { return };
                 let Some(spec) = servers::for_file(t.path.as_deref().unwrap_or(Path::new("")), t.lang.id) else { return };
+                self.restart_spec(spec);
+            }
+            "lsp.install" => self.install_server(),
+            "lsp.problems" => self.show_problems(),
+            _ => {}
+        }
+    }
+
+    /// Asks the server of the tab for the symbols Go to Symbol shows (of the file, or of the
+    /// project whose name matches `query`). One request at a time; a newer query waits for it.
+    pub(super) fn want_symbols(&mut self, project: bool, query: &str) {
+        let Some(t) = self.tabs.get(self.active) else { return };
+        let Some(s) = t.lsp else {
+            self.ide.symbols.clear();
+            return;
+        };
+        let key = if project { format!("ws:{query}") } else { format!("doc:{}:{}", t.id, t.doc.version) };
+        if self.ide.symbols_have == key || self.ide.symbols_asked.as_ref().is_some_and(|a| a.2 == key) || self.ide.symbols_asked.is_some() {
+            return;
+        }
+        let path = t.path.clone().unwrap_or_default();
+        let tab = t.id;
+        let Some(srv) = self.ide.servers.get_mut(s).filter(|x| x.dead.is_none()) else { return };
+        let id = if project {
+            if !srv.client.can("workspaceSymbolProvider") {
+                return;
+            }
+            srv.client.workspace_symbols(query)
+        } else {
+            if !srv.client.can("documentSymbolProvider") {
+                return;
+            }
+            srv.client.document_symbols(&path)
+        };
+        if !key.starts_with(self.ide.symbols_have.get(..3).unwrap_or("")) {
+            self.ide.symbols.clear();
+        }
+        self.ide.pending.insert((s, id), (Pending::Symbols, tab));
+        self.ide.symbols_asked = Some((s, id, key));
+    }
+
+    /// Go to Symbol chose one.
+    pub(super) fn goto_symbol(&mut self, i: usize, project: bool) {
+        let Some(sym) = self.ide.symbols.get(i).cloned() else { return };
+        let s = self.ide.symbols_server;
+        self.push_history();
+        if project {
+            let l = Location { uri: sym.uri.clone(), path: lsp::path_of(&sym.uri), start: sym.start, end: sym.start };
+            self.goto_location(s, l);
+        } else if self.active < self.tabs.len() {
+            let utf8 = self.ide_utf8(s).unwrap_or(false);
+            let t = &mut self.tabs[self.active];
+            let p = lsp::char_at(t.doc.rope(), sym.start, utf8);
+            t.doc.set_cursor(p, false);
+            t.center = Some(sym.start.0 as usize);
+        }
+    }
+
+    /// Stops a server; the tabs of its languages start it again.
+    pub(super) fn restart_spec(&mut self, spec: &'static servers::Spec) {
+        {
                 for s in &mut self.ide.servers {
                     if s.spec.id == spec.id && s.dead.is_none() {
                         s.client.kill();
@@ -1895,10 +2039,6 @@ impl CodeApp {
                 }
                 self.ide.diags.clear();
                 self.say(tr!("Reiniciando {}…", spec.name).to_string());
-            }
-            "lsp.install" => self.install_server(),
-            "lsp.problems" => self.show_problems(),
-            _ => {}
         }
     }
 
@@ -1912,7 +2052,7 @@ impl CodeApp {
     }
 
     /// Installs a server in the background (one at a time; the next waits in `install_queue`).
-    fn install_spec(&mut self, spec: &'static servers::Spec) {
+    pub(super) fn install_spec(&mut self, spec: &'static servers::Spec) {
         if self.ide.installing.as_ref().is_some_and(|i| i.spec.id == spec.id) || self.ide.install_queue.iter().any(|s| s.id == spec.id) {
             return;
         }

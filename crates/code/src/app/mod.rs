@@ -8,6 +8,7 @@ mod generate;
 mod ide;
 mod javaview;
 mod movewin;
+mod serverswin;
 mod storewin;
 mod changesig;
 mod editing;
@@ -282,6 +283,8 @@ pub struct CodeApp {
     movewin: Option<movewin::MoveWin>,
     /// The Extensions window.
     storewin: Option<storewin::StoreWin>,
+    /// The Language Servers window.
+    serverswin: Option<serverswin::ServersWin>,
     /// The Zed color theme in use, and the name it was read for.
     color_theme: Option<crate::core::themes::ColorTheme>,
     color_theme_name: Option<String>,
@@ -497,6 +500,7 @@ impl CodeApp {
             runwin: None,
             movewin: None,
             storewin: None,
+            serverswin: None,
             color_theme: None,
             color_theme_name: None,
             theme_list: None,
@@ -1181,6 +1185,8 @@ impl CodeApp {
             "quick_open" => self.palette = Some(Palette::files_of(&self.roots)),
             "file.recent" => self.palette = Some(Palette::new(Mode::Projects, None)),
             "theme.choose" => self.palette = Some(Palette::new(Mode::Theme, None)),
+            "go.symbol" if has_tab => self.palette = Some(Palette::new(Mode::Symbols, None)),
+            "go.symbol_project" if has_tab => self.palette = Some(Palette::new(Mode::ProjectSymbols, None)),
             "file.new_window" => self.spawn_window(&[]),
             "file.add_folder" => self.sheet = Some((FileBrowser::folder(self.root.clone()), SheetFor::AddFolder)),
             "file.close_project" => match self.root.clone() {
@@ -1257,6 +1263,12 @@ impl CodeApp {
                 self.tabs[self.active].view.take_focus = true;
             }
             "settings" => self.open_settings_window(ui),
+            "lsp.servers" => {
+                if self.serverswin.is_none() {
+                    self.serverswin = Some(serverswin::ServersWin::default());
+                }
+                ui.open_window(serverswin::WIN, serverswin::window());
+            }
             "extensions" => {
                 if self.storewin.is_none() {
                     self.storewin = Some(storewin::StoreWin::new(self.waker.handle()));
@@ -2630,8 +2642,34 @@ impl glove_ui::App for CodeApp {
             }
             return;
         }
-        if self.storewin.is_some() {
-            // The answers of the store wake the app: its window draws them.
+        if ui.window_id() == serverswin::WIN {
+            let rows = self.server_rows();
+            let Some(w) = &mut self.serverswin else {
+                ui.close = true;
+                return;
+            };
+            match w.ui(ui, &rows) {
+                serverswin::Done::None => {}
+                serverswin::Done::Install(id) => {
+                    if let Some(spec) = crate::core::servers::by_id(id) {
+                        self.ide.installed.borrow_mut().remove(spec.id);
+                        self.install_spec(spec);
+                    }
+                }
+                serverswin::Done::Restart(id) => {
+                    if let Some(spec) = crate::core::servers::by_id(id) {
+                        self.restart_spec(spec);
+                    }
+                }
+            }
+            // While something installs or works, the state changes by itself.
+            if rows.iter().any(|r| matches!(r.state, ide::ServerState::Installing(_) | ide::ServerState::Queued) || !r.work.is_empty()) {
+                ui.redraw_all_windows();
+            }
+            return;
+        }
+        if self.storewin.is_some() || self.serverswin.is_some() {
+            // The answers of the store and of the servers wake the app: their windows draw them.
             ui.redraw_all_windows();
         }
         if ui.window_id() == prefs::WIN {
@@ -2849,7 +2887,8 @@ impl glove_ui::App for CodeApp {
             ui.drop_focus();
         }
         // The popups of the language servers keep the mouse where they are.
-        for r in self.ide.reserved.clone().into_iter().chain(self.ide.gutter.rects.iter().map(|g| g.0)).chain(self.ide.lamps.clone()) {
+        // The box at the top keeps its clicks (a pick does not move the cursor below it).
+        for r in self.ide.reserved.clone().into_iter().chain(self.ide.gutter.rects.iter().map(|g| g.0)).chain(self.ide.lamps.clone()).chain(self.palette.as_ref().and_then(|p| p.rect)) {
             ui.reserve(r);
         }
         let lsp_modal = self.lsp_modal();
@@ -2927,8 +2966,14 @@ impl glove_ui::App for CodeApp {
                 self.theme_list = None;
                 Vec::new()
             };
-            let ctx = palette::Ctx { root: root.as_deref(), commands: &commands, recent: &recent, lines, languages: &languages, themes: &themes, dark };
-            let out = scoped(ui, "gcode-palette", |ui| self.palette.as_mut().unwrap().ui(ui, main, &ctx));
+            let sym_mode = self.palette.as_ref().map(|p| p.effective()).filter(|(m, _)| matches!(m, Mode::Symbols | Mode::ProjectSymbols));
+            if let Some((m, q)) = &sym_mode {
+                self.want_symbols(*m == Mode::ProjectSymbols, q);
+            }
+            let symbols = if sym_mode.is_some() { self.ide.symbols.clone() } else { Vec::new() };
+            let ctx = palette::Ctx { root: root.as_deref(), commands: &commands, recent: &recent, lines, languages: &languages, themes: &themes, symbols: &symbols, dark };
+            let pal = self.palette.as_mut().unwrap();
+            let out = ui.unreserved(|ui| scoped(ui, "gcode-palette", |ui| pal.ui(ui, main, &ctx)));
             match out {
                 Outcome::Nothing => {}
                 Outcome::Close => {
@@ -2960,6 +3005,7 @@ impl glove_ui::App for CodeApp {
                                 self.spawn_window(&[p.into_os_string()]);
                             }
                         }
+                        Pick::Symbol(i) => self.goto_symbol(i, sym_mode.as_ref().is_some_and(|(m, _)| *m == Mode::ProjectSymbols)),
                         Pick::Theme(name) => {
                             let glove = name == crate::core::themes::GLOVE;
                             let theme_dark = if glove { dark } else { themes.iter().find(|t| t.0 == name).is_some_and(|t| t.1) };
@@ -3062,6 +3108,9 @@ impl glove_ui::App for CodeApp {
         if id == storewin::WIN {
             self.storewin = None;
         }
+        if id == serverswin::WIN {
+            self.serverswin = None;
+        }
         if id == newproj::PROJECT_WIN {
             self.newproj = None;
         }
@@ -3083,7 +3132,7 @@ impl glove_ui::App for CodeApp {
     }
 
     fn close_window(&mut self, id: u32) -> bool {
-        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN || id == generate::WIN || id == runwin::WIN || id == movewin::WIN || id == changesig::WIN || id == storewin::WIN {
+        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN || id == generate::WIN || id == runwin::WIN || id == movewin::WIN || id == changesig::WIN || id == storewin::WIN || id == serverswin::WIN {
             return true;
         }
         self.close_requested()
@@ -3133,6 +3182,7 @@ impl glove_ui::App for CodeApp {
                     item("settings", tr!("Preferências…")),
                     item("extensions", tr!("Extensões…")),
                     item("theme.choose", tr!("Tema de Cores…")),
+                    item("lsp.servers", tr!("Servidores das Linguagens…")),
                     item("settings.keymap", tr!("Atalhos de Teclado…")),
                     item("settings.import_vscode", tr!("Importar do VS Code")),
                     item("settings.import_zed", tr!("Importar do Zed")),
@@ -3248,6 +3298,8 @@ impl glove_ui::App for CodeApp {
                 vec![
                     item("quick_open", tr!("Ir para Arquivo…")),
                     item("go.line", tr!("Ir para Linha…")),
+                    item("go.symbol", tr!("Ir para o Símbolo no Arquivo…")),
+                    item("go.symbol_project", tr!("Ir para o Símbolo no Projeto…")),
                     MenuItem::Separator,
                     item("go.back", tr!("Voltar")),
                     item("go.forward", tr!("Avançar")),

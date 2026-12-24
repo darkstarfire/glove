@@ -74,6 +74,7 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - Ctrl+P (or Ctrl+E) opens Go to File: type part of the name (the letters in order are enough, like usrctl for UserController.java). With nothing typed, the list starts with the open files.
 - Ctrl+Shift+P (or F1) opens the palette with every command and its shortcut. Commands are also found by their English name in Zed (for example, dupl finds Copiar a Linha para Baixo).
 - Ctrl+G opens Go to Line: 42, or 42:7 for the column. In the Go to File box, > switches to the commands and : to the line.
+- Ctrl+Shift+O (or @ in the box) lists the symbols of the file (classes, methods, fields, functions), each indented; type to filter and Enter goes to it. Ctrl+T (or #) searches the symbols of the whole project by name and opens the file of each. Both come from the language server.
 - Alt+← and Alt+→ go back and forward through the places visited.
 - Ctrl+Tab and Ctrl+Page Down go to the next tab; Ctrl+Shift+Tab and Ctrl+Page Up, to the previous one.
 
@@ -91,6 +92,7 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - Ctrl+. opens the quick fixes of the line: import the missing class, create the method, add the types, and the server's others.
 - Shift+Alt+O organizes the imports (removes the unused ones, adds the missing ones, in order). Ctrl+Shift+I (or Shift+Alt+F) formats the file; with Format on save (format_on_save in settings.json) Ctrl+S formats before saving.
 - F2 renames the name under the cursor in the whole project.
+- File ▸ Language Servers… shows every server (Glove Code's and the extensions'): those running and in which project, what they are doing, the installed ones, the missing ones and those that stopped (a click on the line shows the last lines of the server's log), with Install, Reinstall and Restart.
 - Command palette ▸ Restart the Language Server, when the server gets lost. In settings.json, enable_language_server, hover_popover_enabled and show_completions_on_input turn on and off the server, the documentation when the mouse rests and the list as you type.
 
 ## Extensions

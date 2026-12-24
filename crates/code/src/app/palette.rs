@@ -20,6 +20,9 @@ pub enum Mode {
     Projects,
     /// The color themes (Glove's and the Zed's of the extensions).
     Theme,
+    /// The symbols of the file ("@", Ctrl+Shift+O) and of the project ("#", Ctrl+T).
+    Symbols,
+    ProjectSymbols,
 }
 
 pub enum Pick {
@@ -29,6 +32,7 @@ pub enum Pick {
     Language(&'static str),
     Project(PathBuf),
     Theme(String),
+    Symbol(usize),
 }
 
 pub enum Outcome {
@@ -52,6 +56,7 @@ enum PickKey {
     Command(&'static str),
     Language(&'static str),
     Theme(String),
+    Symbol(usize),
 }
 
 pub struct Palette {
@@ -79,6 +84,8 @@ pub struct Ctx<'a> {
     pub languages: &'a [(&'static str, &'static str)],
     /// The themes: name and whether dark.
     pub themes: &'a [(String, bool)],
+    /// The symbols the server gave (of the file or of the project).
+    pub symbols: &'a [crate::core::lsp::Symbol],
     pub dark: bool,
 }
 
@@ -94,6 +101,8 @@ impl Palette {
         let query = match mode {
             Mode::Commands => ">".into(),
             Mode::Line => ":".into(),
+            Mode::Symbols => "@".into(),
+            Mode::ProjectSymbols => "#".into(),
             _ => String::new(),
         };
         Self { mode, query, sel: 0, first: 0, fresh: true, files, rect: None, roots: Vec::new() }
@@ -122,7 +131,7 @@ impl Palette {
     }
 
     /// The mode by the first letter typed (">" commands, ":" line), as in the VS Code.
-    fn effective(&self) -> (Mode, String) {
+    pub fn effective(&self) -> (Mode, String) {
         if self.mode == Mode::Language || self.mode == Mode::Projects || self.mode == Mode::Theme {
             return (self.mode, self.query.clone());
         }
@@ -131,6 +140,12 @@ impl Palette {
         }
         if let Some(q) = self.query.strip_prefix(':') {
             return (Mode::Line, q.trim().to_string());
+        }
+        if let Some(q) = self.query.strip_prefix('@') {
+            return (Mode::Symbols, q.trim().to_string());
+        }
+        if let Some(q) = self.query.strip_prefix('#') {
+            return (Mode::ProjectSymbols, q.trim().to_string());
         }
         (Mode::Files, self.query.trim().to_string())
     }
@@ -209,6 +224,29 @@ impl Palette {
                     scored.sort_by(|a, b| b.0.cmp(&a.0));
                 }
                 scored.into_iter().map(|(_, (name, dark))| Item { label: name.clone(), detail: if *dark { tr!("escuro").to_string() } else { tr!("claro").to_string() }, key: String::new(), pick: PickKey::Theme(name.clone()) }).collect()
+            }
+            Mode::Symbols | Mode::ProjectSymbols => {
+                let project = mode == Mode::ProjectSymbols;
+                let mut scored: Vec<(i64, usize)> = ctx.symbols.iter().enumerate().filter_map(|(i, s)| if q.is_empty() { Some((0, i)) } else { project::score(&q, &s.name).map(|sc| (sc, i)) }).collect();
+                if !q.is_empty() {
+                    scored.sort_by(|a, b| b.0.cmp(&a.0));
+                }
+                scored
+                    .into_iter()
+                    .map(|(_, i)| {
+                        let s = &ctx.symbols[i];
+                        let indent = if project || !q.is_empty() { String::new() } else { "  ".repeat(s.depth) };
+                        let where_ = if project {
+                            let file = crate::core::lsp::path_of(&s.uri).and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+                            if s.container.is_empty() { file } else { format!("{} · {file}", s.container) }
+                        } else {
+                            s.detail.trim().trim_start_matches(':').trim().to_string()
+                        };
+                        let kind = symbol_kind(s.kind);
+                        let detail = if where_.is_empty() { kind.to_string() } else { format!("{kind} · {where_}") };
+                        Item { label: format!("{indent}{}", s.name), detail, key: String::new(), pick: PickKey::Symbol(i) }
+                    })
+                    .collect()
             }
             Mode::Line => Vec::new(),
         }
@@ -325,6 +363,7 @@ fn pick_of(item: &Item) -> Pick {
         PickKey::Command(id) => Pick::Command(id),
         PickKey::Language(id) => Pick::Language(id),
         PickKey::Theme(n) => Pick::Theme(n.clone()),
+        PickKey::Symbol(i) => Pick::Symbol(*i),
     }
 }
 
@@ -351,6 +390,30 @@ pub fn parse_line(q: &str) -> Option<(usize, Option<usize>)> {
 #[allow(dead_code)]
 fn _unused(_: Color) {}
 
+/// The name of a kind of symbol of the LSP.
+fn symbol_kind(k: u8) -> &'static str {
+    match k {
+        1 => tr!("arquivo"),
+        2 => tr!("módulo"),
+        3 => tr!("namespace"),
+        4 => tr!("pacote"),
+        5 => tr!("classe"),
+        6 => tr!("método"),
+        7 => tr!("propriedade"),
+        8 => tr!("campo"),
+        9 => tr!("construtor"),
+        10 => tr!("enum"),
+        11 => tr!("interface"),
+        12 => tr!("função"),
+        13 => tr!("variável"),
+        14 => tr!("constante"),
+        22 => tr!("valor do enum"),
+        23 => tr!("struct"),
+        26 => tr!("parâmetro de tipo"),
+        _ => tr!("símbolo"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,7 +435,7 @@ mod tests {
         assert_eq!(p.effective(), (Mode::Line, "12".into()));
         let cmds = vec![("file.save", "Arquivo: Salvar".to_string(), "Ctrl+S".to_string(), "file.save workspace::Save".to_string()), ("edit.copy_down", "Editar: Copiar a Linha para Baixo".to_string(), String::new(), "edit.copy_down editor::DuplicateLineDown".to_string())];
         p.query = ">salvar".into();
-        let ctx = Ctx { root: None, commands: &cmds, recent: &[], lines: 1, languages: &[], themes: &[], dark: false };
+        let ctx = Ctx { root: None, commands: &cmds, recent: &[], lines: 1, languages: &[], themes: &[], symbols: &[], dark: false };
         let items = p.items(&ctx);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].label, "Arquivo: Salvar");
@@ -390,7 +453,7 @@ mod tests {
         }
         let mut p = Palette::new(Mode::Files, Some(&dir));
         p.query = "usrctl".into();
-        let ctx = Ctx { root: Some(&dir), commands: &[], recent: &[], lines: 1, languages: &[], themes: &[], dark: false };
+        let ctx = Ctx { root: Some(&dir), commands: &[], recent: &[], lines: 1, languages: &[], themes: &[], symbols: &[], dark: false };
         let items = p.items(&ctx);
         assert_eq!(items[0].label, "UserController.java");
         let _ = std::fs::remove_dir_all(&dir);

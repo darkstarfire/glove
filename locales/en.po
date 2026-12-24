@@ -10333,3 +10333,84 @@ msgstr "{} removed."
 msgid "Tema de Cores…"
 msgstr "Color Theme…"
 
+msgid "Instalado, parado"
+msgstr "Installed, stopped"
+
+msgid "Na fila para instalar"
+msgstr "Waiting to install"
+
+msgid "Os servidores ficam em ~/.local/share/glove/code/servers; os das extensões, na pasta delas."
+msgstr "Servers live in ~/.local/share/glove/code/servers; the extensions' ones, in their folder."
+
+msgid "Parou: {}"
+msgstr "Stopped: {}"
+
+msgid "Reinstalar"
+msgstr "Reinstall"
+
+msgid "Rodando"
+msgstr "Running"
+
+msgid "Rodando em {}"
+msgstr "Running in {}"
+
+msgid "Servidores das Linguagens"
+msgstr "Language Servers"
+
+msgid "Servidores das Linguagens…"
+msgstr "Language Servers…"
+
+msgid "Ir para o Símbolo no Arquivo…"
+msgstr "Go to Symbol in File…"
+
+msgid "Ir para o Símbolo no Projeto…"
+msgstr "Go to Symbol in Project…"
+
+msgid "campo"
+msgstr "field"
+
+msgid "classe"
+msgstr "class"
+
+msgid "constante"
+msgstr "constant"
+
+msgid "construtor"
+msgstr "constructor"
+
+msgid "enum"
+msgstr "enum"
+
+msgid "função"
+msgstr "function"
+
+msgid "interface"
+msgstr "interface"
+
+msgid "método"
+msgstr "method"
+
+msgid "módulo"
+msgstr "module"
+
+msgid "namespace"
+msgstr "namespace"
+
+msgid "parâmetro de tipo"
+msgstr "type parameter"
+
+msgid "propriedade"
+msgstr "property"
+
+msgid "struct"
+msgstr "struct"
+
+msgid "símbolo"
+msgstr "symbol"
+
+msgid "valor do enum"
+msgstr "enum member"
+
+msgid "variável"
+msgstr "variable"
+

@@ -124,6 +124,9 @@ pub struct Symbol {
     pub kind: u8,
     pub start: Pos,
     pub depth: usize,
+    /// For a symbol of the project (`workspace/symbol`): where it is and what holds it.
+    pub uri: String,
+    pub container: String,
 }
 
 /// What a request was, to read its answer.
@@ -632,7 +635,8 @@ fn symbols(v: &Value, depth: usize, out: &mut Vec<Symbol>) {
     let Some(a) = v.as_array() else { return };
     for s in a {
         let r = if s["selectionRange"].is_object() { &s["selectionRange"] } else if s["location"].is_object() { &s["location"]["range"] } else { &s["range"] };
-        out.push(Symbol { name: s["name"].as_str().unwrap_or("").to_string(), detail: s["detail"].as_str().unwrap_or("").to_string(), kind: s["kind"].as_u64().unwrap_or(0) as u8, start: pos_of(&r["start"]), depth });
+        let uri = s["location"]["uri"].as_str().unwrap_or("").to_string();
+        out.push(Symbol { name: s["name"].as_str().unwrap_or("").to_string(), detail: s["detail"].as_str().unwrap_or("").to_string(), kind: s["kind"].as_u64().unwrap_or(0) as u8, start: pos_of(&r["start"]), depth, uri, container: s["containerName"].as_str().unwrap_or("").to_string() });
         symbols(&s["children"], depth + 1, out);
     }
 }
@@ -1013,6 +1017,11 @@ impl Client {
         self.request(Method::Rename, "textDocument/rename", p)
     }
 
+    /// The symbols of the project whose name matches (`workspace/symbol`).
+    pub fn workspace_symbols(&mut self, query: &str) -> u64 {
+        self.request(Method::Symbols, "workspace/symbol", json!({ "query": query }))
+    }
+
     pub fn document_symbols(&mut self, path: &Path) -> u64 {
         self.request(Method::Symbols, "textDocument/documentSymbol", json!({ "textDocument": { "uri": uri(path) } }))
     }
@@ -1025,6 +1034,11 @@ impl Client {
     /// The server runs the command (`executeCommandProvider`).
     pub fn runs(&self, command: &str) -> bool {
         self.caps["executeCommandProvider"]["commands"].as_array().is_some_and(|a| a.iter().any(|c| c.as_str() == Some(command)))
+    }
+
+    /// The last lines the server wrote to its error output (its log).
+    pub fn stderr_tail(&self, n: usize) -> Vec<String> {
+        self.stderr.lock().map(|v| v.iter().rev().take(n).rev().cloned().collect()).unwrap_or_default()
     }
 
     /// Ends the server now (the window is closing: no time to wait).

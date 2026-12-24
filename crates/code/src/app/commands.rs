@@ -36,6 +36,8 @@ pub fn all() -> Vec<Cmd> {
         c("palette", tr!("Mostrar Todos os Comandos"), &["Ctrl+Shift+P", "F1"], &["command_palette::Toggle"]),
         c("quick_open", tr!("Ir para Arquivo…"), &["Ctrl+P", "Ctrl+E"], &["file_finder::Toggle"]),
         c("go.line", tr!("Ir para Linha…"), &["Ctrl+G"], &["go_to_line::Toggle"]),
+        c("go.symbol", tr!("Ir para o Símbolo no Arquivo…"), &["Ctrl+Shift+O"], &["outline::Toggle"]),
+        c("go.symbol_project", tr!("Ir para o Símbolo no Projeto…"), &["Ctrl+T"], &["project_symbols::Toggle"]),
         c("go.back", tr!("Ir: Voltar"), &["Alt+Left"], &["pane::GoBack"]),
         c("go.forward", tr!("Ir: Avançar"), &["Alt+Right"], &["pane::GoForward"]),
         c("find", tr!("Buscar"), &["Ctrl+F"], &["buffer_search::Deploy"]),
@@ -136,6 +138,7 @@ pub fn all() -> Vec<Cmd> {
         c("lsp.problems", tr!("Ver: Problemas"), &["Ctrl+Shift+M"], &["diagnostics::Deploy"]),
         c("lsp.restart", tr!("Reiniciar o Servidor da Linguagem"), &[], &["editor::RestartLanguageServer"]),
         c("lsp.install", tr!("Instalar o Servidor da Linguagem"), &[], &[]),
+        c("lsp.servers", tr!("Servidores das Linguagens…"), &[], &[]),
         c("help", tr!("Ajuda do Glove Code"), &[], &[]),
     ]
 }
