@@ -100,3 +100,17 @@
   (Ctrl+Shift+F10) com `mvn test -Dtest=` ou `gradle test --tests`. Faltam o code lens e os links das pilhas.
 - O terminal embutido (`glove-term`) volta os sinais ao padrão no shell: um app aberto em segundo plano por
   um script herdava o SIGINT ignorado, e o Ctrl+C não parava o programa.
+
+## Feito em 0.15.215
+- 5.2: a janela Gerar (diálogo próprio) pelos `*PromptSupport` do jdtls: `java/resolveUnimplementedAccessors` →
+  `java/generateAccessors`, `checkConstructorsStatus` → `generateConstructors` (o construtor da superclasse
+  numa lista), `checkToStringStatus` → `generateToString`, `checkHashCodeEqualsStatus` →
+  `generateHashCodeEquals` (com `regenerate` quando já existem), `listOverridableMethods` →
+  `addOverridableMethods`; os campos com caixa, Marcar Todos e Nenhum. A ação que escreve direto some da lista
+  quando há a com janela. Falta "delegados".
+- 5.3, em parte: as refatorações do jdtls pelo Ctrl+. com a seleção (extrair variável, campo, constante e
+  método, try/catch); depois de extrair, o Renomear abre no nome novo (o primeiro identificador que não existia).
+  Faltam mover, mudar a assinatura e inline com janela (`advancedExtractRefactoringSupport`).
+- 6.1: o ▶ na margem (`main`, a classe de testes e cada `@Test`, com o filtro `Classe#metodo` do Maven e
+  `Classe.metodo` do Gradle) e o Ctrl+clique no terminal nas pilhas, nos erros do `javac` e do Maven
+  (`glove-term` entrega a linha clicada ao app que o embute).

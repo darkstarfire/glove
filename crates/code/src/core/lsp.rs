@@ -944,6 +944,12 @@ impl Client {
         self.request(Method::Other, "workspace/executeCommand", params);
     }
 
+    /// A request of the server's own (`java/checkToStringStatus`…); the answer comes as
+    /// `Event::CommandResult`.
+    pub fn raw_request(&mut self, method: &str, params: Value) -> u64 {
+        self.request(Method::Command, method, params)
+    }
+
     /// A command of the server whose answer is wanted (`Event::CommandResult`).
     pub fn command(&mut self, command: &str, arguments: Value) -> u64 {
         self.request(Method::Command, "workspace/executeCommand", json!({ "command": command, "arguments": arguments }))

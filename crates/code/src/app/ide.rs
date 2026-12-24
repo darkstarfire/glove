@@ -43,6 +43,10 @@ enum Pending {
     Signature,
     ClassFile,
     Classpath,
+    /// The list of the Generate window (`java/checkToStringStatus`…).
+    GenCheck,
+    /// The code the Generate window asked for.
+    GenEdit,
 }
 
 pub(super) struct CompletionList {
@@ -134,6 +138,11 @@ pub(super) struct Ide {
     run_info: HashMap<(usize, u64), (String, PathBuf)>,
     /// A command to run in a new terminal (folder, command line).
     pub run_queue: Option<(PathBuf, String)>,
+    pub gutter: RunGutter,
+    /// A Generate waiting for its list: (kind, the parameters of the code action).
+    gen_ctx: HashMap<(usize, u64), (super::generate::Kind, serde_json::Value)>,
+    /// A Generate window to open (the app opens it, with the Ui).
+    pub gen_new: Option<super::generate::GenWin>,
 }
 
 impl Ide {
@@ -645,6 +654,16 @@ impl CodeApp {
                         } else if items.is_empty() {
                             self.say(tr!("Nenhuma ação aqui.").to_string());
                         } else {
+                            // The same action can come twice (as a quick assist and as a source
+                            // action): one is enough.
+                            // When an action has a window ("Generate Getters..."), that one stays
+                            // and the one that writes at once goes.
+                            let key = |t: &str| t.trim_end_matches('…').trim_end_matches("...").to_string();
+                            let prompts: std::collections::HashSet<String> = items.iter().filter(|a| a.title.ends_with("...") || a.title.ends_with('…')).map(|a| key(&a.title)).collect();
+                            let mut seen = std::collections::HashSet::new();
+                            let items: Vec<CodeAction> = items.into_iter().filter(|a| (a.title.ends_with("...") || a.title.ends_with('…') || !prompts.contains(&key(&a.title))) && seen.insert(a.title.clone())).collect();
+                            self.ide.hover = None;
+                            self.ide.hover_wait = None;
                             self.ide.actions = Some(ActionList { server: s, tab, items, sel: 0, top: 0 });
                         }
                     }
@@ -652,7 +671,7 @@ impl CodeApp {
                         if action.edit.is_some() {
                             self.run_action(s, tab, action);
                         } else if let Some(c) = action.command {
-                            self.run_server_command(s, &c);
+                            self.run_server_command(s, &c, tab);
                         }
                     }
                     (Event::Edit { edit, .. }, Some((Pending::Format, tab))) => self.apply_workspace_edit(s, edit, Some(tab)),
@@ -667,6 +686,19 @@ impl CodeApp {
                         if let Some((title, loc)) = self.ide.class_title.remove(&(s, id)) {
                             self.open_class(s, title, text, loc);
                         }
+                    }
+                    (Event::CommandResult { value, .. }, Some((Pending::GenCheck, tab))) => {
+                        if let Some((kind, params)) = self.ide.gen_ctx.remove(&(s, id)) {
+                            match super::generate::GenWin::new(kind, s, tab, params, &value) {
+                                Ok(w) => self.ide.gen_new = Some(w),
+                                Err(e) => self.say(e),
+                            }
+                        }
+                    }
+                    (Event::CommandResult { value, .. }, Some((Pending::GenEdit, tab))) => {
+                        let edit = lsp::parse_workspace_edit(&value);
+                        let a = CodeAction { title: "Generate".into(), kind: "source.generate".into(), preferred: false, edit: Some(edit), command: None, raw: serde_json::Value::Null };
+                        self.run_action(s, tab, a);
                     }
                     (Event::CommandResult { value, .. }, Some((Pending::Classpath, _))) => {
                         if let Some((class, root)) = self.ide.run_info.remove(&(s, id)) {
@@ -744,8 +776,18 @@ impl CodeApp {
         }
     }
 
-    fn run_server_command(&mut self, s: usize, c: &serde_json::Value) {
+    fn run_server_command(&mut self, s: usize, c: &serde_json::Value, tab: u64) {
         let name = c["command"].as_str().unwrap_or("");
+        // The Generate windows: the client lists, the user chooses, the server writes.
+        if let Some(kind) = super::generate::Kind::of_command(name) {
+            let Some(params) = super::generate::params_of(&c["arguments"]) else { return };
+            if let Some(srv) = self.server_mut(s) {
+                let id = srv.client.raw_request(kind.check_method(), params.clone());
+                self.ide.pending.insert((s, id), (Pending::GenCheck, tab));
+                self.ide.gen_ctx.insert((s, id), (kind, params));
+            }
+            return;
+        }
         if name == "editor.action.triggerParameterHints" {
             self.request_signature();
             return;
@@ -767,7 +809,20 @@ impl CodeApp {
             // spacing of its neighbors: it is formatted after (the blank lines between methods).
             let generated = a.title.starts_with("Generate") || a.kind.starts_with("source.generate");
             let span = generated.then(|| generated_lines(&edit, self.tabs.iter().find(|t| t.id == tab).and_then(|t| t.path.clone()))).flatten();
+            // An extraction names the new thing by itself (`extracted`): the rename opens on it.
+            let extract = a.kind.starts_with("refactor.extract");
+            let before: std::collections::HashSet<String> = if extract { self.tab_index(tab).map(|i| identifiers(&self.tabs[i].doc.text()).into_iter().map(|(_, w)| w).collect()).unwrap_or_default() } else { Default::default() };
             self.apply_workspace_edit(s, edit, Some(tab));
+            if extract {
+                if let Some(i) = self.tab_index(tab).filter(|i| *i == self.active) {
+                    let text = self.tabs[i].doc.text();
+                    if let Some((at, _)) = identifiers(&text).into_iter().find(|(_, w)| !before.contains(w)) {
+                        self.tabs[i].doc.set_sels(vec![Sel::new(at, at)]);
+                        self.sync_tab(i);
+                        self.lsp_command("lsp.rename");
+                    }
+                }
+            }
             if let (Some((from, to)), Some(i)) = (span, self.tab_index(tab)) {
                 self.sync_tab(i);
                 let t = &self.tabs[i];
@@ -778,12 +833,12 @@ impl CodeApp {
                 }
             }
             if let Some(c) = a.command {
-                self.run_server_command(s, &c);
+                self.run_server_command(s, &c, tab);
             }
             return;
         }
         if let Some(c) = &a.command {
-            self.run_server_command(s, c);
+            self.run_server_command(s, c, tab);
             return;
         }
         if let Some(srv) = self.server_mut(s) {
@@ -974,7 +1029,8 @@ impl CodeApp {
         t.doc.break_undo();
         self.sync_tab(i);
         if let Some(c) = &item.command {
-            self.run_server_command(s, c);
+            let tab = self.tabs[i].id;
+            self.run_server_command(s, c, tab);
         }
         // A method call: its signature.
         if text.ends_with("()") || text.contains('(') {
@@ -1015,7 +1071,9 @@ impl CodeApp {
         }
         // The hover: the mouse rests on a word.
         let tab = self.tabs[i].id;
-        match resp.hover.filter(|_| !ui.mouse_down() && self.s.hover) {
+        // Not while a list (actions, completion, rename) is open over the text.
+        let list_open = self.ide.actions.is_some() || self.ide.completion.is_some() || self.ide.rename.is_some();
+        match resp.hover.filter(|_| !ui.mouse_down() && self.s.hover && !list_open) {
             Some(p) => {
                 let (wa, wb) = self.tabs[i].doc.word_at(p);
                 let keep = self.ide.hover.as_ref().is_some_and(|h| h.tab == tab && p >= h.range.0 && p <= h.range.1);
@@ -1913,6 +1971,30 @@ mod edit_tests {
     }
 }
 
+/// The identifiers of a text and where each starts (in chars), in order.
+fn identifiers(text: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut start = 0;
+    for (i, c) in text.chars().enumerate() {
+        if ident(c) {
+            if cur.is_empty() {
+                start = i;
+            }
+            cur.push(c);
+        } else if !cur.is_empty() {
+            if !cur.chars().next().is_some_and(|f| f.is_ascii_digit()) {
+                out.push((start, std::mem::take(&mut cur)));
+            }
+            cur.clear();
+        }
+    }
+    if !cur.is_empty() {
+        out.push((start, cur));
+    }
+    out
+}
+
 /// The lines (in the text after the edit) that an edit of a file writes.
 fn generated_lines(edit: &WorkspaceEdit, path: Option<PathBuf>) -> Option<(u32, u32)> {
     let path = path?;
@@ -1930,6 +2012,13 @@ fn generated_lines(edit: &WorkspaceEdit, path: Option<PathBuf>) -> Option<(u32, 
         shift += added - removed;
     }
     (from != u32::MAX).then_some((from, to))
+}
+
+/// The ▶ of the gutter, as last drawn: (rect, line, what it runs).
+#[derive(Default)]
+pub(super) struct RunGutter {
+    pub rects: Vec<(Rect, java::RunMark)>,
+    cache: Option<(u64, u64, Vec<(usize, java::RunMark)>)>,
 }
 
 /// The `java` that runs the project: the one of JAVA_HOME, else the one in the PATH.
@@ -1986,6 +2075,11 @@ impl CodeApp {
                 }
             }
         };
+        self.java_launch(i, class, file, build, root, &text);
+    }
+
+    /// Runs `class` (whose source is `file`) of the project of the tab `i`.
+    fn java_launch(&mut self, i: usize, class: String, file: PathBuf, build: java::Build, root: PathBuf, text: &str) {
         // With the language server: java with the classpath it knows (as the VS Code does).
         if let Some(s) = self.tabs[i].lsp.filter(|s| self.ide.servers.get(*s).is_some_and(|srv| srv.client.ready && srv.client.runs("java.project.getClasspaths"))) {
             let id = self.ide.servers[s].client.command("java.project.getClasspaths", serde_json::json!([lsp::uri(&file), "{\"scope\":\"runtime\"}"]));
@@ -2009,4 +2103,104 @@ impl CodeApp {
 
 fn class_short(info: &HashMap<(usize, u64), (String, PathBuf)>, s: usize, id: u64) -> String {
     info.get(&(s, id)).map(|(c, _)| c.rsplit('.').next().unwrap_or(c).to_string()).unwrap_or_default()
+}
+
+impl CodeApp {
+    /// The ▶ in the gutter of a Java file (as in the IntelliJ): beside `main`, the class with
+    /// tests and each `@Test`. A click runs it.
+    pub(super) fn run_gutter(&mut self, ui: &mut Ui, r: Rect, resp: &glove_ui::CodeResponse) {
+        self.ide.gutter.rects.clear();
+        let i = self.active;
+        let Some(t) = self.tabs.get(i) else { return };
+        let Some(path) = t.path.clone().filter(|p| p.extension().is_some_and(|e| e == "java")) else { return };
+        if t.virt.is_some() {
+            return;
+        }
+        let version = t.doc.version;
+        if self.ide.gutter.cache.as_ref().is_none_or(|(id, v, _)| *id != t.id || *v != version) {
+            let marks = java::run_marks(&t.doc.text(), &path);
+            self.ide.gutter.cache = Some((t.id, version, marks));
+        }
+        let marks = self.ide.gutter.cache.as_ref().map(|c| c.2.clone()).unwrap_or_default();
+        if marks.is_empty() {
+            return;
+        }
+        let lh = resp.line_h;
+        let scroll = t.view.scroll_y;
+        let (first, last) = resp.visible;
+        let green = rgba(46, 160, 67, 255);
+        let mut clicked = None;
+        let old = Self::clip(ui, r);
+        for (line, mark) in marks {
+            if line < first || line > last {
+                continue;
+            }
+            let y = r.y + line as f32 * lh - scroll;
+            let s = (lh * 0.5).clamp(8.0, 12.0);
+            let hit_r = Rect::new(r.x, y, s + 6.0, lh);
+            let hit = ui.unreserved(|ui| ui.hit(hit_r));
+            if hit.hover {
+                ui.c.fill(rrect(hit_r.x + 1.0, y + 1.0, hit_r.w - 1.0, lh - 2.0, 3.0), &solid(rgba(128, 128, 128, 50)));
+            }
+            let (x0, cy) = (r.x + 4.0, y + lh / 2.0);
+            let mut pb = glove_ui::paint::tiny_skia::PathBuilder::new();
+            pb.move_to(x0, cy - s / 2.0);
+            pb.line_to(x0 + s * 0.85, cy);
+            pb.line_to(x0, cy + s / 2.0);
+            pb.close();
+            ui.c.fill(pb.finish(), &solid(green));
+            if matches!(mark, java::RunMark::Tests(_)) {
+                // Two triangles: all the tests of the class.
+                let mut pb = glove_ui::paint::tiny_skia::PathBuilder::new();
+                pb.move_to(x0 + 3.0, cy - s / 2.0);
+                pb.line_to(x0 + 3.0 + s * 0.85, cy);
+                pb.line_to(x0 + 3.0, cy + s / 2.0);
+                pb.close();
+                ui.c.fill(pb.finish(), &solid(rgba(46, 160, 67, 140)));
+            }
+            if hit.clicked {
+                clicked = Some(mark.clone());
+            }
+            self.ide.gutter.rects.push((hit_r, mark));
+        }
+        ui.c.set_clip(old);
+        if let Some(m) = clicked {
+            self.run_mark(m);
+        }
+    }
+
+    fn run_mark(&mut self, m: java::RunMark) {
+        let i = self.active;
+        let Some(path) = self.tabs.get(i).and_then(|t| t.path.clone()) else { return };
+        if self.tabs[i].doc.modified() && !self.save(i) {
+            return;
+        }
+        let Some((build, root)) = java::build_of(&path).or_else(|| self.root.clone().filter(|r| r.join("src").is_dir()).map(|r| (java::Build::Eclipse, r))) else {
+            self.say(tr!("Não achei o projeto Java deste arquivo (pom.xml, build.gradle ou .classpath).").to_string());
+            return;
+        };
+        let filter = match m {
+            java::RunMark::Main(class) => {
+                let text = self.tabs[i].doc.text();
+                self.java_launch(i, class, path, build, root, &text);
+                return;
+            }
+            java::RunMark::Tests(c) => c,
+            java::RunMark::Test(c, method) => format!("{c}#{method}"),
+        };
+        match java::test_command(build, &root, Some(&filter)) {
+            Some(cmd) => self.ide.run_queue = Some((root, cmd)),
+            None => self.say(tr!("Os testes rodam pelo Maven ou pelo Gradle: este projeto não usa nenhum dos dois.").to_string()),
+        }
+    }
+}
+
+impl CodeApp {
+    /// The Generate window chose: the server writes the code.
+    pub(super) fn generate_chosen(&mut self, server: usize, tab: u64, method: &str, params: serde_json::Value) {
+        if let Some(srv) = self.server_mut(server) {
+            let id = srv.client.raw_request(method, params);
+            self.ide.pending.insert((server, id), (Pending::GenEdit, tab));
+        }
+    }
 }

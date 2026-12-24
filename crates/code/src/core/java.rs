@@ -394,6 +394,160 @@ pub fn body_position(text: &str) -> Option<(usize, usize)> {
     (1..lines.len()).find(|&i| !lines[i].is_empty() && lines[i].trim().is_empty() && lines[i - 1].trim_end().ends_with('{')).map(|i| (i + 1, lines[i].chars().count() + 1))
 }
 
+/// What a ▶ in the gutter runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunMark {
+    /// The `main` of a class (its full name).
+    Main(String),
+    /// All the tests of a class.
+    Tests(String),
+    /// One test: the class and the method.
+    Test(String, String),
+}
+
+/// The lines (from 0) with a ▶: `main`, the class with tests and each `@Test`.
+pub fn run_marks(text: &str, file: &Path) -> Vec<(usize, RunMark)> {
+    let class = class_of(text, file);
+    let mut out = Vec::new();
+    let mut test_pending = false;
+    let mut in_comment = false;
+    let has_tests = text.contains("@Test") || text.contains("@ParameterizedTest") || text.contains("@RepeatedTest");
+    let mut class_marked = false;
+    let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    for (i, raw) in text.lines().enumerate() {
+        let l = raw.trim();
+        if in_comment {
+            if l.contains("*/") {
+                in_comment = false;
+            }
+            continue;
+        }
+        if l.starts_with("/*") && !l.contains("*/") {
+            in_comment = true;
+            continue;
+        }
+        if l.starts_with("//") || l.starts_with('*') {
+            continue;
+        }
+        if has_tests && !class_marked && (l.contains(&format!("class {stem}")) || l.contains(&format!("record {stem}"))) && !l.starts_with('@') {
+            class_marked = true;
+            out.push((i, RunMark::Tests(class.clone())));
+            continue;
+        }
+        if l.starts_with("@Test") || l.starts_with("@ParameterizedTest") || l.starts_with("@RepeatedTest") || l.starts_with("@TestFactory") {
+            test_pending = true;
+            // The method on the same line: `@Test void x() {`.
+            let rest = l.split_once(')').map(|(_, r)| r).filter(|_| l.starts_with("@ParameterizedTest") || l.starts_with("@RepeatedTest")).unwrap_or(l.trim_start_matches("@Test"));
+            if let Some(m) = method_name(rest) {
+                out.push((i, RunMark::Test(class.clone(), m)));
+                test_pending = false;
+            }
+            continue;
+        }
+        if test_pending && !l.starts_with('@') && !l.is_empty() {
+            if let Some(m) = method_name(l) {
+                out.push((i, RunMark::Test(class.clone(), m)));
+            }
+            test_pending = false;
+            continue;
+        }
+        if l.contains("void main(") && (l.contains("static") || !text.contains("static void main(")) {
+            out.push((i, RunMark::Main(class.clone())));
+        }
+    }
+    out
+}
+
+/// The name of the method a declaration line has (`void deveSomar() {` → `deveSomar`).
+fn method_name(l: &str) -> Option<String> {
+    let before = l.split('(').next()?;
+    let name = before.split_whitespace().last()?;
+    (valid_identifier(name) && l.contains('(')).then(|| name.to_string())
+}
+
+/// A place in the code that a line of output names, and how to find its file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceRef {
+    /// A path the line has (absolute, or relative to the project).
+    pub path: Option<PathBuf>,
+    /// A frame of a stack trace: the package of the class and the name of the file.
+    pub package: Option<String>,
+    pub file: String,
+    pub line: usize,
+    pub col: Option<usize>,
+}
+
+/// The place in the code at (or nearest to) the byte `at` of an output line:
+/// `at com.ex.App.main(App.java:12)`, `src/com/ex/App.java:12: error`,
+/// `[ERROR] /p/src/main/java/com/ex/App.java:[12,5] …`, `App.java:12:5`.
+pub fn source_ref(line: &str, at: usize) -> Option<SourceRef> {
+    let mut found: Vec<(usize, SourceRef)> = Vec::new();
+    let bytes = line.as_bytes();
+    let mut search = 0;
+    while let Some(k) = line[search..].find(".java:").map(|k| k + search) {
+        search = k + 6;
+        // The file name: back to a space, a ( or the start.
+        let start = line[..k].rfind(|c: char| c.is_whitespace() || c == '(' || c == '"' || c == '\'').map_or(0, |s| s + 1);
+        let name = &line[start..k + 5];
+        // The line and the column: `12`, `12:5` or `[12,5]`.
+        let rest = &line[k + 6..];
+        let (rest, bracket) = match rest.strip_prefix('[') {
+            Some(r) => (r, true),
+            None => (rest, false),
+        };
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let Ok(l) = digits.parse::<usize>() else { continue };
+        let after = &rest[digits.len()..];
+        let sep = if bracket { ',' } else { ':' };
+        let col = after.strip_prefix(sep).and_then(|a| a.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok());
+        let end = k + 6 + digits.len();
+        let file = name.rsplit('/').next().unwrap_or(name).to_string();
+        let mut r = SourceRef { path: None, package: None, file, line: l, col };
+        if name.contains('/') {
+            r.path = Some(PathBuf::from(name));
+        } else if start > 0 && bytes[start - 1] == b'(' {
+            // A frame: `at pkg.Class.method(File.java:N)` (or `at module/pkg.Class…`).
+            let head = line[..start - 1].trim_end();
+            let qual = head.rsplit(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("");
+            let mut parts: Vec<&str> = qual.split('.').collect();
+            // Off: the method, then the class (and the inner classes: `Outer$Inner`).
+            parts.pop();
+            parts.pop();
+            if !parts.is_empty() && parts.iter().all(|p| valid_identifier(p)) {
+                r.package = Some(parts.join("."));
+            }
+        }
+        let dist = if at < start { start - at } else { at.saturating_sub(end) };
+        found.push((dist, r));
+    }
+    found.into_iter().min_by_key(|(d, _)| *d).map(|(_, r)| r)
+}
+
+/// The file of a `SourceRef` in the project `root` (and its folders of code).
+pub fn resolve_source(r: &SourceRef, root: &Path) -> Option<PathBuf> {
+    if let Some(p) = &r.path {
+        let p = if p.is_absolute() { p.clone() } else { root.join(p) };
+        return p.is_file().then_some(p);
+    }
+    let pkg = r.package.as_deref().unwrap_or("").replace('.', "/");
+    for src in ["src/main/java", "src/test/java", "src", ""] {
+        let p = root.join(src).join(&pkg).join(&r.file);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    // Modules of a build with many: `*/src/main/java/...`.
+    for d in std::fs::read_dir(root).ok()?.flatten() {
+        for src in ["src/main/java", "src/test/java"] {
+            let p = d.path().join(src).join(&pkg).join(&r.file);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Build {
     Maven,
@@ -473,7 +627,7 @@ pub fn test_command(build: Build, root: &Path, class: Option<&str>) -> Option<St
     match (build, class) {
         (Build::Maven, Some(c)) => Some(format!("{t} test -Dtest={}", sh_quote(c.rsplit('.').next().unwrap_or(c)))),
         (Build::Maven, None) => Some(format!("{t} test")),
-        (Build::Gradle, Some(c)) => Some(format!("{t} test --tests {}", sh_quote(c))),
+        (Build::Gradle, Some(c)) => Some(format!("{t} test --tests {}", sh_quote(&c.replace('#', ".")))),
         (Build::Gradle, None) => Some(format!("{t} test")),
         (Build::Eclipse, _) => None,
     }
@@ -529,6 +683,32 @@ mod tests {
         assert_eq!(package_of_dir(Path::new("/p/demo/src/test/java")), "");
         assert_eq!(package_of_dir(Path::new("/p/eclipse/src/org/app")), "org.app");
         assert_eq!(package_of_dir(Path::new("/p/nada")), "");
+    }
+
+    #[test]
+    fn marks_of_the_gutter() {
+        let t = "package com.ex;\n\nimport org.junit.jupiter.api.Test;\n\nclass ContaTest {\n    // @Test comentado\n    @Test\n    void deveSomar() {\n    }\n\n    @ParameterizedTest\n    @ValueSource(ints = {1})\n    public void comValor(int x) {}\n}\n";
+        let m = run_marks(t, Path::new("/p/ContaTest.java"));
+        assert_eq!(m, vec![(4, RunMark::Tests("com.ex.ContaTest".into())), (7, RunMark::Test("com.ex.ContaTest".into(), "deveSomar".into())), (12, RunMark::Test("com.ex.ContaTest".into(), "comValor".into()))]);
+        let a = "package x;\npublic class App {\n    public static void main(String[] args) {}\n}\n";
+        assert_eq!(run_marks(a, Path::new("App.java")), vec![(2, RunMark::Main("x.App".into()))]);
+        assert_eq!(test_command(Build::Maven, Path::new("/nada"), Some("com.ex.ContaTest#deveSomar")).unwrap(), "mvn test -Dtest='ContaTest#deveSomar'");
+        assert!(test_command(Build::Gradle, Path::new("/nada"), Some("com.ex.ContaTest#deveSomar")).unwrap().ends_with("test --tests com.ex.ContaTest.deveSomar"));
+    }
+
+    #[test]
+    fn places_in_the_output() {
+        let t = "\tat com.ex.web.Conta$Inner.sacar(Conta.java:42) ~[classes/:na]";
+        let r = source_ref(t, 10).unwrap();
+        assert_eq!((r.package.as_deref(), r.file.as_str(), r.line), (Some("com.ex.web"), "Conta.java", 42));
+        let r = source_ref("[ERROR] /p/d/src/main/java/com/ex/App.java:[12,5] cannot find symbol", 0).unwrap();
+        assert_eq!((r.path, r.line, r.col), (Some(PathBuf::from("/p/d/src/main/java/com/ex/App.java")), 12, Some(5)));
+        let r = source_ref("src/com/ex/App.java:7: error: ';' expected", 3).unwrap();
+        assert_eq!((r.path, r.line), (Some(PathBuf::from("src/com/ex/App.java")), 7));
+        assert_eq!(source_ref("nada aqui", 0), None);
+        // The nearest of two.
+        let two = "at a.B.c(B.java:1) at x.Y.z(Y.java:2)";
+        assert_eq!(source_ref(two, two.len() - 3).unwrap().file, "Y.java");
     }
 
     #[test]

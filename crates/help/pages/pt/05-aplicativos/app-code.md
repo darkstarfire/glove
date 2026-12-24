@@ -68,7 +68,10 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - Arquivo ▸ Nova Classe Java… (ou o botão direito numa pasta de src na árvore) cria uma classe, interface, enum, record, anotação ou teste do JUnit, já com o package da pasta; o cursor fica dentro da classe.
 - Executar ▸ Executar (F5) roda a classe com main do arquivo aberto, ou a do projeto (a do Spring Boot, por exemplo), no terminal embaixo, com as bibliotecas que o servidor do Java conhece. Executar de novo para o que está rodando (Ctrl+C) e começa outra vez no mesmo terminal.
 - Executar ▸ Testar (Ctrl+Shift+F10) roda os testes pelo Maven ou pelo Gradle (o mvnw e o gradlew do projeto quando ele tem): os da classe aberta, se ela é de testes, senão todos.
-- Ctrl+. na linha de um campo ou da classe traz o que se gera: getters e setters, construtores, toString, hashCode e equals, os métodos que faltam da interface; o código gerado já vem formatado.
+- Um ▶ verde na margem, ao lado do main, roda a classe; ao lado de um @Test roda só aquele teste, e o ▶ duplo na linha da classe roda todos os testes dela.
+- Ctrl+clique numa linha do terminal que aponta para o código (a pilha de uma exceção, at com.exemplo.App.main(App.java:6), ou um erro do javac e do Maven) abre o arquivo naquela linha.
+- Ctrl+. na linha da classe ou de um campo traz o Gerar: Getters e Setters…, Construtores…, toString()…, hashCode() e equals()… e Sobrescrever ou Implementar Métodos… abrem uma janela com os campos (ou os métodos) para marcar; o código gerado já vem formatado.
+- Ctrl+. com um trecho escolhido traz as refatorações: extrair para variável, campo, constante ou método, envolver com try/catch e as outras. Depois de extrair, o Renomear abre no nome novo: escreva e tecle Enter.
 
 ## Buscar e substituir
 

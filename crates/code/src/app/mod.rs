@@ -4,6 +4,7 @@
 
 pub mod commands;
 mod findbar;
+mod generate;
 mod ide;
 mod newproj;
 mod palette;
@@ -230,7 +231,10 @@ pub struct CodeApp {
     /// The terminal of Run (its fd).
     run_term: Option<RawFd>,
     run_later: Option<(RawFd, String, Instant)>,
+    /// Where the last Run ran (the paths of its output are from there).
+    run_dir: Option<PathBuf>,
     newfile: Option<newproj::FileWin>,
+    genwin: Option<generate::GenWin>,
 }
 
 fn mtime(p: &Path) -> Option<SystemTime> {
@@ -416,7 +420,9 @@ impl CodeApp {
             newproj: None,
             run_term: None,
             run_later: None,
+            run_dir: None,
             newfile: None,
+            genwin: None,
             s,
         };
         let empty = req.folder.is_none() && req.files.is_empty() && req.diff.is_none();
@@ -1219,11 +1225,29 @@ impl CodeApp {
         let keys = self.term_focus;
         let skip = |c: &str| taken.iter().any(|t| t == c);
         scoped(ui, "gcode-term", |ui| t.ui_in(ui, area, keys, &skip));
+        // Ctrl+click on a place in the code (a stack trace, an error of the compiler).
+        if let Some((line, at)) = t.take_clicked() {
+            self.open_source_ref(&line, at);
+        }
+    }
+
+    fn open_source_ref(&mut self, line: &str, at: usize) {
+        use crate::core::java;
+        let Some(r) = java::source_ref(line, at) else { return };
+        let mut roots: Vec<PathBuf> = self.run_dir.iter().cloned().collect();
+        roots.extend(self.root.clone());
+        match roots.iter().find_map(|root| java::resolve_source(&r, root)) {
+            Some(p) => {
+                self.open_file(&p, Some((r.line, r.col)));
+            }
+            None => self.say(tr!("{} não está no projeto (é de uma biblioteca?).", r.file).to_string()),
+        }
     }
 
     /// Runs a command in the terminal of Run: the same one each time (what ran there before
     /// gets a Ctrl+C), a new one if it was closed.
     fn run_in_terminal(&mut self, ui: &mut Ui, dir: &Path, cmd: &str) {
+        self.run_dir = Some(dir.to_path_buf());
         let line = format!("cd {} && {cmd}\r", crate::core::java::sh_quote(&dir.display().to_string()));
         match self.run_term.and_then(|fd| self.terms.iter().position(|t| t.fd() == fd && !t.exited())) {
             Some(i) => {
@@ -2009,6 +2033,27 @@ impl glove_ui::App for CodeApp {
             }
             return;
         }
+        if ui.window_id() == generate::WIN {
+            let Some(w) = &mut self.genwin else {
+                ui.close = true;
+                return;
+            };
+            match w.ui(ui) {
+                generate::Done::None => {}
+                generate::Done::Cancel => {
+                    self.genwin = None;
+                    ui.close = true;
+                }
+                generate::Done::Generate(method, params) => {
+                    let (s, tab) = (w.server, w.tab);
+                    self.genwin = None;
+                    ui.close = true;
+                    self.generate_chosen(s, tab, method, params);
+                    ui.redraw_all_windows();
+                }
+            }
+            return;
+        }
         if ui.window_id() == prefs::WIN {
             self.prefs_window(ui);
             if std::mem::take(&mut self.redraw_main) || !self.run_main.is_empty() {
@@ -2045,6 +2090,11 @@ impl glove_ui::App for CodeApp {
         }
         // What the language servers said (and the edits they follow).
         self.lsp_poll();
+        if let Some(w) = self.ide.gen_new.take() {
+            let kind = w.kind;
+            self.genwin = Some(w);
+            ui.open_dialog_window(generate::WIN, generate::window(kind));
+        }
         if let Some((dir, cmd)) = self.ide.run_queue.take() {
             self.run_in_terminal(ui, &dir, &cmd);
         }
@@ -2143,13 +2193,14 @@ impl glove_ui::App for CodeApp {
             ui.drop_focus();
         }
         // The popups of the language servers keep the mouse where they are.
-        for r in self.ide.reserved.clone() {
+        for r in self.ide.reserved.clone().into_iter().chain(self.ide.gutter.rects.iter().map(|g| g.0)) {
             ui.reserve(r);
         }
         let lsp_modal = self.lsp_modal();
         let resp = self.editor(ui, editor_r, &taken, overlay_open || modal || term_keys || lsp_modal, term_keys && !overlay_open && !modal);
         ui.unreserved(|_| ());
         if let Some(resp) = resp.filter(|_| !overlay_open && !modal) {
+            self.run_gutter(ui, editor_r, &resp);
             self.after_editor(ui, &resp, editor_r);
         }
         self.tabs_ui(ui, tabs_r);
@@ -2312,10 +2363,13 @@ impl glove_ui::App for CodeApp {
         if id == newproj::FILE_WIN {
             self.newfile = None;
         }
+        if id == generate::WIN {
+            self.genwin = None;
+        }
     }
 
     fn close_window(&mut self, id: u32) -> bool {
-        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN {
+        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN || id == generate::WIN {
             return true;
         }
         self.close_requested()

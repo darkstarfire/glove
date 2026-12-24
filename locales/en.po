@@ -9655,3 +9655,60 @@ msgstr "“{}” is not a Java class name."
 msgid "“{}” não é um nome de pacote do Java."
 msgstr "“{}” is not a Java package name."
 
+msgid "A classe já tem: o código novo fica no lugar do antigo."
+msgstr "The class already has it: the new code replaces the old one."
+
+msgid "A classe não tem campos para usar no hashCode() e no equals()."
+msgstr "The class has no fields to use in hashCode() and equals()."
+
+msgid "Chamar:"
+msgstr "Call:"
+
+msgid "Gerar"
+msgstr "Generate"
+
+msgid "Gerar Construtor"
+msgstr "Generate Constructor"
+
+msgid "Gerar Getters e Setters"
+msgstr "Generate Getters and Setters"
+
+msgid "Gerar hashCode() e equals()"
+msgstr "Generate hashCode() and equals()"
+
+msgid "Gerar toString()"
+msgstr "Generate toString()"
+
+msgid "Marcar Todos"
+msgstr "Select All"
+
+msgid "Não há métodos para sobrescrever."
+msgstr "There are no methods to override."
+
+msgid "Os campos que contam no hashCode() e no equals():"
+msgstr "The fields that count in hashCode() and equals():"
+
+msgid "Os campos que ganham getter e setter:"
+msgstr "The fields that get a getter and a setter:"
+
+msgid "Os campos que o construtor recebe:"
+msgstr "The fields the constructor takes:"
+
+msgid "Os campos que o toString() mostra:"
+msgstr "The fields toString() shows:"
+
+msgid "Os métodos (os que faltam implementar já vêm marcados):"
+msgstr "The methods (those still to implement come selected):"
+
+msgid "Sobrescrever ou Implementar Métodos"
+msgstr "Override or Implement Methods"
+
+msgid "Todos os campos já têm getters e setters."
+msgstr "All the fields already have getters and setters."
+
+msgid "getter e setter"
+msgstr "getter and setter"
+
+msgid "{} não está no projeto (é de uma biblioteca?)."
+msgstr "{} is not in the project (is it from a library?)."
+

@@ -68,7 +68,10 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - File ▸ New Java Class… (or right-click a folder of src in the tree) creates a class, interface, enum, record, annotation or JUnit test, with the package of the folder; the cursor goes inside the class.
 - Run ▸ Run (F5) runs the class with main of the open file, or the one of the project (the Spring Boot one, for example), in the terminal below, with the libraries the Java server knows. Running again stops what is running (Ctrl+C) and starts again in the same terminal.
 - Run ▸ Test (Ctrl+Shift+F10) runs the tests with Maven or Gradle (the project's mvnw and gradlew when it has them): those of the open class if it is a test class, otherwise all of them.
-- Ctrl+. on the line of a field or of the class brings what can be generated: getters and setters, constructors, toString, hashCode and equals, the missing methods of an interface; the generated code comes formatted.
+- A green ▶ in the gutter, beside main, runs the class; beside a @Test it runs only that test, and the double ▶ on the line of the class runs all its tests.
+- Ctrl+click on a line of the terminal that points to the code (the stack of an exception, at com.example.App.main(App.java:6), or an error of javac and Maven) opens the file at that line.
+- Ctrl+. on the line of the class or of a field brings Generate: Getters and Setters…, Constructors…, toString()…, hashCode() and equals()… and Override/Implement Methods… open a window with the fields (or the methods) to tick; the generated code comes formatted.
+- Ctrl+. with some code selected brings the refactorings: extract to a variable, field, constant or method, surround with try/catch and the others. After an extraction, Rename opens on the new name: type it and press Enter.
 
 ## Find and replace
 

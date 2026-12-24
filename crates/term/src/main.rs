@@ -96,6 +96,9 @@ pub struct Session {
     mouse_down: Option<(usize, usize)>,
     /// Texto que o programa pediu para copiar (OSC 52).
     pending_copy: Option<String>,
+    /// Embedded: the line Ctrl+clicked where there is no web address, and the byte offset of
+    /// the click in it (the app around reads a place in the code there).
+    clicked: Option<(String, usize)>,
 }
 
 /// Abre um pseudoterminal e inicia o shell nele.
@@ -194,6 +197,7 @@ impl Session {
             selecting: false,
             mouse_down: None,
             pending_copy: None,
+            clicked: None,
         })
     }
 
@@ -289,6 +293,13 @@ impl Session {
     /// The web address under the pointer (Ctrl+click opens it). A long address the line
     /// wrapped is read whole, from the line it starts on to the one it ends on.
     fn link_at(&self, x: f32, y: f32) -> Option<String> {
+        let (text, at) = self.line_at(x, y);
+        glove_ui::links::url_at(&text, at)
+    }
+
+    /// The text of the line under the pointer (a line the terminal wrapped, whole) and the
+    /// offset of the pointer in it.
+    fn line_at(&self, x: f32, y: f32) -> (String, usize) {
         let (pt, _) = self.point_at(x, y);
         let grid = self.term.grid();
         let (top, bottom) = (-(grid.history_size() as i32), self.lines as i32 - 1);
@@ -315,7 +326,12 @@ impl Session {
                 }
             }
         }
-        glove_ui::links::url_at(&text, at)
+        (text, at)
+    }
+
+    /// The line Ctrl+clicked (embedded), once.
+    pub fn take_clicked(&mut self) -> Option<(String, usize)> {
+        self.clicked.take()
     }
 
     /// Teclas especiais → bytes para o shell (padrão xterm, com modificadores).
@@ -727,6 +743,8 @@ impl Session {
         let link = if resp.pressed && ui.mods().ctrl { self.link_at(px, py) } else { None };
         if let Some(url) = link {
             glove_ui::links::open_url(&url);
+        } else if resp.pressed && ui.mods().ctrl && self.embedded {
+            self.clicked = Some(self.line_at(px, py));
         } else if to_program {
             // O programa (vim, htop…) recebe cliques, arrasto e roda.
             let (col, row) = self.cell_at(px, py);
