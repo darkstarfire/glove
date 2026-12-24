@@ -10438,3 +10438,24 @@ msgstr "{} implementations"
 msgid "{} referências"
 msgstr "{} references"
 
+msgid "(não abre)"
+msgstr "(does not open)"
+
+msgid "Agora: {}"
+msgstr "Now: {}"
+
+msgid "Buscar fonte…"
+msgstr "Search font…"
+
+msgid "Fonte do Editor"
+msgstr "Editor Font"
+
+msgid "Mostrar todas"
+msgstr "Show all"
+
+msgid "Nenhuma fonte com esse nome."
+msgstr "No font with that name."
+
+msgid "Usar"
+msgstr "Use"
+

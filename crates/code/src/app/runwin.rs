@@ -52,8 +52,7 @@ impl RunWin {
         let (w, h) = (ui.c.w, ui.c.h);
         let side = Rect::new(12.0, 12.0, 170.0, h - 92.0);
         // The list.
-        ui.c.fill_rect(side.x, side.y, side.w, side.h, &solid(rgba(255, 255, 255, 255)));
-        ui.c.stroke(glove_ui::paint::draw::rrect(side.x + 0.5, side.y + 0.5, side.w - 1.0, side.h - 1.0, 0.0), &solid(rgba(160, 160, 166, 255)), 1.0);
+        ui.sunken(side);
         let mut pick = None;
         for (i, c) in self.confs.configurations.iter().enumerate() {
             let rr = Rect::new(side.x + 1.0, side.y + 1.0 + i as f32 * 22.0, side.w - 2.0, 22.0);
@@ -69,6 +68,7 @@ impl RunWin {
                 pick = Some(i);
             }
         }
+        ui.sunken_edge(side);
         if let Some(i) = pick {
             self.sel = i;
         }

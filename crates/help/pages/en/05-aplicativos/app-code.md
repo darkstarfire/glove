@@ -22,7 +22,7 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 
 ## The window
 
-- On the left, the sidebar with the tabs ARQUIVOS (the tree of the folder, Ctrl+Shift+E), BUSCAR (the project search, Ctrl+Shift+F) and, in a Java project, JAVA (Ctrl+Shift+J). Esc in the search goes back to the editor and, with nothing searched, to the files. Ctrl+B shows or hides the sidebar; drag its edge to change its width.
+- On the left, the sidebar with the tabs ARQUIVOS (the tree of the folder, Ctrl+Shift+E), BUSCAR (the project search, Ctrl+Shift+F) and, in a Java project, JAVA (Ctrl+Shift+J). Esc in the search goes back to the editor and, with nothing searched, to the files. Ctrl+B shows or hides the sidebar, which slides from the edge (the terminal, with Ctrl+`, slides up and down the same way); drag its edge to change its width.
 - In the middle, the tabs and the editor. The active tab has a line in the system color; a ● in place of the × marks a file with changes not saved. The × shows on the active tab and under the mouse; the middle button also closes; with many tabs, the mouse wheel scrolls the strip; a double click on the empty part opens a new file.
 - The small windows over the editor (the language choice, Go to File, the palette, the completion list, the documentation) close with a click outside them, and the click counts where it fell.
 - At the bottom, the status bar: the line and column of the cursor (or the number of cursors), the indentation (Espaços: 4 or Tabulação), the encoding, the line ending (LF or CRLF) and the language. A click on the line and column opens Go to Line; on the indentation it switches spaces and tabs; on the line ending it switches LF and CRLF; on the language it picks another.
@@ -44,7 +44,7 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 - Pairs: opening (, [, {, quotes or a backtick closes it by itself; typing the closing one that is already ahead goes over it; with text selected, the pair wraps the text; Backspace in an empty pair deletes both. Quotes right after a letter do not close (it is an apostrophe). use_autoclose in settings.json turns it off.
 - Tab Out: with the cursor right before ), ], }, >, quotes, a backtick or ;, Tab jumps after it (in|) becomes in)|). tab_out in settings.json turns it off.
 - The indentation of each file is found when it opens (spaces or tabs, and how many).
-- Ctrl+= and Ctrl+- make the font bigger and smaller; Ctrl+0 goes back to the size of the Preferences.
+- Ctrl+= and Ctrl+- make the font bigger and smaller; Ctrl+0 goes back to the size of the Preferences. The font is chosen in Preferences ▸ Editor ▸ Font, in a window with the installed fonts (the fixed-width ones; Show all brings the others), each with a line of code in it.
 - Lines (Edit ▸ Lines): Join Lines, Sort (A–Z and Z–A), Sort and Remove Duplicates and Trim Trailing Spaces (Ctrl+K Ctrl+X). Edit ▸ Upper and Lower Case changes the selected text. Shift+Alt+A adds or removes a block comment (/* */, <!-- -->).
 - Selection: Shift+Alt+→ expands the selection (the word, what is between quotes or brackets, the line, the file) and Shift+Alt+← goes back one step. Ctrl+K Ctrl+D skips the selected occurrence and moves to the next; Ctrl+U undoes the last cursor move.
 - Pasting several lines moves the block to the cursor's indent, keeping its shape (auto_indent_on_paste in settings.json turns it off).

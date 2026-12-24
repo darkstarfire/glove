@@ -5,7 +5,7 @@
 use crate::core::colorizer::WakeHandle;
 use crate::core::store::{self, Listing};
 use glove_config::tr;
-use glove_ui::paint::draw::{rgba, rrect, solid};
+use glove_ui::paint::draw::{rgba, solid};
 use glove_ui::{Rect, Ui, WindowOptions};
 use std::sync::mpsc::{channel, Receiver, Sender};
 
@@ -142,7 +142,7 @@ impl StoreWin {
         }
         let (w, h) = (ui.c.w, ui.c.h);
         let pad = 14.0;
-        let ink = rgba(25, 25, 25, 255);
+        let ink = ui.theme.text;
         let dim = rgba(110, 110, 118, 255);
         // The two lists.
         let mut mode = self.mode;
@@ -170,8 +170,8 @@ impl StoreWin {
             ui.fonts.draw(ui.c, tr!("Buscar extensões (Enter)…"), field.x + 8.0, field.y + 16.0, 12.0, false, rgba(150, 150, 158, 255));
         }
         let list = Rect::new(pad, field.y + field.h + 10.0, w - 2.0 * pad, h - (field.y + field.h + 10.0) - 36.0);
-        ui.c.fill_rect(list.x, list.y, list.w, list.h, &solid(rgba(255, 255, 255, 255)));
-        ui.c.stroke(rrect(list.x + 0.5, list.y + 0.5, list.w - 1.0, list.h - 1.0, 0.0), &solid(rgba(160, 160, 166, 255)), 1.0);
+        // The sunken well of the lists of the Glove (round corners, the shade inside).
+        ui.sunken(list);
         let row = 62.0;
         let q = self.query.trim().to_lowercase();
         // The rows: (id, name, version, description, line of detail, button: 0 none, 1 install, 2 update, 3 remove, 4 Zed's, 5 incompatible)
@@ -249,6 +249,7 @@ impl StoreWin {
             }
         }
         ui.c.set_clip(old);
+        ui.sunken_edge(list);
         if rows.is_empty() {
             let m = if self.busy.as_deref() == Some("") { tr!("Buscando…") } else if self.mode == Mode::Installed { tr!("Nenhuma extensão instalada.") } else { tr!("Nada encontrado.") };
             ui.fonts.draw(ui.c, m, list.x + 12.0, list.y + 22.0, 12.0, false, dim);

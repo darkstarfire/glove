@@ -121,8 +121,8 @@ impl MoveWin {
             self.sel = shown.len().saturating_sub(1);
         }
         let list = Rect::new(pad, pad + 54.0, w - 2.0 * pad, h - pad - 54.0 - 52.0);
-        ui.c.fill_rect(list.x, list.y, list.w, list.h, &solid(rgba(255, 255, 255, 255)));
-        ui.c.stroke(glove_ui::paint::draw::rrect(list.x + 0.5, list.y + 0.5, list.w - 1.0, list.h - 1.0, 0.0), &solid(rgba(160, 160, 166, 255)), 1.0);
+        // The sunken well of the lists of the Glove (round corners, the shade inside).
+        ui.sunken(list);
         let row = 22.0;
         let sc = ui.scroll_in(list);
         let content = shown.len() as f32 * row;
@@ -161,6 +161,7 @@ impl MoveWin {
             }
         }
         ui.c.set_clip(old);
+        ui.sunken_edge(list);
         if shown.is_empty() {
             let msg = if self.search && self.searched.is_empty() { tr!("Escreva o nome da classe de destino.") } else { tr!("Nada encontrado.") };
             ui.fonts.draw(ui.c, msg, list.x + 10.0, list.y + 20.0, 12.0, false, rgba(120, 120, 128, 255));

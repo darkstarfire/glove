@@ -144,6 +144,8 @@ pub(super) struct Ide {
     pub(super) completion: Option<CompletionList>,
     accepting: Option<Accepting>,
     signature: Option<(u64, Signature)>,
+    /// The line of the cursor when the signature was asked (it closes when the cursor leaves it).
+    sig_line: usize,
     hover: Option<HoverBox>,
     /// (tab, position, since, mouse) while the mouse rests on a word.
     hover_wait: Option<(u64, usize, Instant, (f32, f32))>,
@@ -1722,7 +1724,8 @@ impl CodeApp {
             self.completion_follow(false);
             if let Some((tab, _)) = &self.ide.signature {
                 let t = &self.tabs[i];
-                if *tab != t.id {
+                // Another tab, or the cursor left the line of the call.
+                if *tab != t.id || t.doc.line_of(t.doc.primary_sel().head) != self.ide.sig_line {
                     self.ide.signature = None;
                 }
             }
@@ -1790,7 +1793,7 @@ impl CodeApp {
         }
         if sig_triggers.contains(&c) {
             self.request_signature();
-        } else if c == ')' {
+        } else if c == ')' || c == ';' {
             self.ide.signature = None;
         } else if self.ide.signature.is_some() && (c == ',' || c == '(') {
             self.request_signature();
@@ -1813,6 +1816,7 @@ impl CodeApp {
         let t = &self.tabs[i];
         let (tab, path, head) = (t.id, t.path.clone().unwrap_or_default(), t.doc.primary_sel().head);
         let id = self.ide.servers[s].client.signature_help(&path, head);
+        self.ide.sig_line = t.doc.line_of(head);
         self.ide.pending.insert((s, id), (Pending::Signature, tab));
     }
 

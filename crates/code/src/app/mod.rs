@@ -10,6 +10,7 @@ mod javaview;
 mod movewin;
 mod serverswin;
 mod storewin;
+mod fontwin;
 mod changesig;
 mod editing;
 mod newproj;
@@ -229,6 +230,11 @@ pub struct CodeApp {
     find: Option<FindBar>,
     side: Side,
     side_visible: bool,
+    /// How much of the side bar and of the terminal is in view (0 to 1): they slide in and
+    /// out from the edge, a few frames, drawn on the GPU.
+    side_anim: f32,
+    term_anim: f32,
+    anim_at: Option<Instant>,
     search: ProjectSearch,
     status: Option<(String, Instant)>,
     listener: Option<UnixListener>,
@@ -283,6 +289,7 @@ pub struct CodeApp {
     movewin: Option<movewin::MoveWin>,
     /// The Extensions window.
     storewin: Option<storewin::StoreWin>,
+    fontwin: Option<fontwin::FontWin>,
     /// The Language Servers window.
     serverswin: Option<serverswin::ServersWin>,
     /// The Zed color theme in use, and the name it was read for.
@@ -489,6 +496,9 @@ impl CodeApp {
             side: Side::Files,
             jview: Default::default(),
             side_visible: true,
+            side_anim: 1.0,
+            term_anim: 0.0,
+            anim_at: None,
             search: ProjectSearch::default(),
             status: None,
             listener,
@@ -527,6 +537,7 @@ impl CodeApp {
             runwin: None,
             movewin: None,
             storewin: None,
+            fontwin: None,
             serverswin: None,
             color_theme: None,
             color_theme_name: None,
@@ -1718,6 +1729,10 @@ impl CodeApp {
                 self.open_file(&path, None);
                 self.redraw_main = true;
             }
+            prefs::Ask::ChooseFont => {
+                self.fontwin = Some(fontwin::FontWin::new(&self.s.font_family));
+                ui.open_window(fontwin::WIN, fontwin::window());
+            }
             prefs::Ask::Import(vscode) => {
                 self.run_main.push(if vscode { "settings.import_vscode" } else { "settings.import_zed" });
                 self.prefs = Some(prefs::Prefs::new(&self.s));
@@ -2697,6 +2712,32 @@ impl glove_ui::App for CodeApp {
             }
             return;
         }
+        if ui.window_id() == fontwin::WIN {
+            let Some(w) = &mut self.fontwin else {
+                ui.close = true;
+                return;
+            };
+            match w.ui(ui) {
+                fontwin::Done::None => {}
+                fontwin::Done::Cancel => {
+                    self.fontwin = None;
+                    ui.close = true;
+                }
+                fontwin::Done::Pick(family) => {
+                    self.fontwin = None;
+                    ui.close = true;
+                    if let Some(f) = Fonts::load_family(&family) {
+                        self.mono = f;
+                        self.s.font_family = family;
+                        if let Err(e) = self.s.save() {
+                            self.say(e.to_string());
+                        }
+                    }
+                    ui.redraw_all_windows();
+                }
+            }
+            return;
+        }
         if ui.window_id() == storewin::WIN {
             let Some(w) = &mut self.storewin else {
                 ui.close = true;
@@ -2894,11 +2935,30 @@ impl glove_ui::App for CodeApp {
         // ---- Layout ----
         let zen = self.zen;
         let status = Rect::new(0.0, h - STATUS_H, w, STATUS_H);
-        let side_w = if self.side_visible && !zen { self.s.tree_width.clamp(140.0, (w * 0.6).max(140.0)) } else { 0.0 };
+        // The side bar and the terminal slide to (and from) the edge.
+        let now = Instant::now();
+        let first = self.anim_at.is_none();
+        let dt = self.anim_at.map(|t| now.duration_since(t).as_secs_f32()).unwrap_or(1.0).min(1.0 / 30.0);
+        self.anim_at = Some(now);
+        // The first frame shows them where they are, without sliding.
+        let animate = glove_config::window_animations() && !first;
+        let side_target = if self.side_visible && !zen { 1.0 } else { 0.0 };
+        let term_target = if self.term_open && !self.terms.is_empty() && !zen { 1.0 } else { 0.0 };
+        self.side_anim = slide(self.side_anim, side_target, dt, animate);
+        self.term_anim = slide(self.term_anim, term_target, dt, animate);
+        if self.side_anim != side_target || self.term_anim != term_target {
+            ui.redraw = true;
+        }
+        let side_full = self.s.tree_width.clamp(140.0, (w * 0.6).max(140.0));
+        let side_w = (side_full * ease(self.side_anim)).round();
         let main = Rect::new(side_w, 0.0, w - side_w, h - if zen { 0.0 } else { STATUS_H });
-        if self.side_visible && !zen {
-            self.sidebar(ui, Rect::new(0.0, 0.0, side_w, h - STATUS_H), ch);
+        if side_w > 0.0 {
+            let old = Self::clip(ui, Rect::new(0.0, 0.0, side_w, h - STATUS_H));
+            self.sidebar(ui, Rect::new(side_w - side_full, 0.0, side_full, h - STATUS_H), ch);
+            ui.c.set_clip(old);
             ui.c.fill_rect(side_w - 1.0, 0.0, 1.0, h - STATUS_H, &solid(ch.border));
+        }
+        if side_w > 0.0 && self.side_anim >= 1.0 {
             // The divider drags.
             let div = Rect::new(side_w - 3.0, 0.0, 6.0, h - STATUS_H);
             let hit = ui.hit(div);
@@ -2917,7 +2977,8 @@ impl glove_ui::App for CodeApp {
                 }
             }
         }
-        let term_h = if self.term_open && !self.terms.is_empty() && !zen { self.s.terminal_height.clamp(80.0, (main.h - 120.0).max(80.0)) } else { 0.0 };
+        let term_full = self.s.terminal_height.clamp(80.0, (main.h - 120.0).max(80.0));
+        let term_h = if self.terms.is_empty() { 0.0 } else { (term_full * ease(self.term_anim)).round() };
         let tabs_r = Rect::new(main.x, main.y, main.w, TAB_STRIP_H);
         let tab_h = if zen { 0.0 } else { TAB_STRIP_H };
         let crumbs_h = if self.s.breadcrumbs && !zen && !self.tabs.is_empty() { 24.0 } else { 0.0 };
@@ -2947,7 +3008,7 @@ impl glove_ui::App for CodeApp {
         if self.term_focus && ui.mouse_pressed() && editor_r.contains(ui.pointer()) {
             self.term_focus = false;
         }
-        let term_keys = self.term_focus && term_h > 0.0;
+        let term_keys = self.term_focus && self.term_open && term_h > 0.0;
         if term_keys && !overlay_open && !modal {
             // The typing goes to the shell, not to a field or the editor.
             ui.drop_focus();
@@ -2971,13 +3032,17 @@ impl glove_ui::App for CodeApp {
             self.tabs_ui(ui, tabs_r, ch);
         }
         if term_h > 0.0 {
-            let tr_ = Rect::new(main.x, main.y + main.h - term_h, main.w, term_h);
-            let blocked = overlay_open || modal;
+            // While it slides, the panel keeps its size and goes under the edge (the shell
+            // is not resized at each frame).
+            let tr_ = Rect::new(main.x, main.y + main.h - term_h, main.w, term_full);
+            let blocked = overlay_open || modal || !self.term_open;
             let focus = self.term_focus;
             if blocked {
                 self.term_focus = false;
             }
+            let old = Self::clip(ui, Rect::new(main.x, main.y, main.w, main.h));
             self.terminal_panel(ui, tr_, ch, &taken);
+            ui.c.set_clip(old);
             if blocked {
                 self.term_focus = focus;
             }
@@ -3175,6 +3240,9 @@ impl glove_ui::App for CodeApp {
         if id == storewin::WIN {
             self.storewin = None;
         }
+        if id == fontwin::WIN {
+            self.fontwin = None;
+        }
         if id == serverswin::WIN {
             self.serverswin = None;
         }
@@ -3199,7 +3267,7 @@ impl glove_ui::App for CodeApp {
     }
 
     fn close_window(&mut self, id: u32) -> bool {
-        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN || id == generate::WIN || id == runwin::WIN || id == movewin::WIN || id == changesig::WIN || id == storewin::WIN || id == serverswin::WIN {
+        if id == prefs::WIN || id == newproj::PROJECT_WIN || id == newproj::FILE_WIN || id == generate::WIN || id == runwin::WIN || id == movewin::WIN || id == changesig::WIN || id == storewin::WIN || id == serverswin::WIN || id == fontwin::WIN {
             return true;
         }
         self.close_requested()
@@ -3420,4 +3488,19 @@ fn is_modifier(combo: &str) -> bool {
         return true;
     }
     matches!(key, "Control_L" | "Control_R" | "Shift_L" | "Shift_R" | "Alt_L" | "Alt_R" | "Super_L" | "Super_R" | "Meta_L" | "Meta_R" | "ISO_Level3_Shift" | "Caps_Lock" | "Num_Lock")
+}
+
+/// The way of a sliding panel: from `cur` to `target` (0 or 1) in about 180 ms.
+fn slide(cur: f32, target: f32, dt: f32, animate: bool) -> f32 {
+    if !animate {
+        return target;
+    }
+    let step = dt / 0.18;
+    if cur < target { (cur + step).min(target) } else { (cur - step).max(target) }
+}
+
+/// The ease of the slide (slow at both ends).
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }

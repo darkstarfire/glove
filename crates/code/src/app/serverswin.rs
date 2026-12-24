@@ -4,7 +4,7 @@
 
 use super::ide::{ServerRow, ServerState};
 use glove_config::tr;
-use glove_ui::paint::draw::{rgba, rrect, solid};
+use glove_ui::paint::draw::{rgba, solid};
 use glove_ui::{Rect, Ui, WindowOptions};
 
 pub const WIN: u32 = 10;
@@ -30,11 +30,11 @@ impl ServersWin {
     pub fn ui(&mut self, ui: &mut Ui, rows: &[ServerRow]) -> Done {
         let (w, h) = (ui.c.w, ui.c.h);
         let pad = 14.0;
-        let ink = rgba(25, 25, 25, 255);
+        let ink = ui.theme.text;
         let dim = rgba(110, 110, 118, 255);
         let list = Rect::new(pad, pad, w - 2.0 * pad, h - 2.0 * pad - 22.0);
-        ui.c.fill_rect(list.x, list.y, list.w, list.h, &solid(rgba(255, 255, 255, 255)));
-        ui.c.stroke(rrect(list.x + 0.5, list.y + 0.5, list.w - 1.0, list.h - 1.0, 0.0), &solid(rgba(160, 160, 166, 255)), 1.0);
+        // The sunken well of the lists of the Glove (round corners, the shade inside).
+        ui.sunken(list);
         let heights: Vec<f32> = rows.iter().map(|r| if self.open == Some(r.spec.id) && !r.log.is_empty() { 56.0 + r.log.len() as f32 * 15.0 + 6.0 } else { 56.0 }).collect();
         let content: f32 = heights.iter().sum();
         let sc = ui.scroll_in(list);
@@ -119,6 +119,7 @@ impl ServersWin {
             }
         }
         ui.c.set_clip(old);
+        ui.sunken_edge(list);
         let note = tr!("Os servidores ficam em ~/.local/share/glove/code/servers; os das extensões, na pasta delas.");
         let n = ui.fonts.ellipsize(note, 11.0, false, w - 2.0 * pad);
         ui.fonts.draw(ui.c, &n, pad, h - 12.0, 11.0, false, dim);

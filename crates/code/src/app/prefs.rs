@@ -38,7 +38,6 @@ pub struct Prefs {
     pub section: Section,
     rulers: String,
     exclude: String,
-    font: String,
     delay: String,
 }
 
@@ -48,6 +47,8 @@ pub enum Ask {
     /// The settings changed (save and apply).
     Changed,
     OpenFile(&'static str),
+    /// Open the window to choose the font.
+    ChooseFont,
     Import(bool),
 }
 
@@ -57,7 +58,6 @@ impl Prefs {
             section: Section::Editor,
             rulers: s.rulers.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(", "),
             exclude: s.exclude.join(", "),
-            font: s.font_family.clone(),
             delay: match s.autosave {
                 Autosave::AfterDelay(ms) => ms.to_string(),
                 _ => "1000".into(),
@@ -99,8 +99,8 @@ impl Prefs {
             match section {
                 Section::Editor => {
                     ui.form_row(tr!("Fonte"), lw, |ui| {
-                        if ui.text_field(&mut self.font, 220.0) && !self.font.trim().is_empty() {
-                            s.font_family = self.font.trim().to_string();
+                        if ui.button(&format!("{}…", s.font_family)) {
+                            ask = Ask::ChooseFont;
                         }
                     });
                     ui.form_row(tr!("Tamanho da fonte"), lw, |ui| {

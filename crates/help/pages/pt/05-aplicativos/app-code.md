@@ -22,7 +22,7 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 
 ## A janela
 
-- À esquerda, a barra lateral com as abas ARQUIVOS (a árvore da pasta, Ctrl+Shift+E), BUSCAR (a busca no projeto, Ctrl+Shift+F) e, num projeto Java, JAVA (Ctrl+Shift+J). Esc na busca volta para o editor e, sem nada buscado, para os arquivos. Ctrl+B mostra ou esconde a barra; a borda dela se arrasta para mudar a largura.
+- À esquerda, a barra lateral com as abas ARQUIVOS (a árvore da pasta, Ctrl+Shift+E), BUSCAR (a busca no projeto, Ctrl+Shift+F) e, num projeto Java, JAVA (Ctrl+Shift+J). Esc na busca volta para o editor e, sem nada buscado, para os arquivos. Ctrl+B mostra ou esconde a barra, que desliza da borda (e o terminal, com Ctrl+`, sobe e desce do mesmo jeito); a borda dela se arrasta para mudar a largura.
 - No meio, as abas e o editor. A aba ativa tem uma linha na cor do sistema; um ● no lugar do × marca o arquivo com mudanças por salvar. O × aparece na aba ativa e ao passar o mouse; o botão do meio também fecha; com muitas abas, a roda do mouse rola a faixa; um clique duplo no vazio abre um arquivo novo.
 - As janelinhas sobre o editor (a escolha da linguagem, Ir para Arquivo, a paleta, a lista do completar, a documentação) fecham com um clique fora delas, e o clique vale onde caiu.
 - Embaixo, a barra de status: a linha e a coluna do cursor (ou o número de cursores), o recuo (Espaços: 4 ou Tabulação), a codificação, o fim de linha (LF ou CRLF) e a linguagem. Um clique na linha e coluna abre Ir para Linha; no recuo troca espaços por tabulação; no fim de linha troca LF por CRLF; na linguagem escolhe outra.
@@ -44,7 +44,7 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 - Pares: abrir (, [, {, aspas ou crase fecha sozinho; digitar o fechamento que já está à frente passa por cima dele; com texto escolhido, o par envolve o texto; Backspace num par vazio apaga os dois. As aspas depois de uma letra não fecham (é um apóstrofo). use_autoclose no settings.json desliga.
 - Tab Out: com o cursor logo antes de ), ], }, >, aspas, crase ou ;, Tab pula para depois dele (in|) vira in)|). tab_out no settings.json desliga.
 - O recuo de cada arquivo é descoberto ao abrir (espaços ou tabulação, e quantos).
-- Ctrl+= e Ctrl+- aumentam e diminuem a fonte; Ctrl+0 volta ao tamanho das Preferências.
+- Ctrl+= e Ctrl+- aumentam e diminuem a fonte; Ctrl+0 volta ao tamanho das Preferências. A fonte se escolhe em Preferências ▸ Editor ▸ Fonte, numa janela com as fontes instaladas (as de largura fixa; Mostrar todas traz as outras), cada uma com uma linha de código nela.
 - Linhas (Editar ▸ Linhas): Juntar as Linhas, Ordenar (A–Z e Z–A), Ordenar e Tirar as Repetidas e Tirar os Espaços do Fim (Ctrl+K Ctrl+X). Editar ▸ Maiúsculas e Minúsculas muda o texto escolhido. Shift+Alt+A põe ou tira um comentário de bloco (/* */, <!-- -->).
 - Seleção: Shift+Alt+→ expande a seleção (a palavra, o que está entre aspas ou entre os colchetes, a linha, o arquivo) e Shift+Alt+← volta um passo. Ctrl+K Ctrl+D pula a ocorrência escolhida e vai para a próxima; Ctrl+U desfaz o último movimento do cursor.
 - Colar várias linhas leva o bloco ao recuo do cursor, mantendo o desenho dele (auto_indent_on_paste no settings.json desliga).
