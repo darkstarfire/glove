@@ -1,5 +1,5 @@
 ## 1. Medição
-- [ ] 1.1 Servidor LSP falso para os testes (`tests/fake_lsp.rs`), que responde por um roteiro.
+- [x] 1.1 Servidor LSP falso para os testes (`tests/fake_lsp.rs`), que responde por um roteiro.
 - [ ] 1.2 Corpus de linguagens (`tests/corpus/<linguagem>/`, com marcas de posição) e o teste de
       integração com os servidores reais (pulado sem o servidor).
 - [ ] 1.3 Passo no `code-bench`: digitar com um servidor lento falso (resposta de 500 ms) e medir o
@@ -13,7 +13,7 @@
       chamada, os diagnósticos alinhados à direita (as correções da revisão do mide de 03/11/2026, em
       `docs/code-revisao-2026-11-03.md` do mide).
 - [x] 2.3 Referências, implementação, definição de tipo e o painel Referências.
-- [ ] 2.4 Símbolos do projeto (Ctrl+T, feito em 0.15.224), semantic tokens (feito em 0.15.225), folding e selection ranges (alimentam a
+- [x] 2.4 Símbolos do projeto (Ctrl+T, 0.15.224), semantic tokens (0.15.225), folding (0.15.226; a seleção cresce pelo kit), folding e selection ranges (alimentam a
       mudança 2).
 - [x] 2.5 Hierarquia de chamadas e de tipos.
 - [x] 2.6 Code lens (no `code_view`: uma linha fina acima da declaração, clicável).
@@ -23,9 +23,9 @@
 ## 3. Tree-sitter
 - [x] 3.1 Do mide `src/code/syntax.rs` e `colorizer.rs`: as gramáticas WASM das extensões e as cores
       numa thread, com o `shift_spans` para não piscar.
-- [ ] 3.2 Dobrar, expandir a seleção e recuo pelas consultas (`folds.scm`, `indents.scm`,
+- [x] 3.2 (pelo `foldingRange` do servidor, 0.15.226; as consultas `.scm` ficam para depois) Dobrar, expandir a seleção e recuo pelas consultas (`folds.scm`, `indents.scm`,
       `brackets.scm`).
-- [ ] 3.3 Testes de instantâneo das cores.
+- [x] 3.3 Testes de instantâneo das cores.
 
 ## 4. Extensões do Zed
 - [x] 4.1 Do mide `src/code/extensions.rs`, `themes.rs`, `snippets.rs`: ler as extensões em

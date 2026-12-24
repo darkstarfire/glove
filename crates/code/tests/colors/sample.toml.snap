@@ -1,0 +1,11 @@
+# toml
+Tag 0..9 [package]
+Key 10..14 name
+String 17..24 "glove"
+Key 25..32 version
+String 35..42 "0.1.0"
+Comment 43..52 # versão
+Tag 53..67 [dependencies]
+Key 68..73 serde
+String 88..91 "1"
+String 105..113 "derive"

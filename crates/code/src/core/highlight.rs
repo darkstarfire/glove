@@ -148,6 +148,9 @@ fn code(text: &str, lang: &Language, line_comments: &[&str], block: Option<(&str
                 Some(Kind::Keyword)
             } else if rust && after.starts_with('!') && !after.starts_with("!=") {
                 Some(Kind::Special)
+            } else if lang.family == Family::CLike && word.len() > 1 && word.chars().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_') && word.chars().any(|ch| ch.is_ascii_uppercase()) && !lang.types.contains(&word) {
+                // MAX_SIZE: a constant, not a type.
+                Some(Kind::Number)
             } else if lang.types.contains(&word) || (lang.family == Family::CLike && word.chars().next().is_some_and(char::is_uppercase) && word.len() > 1) {
                 Some(Kind::Type)
             } else if after.starts_with('(') && lang.family != Family::Sql {

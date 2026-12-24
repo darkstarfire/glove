@@ -1,0 +1,9 @@
+# shellscript
+Comment 0..11 #!/bin/bash
+Comment 12..25 # comentário
+Keyword 26..29 for
+Keyword 32..34 in
+Keyword 42..44 do
+Keyword 49..53 echo
+String 54..67 "arquivo: $f"
+Keyword 68..72 done

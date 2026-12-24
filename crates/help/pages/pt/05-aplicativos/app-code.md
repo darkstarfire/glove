@@ -59,7 +59,7 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 
 ## Ver o código
 
-- Dobrar: a seta na margem, ao lado do número, dobra ou desdobra o bloco; clicar no ⋯ também desdobra. Ctrl+Shift+[ dobra e Ctrl+Shift+] desdobra; Ctrl+K Ctrl+0 dobra tudo, Ctrl+K Ctrl+1, 2 e 3 dobram um nível, Ctrl+K Ctrl+J desdobra tudo (Visualizar ▸ Dobrar).
+- Dobrar: a seta na margem, ao lado do número, dobra ou desdobra o bloco (pelo recuo e, com o servidor da linguagem, também os imports e os comentários longos); clicar no ⋯ também desdobra. Ctrl+Shift+[ dobra e Ctrl+Shift+] desdobra; Ctrl+K Ctrl+0 dobra tudo, Ctrl+K Ctrl+1, 2 e 3 dobram um nível, Ctrl+K Ctrl+J desdobra tudo (Visualizar ▸ Dobrar).
 - Alt+Z quebra as linhas longas na largura do editor. As setas andam pelas linhas da tela.
 - O minimapa, à direita, mostra o arquivo inteiro; clicar ou arrastar nele rola o editor.
 - Os cabeçalhos fixos: no alto do editor ficam a classe, o método e o bloco onde a tela está; clicar num deles vai até ele.

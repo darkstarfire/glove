@@ -59,7 +59,7 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 
 ## Viewing the code
 
-- Folding: the arrow in the gutter, next to the number, folds or unfolds the block; clicking the ⋯ unfolds too. Ctrl+Shift+[ folds and Ctrl+Shift+] unfolds; Ctrl+K Ctrl+0 folds everything, Ctrl+K Ctrl+1, 2 and 3 fold a level, Ctrl+K Ctrl+J unfolds everything (View ▸ Fold).
+- Folding: the arrow in the gutter, next to the number, folds or unfolds the block (by the indent and, with the language server, also the imports and long comments); clicking the ⋯ unfolds too. Ctrl+Shift+[ folds and Ctrl+Shift+] unfolds; Ctrl+K Ctrl+0 folds everything, Ctrl+K Ctrl+1, 2 and 3 fold a level, Ctrl+K Ctrl+J unfolds everything (View ▸ Fold).
 - Alt+Z wraps long lines at the editor's width. The arrows move by screen lines.
 - The minimap, on the right, shows the whole file; clicking or dragging on it scrolls the editor.
 - Sticky headers: the top of the editor keeps the class, method and block the screen is in; clicking one goes to it.

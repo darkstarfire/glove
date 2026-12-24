@@ -1,0 +1,10 @@
+# json
+Key 4..10 "nome"
+String 12..19 "glove"
+Key 23..31 "versao"
+Number 33..36 1.5
+Key 40..47 "ativo"
+Keyword 49..53 true
+Key 57..64 "lista"
+Keyword 67..71 null
+String 73..76 "a"

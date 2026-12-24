@@ -1,0 +1,12 @@
+# html
+Tag 2..9 DOCTYPE
+Key 10..14 html
+Tag 17..21 html
+Key 22..26 lang
+String 27..31 "pt"
+Comment 33..53 <!-- comentário -->
+Tag 55..59 body
+Key 60..65 class
+String 66..69 "x"
+Tag 76..80 body
+Tag 84..88 html

@@ -1,0 +1,5 @@
+[package]
+name = "glove"
+version = "0.1.0" # versão
+[dependencies]
+serde = { version = "1", features = ["derive"] }

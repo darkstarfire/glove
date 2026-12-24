@@ -1,0 +1,14 @@
+# python
+Comment 0..22 #!/usr/bin/env python3
+Keyword 23..29 import
+Special 34..44 @dataclass
+Keyword 45..50 class
+String 62..78 """Docstring."""
+Keyword 83..86 def
+Function 87..91 dist
+Keyword 92..96 self
+Type 108..113 float
+Keyword 123..129 return
+Keyword 131..135 self
+Number 152..153 2
+Comment 155..168 # comentário

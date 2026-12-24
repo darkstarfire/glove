@@ -1,0 +1,15 @@
+# rust
+Comment 0..12 // A comment
+Keyword 13..16 use
+Type 35..42 HashMap
+Comment 45..60 /// Doc comment
+Keyword 61..63 fn
+Function 64..68 soma
+Type 72..75 i32
+Type 80..83 i32
+Type 88..91 i32
+Keyword 98..101 let
+String 106..127 "texto \"com\" aspas"
+Special 133..140 println
+String 142..150 "{s} {}"
+Number 160..164 0x1F

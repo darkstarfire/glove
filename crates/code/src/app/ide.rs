@@ -44,6 +44,8 @@ enum Pending {
     Symbols,
     Lenses,
     SemanticTokens,
+    /// The fold regions of a version of the tab's text.
+    Folds(u64),
     /// The lens of this index of the tab's list.
     ResolveLens(usize),
     Signature,
@@ -198,6 +200,8 @@ pub(super) struct Ide {
     pub lenses: HashMap<u64, LensSet>,
     /// The semantic tokens of each tab.
     pub sem: HashMap<u64, SemSet>,
+    /// The version of each tab whose fold regions were asked.
+    folds_asked: HashMap<u64, u64>,
     /// Where the lenses were drawn in the last frame (the editor leaves those clicks to them).
     pub lens_rects: Vec<Rect>,
     /// The kind of each hierarchy request.
@@ -876,7 +880,7 @@ impl CodeApp {
             }
             other => {
                 let id = match &other {
-                    Event::Hover { id, .. } | Event::Locations { id, .. } | Event::Signature { id, .. } | Event::Actions { id, .. } | Event::ActionResolved { id, .. } | Event::Edit { id, .. } | Event::Symbols { id, .. } | Event::Lenses { id, .. } | Event::LensResolved { id, .. } | Event::SemanticTokens { id, .. } | Event::ClassFile { id, .. } | Event::CommandResult { id, .. } => *id,
+                    Event::Hover { id, .. } | Event::Locations { id, .. } | Event::Signature { id, .. } | Event::Actions { id, .. } | Event::ActionResolved { id, .. } | Event::Edit { id, .. } | Event::Symbols { id, .. } | Event::Lenses { id, .. } | Event::LensResolved { id, .. } | Event::SemanticTokens { id, .. } | Event::Folds { id, .. } | Event::ClassFile { id, .. } | Event::CommandResult { id, .. } => *id,
                     _ => 0,
                 };
                 let pending = self.ide.pending.remove(&(s, id));
@@ -941,6 +945,13 @@ impl CodeApp {
                                 }
                             }
                             self.ide.sem.entry(tab).or_default().lines = lines;
+                        }
+                    }
+                    (Event::Folds { ranges, .. }, Some((Pending::Folds(version), tab))) => {
+                        if let Some(i) = self.tab_index(tab) {
+                            let doc = &mut self.tabs[i].doc;
+                            doc.fold_ranges = ranges;
+                            doc.fold_ranges_version = version;
                         }
                     }
                     (Event::Lenses { items, .. }, Some((Pending::Lenses, tab))) => {
@@ -2139,13 +2150,23 @@ impl CodeApp {
 
     /// The semantic tokens of the active tab, asked when the text rests.
     pub(super) fn sem_tick(&mut self, idle: bool) {
-        if !self.s.semantic_tokens || !idle {
+        if !idle {
             return;
         }
         let Some(t) = self.tabs.get(self.active) else { return };
         let Some(s) = t.lsp else { return };
         let (tab, version, path) = (t.id, t.doc.version, t.path.clone().unwrap_or_default());
-        let Some(srv) = self.ide.servers.get_mut(s).filter(|x| x.dead.is_none() && x.client.semantic_legend().is_some()) else { return };
+        let want_sem = self.s.semantic_tokens;
+        let Some(srv) = self.ide.servers.get_mut(s).filter(|x| x.dead.is_none()) else { return };
+        // The regions that fold (imports, comments, blocks), for each version of the text.
+        if srv.client.can("foldingRangeProvider") && self.ide.folds_asked.get(&tab) != Some(&version) {
+            let id = srv.client.folding_ranges(&path);
+            self.ide.folds_asked.insert(tab, version);
+            self.ide.pending.insert((s, id), (Pending::Folds(version), tab));
+        }
+        if !want_sem || srv.client.semantic_legend().is_none() {
+            return;
+        }
         let set = self.ide.sem.entry(tab).or_default();
         if set.asked != Some(version) {
             let id = srv.client.semantic_tokens(&path);

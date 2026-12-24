@@ -1,0 +1,23 @@
+# java
+Keyword 0..7 package
+Keyword 17..23 import
+Type 34..38 List
+Special 41..49 @Service
+Keyword 50..56 public
+Keyword 57..62 class
+Type 63..69 Sample
+Keyword 76..83 private
+Keyword 84..90 static
+Keyword 91..96 final
+Type 97..100 int
+Number 101..104 MAX
+Number 107..109 10
+Comment 115..126 /* bloco */
+Keyword 131..137 public
+Type 138..144 String
+Function 145..148 ola
+Type 149..153 List
+Type 154..160 String
+Keyword 179..185 return
+String 186..191 "oi "
+Function 200..204 size

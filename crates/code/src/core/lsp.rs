@@ -148,6 +148,7 @@ enum Method {
     Lenses,
     ResolveLens,
     SemanticTokens,
+    Folding,
     Other,
 }
 
@@ -183,6 +184,8 @@ pub enum Event {
     Lenses { id: u64, items: Vec<Lens> },
     /// The semantic tokens of a file: the raw numbers (5 for each token, relative).
     SemanticTokens { id: u64, data: Vec<u32> },
+    /// The regions that fold (first line, last line).
+    Folds { id: u64, ranges: Vec<(usize, usize)> },
     LensResolved { id: u64, lens: Lens },
     /// The source of a class of a library (jdtls decompiles it).
     ClassFile { id: u64, text: String },
@@ -784,6 +787,7 @@ impl Client {
                     "rangeFormatting": {},
                     "rename": { "prepareSupport": false },
                     "codeLens": {},
+                    "foldingRange": { "lineFoldingOnly": true },
                     "semanticTokens": {
                         "requests": { "full": true, "range": false },
                         "tokenTypes": ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "annotation", "record", "recordComponent"],
@@ -1048,6 +1052,11 @@ impl Client {
         self.request(Method::Rename, "textDocument/rename", p)
     }
 
+    /// The regions of a file that fold (`textDocument/foldingRange`).
+    pub fn folding_ranges(&mut self, path: &Path) -> u64 {
+        self.request(Method::Folding, "textDocument/foldingRange", json!({ "textDocument": { "uri": uri(path) } }))
+    }
+
     /// The semantic tokens of a file (`textDocument/semanticTokens/full`).
     pub fn semantic_tokens(&mut self, path: &Path) -> u64 {
         self.request(Method::SemanticTokens, "textDocument/semanticTokens/full", json!({ "textDocument": { "uri": uri(path) } }))
@@ -1224,6 +1233,7 @@ impl Client {
             Method::Command => out.push(Event::CommandResult { id, value: r.clone() }),
             Method::Lenses => out.push(Event::Lenses { id, items: r.as_array().map(|a| a.iter().map(lens_of).collect()).unwrap_or_default() }),
             Method::ResolveLens => out.push(Event::LensResolved { id, lens: lens_of(r) }),
+            Method::Folding => out.push(Event::Folds { id, ranges: r.as_array().map(|a| a.iter().filter_map(|f| Some((f["startLine"].as_u64()? as usize, f["endLine"].as_u64()? as usize))).collect()).unwrap_or_default() }),
             Method::SemanticTokens => out.push(Event::SemanticTokens { id, data: r["data"].as_array().map(|a| a.iter().map(|x| x.as_u64().unwrap_or(0) as u32).collect()).unwrap_or_default() }),
             Method::Other => {}
         }
