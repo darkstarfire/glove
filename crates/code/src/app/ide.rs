@@ -3040,6 +3040,30 @@ impl CodeApp {
         }
     }
 
+    /// Executar and Testar: the Java of the project, or the file in its language (Rust, Go,
+    /// Python, Node, C…).
+    pub(super) fn run_any(&mut self, test: bool) {
+        let i = self.active;
+        if let Some(t) = self.tabs.get(i).filter(|t| t.virt.is_none()) {
+            if let Some(path) = t.path.clone().filter(|p| !p.extension().is_some_and(|e| e == "java")) {
+                let text = t.doc.text();
+                if let Some((dir, cmd)) = crate::core::runner::command(&path, &text, t.lang.id, test) {
+                    if t.doc.modified() && !self.save(i) {
+                        return;
+                    }
+                    self.ide.run_queue = Some((dir, cmd));
+                    return;
+                }
+                if java::build_of(&path).is_none() {
+                    let msg = if test { tr!("Não sei testar arquivos de {}.", t.lang.name) } else { tr!("Não sei executar arquivos de {}.", t.lang.name) };
+                    self.say(msg);
+                    return;
+                }
+            }
+        }
+        self.java_run(test);
+    }
+
     pub(super) fn java_run(&mut self, test: bool) {
         let i = self.active;
         let Some(path) = self.tabs.get(i).and_then(|t| t.path.clone()) else {
@@ -3256,13 +3280,20 @@ impl CodeApp {
         self.ide.gutter.rects.clear();
         let i = self.active;
         let Some(t) = self.tabs.get(i) else { return };
-        let Some(path) = t.path.clone().filter(|p| p.extension().is_some_and(|e| e == "java")) else { return };
+        let Some(path) = t.path.clone() else { return };
         if t.virt.is_some() {
             return;
         }
+        let is_java = path.extension().is_some_and(|e| e == "java");
         let version = t.doc.version;
         if self.ide.gutter.cache.as_ref().is_none_or(|(id, v, _)| *id != t.id || *v != version) {
-            let marks = java::run_marks(&t.doc.text(), &path);
+            let text = t.doc.text();
+            let marks = if is_java {
+                java::run_marks(&text, &path)
+            } else {
+                // The other languages: the main, each test, the tests of a module.
+                crate::core::runner::marks(&path, &text, t.lang.id).into_iter().map(|m| (m.line, java::RunMark::Other(m))).collect()
+            };
             self.ide.gutter.cache = Some((t.id, version, marks));
         }
         let marks = self.ide.gutter.cache.as_ref().map(|c| c.2.clone()).unwrap_or_default();
@@ -3300,7 +3331,7 @@ impl CodeApp {
             };
             let green = if red { rgba(215, 58, 73, 255) } else { green };
             ui.c.fill(pb.finish(), &solid(green));
-            if matches!(mark, java::RunMark::Tests(_)) {
+            if matches!(&mark, java::RunMark::Tests(_)) || matches!(&mark, java::RunMark::Other(m) if m.kind == crate::core::runner::Kind::Tests) {
                 // Two triangles: all the tests of the class.
                 let mut pb = glove_ui::paint::tiny_skia::PathBuilder::new();
                 pb.move_to(x0 + 3.0, cy - s / 2.0);
@@ -3405,6 +3436,10 @@ impl CodeApp {
         if self.tabs[i].doc.modified() && !self.save(i) {
             return;
         }
+        if let java::RunMark::Other(m) = m {
+            self.ide.run_queue = Some((m.dir, m.cmd));
+            return;
+        }
         let Some((build, root)) = java::build_of(&path).or_else(|| self.root.clone().filter(|r| r.join("src").is_dir()).map(|r| (java::Build::Eclipse, r))) else {
             self.say(tr!("Não achei o projeto Java deste arquivo (pom.xml, build.gradle ou .classpath).").to_string());
             return;
@@ -3417,6 +3452,7 @@ impl CodeApp {
             }
             java::RunMark::Tests(c) => c,
             java::RunMark::Test(c, method) => format!("{c}#{method}"),
+            java::RunMark::Other(_) => return,
         };
         match java::test_command(build, &root, Some(&filter)) {
             Some(cmd) => self.ide.run_queue = Some((root, cmd)),

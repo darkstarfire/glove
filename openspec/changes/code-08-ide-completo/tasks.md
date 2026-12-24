@@ -32,10 +32,10 @@
 - [x] D.4 Importar as configurações do Zed e do VS Code (com as opções por linguagem e os atalhos; 0.15.228).
 
 ## E. Outras linguagens
-- [ ] E.1 Executar e Testar para Rust, Go, Python, Node, C/C++ e os arquivos soltos.
-- [ ] E.2 As tarefas do `.zed/tasks.json` e do `.vscode/tasks.json`.
-- [ ] E.3 O painel do projeto genérico (scripts do npm, alvos do cargo e do make).
-- [ ] E.4 O ▶ na margem para as outras linguagens.
+- [x] E.1 Executar e Testar para Rust, Go, Python, Node, C/C++ e os arquivos soltos.
+- [x] E.2 As tarefas do `.zed/tasks.json` e do `.vscode/tasks.json`.
+- [x] E.3 O painel do projeto genérico (scripts do npm, alvos do cargo e do make).
+- [x] E.4 O ▶ na margem para as outras linguagens.
 
 ## F. Fim
 - [ ] F.1 Os critérios do proposal, Ajuda (pt e en), traduções, versão do Glove OS.

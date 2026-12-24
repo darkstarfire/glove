@@ -23,6 +23,8 @@ pub enum Mode {
     /// The symbols of the file ("@", Ctrl+Shift+O) and of the project ("#", Ctrl+T).
     Symbols,
     ProjectSymbols,
+    /// The tasks of the project (tasks.json, npm, cargo, make).
+    Tasks,
 }
 
 pub enum Pick {
@@ -33,6 +35,7 @@ pub enum Pick {
     Project(PathBuf),
     Theme(String),
     Symbol(usize),
+    Task(usize),
 }
 
 pub enum Outcome {
@@ -57,6 +60,7 @@ enum PickKey {
     Language(&'static str),
     Theme(String),
     Symbol(usize),
+    Task(usize),
 }
 
 pub struct Palette {
@@ -86,6 +90,8 @@ pub struct Ctx<'a> {
     pub themes: &'a [(String, bool)],
     /// The symbols the server gave (of the file or of the project).
     pub symbols: &'a [crate::core::lsp::Symbol],
+    /// The tasks: name and command.
+    pub tasks: &'a [(String, String)],
     pub dark: bool,
 }
 
@@ -132,7 +138,7 @@ impl Palette {
 
     /// The mode by the first letter typed (">" commands, ":" line), as in the VS Code.
     pub fn effective(&self) -> (Mode, String) {
-        if self.mode == Mode::Language || self.mode == Mode::Projects || self.mode == Mode::Theme {
+        if self.mode == Mode::Language || self.mode == Mode::Projects || self.mode == Mode::Theme || self.mode == Mode::Tasks {
             return (self.mode, self.query.clone());
         }
         if let Some(q) = self.query.strip_prefix('>') {
@@ -217,6 +223,13 @@ impl Palette {
                     scored.sort_by(|a, b| b.0.cmp(&a.0));
                 }
                 scored.into_iter().map(|(_, (id, name))| Item { label: name.to_string(), detail: id.to_string(), key: String::new(), pick: PickKey::Language(id) }).collect()
+            }
+            Mode::Tasks => {
+                let mut scored: Vec<(i64, usize)> = ctx.tasks.iter().enumerate().filter_map(|(i, t)| if q.is_empty() { Some((0, i)) } else { project::score(&q, &t.0).map(|s| (s, i)) }).collect();
+                if !q.is_empty() {
+                    scored.sort_by(|a, b| b.0.cmp(&a.0));
+                }
+                scored.into_iter().map(|(_, i)| Item { label: ctx.tasks[i].0.clone(), detail: ctx.tasks[i].1.clone(), key: String::new(), pick: PickKey::Task(i) }).collect()
             }
             Mode::Theme => {
                 let mut scored: Vec<(i64, &(String, bool))> = ctx.themes.iter().filter_map(|t| project::score(&q, &t.0).map(|s| (s, t))).collect();
@@ -364,6 +377,7 @@ fn pick_of(item: &Item) -> Pick {
         PickKey::Language(id) => Pick::Language(id),
         PickKey::Theme(n) => Pick::Theme(n.clone()),
         PickKey::Symbol(i) => Pick::Symbol(*i),
+        PickKey::Task(i) => Pick::Task(*i),
     }
 }
 
@@ -435,7 +449,7 @@ mod tests {
         assert_eq!(p.effective(), (Mode::Line, "12".into()));
         let cmds = vec![("file.save", "Arquivo: Salvar".to_string(), "Ctrl+S".to_string(), "file.save workspace::Save".to_string()), ("edit.copy_down", "Editar: Copiar a Linha para Baixo".to_string(), String::new(), "edit.copy_down editor::DuplicateLineDown".to_string())];
         p.query = ">salvar".into();
-        let ctx = Ctx { root: None, commands: &cmds, recent: &[], lines: 1, languages: &[], themes: &[], symbols: &[], dark: false };
+        let ctx = Ctx { root: None, commands: &cmds, recent: &[], lines: 1, languages: &[], themes: &[], symbols: &[], tasks: &[], dark: false };
         let items = p.items(&ctx);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].label, "Arquivo: Salvar");
@@ -453,7 +467,7 @@ mod tests {
         }
         let mut p = Palette::new(Mode::Files, Some(&dir));
         p.query = "usrctl".into();
-        let ctx = Ctx { root: Some(&dir), commands: &[], recent: &[], lines: 1, languages: &[], themes: &[], symbols: &[], dark: false };
+        let ctx = Ctx { root: Some(&dir), commands: &[], recent: &[], lines: 1, languages: &[], themes: &[], symbols: &[], tasks: &[], dark: false };
         let items = p.items(&ctx);
         assert_eq!(items[0].label, "UserController.java");
         let _ = std::fs::remove_dir_all(&dir);

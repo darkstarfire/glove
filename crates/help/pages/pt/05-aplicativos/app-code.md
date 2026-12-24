@@ -125,6 +125,13 @@ O Glove Code faz para o Java o que se espera do Eclipse, do IntelliJ e do VS Cod
 - Novo Arquivo Java… cria também o package-info.java de um pacote e o module-info.java do projeto.
 - Ctrl+Alt+H (ou Shift+Alt+H) mostra a hierarquia de chamadas do método do cursor: quem chama e o que ele chama, abrindo cada nível com o triângulo. Ctrl+Alt+U mostra a hierarquia de tipos da classe: os subtipos e os supertipos. Um clique abre o lugar.
 
+## Executar e testar as outras linguagens
+
+- Executar ▸ Executar (F5) e Testar (Ctrl+Shift+F10) servem também fora do Java, pelo projeto do arquivo aberto: no Rust, cargo run (o binário de src/bin ou o exemplo de examples, se o arquivo for um deles) e cargo test; no Go, go run . e go test .; no Python, python3 com o arquivo (o da .venv, se o projeto tiver uma) e o pytest; no JavaScript, node, e no TypeScript, npx tsx (o teste é o npm test, ou o vitest, o jest ou o node --test do projeto); no C e no C++, o make do Makefile, ou o cc e o c++ que compilam o arquivo sozinho e o rodam; e os scripts de shell, PHP, Ruby e Lua com o seu programa.
+- Na margem, o ▶ verde fica no main, em cada teste e no grupo deles (o mod tests do Rust, a classe TestAlgo do Python, o describe do JavaScript): o clique roda só aquele, no terminal embaixo.
+- Executar ▸ Tarefa… (Ctrl+Shift+R) lista as tarefas do projeto: as do .zed/tasks.json e do .vscode/tasks.json (com as variáveis deles, como ${file}, ${workspaceFolder}, $ZED_FILE e $ZED_WORKTREE_ROOT), os scripts do package.json (pelo npm, ou pelo pnpm, yarn ou bun do projeto), os alvos do cargo e os do Makefile. Executar a Última Tarefa (Ctrl+Alt+R) roda a mesma outra vez.
+- A aba PROJETO da barra lateral, num projeto que não é Java, mostra essas tarefas por onde vêm, com o comando em cinza: o clique roda.
+
 ## Refatorar
 
 - F2 no nome de uma classe renomeia também o arquivo dela (a aba acompanha), e todas as referências do projeto.

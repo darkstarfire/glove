@@ -191,6 +191,8 @@ enum Side {
     Files,
     Search,
     Java,
+    /// The tasks of a project that is not Java (npm, cargo, make, tasks.json).
+    Project,
 }
 
 /// The project search (Ctrl+Shift+F) at the left.
@@ -290,6 +292,12 @@ pub struct CodeApp {
     /// The Extensions window.
     storewin: Option<storewin::StoreWin>,
     fontwin: Option<fontwin::FontWin>,
+    /// The tasks while the box shows them, and the last one run (Executar a Última Tarefa).
+    task_list: Option<Vec<crate::core::tasks::Task>>,
+    /// The PROJETO view: its tasks (read again every few seconds while it shows) and scroll.
+    proj_tasks: Option<(Instant, Option<PathBuf>, Vec<crate::core::tasks::Task>)>,
+    proj_scroll: f32,
+    last_task: Option<crate::core::tasks::Task>,
     /// The Language Servers window.
     serverswin: Option<serverswin::ServersWin>,
     /// The Zed color theme in use, and the name it was read for.
@@ -538,6 +546,10 @@ impl CodeApp {
             movewin: None,
             storewin: None,
             fontwin: None,
+            task_list: None,
+            proj_tasks: None,
+            proj_scroll: 0.0,
+            last_task: None,
             serverswin: None,
             color_theme: None,
             color_theme_name: None,
@@ -1174,8 +1186,8 @@ impl CodeApp {
                     None => self.say(tr!("Abra antes a pasta de um projeto Java.").to_string()),
                 }
             }
-            "java.run" => self.java_run(false),
-            "java.test" => self.java_run(true),
+            "java.run" => self.run_any(false),
+            "java.test" => self.run_any(true),
             "java.run_configs" => {
                 let root = self.tabs.get(self.active).and_then(|t| t.path.as_deref()).and_then(crate::core::java::build_of).map(|(_, r)| r).or_else(|| self.root.clone());
                 match root {
@@ -1237,6 +1249,17 @@ impl CodeApp {
             "quick_open" => self.palette = Some(Palette::files_of(&self.roots)),
             "file.recent" => self.palette = Some(Palette::new(Mode::Projects, None)),
             "theme.choose" => self.palette = Some(Palette::new(Mode::Theme, None)),
+            "task.spawn" => {
+                self.task_list = None;
+                self.palette = Some(Palette::new(Mode::Tasks, None));
+            }
+            "task.rerun" => match self.last_task.clone() {
+                Some(t) => self.run_task(t),
+                None => {
+                    self.task_list = None;
+                    self.palette = Some(Palette::new(Mode::Tasks, None));
+                }
+            },
             "go.symbol" if has_tab => self.palette = Some(Palette::new(Mode::Symbols, None)),
             "go.symbol_project" if has_tab => self.palette = Some(Palette::new(Mode::ProjectSymbols, None)),
             "file.new_window" => self.spawn_window(&[]),
@@ -1780,6 +1803,20 @@ impl CodeApp {
         }
     }
 
+    /// The tasks of the project of the file open now (or of the folder).
+    fn project_tasks(&self) -> Vec<crate::core::tasks::Task> {
+        let file = self.tabs.get(self.active).and_then(|t| t.path.clone());
+        let root = file.as_deref().and_then(|f| self.roots.iter().find(|r| f.starts_with(r)).cloned()).or_else(|| self.root.clone());
+        let Some(root) = root else { return Vec::new() };
+        crate::core::tasks::all(&crate::core::tasks::Vars { root: &root, file: file.as_deref() })
+    }
+
+    fn run_task(&mut self, t: crate::core::tasks::Task) {
+        self.save_all_quiet();
+        self.ide.run_queue = Some((t.dir.clone(), t.cmd.clone()));
+        self.last_task = Some(t);
+    }
+
     fn commands_for_palette(&self) -> Vec<(&'static str, String, String, String)> {
         commands::all().into_iter().map(|c| (c.id, c.title.to_string(), commands::shortcut_of(&self.keymap, c.id), format!("{} {}", c.id, c.zed.join(" ")))).collect()
     }
@@ -1861,9 +1898,22 @@ impl CodeApp {
         if !java && self.side == Side::Java {
             self.side = Side::Files;
         }
+        // The tasks of the project (not Java): again when the folder changes or after a while.
+        let stale = self.proj_tasks.as_ref().is_none_or(|(at, root, _)| *root != self.root || at.elapsed() > Duration::from_secs(4));
+        if !java && stale {
+            let list = self.root.clone().map(|r| crate::core::tasks::all(&crate::core::tasks::Vars { root: &r, file: None })).unwrap_or_default();
+            self.proj_tasks = Some((Instant::now(), self.root.clone(), list));
+        }
+        let has_tasks = !java && self.proj_tasks.as_ref().is_some_and(|p| !p.2.is_empty());
+        if !has_tasks && self.side == Side::Project {
+            self.side = Side::Files;
+        }
         let mut labels = vec![(tr!("ARQUIVOS"), Side::Files), (tr!("BUSCAR"), Side::Search)];
         if java {
             labels.push((tr!("JAVA"), Side::Java));
+        }
+        if has_tasks {
+            labels.push((tr!("PROJETO"), Side::Project));
         }
         // The views as tabs: the active one with the line in the color of the system.
         ui.c.fill_rect(head.x, head.y + head.h - 1.0, head.w, 1.0, &solid(ch.border));
@@ -1892,6 +1942,7 @@ impl CodeApp {
         match self.side {
             Side::Files => scoped(ui, "gcode-tree", |ui| self.tree_ui(ui, body, ch)),
             Side::Search => scoped(ui, "gcode-search", |ui| self.search_ui(ui, body, ch)),
+            Side::Project => scoped(ui, "gcode-proj", |ui| self.project_ui(ui, body, ch)),
             Side::Java => {
                 let run = self.run_term.and_then(|fd| self.terms.iter().find(|t| t.fd() == fd));
                 let busy = run.is_some_and(|t| t.busy());
@@ -2237,6 +2288,71 @@ impl CodeApp {
             _ => {}
         }
         self.tree_menu = None;
+    }
+
+    /// The PROJETO view: the tasks of the project by where they come from; a click runs one.
+    fn project_ui(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) {
+        let Some((_, _, tasks)) = &self.proj_tasks else { return };
+        let tasks = tasks.clone();
+        let row = 22.0;
+        let mut rows: Vec<(Option<&'static str>, Option<usize>)> = Vec::new();
+        let mut last = "";
+        for (i, t) in tasks.iter().enumerate() {
+            if t.source != last {
+                rows.push((Some(t.source), None));
+                last = t.source;
+            }
+            rows.push((None, Some(i)));
+        }
+        let content = rows.len() as f32 * row + 8.0;
+        self.proj_scroll = (self.proj_scroll + ui.scroll_in(r)).clamp(0.0, (content - r.h).max(0.0));
+        let old = Self::clip(ui, r);
+        let mut run = None;
+        for (n, (head, task)) in rows.iter().enumerate() {
+            let y = r.y + 4.0 + n as f32 * row - self.proj_scroll;
+            if y + row < r.y || y > r.y + r.h {
+                continue;
+            }
+            if let Some(h) = head {
+                let label = match *h {
+                    "tasks.json" => tr!("TAREFAS"),
+                    "npm" => tr!("SCRIPTS"),
+                    "cargo" => "CARGO",
+                    "make" => "MAKE",
+                    other => other,
+                };
+                ui.fonts.draw(ui.c, label, r.x + 10.0, y + 15.0, 10.0, true, ch.dim);
+                continue;
+            }
+            let Some(i) = task else { continue };
+            let t = &tasks[*i];
+            let rr = Rect::new(r.x, y, r.w, row);
+            let hit = ui.hit(rr);
+            if hit.hover {
+                ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(ch.row_hover));
+                ui.set_cursor(glove_ui::Cursor::Hand);
+            }
+            // The ▶ of the row, then the name and the command in grey.
+            ui.c.fill_rect(r.x + 14.0, y + 7.0, 2.0, 8.0, &solid(rgba(46, 160, 67, 255)));
+            ui.c.fill_rect(r.x + 16.0, y + 8.0, 2.0, 6.0, &solid(rgba(46, 160, 67, 255)));
+            ui.c.fill_rect(r.x + 18.0, y + 9.0, 2.0, 4.0, &solid(rgba(46, 160, 67, 255)));
+            ui.c.fill_rect(r.x + 20.0, y + 10.0, 2.0, 2.0, &solid(rgba(46, 160, 67, 255)));
+            let name = ui.fonts.ellipsize(&t.label, 12.5, false, r.w - 40.0);
+            let nw = ui.fonts.measure(&name, 12.5, false);
+            ui.fonts.draw(ui.c, &name, r.x + 30.0, y + 15.5, 12.5, false, ch.text);
+            let rest = r.w - 40.0 - nw - 10.0;
+            if rest > 30.0 && t.cmd != t.label {
+                let cmd = ui.fonts.ellipsize(&t.cmd, 11.0, false, rest);
+                ui.fonts.draw(ui.c, &cmd, r.x + 30.0 + nw + 10.0, y + 15.5, 11.0, false, ch.dim);
+            }
+            if hit.clicked {
+                run = Some(t.clone());
+            }
+        }
+        ui.c.set_clip(old);
+        if let Some(t) = run {
+            self.run_task(t);
+        }
     }
 
     fn search_ui(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) {
@@ -3151,7 +3267,15 @@ impl glove_ui::App for CodeApp {
                 self.want_symbols(*m == Mode::ProjectSymbols, q);
             }
             let symbols = if sym_mode.is_some() { self.ide.symbols.clone() } else { Vec::new() };
-            let ctx = palette::Ctx { root: root.as_deref(), commands: &commands, recent: &recent, lines, languages: &languages, themes: &themes, symbols: &symbols, dark };
+            if self.palette.as_ref().is_some_and(|p| p.mode == Mode::Tasks) {
+                if self.task_list.is_none() {
+                    self.task_list = Some(self.project_tasks());
+                }
+            } else {
+                self.task_list = None;
+            }
+            let tasks: Vec<(String, String)> = self.task_list.iter().flatten().map(|t| (t.label.clone(), format!("{} · {}", t.source, t.cmd))).collect();
+            let ctx = palette::Ctx { root: root.as_deref(), commands: &commands, recent: &recent, lines, languages: &languages, themes: &themes, symbols: &symbols, tasks: &tasks, dark };
             let pal = self.palette.as_mut().unwrap();
             let out = ui.unreserved(|ui| scoped(ui, "gcode-palette", |ui| pal.ui(ui, main, &ctx)));
             match out {
@@ -3183,6 +3307,11 @@ impl glove_ui::App for CodeApp {
                                 self.set_root(p, &[]);
                             } else {
                                 self.spawn_window(&[p.into_os_string()]);
+                            }
+                        }
+                        Pick::Task(i) => {
+                            if let Some(t) = self.task_list.take().and_then(|l| l.into_iter().nth(i)) {
+                                self.run_task(t);
                             }
                         }
                         Pick::Symbol(i) => self.goto_symbol(i, sym_mode.as_ref().is_some_and(|(m, _)| *m == Mode::ProjectSymbols)),
@@ -3511,7 +3640,7 @@ impl glove_ui::App for CodeApp {
                     item("tab.prev", tr!("Aba Anterior")),
                 ],
             ),
-            Menu::new(&tr!("Executar"), vec![item("java.run", tr!("Executar")), item("java.test", tr!("Testar")), item("java.run_configs", tr!("Configurações de Execução…")), MenuItem::Separator, item("lsp.restart", tr!("Reiniciar o Servidor da Linguagem"))]),
+            Menu::new(&tr!("Executar"), vec![item("java.run", tr!("Executar")), item("java.test", tr!("Testar")), item("java.run_configs", tr!("Configurações de Execução…")), MenuItem::Separator, item("task.spawn", tr!("Tarefa…")), item("task.rerun", tr!("Executar a Última Tarefa")), MenuItem::Separator, item("lsp.restart", tr!("Reiniciar o Servidor da Linguagem"))]),
             Menu::new(&tr!("Ajuda"), vec![item("help", tr!("Ajuda do Glove Code"))]),
         ]
     }

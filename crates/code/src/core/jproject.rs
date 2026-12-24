@@ -164,6 +164,7 @@ pub fn file_facts(text: &str, file: &Path) -> FileFacts {
                 };
                 f.tests.get_or_insert((0, Vec::new())).1.push((name, line))
             }
+            RunMark::Other(_) => {}
         }
     }
     if !text.contains('@') && !text.contains("Repository") {

@@ -10624,3 +10624,30 @@ msgstr "The colors of the server (semantic tokens)"
 msgid "Formatar ao salvar (com o servidor da linguagem)"
 msgstr "Format on save (with the language server)"
 
+
+msgid "Executar a Última Tarefa"
+msgstr "Run the Last Task"
+
+msgid "Executar: Executar a Última Tarefa"
+msgstr "Run: Run the Last Task"
+
+msgid "Executar: Tarefa…"
+msgstr "Run: Task…"
+
+msgid "Não sei executar arquivos de {}."
+msgstr "I don't know how to run {} files."
+
+msgid "Não sei testar arquivos de {}."
+msgstr "I don't know how to test {} files."
+
+msgid "PROJETO"
+msgstr "PROJECT"
+
+msgid "SCRIPTS"
+msgstr "SCRIPTS"
+
+msgid "TAREFAS"
+msgstr "TASKS"
+
+msgid "Tarefa…"
+msgstr "Task…"

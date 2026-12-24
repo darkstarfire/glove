@@ -125,6 +125,13 @@ Glove Code does for Java what you expect of Eclipse, IntelliJ and VS Code: the J
 - New Java File… also creates the package-info.java of a package and the module-info.java of the project.
 - Ctrl+Alt+H (or Shift+Alt+H) shows the call hierarchy of the method at the cursor: its callers and its callees, each level opened with the triangle. Ctrl+Alt+U shows the type hierarchy of the class: the subtypes and the supertypes. A click opens the place.
 
+## Running and testing the other languages
+
+- Run ▸ Run (F5) and Test (Ctrl+Shift+F10) also work outside Java, by the project of the open file: in Rust, cargo run (the binary of src/bin or the example of examples, if the file is one of them) and cargo test; in Go, go run . and go test .; in Python, python3 with the file (the one of the .venv, if the project has one) and pytest; in JavaScript, node, and in TypeScript, npx tsx (the test is npm test, or the project's vitest, jest or node --test); in C and C++, the make of the Makefile, or the cc and c++ that compile the file alone and run it; and shell, PHP, Ruby and Lua scripts with their program.
+- In the gutter, the green ▶ sits at the main, at each test and at their group (the mod tests of Rust, the TestSomething class of Python, the describe of JavaScript): the click runs only that one, in the terminal below.
+- Run ▸ Task… (Ctrl+Shift+R) lists the tasks of the project: the ones of .zed/tasks.json and .vscode/tasks.json (with their variables, such as ${file}, ${workspaceFolder}, $ZED_FILE and $ZED_WORKTREE_ROOT), the scripts of package.json (by npm, or by the project's pnpm, yarn or bun), the cargo targets and the Makefile ones. Run the Last Task (Ctrl+Alt+R) runs the same one again.
+- The PROJECT tab of the sidebar, in a project that is not Java, shows these tasks by where they come from, with the command in grey: the click runs it.
+
 ## Refactoring
 
 - F2 on the name of a class also renames its file (the tab follows), and every reference in the project.

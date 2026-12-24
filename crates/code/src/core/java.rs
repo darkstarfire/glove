@@ -454,6 +454,8 @@ pub enum RunMark {
     Tests(String),
     /// One test: the class and the method.
     Test(String, String),
+    /// A ▶ of another language (Rust, Go, Python…): its command.
+    Other(super::runner::Mark),
 }
 
 /// The lines (from 0) with a ▶: `main`, the class with tests and each `@Test`.
