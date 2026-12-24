@@ -71,8 +71,9 @@ impl TabBar {
             }
             let on = i == active;
             let close = Rect::new(tab.x + tab.w - 24.0, tab.y + (tab.h - 16.0) / 2.0, 16.0, 16.0);
-            let ch_hit = ui.hit(close);
+            // The tab first, the × over it (the last one registered gets the click).
             let hit = ui.hit(tab);
+            let ch_hit = ui.hit(close);
             if on {
                 ui.c.fill_rect(tab.x, tab.y, tab.w, tab.h + 1.0, &solid(ch.editor_bg));
                 ui.c.fill_rect(tab.x, tab.y + tab.h - 1.0, tab.w, 2.0, &solid(ch.accent));

@@ -113,7 +113,7 @@ pub fn all() -> Vec<Cmd> {
         c("language.choose", tr!("Mudar a Linguagem do Arquivo…"), &[], &["language_selector::Toggle"]),
         c("lsp.complete", tr!("Sugerir (Completar o Código)"), &["Ctrl+space"], &["editor::ShowCompletions"]),
         c("lsp.signature", tr!("Mostrar a Assinatura"), &["Ctrl+Shift+space"], &["editor::ShowSignatureHelp"]),
-        c("lsp.hover", tr!("Mostrar a Documentação"), &[], &["editor::Hover"]),
+        c("lsp.hover", tr!("Mostrar a Documentação"), &["Ctrl+K Ctrl+I"], &["editor::Hover"]),
         c("lsp.definition", tr!("Ir para a Definição"), &["F12"], &["editor::GoToDefinition"]),
         c("lsp.type_definition", tr!("Ir para a Definição do Tipo"), &[], &["editor::GoToTypeDefinition"]),
         c("lsp.implementation", tr!("Ir para as Implementações"), &["Ctrl+F12"], &["editor::GoToImplementation"]),

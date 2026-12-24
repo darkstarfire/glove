@@ -2736,7 +2736,7 @@ impl glove_ui::App for CodeApp {
             ui.drop_focus();
         }
         // The popups of the language servers keep the mouse where they are.
-        for r in self.ide.reserved.clone().into_iter().chain(self.ide.gutter.rects.iter().map(|g| g.0)) {
+        for r in self.ide.reserved.clone().into_iter().chain(self.ide.gutter.rects.iter().map(|g| g.0)).chain(self.ide.lamps.clone()) {
             ui.reserve(r);
         }
         let lsp_modal = self.lsp_modal();
@@ -2744,6 +2744,7 @@ impl glove_ui::App for CodeApp {
         ui.unreserved(|_| ());
         if let Some(resp) = resp.filter(|_| !overlay_open && !modal) {
             self.run_gutter(ui, editor_r, &resp);
+            self.diag_gutter(ui, editor_r, &resp);
             self.after_editor(ui, &resp, editor_r);
             self.tags_follow(&resp);
         }

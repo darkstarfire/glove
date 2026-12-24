@@ -92,6 +92,11 @@ pub(super) struct HoverBox {
     range: (usize, usize),
     at: (f32, f32),
     text: String,
+    /// Asked from the keyboard (Ctrl+K Ctrl+I): the mouse does not close it, only Esc, a click,
+    /// typing or moving the cursor.
+    pinned: bool,
+    /// The request whose answer fills it (a late answer of an older one is dropped).
+    req: u64,
 }
 
 pub(super) struct ActionList {
@@ -160,6 +165,8 @@ pub(super) struct Ide {
     /// the module path of jdtls.
     pub run_wait: Option<(std::sync::mpsc::Receiver<Option<Vec<String>>>, String, PathBuf, Vec<String>, Vec<String>)>,
     pub gutter: RunGutter,
+    /// Where the lamps of the problems were drawn (the editor leaves those clicks to them).
+    pub lamps: Vec<Rect>,
     /// A Generate waiting for its list: (kind, the parameters of the code action).
     gen_ctx: HashMap<(usize, u64), (super::generate::Kind, serde_json::Value)>,
     /// A Generate window to open (the app opens it, with the Ui).
@@ -723,7 +730,7 @@ impl CodeApp {
                 let pending = self.ide.pending.remove(&(s, id));
                 match (other, pending) {
                     (Event::Hover { text, .. }, Some((Pending::Hover, tab))) => {
-                        if let Some(h) = self.ide.hover.as_mut().filter(|h| h.tab == tab) {
+                        if let Some(h) = self.ide.hover.as_mut().filter(|h| h.tab == tab && h.req == id) {
                             if !text.trim().is_empty() {
                                 if !h.text.is_empty() {
                                     h.text.push_str("\n\n---\n\n");
@@ -1504,7 +1511,7 @@ impl CodeApp {
         match resp.hover.filter(|_| !ui.mouse_down() && self.s.hover && !list_open) {
             Some(p) => {
                 let (wa, wb) = self.tabs[i].doc.word_at(p);
-                let keep = self.ide.hover.as_ref().is_some_and(|h| h.tab == tab && p >= h.range.0 && p <= h.range.1);
+                let keep = self.ide.hover.as_ref().is_some_and(|h| h.pinned || (h.tab == tab && p >= h.range.0 && p <= h.range.1));
                 if !keep {
                     self.ide.hover = None;
                     let same = self.ide.hover_wait.as_ref().is_some_and(|w| w.0 == tab && w.1 >= wa && w.1 <= wb);
@@ -1514,7 +1521,7 @@ impl CodeApp {
                 }
             }
             None => {
-                let over_box = self.ide.hover.is_some() && self.ide.reserved.iter().any(|b| b.contains(ui.pointer()));
+                let over_box = self.ide.hover.as_ref().is_some_and(|h| h.pinned) || (self.ide.hover.is_some() && self.ide.reserved.iter().any(|b| b.contains(ui.pointer())));
                 if !over_box {
                     self.ide.hover = None;
                 }
@@ -1608,12 +1615,15 @@ impl CodeApp {
                 }
             }
         }
-        self.ide.hover = Some(HoverBox { tab, range, at, text: msgs.join("\n\n") });
+        self.ide.hover = Some(HoverBox { tab, range, at, text: msgs.join("\n\n"), pinned: false, req: 0 });
         match self.current() {
             Some((i, s)) if self.ide.servers[s].client.can("hoverProvider") => {
                 let path = self.tabs[i].path.clone().unwrap_or_default();
                 let id = self.ide.servers[s].client.hover(&path, p);
                 self.ide.pending.insert((s, id), (Pending::Hover, tab));
+                if let Some(h) = self.ide.hover.as_mut() {
+                    h.req = id;
+                }
             }
             _ => {
                 if self.ide.hover.as_ref().is_some_and(|h| h.text.is_empty()) {
@@ -1777,6 +1787,9 @@ impl CodeApp {
                 let (Some(t), Some(c)) = (self.tabs.get(self.active), self.ide.caret) else { return };
                 let p = t.doc.primary_sel().head;
                 self.request_hover(p, (c.xy.0, c.xy.1));
+                if let Some(h) = self.ide.hover.as_mut() {
+                    h.pinned = true;
+                }
             }
             "lsp.actions" | "lsp.organize_imports" => {
                 let Some((i, s)) = self.current() else {
@@ -2928,6 +2941,85 @@ impl CodeApp {
         ui.c.set_clip(old);
         if let Some(m) = clicked {
             self.run_mark(m);
+        }
+    }
+
+    /// The lamp at the left of a line with problems (as in the Eclipse): its color says the
+    /// worst one (error, warning, information); a click asks for the quick fixes of the line
+    /// and the mouse over it shows the messages.
+    pub(super) fn diag_gutter(&mut self, ui: &mut Ui, r: Rect, resp: &glove_ui::CodeResponse) {
+        self.ide.lamps.clear();
+        let i = self.active;
+        let Some(t) = self.tabs.get(i) else { return };
+        let Some(diags) = t.path.as_ref().and_then(|p| self.ide.diags.get(p)) else { return };
+        if diags.is_empty() {
+            return;
+        }
+        // The worst problem of each line on screen, and its messages.
+        let mut lines: std::collections::BTreeMap<usize, (u8, Vec<String>, u32)> = std::collections::BTreeMap::new();
+        for d in diags {
+            let line = d.start.0 as usize;
+            if !resp.line_y.iter().any(|(l, _)| *l == line) {
+                continue;
+            }
+            let rank = match d.severity {
+                lsp::Severity::Error => 3,
+                lsp::Severity::Warning => 2,
+                lsp::Severity::Info => 1,
+                lsp::Severity::Hint => 0,
+            };
+            let e = lines.entry(line).or_insert((0, Vec::new(), d.start.1));
+            if rank > e.0 || e.1.is_empty() {
+                e.0 = e.0.max(rank);
+            }
+            e.1.push(d.message.lines().next().unwrap_or("").to_string());
+        }
+        let lh = resp.line_h;
+        let old = Self::clip(ui, r);
+        let mut clicked = None;
+        for (line, (rank, msgs, col)) in lines {
+            if rank == 0 {
+                continue;
+            }
+            let Some(&(_, y)) = resp.line_y.iter().find(|(l, _)| *l == line) else { continue };
+            // Beside the ▶ when the line has one.
+            let has_run = self.ide.gutter.rects.iter().any(|(rr, _)| (rr.y - y).abs() < 0.5);
+            let x = r.x + if has_run { 17.0 } else { 4.0 };
+            let s = (lh * 0.75).clamp(11.0, 17.0);
+            let hit_r = Rect::new(x - 2.0, y, s + 4.0, lh);
+            self.ide.lamps.push(hit_r);
+            let hit = ui.unreserved(|ui| ui.hit(hit_r));
+            if hit.hover {
+                ui.c.fill(rrect(hit_r.x, y + 1.0, hit_r.w, lh - 2.0, 3.0), &solid(rgba(128, 128, 128, 50)));
+                ui.tooltip(hit_r, &msgs.join("\n"));
+                ui.set_cursor(glove_ui::ui::Cursor::Hand);
+            }
+            let col_rgb = match rank {
+                3 => rgba(215, 58, 73, 255),
+                2 => rgba(214, 152, 18, 255),
+                _ => rgba(52, 120, 220, 255),
+            };
+            // The lamp: a round bulb over a small base.
+            let cx = x + s / 2.0;
+            let top = y + (lh - s) / 2.0;
+            let rb = s * 0.36;
+            ui.c.fill(glove_ui::paint::draw::circle(cx, top + rb + 0.5, rb), &solid(col_rgb));
+            ui.c.fill_rect(cx - rb * 0.55, top + rb * 1.75, rb * 1.1, s * 0.16, &solid(col_rgb));
+            ui.c.fill_rect(cx - rb * 0.42, top + rb * 1.75 + s * 0.2, rb * 0.84, s * 0.12, &solid(col_rgb));
+            // The shine.
+            ui.c.fill(glove_ui::paint::draw::circle(cx - rb * 0.35, top + rb * 0.75, rb * 0.28), &solid(rgba(255, 255, 255, 150)));
+            if hit.clicked {
+                clicked = Some((line, col));
+            }
+        }
+        ui.c.set_clip(old);
+        if let Some((line, col)) = clicked {
+            if let Some(t) = self.tabs.get_mut(i) {
+                let ls = t.doc.line_start(line);
+                let p = (ls + col as usize).min(t.doc.line_end(line));
+                t.doc.set_cursor(p, false);
+            }
+            self.lsp_command("lsp.actions");
         }
     }
 
