@@ -4,9 +4,11 @@
 use std::collections::HashMap;
 use std::os::fd::RawFd;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use glove_config::tr;
 use glove_keyboard::definition::Part;
+use glove_keyboard::extras::{Kind, KINDS};
 use glove_keyboard::keycodes::{self, key, Code, LayerOp, ALT, BELOW, CTRL, NONE, RIGHT, SHIFT, SUPER};
 use glove_keyboard::legend::{Label, Legends};
 use glove_keyboard::profile::{FileError, Profile, EXTENSION};
@@ -17,6 +19,9 @@ use glove_keyboard::Error;
 use glove_ui::paint::draw::{mix, rrect, solid, with_alpha, Turn};
 use glove_ui::ui::Key as UiKey;
 use glove_ui::{Choice, FileBrowser, Rect, Ui};
+
+mod extras;
+use extras::{Draft, Mode};
 
 /// Undo steps kept for each keyboard.
 const UNDO: usize = 200;
@@ -93,7 +98,16 @@ pub struct Keyboards {
     stopped: Option<Stopped>,
     /// The line at the bottom, and whether it is a problem.
     status: Option<(String, bool)>,
-    legends: Option<((String, String), Legends)>,
+    legends: Option<((String, String), Arc<Legends>)>,
+    mode: Mode,
+    /// The entry open in each page: the kinds and, last, the macros.
+    at: [usize; 5],
+    /// The place chosen in it.
+    field: Option<usize>,
+    form_scroll: f32,
+    draft: Option<Draft>,
+    /// The keyboard waits for its keys: how much is missing, of how much.
+    unlocking: Option<(u8, u8)>,
     save: Option<FileBrowser>,
     open: Option<FileBrowser>,
 }
@@ -110,7 +124,9 @@ fn error_text(e: &Error) -> String {
         Error::Timeout => tr!("O teclado não respondeu. Feche outros programas que o configurem e reconecte o cabo.").into(),
         Error::NotCompatible => tr!("Este teclado não aceita configuração pelo Glove.").into(),
         Error::Rejected => tr!("O teclado não aceitou a troca: ele continua com o que está no desenho.").into(),
-        Error::Locked => tr!("O teclado protege esta tecla e pede um desbloqueio, que o Glove ainda não faz.").into(),
+        Error::Locked => tr!("O teclado continua bloqueado: a troca não foi feita.").into(),
+        Error::Waiting => tr!("O teclado ficou esperando um desbloqueio que não terminou. Desconecte e conecte o cabo.").into(),
+        Error::Cancelled => tr!("Nada foi gravado. Segure as teclas na próxima troca ou reconecte o cabo.").into(),
         Error::Invalid(why) => tr!("O teclado respondeu algo que o Glove não entendeu ({}).", why),
         Error::Io(why) => tr!("Falha ao falar com o teclado: {}", why),
     }
@@ -166,7 +182,12 @@ impl Keyboards {
                 Event::Lost(id) => {
                     self.boards.retain(|b| b.dev.id != id);
                     if self.sent.as_ref().is_some_and(|s| s.id == id) {
-                        self.sent = None;
+                        (self.sent, self.unlocking) = (None, None);
+                    }
+                }
+                Event::Unlocking { id, left, total } => {
+                    if self.sent.as_ref().is_some_and(|s| s.id == id) {
+                        self.unlocking = Some((left, total));
                     }
                 }
                 Event::Progress { id, done, total } => {
@@ -192,6 +213,7 @@ impl Keyboards {
         if let Some(b) = self.boards.iter_mut().find(|b| b.dev.id == id) {
             b.state = Ok(state);
         }
+        self.unlocking = None;
         let Some(mut s) = self.sent.take() else { return };
         s.back.truncate(done);
         s.back.reverse();
@@ -229,7 +251,7 @@ impl Keyboards {
         }
         let (Some(b), Some(w)) = (self.board(), &self.worker) else { return };
         let Ok(s) = &b.state else { return };
-        let back = changes.iter().filter_map(|c| s.undo_of(*c)).collect::<Vec<_>>();
+        let back = changes.iter().filter_map(|c| s.undo_of(c)).collect::<Vec<_>>();
         if back.len() != changes.len() {
             return;
         }
@@ -245,9 +267,17 @@ impl Keyboards {
         let Some(uid) = self.state().map(|s| s.uid) else { return };
         if let Some(step) = self.undo.get_mut(&uid).and_then(Vec::pop) {
             // Goes to where it can be seen.
-            if let [Change::Key { layer, part, .. }] = step[..] {
-                self.layer = layer;
-                self.selected = Some(part);
+            match step.as_slice() {
+                [Change::Key { layer, part, .. }] => {
+                    self.go(Mode::Keys);
+                    (self.layer, self.selected) = (*layer, Some(*part));
+                }
+                [Change::Entry { index, entry }] => {
+                    self.go(Mode::Entries(entry.kind));
+                    self.at[entry.kind.index()] = *index as usize;
+                }
+                [Change::Macros(_)] => self.go(Mode::Macros),
+                _ => {}
             }
             self.send(step, Why::Undo);
         }
@@ -294,7 +324,7 @@ impl Keyboards {
         let layout = (config.layout.clone(), config.variant.clone());
         if self.legends.as_ref().is_none_or(|l| l.0 != layout) {
             let l = Legends::new(&layout.0, &layout.1);
-            self.legends = Some((layout, l));
+            self.legends = Some((layout, Arc::new(l)));
         }
         self.files(ui);
         let Some(state) = self.state().cloned() else {
@@ -305,24 +335,49 @@ impl Keyboards {
             ui.area(Rect::new(40.0, h / 2.0 - 30.0, w - 80.0, 60.0), |ui| ui.paragraph(&text));
             return;
         };
-        for k in ui.keys().to_vec() {
+        let modes = Self::modes(&state);
+        if !modes.iter().any(|m| m.0 == self.mode) {
+            self.go(Mode::Keys);
+        }
+        // Two lines of buttons when there is more than the keys.
+        let top = if modes.len() > 1 { 84.0 } else { 56.0 };
+        let body = (h - top - 52.0) * 0.5;
+        let below = Rect::new(20.0, top + body + 10.0, w - 40.0, h - top - body - 10.0 - 52.0);
+        let drawing = Rect::new(20.0, top, w - 40.0, body);
+        if self.unlocking.is_some() {
+            self.board_name(ui);
+            self.drawing(ui, &state, drawing);
+            self.unlock_page(ui, below);
+            return;
+        }
+        // In a field, the keys are of the text.
+        let keys = if ui.has_focus() { Vec::new() } else { ui.keys().to_vec() };
+        for k in keys {
             match k.key {
                 UiKey::Escape if self.preview.is_some() => self.preview = None,
-                UiKey::Escape => self.selected = None,
+                UiKey::Escape => (self.selected, self.field) = (None, None),
                 _ if k.combo == "Ctrl+Z" => self.undo_last(),
                 _ => {}
             }
         }
-        self.header(ui, &state, w);
-        let body = (h - 56.0 - 52.0) * 0.52;
-        self.drawing(ui, &state, Rect::new(20.0, 56.0, w - 40.0, body));
-        let below = Rect::new(20.0, 56.0 + body + 10.0, w - 40.0, h - 56.0 - body - 10.0 - 52.0);
+        self.header(ui, &state, &modes, w);
+        let page = Rect::new(20.0, 52.0, w - 40.0, top + body - 52.0);
+        match self.mode {
+            _ if self.preview.is_some() => self.drawing(ui, &state, drawing),
+            Mode::Keys => self.drawing(ui, &state, drawing),
+            Mode::Macros => self.macro_page(ui, &state, page),
+            Mode::Entries(k) => self.entry_page(ui, &state, k, page),
+        }
         if self.preview.is_some() {
             self.preview_bar(ui, &state, below);
         } else {
             self.palette(ui, &state, below);
         }
         self.footer(ui, &state, Rect::new(20.0, h - 42.0, w - 40.0, 30.0));
+    }
+
+    fn legends(&self) -> Arc<Legends> {
+        self.legends.as_ref().map(|l| l.1.clone()).unwrap_or_default()
     }
 
     fn files(&mut self, ui: &mut Ui) {
@@ -361,7 +416,7 @@ impl Keyboards {
                     self.status = Some((tr!("O teclado já está como o arquivo.").into(), false));
                     return;
                 }
-                let changes = plan.changes.iter().filter_map(|c| if let Change::Key { layer, part, code } = *c { Some(((layer, part), code)) } else { None }).collect::<HashMap<_, _>>();
+                let changes = plan.changes.iter().filter_map(|c| if let Change::Key { layer, part, code } = c { Some(((*layer, *part), *code)) } else { None }).collect::<HashMap<_, _>>();
                 // Opens on a layer that changes.
                 let first = changes.keys().map(|k| k.0).min();
                 self.preview = Some(Preview {
@@ -389,7 +444,7 @@ impl Keyboards {
         }
     }
 
-    fn header(&mut self, ui: &mut Ui, state: &State, w: f32) {
+    fn board_name(&mut self, ui: &mut Ui) {
         let shown_boards: Vec<(String, String)> = self.boards.iter().filter(|b| shown(b)).map(|b| (b.dev.id.clone(), name(&b.dev).to_string())).collect();
         if shown_boards.len() > 1 {
             let mut i = shown_boards.iter().position(|b| Some(&b.0) == self.current.as_ref()).unwrap_or(0);
@@ -397,7 +452,7 @@ impl Keyboards {
             ui.area(Rect::new(20.0, 14.0, 240.0, 26.0), |ui| {
                 if ui.popup(&mut i, &names, 230.0) && self.sent.is_none() {
                     self.current = Some(shown_boards[i].0.clone());
-                    (self.selected, self.preview, self.layer, self.status) = (None, None, 0, None);
+                    (self.selected, self.preview, self.layer, self.status, self.field) = (None, None, 0, None, None);
                     ui.redraw = true;
                 }
             });
@@ -405,9 +460,33 @@ impl Keyboards {
             let t = ui.fonts.ellipsize(&b.1, 13.0, true, 240.0);
             ui.fonts.draw(ui.c, &t, 20.0, 32.0, 13.0, true, ui.theme.text);
         }
+    }
+
+    fn header(&mut self, ui: &mut Ui, state: &State, modes: &[(Mode, &'static str)], w: f32) {
+        self.board_name(ui);
+        let mut y = 14.0;
+        if modes.len() > 1 {
+            // The restore shows what changes on the keys.
+            let now = if self.preview.is_some() { Mode::Keys } else { self.mode };
+            let names: Vec<&str> = modes.iter().map(|m| m.1).collect();
+            ui.area(Rect::new(270.0, y, w - 290.0, 28.0), |ui| {
+                if let Some(i) = ui.segmented_text(&names, modes.iter().position(|m| m.0 == now))
+                    && self.preview.is_none()
+                {
+                    self.go(modes[i].0);
+                    ui.drop_focus();
+                    ui.redraw = true;
+                }
+            });
+            if now != Mode::Keys {
+                return;
+            }
+            y = 48.0;
+        }
         let labels: Vec<String> = (0..state.layers).map(|l| if state.layers > 8 { l.to_string() } else { tr!("Camada {}", l) }).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-        ui.area(Rect::new(270.0, 14.0, w - 290.0, 28.0), |ui| {
+        let x = if modes.len() > 1 { 20.0 } else { 270.0 };
+        ui.area(Rect::new(x, y, w - x - 20.0, 28.0), |ui| {
             if let Some(l) = ui.segmented_text(&labels, Some(self.layer as usize)) {
                 self.layer = l as u8;
                 ui.redraw = true;
@@ -431,7 +510,11 @@ impl Keyboards {
             let new = self.preview.as_ref().and_then(|p| p.changes.get(&(self.layer, k.what))).copied();
             let Some(code) = new.or_else(|| state.code(self.layer, k.what)) else { continue };
             let label = self.legends.as_ref().map(|l| l.1.label(code)).unwrap_or_default();
-            let look = if new.is_some() {
+            let unlock = self.unlocking.is_some();
+            let look = if unlock {
+                let hold = matches!(k.what, Part::Key { row, col } if state.unlock_keys.contains(&(row, col)));
+                if hold { Look::Selected } else { Look::Faint }
+            } else if new.is_some() {
                 Look::Changed
             } else if self.selected == Some(k.what) {
                 Look::Selected
@@ -441,7 +524,7 @@ impl Keyboards {
                 Look::Plain
             };
             let round = matches!(k.what, Part::Knob { .. });
-            if cap(ui, r, t, &label, look, u / UNIT, round) && self.preview.is_none() {
+            if cap(ui, r, t, &label, look, u / UNIT, round) && self.preview.is_none() && !unlock {
                 self.selected = (self.selected != Some(k.what)).then_some(k.what);
                 self.status = None;
                 ui.redraw = true;
@@ -467,11 +550,25 @@ impl Keyboards {
             if p.all.iter().any(|c| matches!(c, Change::Options(_))) {
                 ui.paragraph(tr!("As opções de montagem também mudam."));
             }
+            let others: Vec<String> = KINDS
+                .into_iter()
+                .zip([tr!("toques: {}"), tr!("combinações: {}"), tr!("substituições: {}"), tr!("repetições: {}")])
+                .filter_map(|(k, name)| {
+                    let n = p.all.iter().filter(|c| matches!(c, Change::Entry { entry, .. } if entry.kind == k)).count();
+                    (n > 0).then(|| name.replace("{}", &n.to_string()))
+                })
+                .collect();
+            if !others.is_empty() {
+                ui.paragraph(&tr!("Também mudam: {}.", others.join(", ")));
+            }
+            if p.all.iter().any(|c| matches!(c, Change::Macros(_))) {
+                ui.paragraph(tr!("As macros também mudam: o teclado vai pedir para segurar duas teclas."));
+            }
             if !p.same_model {
                 ui.paragraph(tr!("Atenção: este arquivo é de outro teclado. As teclas podem ficar fora de lugar."));
             }
             if p.skipped > 0 {
-                ui.paragraph(&tr!("{} teclas do arquivo não existem neste teclado e ficam de fora.", p.skipped));
+                ui.paragraph(&tr!("{} itens do arquivo não existem neste teclado e ficam de fora.", p.skipped));
             }
             ui.space(8.0);
             ui.horizontal(|ui| {
@@ -492,8 +589,12 @@ impl Keyboards {
 
     fn palette(&mut self, ui: &mut Ui, state: &State, r: Rect) {
         let groups = [tr!("Letras"), tr!("Edição e F1–F24"), tr!("Numérico"), tr!("Modificadores"), tr!("Camadas"), tr!("Mídia e Mouse"), tr!("Outras")];
-        // How this keyboard was put together (keys split or not…): only where it can be chosen.
         let mut tabs = groups.to_vec();
+        let multi = state.macros.len() + state.entries(Kind::Dance).len() > 0;
+        if multi {
+            tabs.push(tr!("Macros e Toques"));
+        }
+        // How this keyboard was put together (keys split or not…): only where it can be chosen.
         if !state.definition.choices.is_empty() {
             tabs.push(tr!("Montagem"));
         }
@@ -506,7 +607,7 @@ impl Keyboards {
                 ui.redraw = true;
             }
         });
-        if self.group == groups.len() && self.search.is_empty() {
+        if self.group == groups.len() + multi as usize && self.search.is_empty() {
             self.assembly(ui, state, Rect::new(r.x, r.y + 38.0, r.w, r.h - 38.0));
             return;
         }
@@ -521,13 +622,19 @@ impl Keyboards {
         if ui.search_field_in(Rect::new(r.x + r.w - 200.0, r.y + 35.0, 200.0, 24.0), &mut self.search, tr!("Buscar tecla")) {
             self.scroll = 0.0;
         }
-        let legends = self.legends.as_ref().map(|l| l.1.clone()).unwrap_or_default();
+        let legends = self.legends();
+        let own = |g: usize| if g == groups.len() { multiple(state) } else { group(g, state.layers) };
         let proto = state.proto();
         let q = self.search.trim().to_lowercase();
         let codes: Vec<Code> = if q.is_empty() {
-            group(self.group, state.layers)
+            let mut v = own(self.group);
+            if self.group == 0 && matches!(self.mode, Mode::Entries(_)) {
+                // To empty the place.
+                v.push(NONE);
+            }
+            v
         } else {
-            let mut v: Vec<Code> = (0..groups.len()).flat_map(|g| group(g, state.layers)).chain(keycodes::all()).filter(|c| *c != keycodes::BOOTLOADER).collect();
+            let mut v: Vec<Code> = (0..=groups.len()).flat_map(own).chain(keycodes::all()).filter(|c| *c != keycodes::BOOTLOADER && macro_number(*c).is_none_or(|n| n < state.macros.len())).collect();
             let mut seen = std::collections::HashSet::new();
             v.retain(|c| seen.insert(*c));
             let score = |c: &Code| {
@@ -545,7 +652,7 @@ impl Keyboards {
         let view = Rect::new(r.x, r.y + 70.0, r.w, r.h - 70.0);
         let cols = (((view.w - 16.0) / CELL.0) as usize).max(1);
         let content = codes.len().div_ceil(cols) as f32 * CELL.1;
-        let now = self.selected.and_then(|p| state.code(self.layer, p));
+        let now = self.chosen(state);
         let mut picked = None;
         let mut scroll = self.scroll;
         ui.scroll_view(view, &mut scroll, content, |ui| {
@@ -570,13 +677,9 @@ impl Keyboards {
             ui.area(view, |ui| ui.small(tr!("Nenhuma tecla encontrada.")));
         }
         if let Some(code) = picked {
-            match self.selected {
-                Some(part) if now != Some(code) => {
-                    self.status = None;
-                    self.send(vec![Change::Key { layer: self.layer, part, code }], Why::Edit);
-                }
-                Some(_) => {}
-                None => self.status = Some((tr!("Escolha primeiro uma tecla no desenho do teclado.").into(), false)),
+            if now != Some(code) {
+                self.status = None;
+                self.put(state, code);
             }
             ui.redraw = true;
         }
@@ -619,27 +722,47 @@ impl Keyboards {
     fn footer(&mut self, ui: &mut Ui, state: &State, r: Rect) {
         let stopped = self.stopped.as_ref().is_some_and(|s| s.uid == state.uid);
         let can_undo = self.undo.get(&state.uid).is_some_and(|u| !u.is_empty());
-        let labels: Vec<&str> = if stopped { vec![tr!("Continuar"), tr!("Voltar ao que era")] } else { vec![tr!("Desfazer"), tr!("Salvar Cópia…"), tr!("Restaurar Cópia…")] };
+        let macros = self.mode == Mode::Macros && self.preview.is_none() && !stopped;
+        let draft = macros.then(|| self.macro_footer(state));
+        let labels: Vec<&str> = if macros {
+            vec![tr!("Desfazer"), tr!("Descartar"), tr!("Gravar Macros")]
+        } else if stopped { vec![tr!("Continuar"), tr!("Voltar ao que era")] } else { vec![tr!("Desfazer"), tr!("Salvar Cópia…"), tr!("Restaurar Cópia…")] };
         let bw = ui.segmented_text_width(&labels);
         let idle = self.sent.is_none() && self.preview.is_none();
-        let on: Vec<bool> = if stopped { vec![idle; 2] } else { vec![idle && can_undo, idle, idle] };
+        let dirty = self.draft.as_ref().is_some_and(Draft::dirty);
+        let on: Vec<bool> = if macros {
+            vec![idle && can_undo && !dirty, idle && dirty, idle && draft.as_ref().is_some_and(|d| d.2)]
+        } else if stopped { vec![idle; 2] } else { vec![idle && can_undo, idle, idle] };
         let hint = match self.selected {
             _ if self.preview.is_some() => "",
+            _ if self.mode != Mode::Keys => match self.field {
+                Some(_) => tr!("Clique embaixo na tecla que deve ficar neste lugar: a troca já fica gravada no teclado."),
+                None => tr!("Clique num lugar e escolha a tecla embaixo. As trocas já ficam gravadas no teclado."),
+            },
             Some(_) => tr!("Clique na tecla que deve ficar neste lugar: a troca já fica gravada no teclado."),
             None => tr!("Clique numa tecla do desenho para trocá-la. As trocas já ficam gravadas no teclado."),
         };
-        let (text, bad) = self.status.as_ref().map_or((hint, false), |s| (s.0.as_str(), s.1));
+        let (text, bad) = self.status.as_ref().map_or(draft.as_ref().map_or((hint, false), |d| (d.0.as_str(), d.1)), |s| (s.0.as_str(), s.1));
         let room = r.w - bw - 20.0;
         let t = ui.fonts.ellipsize(text, 12.0, bad, room);
         ui.fonts.draw(ui.c, &t, r.x, r.y + 19.0, 12.0, bad, if bad { ui.theme.text } else { ui.theme.text_dim });
         ui.tooltip_if_cut(Rect::new(r.x, r.y, room, r.h), text, 12.0, bad, room);
         let Some(i) = ui.segmented_text_in(Rect::new(r.x + r.w - bw, r.y + 2.0, bw, glove_ui::SEGMENT_H), &labels, &on) else { return };
+        if macros {
+            match i {
+                0 => self.undo_last(),
+                1 => (self.draft, self.field, self.status) = (None, None, None),
+                _ => self.write_macros(state),
+            }
+            ui.redraw = true;
+            return;
+        }
         match (stopped, i) {
             (true, i) => {
                 if let Some(s) = self.stopped.take() {
                     // Only what is not that way already.
                     let list = if i == 0 { s.rest } else { s.back };
-                    let list: Vec<Change> = list.into_iter().filter(|c| state.undo_of(*c).is_some_and(|now| now != *c)).collect();
+                    let list: Vec<Change> = list.into_iter().filter(|c| state.undo_of(c).is_some_and(|now| now != *c)).collect();
                     self.status = list.is_empty().then(|| (tr!("O teclado já está assim.").into(), false));
                     self.send(list, if i == 0 { Why::Restore } else { Why::Undo });
                 }
@@ -676,6 +799,8 @@ fn describe(c: Code) -> String {
         Code::Layer(LayerOp::Default, l) => tr!("Camada {} como a principal até desligar o teclado", l),
         Code::Layer(LayerOp::KeptDefault, l) => tr!("Camada {} como a principal, guardada no teclado", l),
         Code::OneShotMod(_) => tr!("O modificador vale só para a próxima tecla").to_string(),
+        Code::TapDance(n) => tr!("Toque múltiplo TD{}: o que faz está na página Toques", n),
+        c if macro_number(c).is_some() => tr!("Executa a macro M{}", macro_number(c).unwrap_or(0)),
         Code::Raw(_) => tr!("Código que o Glove não conhece: fica como está").to_string(),
         _ => return c.name(),
     };
@@ -769,6 +894,19 @@ fn wrapped(c: Code, w: Wrap) -> Code {
         Wrap::HoldMods(mods) => Code::ModTap { mods, key },
         Wrap::HoldLayer(layer) => Code::LayerTap { layer, key },
     }
+}
+
+fn macro_number(c: Code) -> Option<usize> {
+    match c {
+        Code::Named(v @ 0x7700..=0x777F) => Some(v as usize - 0x7700),
+        _ => None,
+    }
+}
+
+/// The macros and the tap dances this keyboard has.
+fn multiple(state: &State) -> Vec<Code> {
+    let macros = (0..state.macros.len().min(128) as u16).map(|n| Code::Named(0x7700 + n));
+    macros.chain((0..state.entries(Kind::Dance).len()).map(|n| Code::TapDance(n as u8))).collect()
 }
 
 fn group(g: usize, layers: u8) -> Vec<Code> {

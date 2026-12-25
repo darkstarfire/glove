@@ -67,6 +67,26 @@ Alguns teclados customizados (divididos, ortolineares, com camadas) guardam dent
 - “Montagem” aparece nos teclados que têm mais de uma forma de montar (barra de espaço dividida, por exemplo): escolha a sua, e o desenho acompanha.
 - “Desfazer”, ou Ctrl+Z, volta a última troca. Se uma tecla necessária sumir do teclado, tudo pode ser feito com o mouse.
 
+## Macros
+
+Uma macro escreve um texto ou aperta uma sequência de teclas. A página “Macros” aparece se o teclado as tiver.
+
+- Escolha uma macro na lista (M0, M1…) e use “+ Texto”, “+ Tecla” e “+ Espera” para dizer o que ela faz, na ordem.
+- Para uma tecla, clique em “escolha” e depois na tecla embaixo. “Apertar a tecla” e “Soltar a tecla” seguram uma tecla enquanto as outras são tocadas.
+- O texto é guardado como teclas do layout em uso no sistema (Ç, acentos). Com outro layout, a macro escreve outras letras.
+- Clique em “Gravar Macros”. O teclado pede para segurar as teclas destacadas no desenho até a barra encher: é a proteção dele, e só o mouse vale na janela enquanto isso. Se cancelar, nada é gravado, mas o teclado continua esperando: segure as teclas na próxima troca ou reconecte o cabo.
+- Para usar a macro, vá à página “Teclas” e ponha M0 numa tecla, pelo grupo “Macros e Toques”.
+- Não guarde senhas em macros: qualquer pessoa com o teclado pode lê-las.
+
+## Teclas com mais de uma função
+
+As trocas destas páginas já ficam gravadas no teclado. Só aparecem as que ele tiver. “Esvaziar” limpa a linha aberta.
+
+- Toques: uma tecla que faz uma coisa com um toque, outra ao segurar, outra com dois toques. Para usar, ponha TD0 numa tecla, pelo grupo “Macros e Toques”.
+- Combinações: de duas a quatro teclas apertadas juntas fazem outra. J e K juntas podem ser Esc.
+- Substituições: uma tecla com um modificador vira outra. Shift com Backspace pode ser Delete; em “Esconder estes”, marque o Shift para o computador não o receber junto.
+- Repetição: o que a tecla de repetição alternativa faz depois de cada tecla.
+
 ## Salvar e restaurar a configuração
 
 - Na primeira vez que vê um teclado, o Glove guarda uma cópia da configuração dele em ~/.local/share/glove/keyboards.

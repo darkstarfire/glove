@@ -3245,7 +3245,7 @@ impl App for Prefs {
             return;
         }
         if self.keyboards.take_open() {
-            ui.open_window(KEYBOARD_WIN, WindowOptions { title: tr!("Teclados Customizados").into(), app_id: "glove.Preferences".into(), size: (1000, 640), fixed: false, min_size: Some((820, 560)) });
+            ui.open_window(KEYBOARD_WIN, WindowOptions { title: tr!("Teclados Customizados").into(), app_id: "glove.Preferences".into(), size: (1000, 720), fixed: false, min_size: Some((900, 640)) });
         }
         if ui.window_id() == JANELA_TECLADO {
             self.janela_teclado(ui);

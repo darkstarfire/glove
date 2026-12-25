@@ -96,7 +96,7 @@ permitir cancelar pelo mouse. Ao terminar, SHALL bloquear o teclado de novo.
 
 #### Scenario: Cancelar
 - **WHEN** o usuário cancela o desbloqueio
-- **THEN** nada é gravado e a edição continua na tela
+- **THEN** nada é gravado, a edição continua na tela e o editor diz que o teclado ainda espera as teclas ou o cabo
 
 ### Requirement: Luzes, ajustes e teste das teclas
 O editor SHALL oferecer as luzes e os ajustes que o teclado informar, com um botão para voltar os ajustes ao padrão,

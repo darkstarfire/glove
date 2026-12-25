@@ -10808,9 +10808,6 @@ msgstr "The keyboard did not accept the change: it still has what the drawing sh
 msgid "O teclado não respondeu. Feche outros programas que o configurem e reconecte o cabo."
 msgstr "The keyboard did not answer. Close other programs that configure it and reconnect the cable."
 
-msgid "O teclado protege esta tecla e pede um desbloqueio, que o Glove ainda não faz."
-msgstr "The keyboard protects this key and asks to be unlocked, which Glove does not do yet."
-
 msgid "O teclado respondeu algo que o Glove não entendeu ({})."
 msgstr "The keyboard answered something Glove did not understand ({})."
 
@@ -10856,9 +10853,6 @@ msgstr "layer {}: {}"
 msgid "{} de {} mudanças feitas."
 msgstr "{} of {} changes made."
 
-msgid "{} teclas do arquivo não existem neste teclado e ficam de fora."
-msgstr "{} keys of the file do not exist on this keyboard and are left out."
-
 msgid "{} teclas, {} camadas"
 msgstr "{} keys, {} layers"
 
@@ -10867,3 +10861,249 @@ msgstr "Assembly"
 
 msgid "As opções de montagem também mudam."
 msgstr "The assembly options change too."
+
+msgid "nenhuma tecla do layout em uso escreve “{}”"
+msgstr "no key of the layout in use types “{}”"
+
+msgid "a espera vai de 0 a {} milissegundos"
+msgstr "the wait goes from 0 to {} milliseconds"
+
+msgid "falta escolher a tecla"
+msgstr "the key is still to be chosen"
+
+msgid "Macro M{}: {}."
+msgstr "Macro M{}: {}."
+
+msgid "Espaço"
+msgstr "Space"
+
+msgid "Macros"
+msgstr "Macros"
+
+msgid "Toques"
+msgstr "Taps"
+
+msgid "Combinações"
+msgstr "Combos"
+
+msgid "Substituições"
+msgstr "Overrides"
+
+msgid "Repetição"
+msgstr "Repeat"
+
+msgid "Teclas"
+msgstr "Keys"
+
+msgid "Escolha primeiro o lugar que a tecla deve ocupar."
+msgstr "First choose the place the key should take."
+
+msgid "Um toque"
+msgstr "Tap"
+
+msgid "Segurar"
+msgstr "Hold"
+
+msgid "Dois toques"
+msgstr "Double tap"
+
+msgid "Tocar e segurar"
+msgstr "Tap and hold"
+
+msgid "Tecla 1"
+msgstr "Key 1"
+
+msgid "Tecla 2"
+msgstr "Key 2"
+
+msgid "Tecla 3"
+msgstr "Key 3"
+
+msgid "Tecla 4"
+msgstr "Key 4"
+
+msgid "Resultado"
+msgstr "Result"
+
+msgid "Esta tecla"
+msgstr "This key"
+
+msgid "vira"
+msgstr "becomes"
+
+msgid "Depois desta"
+msgstr "After this one"
+
+msgid "faz esta"
+msgstr "does this one"
+
+msgid "Tempo para decidir"
+msgstr "Time to decide"
+
+msgid "O do teclado"
+msgstr "The keyboard's"
+
+msgid "Para usar, ponha TD{} numa tecla: está no grupo “Macros e Toques”, na página Teclas."
+msgstr "To use it, put TD{} on a key: it is in the “Macros and Taps” group, on the Keys page."
+
+msgid "Apertar as teclas juntas faz o resultado. Escolha as mesmas teclas que estão no desenho; de duas a quatro."
+msgstr "Pressing the keys together does the result. Choose the same keys that are in the drawing; two to four."
+
+msgid "Quando segurar"
+msgstr "While holding"
+
+msgid "Menos com"
+msgstr "Except with"
+
+msgid "Esconder estes"
+msgstr "Hide these"
+
+msgid "Nas camadas"
+msgstr "On layers"
+
+msgid "{} dir."
+msgstr "{} right"
+
+msgid "Ligada"
+msgstr "On"
+
+msgid "Começa ao apertar a tecla"
+msgstr "Starts when the key is pressed"
+
+msgid "Começa ao apertar o modificador"
+msgstr "Starts when the modifier is pressed"
+
+msgid "Começa ao soltar um de “Menos com”"
+msgstr "Starts when one of “Except with” is released"
+
+msgid "Basta um dos modificadores"
+msgstr "One of the modifiers is enough"
+
+msgid "Não voltar à tecla original no fim"
+msgstr "Do not return to the original key at the end"
+
+msgid "Continuar ao apertar outra tecla"
+msgstr "Continue when another key is pressed"
+
+msgid "Com"
+msgstr "With"
+
+msgid "Usar também depois das outras teclas"
+msgstr "Use after the other keys too"
+
+msgid "Vale nos dois sentidos"
+msgstr "Works both ways"
+
+msgid "Tanto faz o lado do modificador"
+msgstr "Either side of the modifier"
+
+msgid "Escrever"
+msgstr "Type"
+
+msgid "Tocar a tecla"
+msgstr "Tap the key"
+
+msgid "Apertar a tecla"
+msgstr "Press the key"
+
+msgid "Soltar a tecla"
+msgstr "Release the key"
+
+msgid "Esperar (ms)"
+msgstr "Wait (ms)"
+
+msgid "Macro vazia. Acrescente abaixo o que ela faz, na ordem. Para usá-la, ponha M{} numa tecla: está no grupo “Macros e Toques”, na página Teclas."
+msgstr "Empty macro. Add below what it does, in order. To use it, put M{} on a key: it is in the “Macros and Taps” group, on the Keys page."
+
+msgid "Um trecho que o Glove não conhece: fica como está."
+msgstr "A piece Glove does not know: it stays as it is."
+
+msgid "escolha"
+msgstr "choose"
+
+msgid "Subir"
+msgstr "Move up"
+
+msgid "Descer"
+msgstr "Move down"
+
+msgid "+ Texto"
+msgstr "+ Text"
+
+msgid "+ Tecla"
+msgstr "+ Key"
+
+msgid "+ Espera"
+msgstr "+ Wait"
+
+msgid "{} de {} bytes usados"
+msgstr "{} of {} bytes used"
+
+msgid "{} bytes no teclado"
+msgstr "{} bytes in the keyboard"
+
+msgid "Mude a macro e clique em “Gravar Macros”: o teclado pede para segurar duas teclas e só então guarda."
+msgstr "Change the macro and click “Write Macros”: the keyboard asks you to hold some keys and only then keeps it."
+
+msgid "As macros com • ainda não foram gravadas no teclado."
+msgstr "The macros with • have not been written to the keyboard yet."
+
+msgid "As macros não cabem no teclado: {} de {} bytes."
+msgstr "The macros do not fit in the keyboard: {} of {} bytes."
+
+msgid "O teclado não aceita uma das macros."
+msgstr "The keyboard does not accept one of the macros."
+
+msgid "Segure as teclas destacadas"
+msgstr "Hold the highlighted keys"
+
+msgid "Segure-as juntas até a barra encher, uns 10 segundos. É a proteção do teclado: nenhum programa muda as macros sem você."
+msgstr "Hold them together until the bar fills, about 10 seconds. It is the keyboard's protection: no program changes the macros without you."
+
+msgid "O teclado continua bloqueado: a troca não foi feita."
+msgstr "The keyboard is still locked: the change was not made."
+
+msgid "O teclado ficou esperando um desbloqueio que não terminou. Desconecte e conecte o cabo."
+msgstr "The keyboard is waiting for an unlock that did not finish. Unplug the cable and plug it in again."
+
+msgid "Nada foi gravado. Segure as teclas na próxima troca ou reconecte o cabo."
+msgstr "Nothing was written. Hold the keys at the next change or reconnect the cable."
+
+msgid "toques: {}"
+msgstr "taps: {}"
+
+msgid "combinações: {}"
+msgstr "combos: {}"
+
+msgid "substituições: {}"
+msgstr "overrides: {}"
+
+msgid "repetições: {}"
+msgstr "repeats: {}"
+
+msgid "Também mudam: {}."
+msgstr "Also changing: {}."
+
+msgid "As macros também mudam: o teclado vai pedir para segurar duas teclas."
+msgstr "The macros change too: the keyboard will ask you to hold some keys."
+
+msgid "{} itens do arquivo não existem neste teclado e ficam de fora."
+msgstr "{} items of the file do not exist on this keyboard and are left out."
+
+msgid "Macros e Toques"
+msgstr "Macros and Taps"
+
+msgid "Gravar Macros"
+msgstr "Write Macros"
+
+msgid "Clique embaixo na tecla que deve ficar neste lugar: a troca já fica gravada no teclado."
+msgstr "Click below the key that should go here: the change is written to the keyboard at once."
+
+msgid "Clique num lugar e escolha a tecla embaixo. As trocas já ficam gravadas no teclado."
+msgstr "Click a place and choose the key below. Changes are written to the keyboard at once."
+
+msgid "Toque múltiplo TD{}: o que faz está na página Toques"
+msgstr "Multiple tap TD{}: what it does is on the Taps page"
+
+msgid "Executa a macro M{}"
+msgstr "Plays macro M{}"

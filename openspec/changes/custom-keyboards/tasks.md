@@ -34,11 +34,13 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 
 ## 3. Fase 2: macros e teclas com mais de uma função
 
-- [ ] 3.1 Desbloqueio guiado, com cancelar e novo bloqueio ao fim.
-- [ ] 3.2 Macros: texto, teclas, pausas, espaço usado.
-- [ ] 3.3 Tap dance, combos, key overrides e repetição alternativa.
-- [ ] 3.4 Tudo isso no arquivo de configuração, lendo os arquivos da fase 1.
+- [x] 3.1 Desbloqueio guiado, com cancelar e novo bloqueio ao fim.
+- [x] 3.2 Macros: texto, teclas, pausas, espaço usado.
+- [x] 3.3 Tap dance, combos, key overrides e repetição alternativa.
+- [x] 3.4 Tudo isso no arquivo de configuração, lendo os arquivos da fase 1.
 - [ ] 3.5 Ajuda, traduções e verificação no teclado simulado e na sessão oculta.
+  Feito: Ajuda, traduções, teclado simulado, leitura do silakka54 (451 ms). Falta: sessão oculta (sem o Xvfb nesta
+  máquina).
 - [ ] 3.6 Teste do usuário no silakka54.
 
 ## 4. Fase 3: luzes, ajustes e teste

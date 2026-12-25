@@ -67,6 +67,26 @@ Some custom keyboards (split, ortholinear, with layers) keep inside them what ea
 - “Assembly” appears on keyboards that can be put together in more than one way (a split space bar, for example): choose yours, and the drawing follows.
 - “Undo”, or Ctrl+Z, takes back the last change. If a key you need goes missing from the keyboard, everything can be done with the mouse.
 
+## Macros
+
+A macro types a text or presses a sequence of keys. The “Macros” page appears if the keyboard has them.
+
+- Choose a macro in the list (M0, M1…) and use “+ Text”, “+ Key” and “+ Wait” to say what it does, in order.
+- For a key, click “choose” and then the key below. “Press the key” and “Release the key” hold a key while others are tapped.
+- The text is kept as keys of the layout in use in the system (Ç, accents). With another layout, the macro types other letters.
+- Click “Write Macros”. The keyboard asks you to hold the keys highlighted in the drawing until the bar fills: it is its protection, and only the mouse works in the window meanwhile. If you cancel, nothing is written, but the keyboard keeps waiting: hold the keys at the next change or reconnect the cable.
+- To use the macro, go to the “Keys” page and put M0 on a key, from the “Macros and Taps” group.
+- Do not keep passwords in macros: anyone with the keyboard can read them.
+
+## Keys with more than one use
+
+The changes on these pages are written to the keyboard at once. Only the ones it has appear. “Empty” clears the open line.
+
+- Taps: a key that does one thing when tapped, another when held, another when tapped twice. To use it, put TD0 on a key, from the “Macros and Taps” group.
+- Combos: two to four keys pressed together do another. J and K together can be Esc.
+- Overrides: a key with a modifier becomes another. Shift with Backspace can be Delete; in “Hide these”, mark Shift so that the computer does not get it too.
+- Repeat: what the alternate repeat key does after each key.
+
 ## Saving and restoring the configuration
 
 - The first time it sees a keyboard, Glove keeps a copy of its configuration in ~/.local/share/glove/keyboards.

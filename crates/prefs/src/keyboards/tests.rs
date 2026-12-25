@@ -10,7 +10,7 @@ use glove_ui::ui::{headless_gpu_frame, Input, Memory};
 
 use super::*;
 
-const SIZE: (f32, f32) = (1000.0, 640.0);
+const SIZE: (f32, f32) = (1000.0, 720.0);
 
 struct Test {
     k: Keyboards,
@@ -69,7 +69,7 @@ fn looks() {
     for (v, name) in [(Variant::Moderno, "modern"), (Variant::ModernoEscuro, "dark"), (Variant::Claro, "classic")] {
         t.variant = v;
         t.k.selected = Some(Q);
-        for g in 0..7 {
+        for g in 0..8 {
             t.k.group = g;
             if !t.frame(Input::default(), &if g == 0 || v == Variant::ModernoEscuro { format!("{name}-{g}") } else { String::new() }) {
                 return;
@@ -101,7 +101,7 @@ fn turned_keys() {
     let mut t = Test::new(&sim);
     t.k.selected = Some(Part::Key { row: 1, col: 1 });
     t.frame(Input::default(), "turned");
-    t.k.group = 7;
+    t.k.group = 8;
     t.frame(Input::default(), "assembly");
     let d = t.k.state().unwrap().definition.clone();
     let mut chosen = d.split_options(t.k.state().unwrap().options);
@@ -122,8 +122,8 @@ fn change_undo_and_restore() {
     let saved = Profile::of(t.k.state().unwrap(), "x");
     // A click on the drawing: the key at the top left of the matrix.
     let d = t.k.state().unwrap().definition.clone();
-    let (mut found, mut y) = (false, 60.0);
-    while !found && y < 340.0 {
+    let (mut found, mut y) = (false, 90.0);
+    while !found && y < 370.0 {
         t.click(205.0, y);
         found = t.k.selected.is_some();
         y += 20.0;
@@ -131,7 +131,7 @@ fn change_undo_and_restore() {
     assert!(found && d.keys.iter().any(|k| Some(k.what) == t.k.selected));
     t.k.selected = Some(Q);
     // The first key of the palette (A).
-    t.click(30.0, 56.0 + (640.0 - 108.0) * 0.52 + 10.0 + 70.0 + 15.0);
+    t.click(30.0, 84.0 + (720.0 - 136.0) * 0.5 + 10.0 + 70.0 + 15.0);
     let start = Instant::now();
     t.until(|k| k.sent.is_none());
     assert!(start.elapsed() < Duration::from_millis(100));
@@ -229,4 +229,116 @@ fn the_tab() {
     }
     t.k.boards.retain(|b| !shown(b));
     assert!(!t.k.visible());
+}
+
+use super::extras::Line;
+use glove_keyboard::extras::{Entry, Step};
+
+fn entry(kind: Kind, codes: &[&str], numbers: &[u16]) -> Entry {
+    Entry { kind, codes: codes.iter().map(|c| if *c == "TD(0)" { Code::TapDance(0) } else { key(c) }).collect(), numbers: numbers.to_vec() }
+}
+
+/// Each page, empty and with something, and the pick of a key in the palette.
+#[test]
+fn pages_of_entries() {
+    let sim = Sim::new();
+    sim.with(|f| f.entries[3] = vec![[0; 10]; 32]);
+    let mut t = Test::new(&sim);
+    let modes = Keyboards::modes(t.k.state().unwrap());
+    assert_eq!(modes.len(), 6);
+    for (kind, codes, numbers) in [
+        (Kind::Dance, &["KC_ESCAPE", "KC_LEFT_CTRL", "KC_GRAVE", "KC_NO"][..], &[200][..]),
+        (Kind::Combo, &["KC_J", "KC_K", "KC_NO", "KC_NO", "KC_ESCAPE"], &[]),
+        (Kind::Override, &["KC_BACKSPACE", "KC_DELETE"], &[0xFFFF, 0x22, 0, 0x22, 0x87]),
+        (Kind::Repeat, &["KC_A", "KC_B"], &[0, 8]),
+    ] {
+        t.k.go(Mode::Entries(kind));
+        t.k.field = Some(0);
+        if !t.frame(Input::default(), &format!("{kind:?}-empty")) {
+            return;
+        }
+        // The A of the palette goes to the place, with the usual numbers.
+        t.click(30.0, 84.0 + (720.0 - 136.0) * 0.5 + 10.0 + 70.0 + 15.0);
+        t.until(|k| k.sent.is_none());
+        let first = t.k.state().unwrap().entries(kind)[0].clone();
+        assert_eq!(first.codes[0], key("KC_A"));
+        assert!(kind == Kind::Combo || first.numbers.iter().any(|n| *n != 0), "{kind:?}");
+        let e = entry(kind, codes, numbers);
+        t.k.send(vec![Change::Entry { index: 0, entry: e.clone() }], Why::Edit);
+        t.until(|k| k.sent.is_none());
+        assert_eq!(t.k.state().unwrap().entries(kind)[0], e);
+        t.frame(Input::default(), &format!("{kind:?}"));
+        t.k.go(Mode::Keys);
+        for _ in 0..2 {
+            t.k.undo_last();
+            t.until(|k| k.sent.is_none());
+        }
+        assert_eq!(t.k.mode, Mode::Entries(kind));
+        assert!(t.k.state().unwrap().entries(kind)[0].is_empty());
+    }
+    t.variant = Variant::ModernoEscuro;
+    t.k.go(Mode::Entries(Kind::Override));
+    t.frame(Input::default(), "Override-dark");
+    assert!(sim.with(|f| f.entries.iter().flatten().all(|e| *e == [0; 10])));
+}
+
+#[test]
+fn macros() {
+    let sim = Sim::new();
+    let mut t = Test::new(&sim);
+    (t.config.layout, t.config.variant) = ("br".into(), String::new());
+    t.k.go(Mode::Macros);
+    if !t.frame(Input::default(), "macros-empty") {
+        return;
+    }
+    let line = |what, text: &str, code| {
+        let mut l = Line::new(what);
+        (l.text, l.code) = (text.into(), code);
+        l
+    };
+    let state = t.k.state().unwrap().clone();
+    t.k.draft.as_mut().unwrap().lines[0] = vec![line(0, "Olá, atenção/", NONE), line(1, "", NONE), line(4, "500", NONE), line(2, "", key("KC_LEFT_CTRL"))];
+    // The key is missing: nothing can be written.
+    t.frame(Input::default(), "macros-missing");
+    assert_eq!((t.k.macro_footer(&state).1, t.k.macro_footer(&state).2), (true, false));
+    t.k.field = Some(1);
+    t.k.put(&state, key("KC_ENTER"));
+    assert!(t.k.macro_footer(&state).2);
+    t.frame(Input::default(), "macros");
+    // Given up: the draft is still there, and the keyboard has nothing new.
+    t.k.write_macros(&state);
+    t.until(|k| k.unlocking.is_some());
+    t.frame(Input::default(), "unlock");
+    // The keys held (Esc and 1) type in the window too: they do nothing.
+    let typed = Input { keys: vec![glove_ui::ui::KeyPress { key: UiKey::Escape, combo: "Escape".into() }], ..Default::default() };
+    t.frame(typed, "");
+    assert!(t.k.unlocking.is_some());
+    t.k.worker.as_ref().unwrap().cancel();
+    t.until(|k| k.sent.is_none());
+    t.frame(Input::default(), "cancelled");
+    assert!(t.k.unlocking.is_none() && t.k.draft.as_ref().unwrap().dirty());
+    assert!(sim.with(|f| f.macros.iter().all(|b| *b == 0)));
+    // Now the keys are held.
+    sim.with(|f| f.holding = true);
+    t.k.write_macros(&state);
+    t.until(|k| k.sent.is_none());
+    t.frame(Input::default(), "macros-written");
+    assert!(!t.k.draft.as_ref().unwrap().dirty());
+    let steps = t.k.state().unwrap().macros[0].clone();
+    // In the ABNT2 the á is the accent and the letter, the ç the ; of the US layout.
+    assert_eq!(steps[0], Step::Type("Ol[a, aten;'ao".into()));
+    assert_eq!(steps[2..], [Step::Tap(key("KC_ENTER")), Step::Pause(500), Step::Down(key("KC_LEFT_CTRL"))]);
+    assert!(sim.with(|f| !f.unlocked));
+    // A draft being edited survives another change, and too much text does not go.
+    t.k.draft.as_mut().unwrap().lines[1] = vec![line(0, &"x".repeat(3000), NONE)];
+    t.k.send(vec![Change::Key { layer: 0, part: Q, code: Code::Named(0x7700) }], Why::Edit);
+    t.until(|k| k.sent.is_none());
+    t.frame(Input::default(), "");
+    let state = t.k.state().unwrap().clone();
+    assert!(t.k.draft.as_ref().unwrap().changed(1) && !t.k.macro_footer(&state).2);
+    // The same macro in another layout: the keys are the same, the letters are not.
+    t.k.draft = None;
+    t.config.layout = "us".into();
+    t.frame(Input::default(), "");
+    assert_eq!(t.k.draft.as_ref().unwrap().lines[0][0].text, "Ol[a, aten;'ao");
 }

@@ -54,9 +54,9 @@ pedido por vez, prazo de 500 ms e novas tentativas só para leituras e escritas 
 | Identificação | `FE 00` | versão u32 LE + identificador u64 LE |
 | Descrição: tamanho / bloco | `FE 01` / `FE 02` + bloco u32 LE | JSON compactado em LZMA |
 | Encoder: ler / mudar | `FE 03` / `FE 04` | por camada, encoder e sentido |
-| Desbloqueio: estado / iniciar / acompanhar / bloquear | `FE 05` / `06` / `07` / `08` | o estado traz as teclas a segurar |
+| Desbloqueio: estado / iniciar / acompanhar / bloquear | `FE 05` / `06` / `07` / `08` | o estado traz aberto, esperando e as teclas a segurar; acompanhar traz aberto, esperando e quanto falta |
 | Ajustes: listar / ler / mudar / padrão | `FE 09` / `0A` / `0B` / `0C` | identificador u16 LE |
-| Tap dance, combos, overrides, repetição | `FE 0D` + operação | operação 0 devolve as quantidades |
+| Tap dance, combos, overrides, repetição | `FE 0D` + operação | operação 0 devolve as quantidades; ler `1 3 5 7` + número (resposta: 0 e a entrada), mudar `2 4 6 8` + número + entrada |
 
 As leituras usadas na tabela do silakka54 foram conferidas nele; as escritas são conferidas na fase de cada uma.
 
@@ -69,6 +69,22 @@ Uma tabela única (`keycodes.rs`) com nome, grupo, legenda e valor por versão: 
 
 O teclado manda posições, não letras. A legenda vem do layout ativo pela libxkbcommon (já dependência do Glove);
 trocar o layout do sistema muda as legendas, não o teclado.
+
+### Desbloqueio
+Acompanhar conta só com as teclas seguradas e com mais de 100 ms entre os pedidos (antes disso a contagem recomeça);
+o Glove pergunta a cada 150 ms, e a contagem do firmware é de 50. **Não há pedido para cancelar**: iniciado o
+desbloqueio, o firmware devolve sem fazer qualquer outra mudança até as teclas serem seguradas ou o cabo sair. Por
+isso Cancelar desiste da gravação, diz que o teclado continua esperando, e a próxima troca (de qualquer tipo) passa
+pelo mesmo desbloqueio. Durante a espera a janela ignora o teclado, porque as teclas seguradas também digitam.
+
+### Macros
+Todas numa memória só, cada uma terminada em zero. Texto em ASCII; `01` marca tecla (`01`/`02`/`03`: tocar, apertar,
+soltar), espera (`04`, dois bytes em base 255 somados de 1) e tecla de dois bytes (`05`/`06`/`07`; com o byte baixo
+zero vai como `alto FF`). Enquanto o último byte da memória não é zero o firmware não toca nenhuma: o Glove o marca
+antes de gravar e o zera no fim, então uma gravação interrompida nunca é tocada pela metade.
+
+O firmware escreve o texto pelo layout americano. O editor converte entre o texto do layout ativo e as posições (no
+ABNT2 "ç" vai como ";", "á" como "[a", e "/" como tecla). Uma macro que o Glove não entende é guardada como está.
 
 ### Interface toda em glove-ui
 A aba, o editor, os diálogos e o assistente usam só o glove-ui (`ui/crates/ui` e `ui/crates/paint`): nada de Qt, GTK
