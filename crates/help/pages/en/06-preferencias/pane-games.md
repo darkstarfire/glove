@@ -10,6 +10,10 @@ The pane shows each one, with “Installed” or “Not installed”:
 - GameMode: keeps the processor at full speed while a game is in front.
 - MangoHud and vkcube: the pace of frames over the game and Vulkan’s test cube.
 
+## GameMode without permission
+
+GameMode can only change the processor for people in the “gamemode” group. Glove takes care of it when it installs GameMode. If it came another way, the pane says “Installed, but not allowed to change the processor”: click “Fix…” and give the administrator password. It works at once, without restarting.
+
 ## Installing
 
 - “Install Game Apps…” opens the Games window: check what you want and click Install. The administrator password is asked once, and the progress shows in the same window.

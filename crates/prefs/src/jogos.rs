@@ -6,6 +6,7 @@ use glove_config::tr;
 use std::path::Path;
 use std::process::Command;
 
+use glove_power::gamemode;
 use glove_ui::Ui;
 
 fn sibling(name: &str) -> std::path::PathBuf {
@@ -22,20 +23,36 @@ fn items() -> [(&'static str, &'static str, &'static [&'static str]); 3] {
 }
 
 pub fn ui(ui: &mut Ui) {
+    pane(ui, Path::new("/usr/bin/apt-get").exists(), gamemode::state());
+}
+
+fn pane(ui: &mut Ui, apt: bool, game_mode: gamemode::State) {
     const LW: f32 = 150.0;
     ui.paragraph(tr!("Os apps para jogar não vêm de fábrica: instale só o que vai usar. O modo jogo do Glove (sem animações e sem balões de aviso por cima de um jogo em tela cheia) vale sempre."));
     ui.space(10.0);
-    let apt = Path::new("/usr/bin/apt-get").exists();
     let mut missing = 0;
     for (name, about, files) in items() {
         let done = files.iter().any(|f| Path::new(f).exists());
         if !done {
             missing += 1;
         }
+        // Installed without the permission, GameMode does nothing: say it and fix it here.
+        let refused = apt && name == "GameMode" && game_mode == gamemode::State::Refused;
         ui.form_row(name, LW, |ui| {
-            ui.label(if done { tr!("Instalado") } else { tr!("Não instalado") });
+            ui.label(match (done, refused) {
+                (_, true) => tr!("Instalado, mas sem permissão para mudar o processador"),
+                (true, _) => tr!("Instalado"),
+                _ => tr!("Não instalado"),
+            });
         });
         ui.form_note(LW, about);
+        if refused {
+            ui.form_row("", LW, |ui| {
+                if ui.button(tr!("Corrigir…")) {
+                    let _ = Command::new(sibling("glove-welcome")).args(["--install", "gamemode"]).spawn();
+                }
+            });
+        }
         ui.space(4.0);
     }
     ui.space(8.0);
@@ -50,4 +67,26 @@ pub fn ui(ui: &mut Ui) {
         }
     });
     ui.form_note(LW, tr!("Pede a senha de administrador. A taxa de atualização variável fica em Monitores."));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glove_ui::paint::gpu::{replay, GCmd};
+    use glove_ui::paint::{tiny_skia::Pixmap, Variant};
+    use glove_ui::ui::{headless_gpu_frame, Input, Memory};
+
+    /// The pane with GameMode refused and working (GLOVE_SHOTS=FOLDER keeps the pictures).
+    #[test]
+    fn looks() {
+        for (state, shot) in [(gamemode::State::Refused, "games-refused"), (gamemode::State::Ready, "games-ready")] {
+            let Some(cmds) = headless_gpu_frame(Variant::Moderno, 700.0, 480.0, 1.5, &Input::default(), &mut Memory::default(), |ui| pane(ui, true, state)) else { return };
+            assert!(!cmds.iter().any(|c| matches!(c, GCmd::Image { .. })), "{shot}: painted on the CPU");
+            if let Some(dir) = std::env::var_os("GLOVE_SHOTS") {
+                let mut pm = Pixmap::new(1050, 720).unwrap();
+                replay(&cmds, &mut pm);
+                pm.save_png(std::path::PathBuf::from(dir).join(format!("{shot}.png"))).unwrap();
+            }
+        }
+    }
 }

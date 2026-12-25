@@ -18,6 +18,8 @@ pub enum Part {
     /// The BSD base: what the packages need of the base system (its compiler and headers,
     /// the microcode in the loader).
     System,
+    /// GameMode allowed to change the processor.
+    GameMode,
     Rust,
     /// NVIDIA's driver (System Information ▸ Graphics).
     SaveDriver,
@@ -35,6 +37,7 @@ impl Part {
             Part::Install => "install",
             Part::After => "after",
             Part::System => "system",
+            Part::GameMode => "gamemode",
             Part::Rust => "rust",
             Part::SaveDriver => "save-driver",
             Part::NvidiaRepo => "nvidia-repo",
@@ -45,7 +48,7 @@ impl Part {
     }
 
     pub fn from_key(k: &str) -> Option<Part> {
-        [Part::Sources, Part::Update, Part::Install, Part::After, Part::System, Part::Rust, Part::SaveDriver, Part::NvidiaRepo, Part::CheckDriver, Part::BackToDebian, Part::BackToStable].into_iter().find(|p| p.key() == k)
+        [Part::Sources, Part::Update, Part::Install, Part::After, Part::System, Part::GameMode, Part::Rust, Part::SaveDriver, Part::NvidiaRepo, Part::CheckDriver, Part::BackToDebian, Part::BackToStable].into_iter().find(|p| p.key() == k)
     }
 
     pub fn label(self) -> &'static str {
@@ -55,6 +58,7 @@ impl Part {
             Part::Install => tr!("Instalar os pacotes"),
             Part::After => tr!("Instalar o driver de vídeo indicado"),
             Part::System => tr!("Completar o sistema base"),
+            Part::GameMode => tr!("Deixar o GameMode mudar o processador"),
             Part::Rust => tr!("Preparar o Rust na sua conta"),
             Part::SaveDriver => tr!("Guardar o driver de agora (para poder voltar)"),
             Part::NvidiaRepo => tr!("Ligar o repositório da NVIDIA"),
@@ -103,6 +107,10 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
         plan.sources = super::sources::changes(&sys.sources, sys.family);
     }
     for id in Id::ALL.iter().filter(|i| chosen.contains(i)) {
+        // Only the permission is missing: nothing to download.
+        if *id == Id::GameMode && sys.installed.contains("gamemode") {
+            continue;
+        }
         for p in id.packages(sys) {
             if !plan.packages.contains(&p) {
                 plan.packages.push(p);
@@ -168,6 +176,10 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
         plan.parts.push(part);
         s.push_str(&check(part, &after.join(" && ")));
     }
+    if !bsd && chosen.contains(&Id::GameMode) {
+        plan.parts.push(Part::GameMode);
+        s.push_str(&check(Part::GameMode, super::catalog::GAMEMODE_GROUP));
+    }
     if plan.parts.is_empty() {
         s.clear();
     }
@@ -227,7 +239,7 @@ mod tests {
         }
         let all = build(&ids, &s);
         syntax_ok(&all.script, "all");
-        assert_eq!(all.parts, vec![Part::Sources, Part::Update, Part::Install, Part::After, Part::Rust]);
+        assert_eq!(all.parts, vec![Part::Sources, Part::Update, Part::Install, Part::After, Part::GameMode, Part::Rust]);
         // The NVIDIA driver with the control of the screen on (Glove needs it).
         assert!(all.script.contains("options nvidia-drm modeset=1") && all.script.contains("update-initramfs -u"));
         assert!(all.script.contains("Components: main contrib non-free non-free-firmware"));
@@ -243,6 +255,41 @@ mod tests {
         assert!(all.packages.contains(&"steam-installer") && all.packages.contains(&"mesa-vulkan-drivers:i386") && all.packages.contains(&"nvidia-driver-libs:i386"));
         let alone = build(&[Id::Steam], &s);
         assert!(!alone.packages.contains(&"nvidia-driver-libs:i386"));
+    }
+
+    /// GameMode comes with its group; when only the group is missing, nothing is downloaded.
+    #[test]
+    fn gamemode_comes_with_the_permission() {
+        let mut s = sys(Family::Debian, &[], "");
+        let p = build(&[Id::GameMode], &s);
+        assert_eq!(p.parts, vec![Part::Update, Part::Install, Part::GameMode]);
+        assert!(p.packages == ["gamemode"] && p.script.contains("usermod -aG gamemode"));
+        s.installed.insert("gamemode".into());
+        assert!(!Id::GameMode.installed(&s, false));
+        let p = build(&[Id::GameMode], &s);
+        assert_eq!(p.parts, vec![Part::GameMode]);
+        assert!(p.needs_admin() && !p.script.contains("apt-get"));
+        s.gamemode_ready = true;
+        assert!(Id::GameMode.installed(&s, false));
+
+        // The script, with the system's tools replaced: the group is made only when it is
+        // missing, the person goes in, and without a person it fails.
+        let run = |has_group: bool, user: Option<&str>| {
+            let tools = format!("getent() {{ {}; }}; systemd-sysusers() {{ echo \"sysusers $*\"; }}; groupadd() {{ echo \"groupadd $*\"; }}; usermod() {{ echo \"usermod $*\"; }}\n", if has_group { "true" } else { "false" });
+            let mut c = std::process::Command::new("bash");
+            c.arg("-c").arg(tools + &p.script).env_remove("SUDO_USER");
+            if let Some(u) = user {
+                c.env("SUDO_USER", u);
+            }
+            let o = c.output().unwrap();
+            (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned())
+        };
+        let (ok, out) = run(false, Some("ana"));
+        assert!(ok && out.contains("sysusers /usr/lib/sysusers.d/gamemode.conf\nusermod -aG gamemode ana\nGLOVE-PART gamemode ok"), "{out}");
+        let (ok, out) = run(true, Some("ana"));
+        assert!(ok && !out.contains("sysusers") && out.contains("usermod -aG gamemode ana"), "{out}");
+        let (ok, out) = run(true, None);
+        assert!(!ok && !out.contains("usermod"), "{out}");
     }
 
     #[test]

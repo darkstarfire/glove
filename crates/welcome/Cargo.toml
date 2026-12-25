@@ -13,3 +13,4 @@ path = "src/main.rs"
 [dependencies]
 glove-ui = { path = "../../ui/crates/ui" }
 glove-config = { path = "../../ui/crates/config" }
+glove-power = { path = "../power" }

@@ -12003,3 +12003,22 @@ msgstr "{} is not in the project."
 msgid "{} não existe."
 msgstr "{} does not exist."
 
+#: crates/welcome/src/extras/plan.rs
+msgid "Deixar o GameMode mudar o processador"
+msgstr "Let GameMode change the processor"
+
+#: crates/prefs/src/jogos.rs
+msgid "Instalado, mas sem permissão para mudar o processador"
+msgstr "Installed, but not allowed to change the processor"
+
+#: crates/prefs/src/jogos.rs
+msgid "Corrigir…"
+msgstr "Fix…"
+
+#: crates/info/src/linux.rs
+msgid "no máximo durante o jogo"
+msgstr "at full speed during the game"
+
+#: crates/info/src/linux.rs
+msgid "no modo normal ({}): veja o GameMode em Preferências ▸ Jogos"
+msgstr "in the normal mode ({}): see GameMode in Preferences ▸ Games"

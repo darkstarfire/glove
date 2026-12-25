@@ -19,6 +19,8 @@ const PAUSE: Duration = Duration::from_secs(1);
 /// Shorter games (or with fewer frames) leave no summary.
 const MIN_PLAYED: Duration = Duration::from_secs(20);
 const MIN_FRAMES: usize = 300;
+/// The processor's mode is read this long into the game: GameMode has answered by then.
+const READ_CPU_AFTER: Duration = Duration::from_secs(10);
 /// The summaries kept in the file (the newest).
 const KEEP: usize = 100;
 /// The intervals kept in memory (some 3 hours at 144 fps; then only the counts go on).
@@ -38,11 +40,13 @@ pub struct Partida {
     glove_us: u64,
     /// The screen's refresh rate (Hz), for the summary.
     refresh: f64,
+    /// The processor's mode during the game (empty: not read, or the system does not say).
+    governor: Option<String>,
 }
 
 impl Partida {
     pub fn new(title: String, app: String) -> Self {
-        Partida { title, app, started: SystemTime::now(), last: None, intervals: Vec::new(), direct: 0, composed: 0, glove_us: 0, refresh: 0.0 }
+        Partida { title, app, started: SystemTime::now(), last: None, intervals: Vec::new(), direct: 0, composed: 0, glove_us: 0, refresh: 0.0, governor: None }
     }
 
     /// A new frame from the game.
@@ -96,6 +100,7 @@ impl Partida {
             direct_pct: if screen > 0 { self.direct as f64 * 100.0 / screen as f64 } else { 0.0 },
             glove_ms: if screen > 0 { self.glove_us as f64 / screen as f64 / 1000.0 } else { 0.0 },
             refresh: self.refresh,
+            governor: self.governor.clone().unwrap_or_default(),
         })
     }
 }
@@ -117,12 +122,15 @@ pub struct Summary {
     /// Glove's time on each frame of the screen, in milliseconds.
     pub glove_ms: f64,
     pub refresh: f64,
+    /// The processor's mode during the game (`performance` with GameMode working).
+    #[serde(default)]
+    pub governor: String,
 }
 
 impl Summary {
     pub fn line(&self) -> String {
         format!(
-            "{}: {:.0} min, média {:.0} fps, 1% low {:.0} fps, {} engasgos, {:.0}% direto na tela, o Glove {:.2} ms por quadro (tela a {:.0} Hz)",
+            "{}: {:.0} min, média {:.0} fps, 1% low {:.0} fps, {} engasgos, {:.0}% direto na tela, o Glove {:.2} ms por quadro (tela a {:.0} Hz), processador em {}",
             if self.title.is_empty() { &self.app } else { &self.title },
             self.minutes,
             self.fps,
@@ -130,7 +138,8 @@ impl Summary {
             self.hitches,
             self.direct_pct,
             self.glove_ms,
-            self.refresh
+            self.refresh,
+            if self.governor.is_empty() { "?" } else { &self.governor }
         )
     }
 }
@@ -187,6 +196,9 @@ impl Glove {
         }
         if let Some(p) = &mut self.partida {
             p.game_frame(Instant::now());
+            if p.governor.is_none() && p.started.elapsed().is_ok_and(|t| t >= READ_CPU_AFTER) {
+                p.governor = Some(glove_power::gamemode::governor().unwrap_or_default());
+            }
         }
     }
 
@@ -267,6 +279,10 @@ mod tests {
         let s = play(60.0, 30.0, 0).summary().unwrap();
         let back: Summary = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
+        // The summaries of before, without the processor's mode, are still read.
+        let mut old = serde_json::to_value(&s).unwrap();
+        old.as_object_mut().unwrap().remove("governor");
+        assert_eq!(serde_json::from_value::<Summary>(old).unwrap().governor, "");
         assert!(s.line().starts_with("Jogo: ") && s.line().contains("média 60 fps"), "{}", s.line());
     }
 }

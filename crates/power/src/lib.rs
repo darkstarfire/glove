@@ -23,6 +23,8 @@
 //! - sem potência nenhuma: o tempo sai de quanto a carga caiu (ou subiu) nos últimos
 //!   minutos (`Estimate`).
 
+pub mod gamemode;
+
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

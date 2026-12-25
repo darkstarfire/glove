@@ -710,6 +710,11 @@ fn games_rows(text: &str, when: impl Fn(u64) -> String) -> Rows {
         rows.push((tr!("Quadros por segundo").into(), tr!("média {}, 1% low {}", comma(f("fps"), 0), comma(f("low1"), 0))));
         rows.push((tr!("Engasgos").into(), tr!("{} quadros com mais que o dobro do tempo normal", f("hitches") as u64)));
         rows.push((tr!("Direto na tela").into(), tr!("{}% dos quadros (sem o Glove compor)", comma(f("direct_pct"), 0))));
+        match g.get("governor").and_then(|v| v.as_str()).unwrap_or("") {
+            "" => {}
+            "performance" => rows.push((tr!("Processador").into(), tr!("no máximo durante o jogo").into())),
+            other => rows.push((tr!("Processador").into(), tr!("no modo normal ({}): veja o GameMode em Preferências ▸ Jogos", other))),
+        }
         let budget = if f("refresh") > 0.0 { 1000.0 / f("refresh") } else { 0.0 };
         let glove = if budget > 0.0 { tr!("{} ms por quadro (de {} ms)", comma(f("glove_ms"), 2), comma(budget, 1)) } else { tr!("{} ms por quadro", comma(f("glove_ms"), 2)) };
         rows.push((tr!("Tempo do Glove").into(), glove));
@@ -826,12 +831,16 @@ mod tests {
 
     #[test]
     fn games_show_the_newest_first() {
-        let a = r#"{"title":"Stray","app":"steam_app_1","start":1,"minutes":42.0,"fps":61.2,"low1":48.0,"hitches":3,"direct_pct":98.0,"glove_ms":0.3,"refresh":60.0}"#;
+        let a = r#"{"title":"Stray","app":"steam_app_1","start":1,"minutes":42.0,"fps":61.2,"low1":48.0,"hitches":3,"direct_pct":98.0,"glove_ms":0.3,"refresh":60.0,"governor":"performance"}"#;
         let b = r#"{"title":"","app":"jogo.exe","start":2,"minutes":0.4,"fps":30.0,"low1":20.0,"hitches":0,"direct_pct":0.0,"glove_ms":1.25,"refresh":0.0}"#;
         let rows = games_rows(&format!("{a}\n{b}\nlixo\n"), |t| t.to_string());
         assert_eq!(rows[0].1, "jogo.exe — 2");
         assert_eq!(rows[6].1, "Stray — 1");
         assert!(rows[8].1.contains("61") && rows[8].1.contains("48"));
+        // The processor's mode only where the summary has it, and GameMode's failure named.
+        assert_eq!(rows.iter().filter(|r| r.0 == "Processador").map(|r| r.1.as_str()).collect::<Vec<_>>(), ["no máximo durante o jogo"]);
+        let slow = games_rows(&a.replace("performance", "schedutil"), |t| t.to_string());
+        assert!(slow.iter().any(|r| r.1.contains("schedutil") && r.1.contains("GameMode")));
         assert!(games_rows("", |t| t.to_string())[0].1.contains("nenhuma"));
     }
 }

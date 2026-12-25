@@ -87,6 +87,8 @@ pub struct SystemInfo {
     pub sources: Vec<(PathBuf, String)>,
     /// dpkg also installs 32-bit (i386) packages (Glove OS turns it on for Steam).
     pub i386: bool,
+    /// GameMode is there and the person may use it (see `glove_power::gamemode`).
+    pub gamemode_ready: bool,
 }
 
 impl SystemInfo {
@@ -122,6 +124,7 @@ impl SystemInfo {
             hardware: super::hardware::Hardware::read(root),
             sources: super::sources::files(root),
             i386: std::fs::read_to_string(root.join("var/lib/dpkg/arch")).is_ok_and(|a| a.lines().any(|l| l.trim() == "i386")),
+            gamemode_ready: glove_power::gamemode::state() == glove_power::gamemode::State::Ready,
         }
     }
 }

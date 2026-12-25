@@ -10,6 +10,10 @@ O painel mostra cada um, com “Instalado” ou “Não instalado”:
 - GameMode: deixa o processador no máximo enquanto um jogo está na frente.
 - MangoHud e vkcube: o ritmo dos quadros por cima do jogo e o cubo de teste do Vulkan.
 
+## O GameMode sem permissão
+
+O GameMode só pode mudar o processador para quem está no grupo “gamemode”. O Glove cuida disso ao instalar. Se o GameMode veio de outro jeito, o painel diz “Instalado, mas sem permissão para mudar o processador”: clique em “Corrigir…” e dê a senha de administrador. Vale na hora, sem reiniciar.
+
 ## Instalar
 
 - “Instalar Apps de Jogos…” abre a janela Jogos: marque o que quiser e clique em Instalar. A senha de administrador é pedida uma vez, e o andamento aparece na mesma janela.

@@ -42,6 +42,10 @@ pub enum Screen {
 /// and without the services (the glove-os package alone), the driver fails to suspend.
 pub const NVIDIA_MODESET: &str = "printf 'options nvidia-drm modeset=1 fbdev=1\\noptions nvidia-current-drm modeset=1 fbdev=1\\n' > /etc/modprobe.d/glove-nvidia.conf && printf 'options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\\noptions nvidia-current NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\\n' > /etc/modprobe.d/glove-nvidia-suspend.conf && { systemctl enable nvidia-suspend.service nvidia-hibernate.service nvidia-resume.service || true; } && update-initramfs -u";
 
+/// GameMode only changes the processor for people of the `gamemode` group, and Debian's
+/// package does not create it: the group, and the person who asked (sudo says who) in it.
+pub const GAMEMODE_GROUP: &str = "{ getent group gamemode >/dev/null || systemd-sysusers /usr/lib/sysusers.d/gamemode.conf || groupadd --system gamemode; } && usermod -aG gamemode \"${SUDO_USER:?}\"";
+
 /// Glove OS BSD: the compiler (Clang), the headers and the libraries of the base system,
 /// left out of the image, from the official set of this release (base.txz, checked by its
 /// MANIFEST), without touching what is there; then freebsd-update brings them to the fixes
@@ -389,6 +393,8 @@ impl Id {
         match self {
             Id::Repos => super::sources::already_on(&sys.sources, sys.family),
             Id::Nvidia if sys.family == Family::Ubuntu => sys.installed.iter().any(|p| p.starts_with("nvidia-driver-")),
+            // Installed is not enough: without the group, the system refuses all it asks.
+            Id::GameMode => sys.installed.contains("gamemode") && sys.gamemode_ready,
             Id::GloveRust => rust_ready && self.packages(sys).iter().all(|p| sys.installed.contains(*p)),
             // On the BSD base, also the compiler and the headers of the base system.
             Id::Build if sys.family == Family::FreeBsd => std::path::Path::new("/usr/include/stdio.h").exists() && self.packages(sys).iter().all(|p| sys.installed.contains(*p)),
@@ -415,7 +421,7 @@ pub mod tests {
         let d = fake_root(&format!("cat-{family:?}-{}", devs.len()), devs, cpu);
         let hardware = Hardware::read(&d);
         let _ = std::fs::remove_dir_all(&d);
-        SystemInfo { family, apt: family != Family::FreeBsd, pkg: family == Family::FreeBsd, live: false, secure_boot: false, installed: HashSet::new(), hardware, sources: vec![], i386: false }
+        SystemInfo { family, apt: family != Family::FreeBsd, pkg: family == Family::FreeBsd, live: false, secure_boot: false, installed: HashSet::new(), hardware, sources: vec![], i386: false, gamemode_ready: false }
     }
 
     #[test]
