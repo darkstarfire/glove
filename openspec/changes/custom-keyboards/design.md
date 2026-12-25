@@ -135,9 +135,17 @@ atravessar versões. Restaurar mostra antes o que muda; se falhar no meio, diz o
   firmware errado normalmente se resolve gravando de novo.
 - Entrar nesse modo é pelo botão do teclado, com instruções. O disco precisa ter aparecido depois do início do
   assistente; com mais de um, o Glove não escolhe sozinho.
-- O leitor confere cada bloco: marcas, tamanho, numeração, família `0xE48BFF56` e endereços dentro da flash.
-- O UF2 não diz com segurança para qual teclado foi feito. O Glove não finge saber: avisa e deixa a decisão ao
-  usuário.
+- O disco é reconhecido por três sinais que precisam concordar: o USB da ROM (`2e8a:0003`), o ponto de montagem com o
+  mesmo número de dispositivo e `Board-ID: RPI-RP2` no `INFO_UF2.TXT`. A pasta fica aberta por descritor, e atalhos não
+  são seguidos. A montagem usa o `udisksctl`, sem senha.
+- O leitor confere cada bloco: marcas, tamanho, numeração, família `0xE48BFF56` e endereços dentro da flash; e a soma
+  dos primeiros 256 bytes, que o chip confere antes de ligar. São gravados os bytes conferidos, não o arquivo relido.
+- O UF2 não diz com segurança para qual teclado foi feito. Se o identificador do modelo estiver no arquivo, o Glove
+  diz; se não, avisa que não deu para confirmar e deixa a decisão ao usuário.
+- Um corte no meio nunca vira sucesso, mesmo que o teclado responda depois. Fechar o app durante a escrita espera ela
+  terminar.
+- Cada metade guarda a própria configuração: a tela final pede o USB na metade de sempre antes de restaurar.
+- Um teclado que só tem o modo de gravação faz a aba aparecer, para poder ser recuperado.
 - O disco some quando o chip reinicia, às vezes antes de a cópia confirmar o fim. Sucesso é o teclado voltar e
   responder, não o retorno da cópia.
 - Por esse modo não há como copiar o firmware atual: o alerta pede ter à mão o arquivo original.

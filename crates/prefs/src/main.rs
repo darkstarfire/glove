@@ -41,6 +41,8 @@ const H: u32 = 480;
 const JANELA_TECLADO: u32 = 1;
 /// The editor of custom keyboards.
 const KEYBOARD_WIN: u32 = 2;
+/// The writing of the firmware of one.
+const FIRMWARE_WIN: u32 = 3;
 const TOOLBAR_H: f32 = 78.0;
 /// Intervalo mínimo entre gravações da configuração enquanto se arrasta um slider.
 const SAVE_EVERY: Duration = Duration::from_millis(150);
@@ -3244,6 +3246,13 @@ impl App for Prefs {
             self.keyboards.window(ui, &self.config.keyboard);
             return;
         }
+        if ui.window_id() == FIRMWARE_WIN {
+            self.keyboards.flash_window(ui);
+            return;
+        }
+        if self.keyboards.take_flash() {
+            ui.open_window(FIRMWARE_WIN, WindowOptions { title: tr!("Gravar Firmware").into(), app_id: "glove.Preferences".into(), size: (740, 640), fixed: true, min_size: None });
+        }
         if self.keyboards.take_open() {
             ui.open_window(KEYBOARD_WIN, WindowOptions { title: tr!("Teclados Customizados").into(), app_id: "glove.Preferences".into(), size: (1000, 720), fixed: false, min_size: Some((980, 640)) });
         }
@@ -3455,6 +3464,8 @@ impl App for Prefs {
     fn window_closed(&mut self, id: u32) {
         if id == KEYBOARD_WIN {
             self.keyboards.closed();
+        } else if id == FIRMWARE_WIN {
+            self.keyboards.flash_closed();
         }
     }
 

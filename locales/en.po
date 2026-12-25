@@ -11488,3 +11488,240 @@ msgstr "What you choose shows at once and is kept when you let the mouse go."
 
 msgid "As trocas já ficam gravadas no teclado."
 msgstr "Changes are written to the keyboard at once."
+
+msgid "1. Tire o cabo USB desta metade."
+msgstr "1. Unplug the USB cable from this half."
+
+msgid "1. Tire o cabo USB do teclado."
+msgstr "1. Unplug the USB cable from the keyboard."
+
+msgid "1. Tire o cabo USB e conecte-o de novo segurando o botão BOOT. Esse modo fica no próprio chip e continua lá."
+msgstr "1. Unplug the USB cable and plug it in again while holding the BOOT button. This mode is in the chip itself and is still there."
+
+msgid "2. Grave outra vez este arquivo, ou escolha o firmware original do teclado."
+msgstr "2. Write this file again, or choose the original firmware of the keyboard."
+
+msgid "2. Segure o botão BOOT da metade a gravar. Ele fica na plaquinha do chip."
+msgstr "2. Hold the BOOT button of the half to be written. It is on the small board of the chip."
+
+msgid "2. Segure o botão BOOT do teclado. Ele fica na plaquinha do chip."
+msgstr "2. Hold the BOOT button of the keyboard. It is on the small board of the chip."
+
+msgid "2. Só com o USB fora, ligue ou desligue o cabo entre as metades, se precisar."
+msgstr "2. Only with the USB out, connect or disconnect the cable between the halves, if you need to."
+
+msgid "3. Clique em Continuar. O Glove diz quando conectar a outra metade."
+msgstr "3. Click Continue. Glove says when to connect the other half."
+
+msgid "3. Sem soltar, conecte o cabo USB nessa metade. Depois solte o botão."
+msgstr "3. Without letting go, plug the USB cable into that half. Then release the button."
+
+msgid "3. Sem soltar, conecte o cabo USB. Depois solte o botão."
+msgstr "3. Without letting go, plug the USB cable in. Then release the button."
+
+msgid "A configuração dele mudou com a gravação. Você pode trazer de volta a que foi copiada antes: o editor mostra o que muda e pede para confirmar."
+msgstr "Its configuration changed with the writing. You can bring back the one copied before: the editor shows what changes and asks you to confirm."
+
+msgid "A cópia da configuração está em {}. Com o teclado funcionando, use Restaurar Cópia… no editor."
+msgstr "The copy of the configuration is in {}. With the keyboard working, use Restore Copy… in the editor."
+
+msgid "A cópia da configuração foi salva e conferida: {}"
+msgstr "The copy of the configuration was saved and checked: {}"
+
+msgid "A gravação começa sozinha assim que o modo aparecer. Até lá, nada foi escrito."
+msgstr "The writing starts by itself as soon as the mode shows up. Until then, nothing was written."
+
+msgid "A gravação não terminou"
+msgstr "The writing did not finish"
+
+msgid "A gravação parou no meio: o teclado não vai funcionar até ser gravado de novo. {}"
+msgstr "The writing stopped halfway: the keyboard will not work until it is written again. {}"
+
+msgid "A primeira metade está pronta"
+msgstr "The first half is ready"
+
+msgid "Antes de restaurar, conecte o USB na metade em que você costuma usá-lo. Esta janela espera."
+msgstr "Before restoring, plug the USB into the half where you usually have it. This window waits."
+
+msgid "Arquivo: {}"
+msgstr "File: {}"
+
+msgid "As teclas, as macros e os ajustes continuam como estavam."
+msgstr "The keys, the macros and the settings are still as they were."
+
+msgid "Cada metade guarda a própria configuração"
+msgstr "Each half keeps its own configuration"
+
+msgid "Coloque a outra metade no modo de gravação"
+msgstr "Put the other half in writing mode"
+
+msgid "Coloque a primeira metade no modo de gravação"
+msgstr "Put the first half in writing mode"
+
+msgid "Coloque o teclado no modo de gravação"
+msgstr "Put the keyboard in writing mode"
+
+msgid "Como recuperar"
+msgstr "How to recover"
+
+msgid "Continuar sem a cópia: aceito perder as teclas, as macros e os ajustes"
+msgstr "Continue without the copy: I accept losing the keys, the macros and the settings"
+
+msgid "Copiando a configuração do teclado…"
+msgstr "Copying the configuration of the keyboard…"
+
+msgid "Ela voltou e respondeu. Agora a outra metade recebe o mesmo arquivo:"
+msgstr "It came back and answered. Now the other half gets the same file:"
+
+msgid "Ele traz o identificador deste modelo de teclado."
+msgstr "It carries the identifier of this keyboard model."
+
+msgid "Escolher Arquivo…"
+msgstr "Choose File…"
+
+msgid "Escolher Outro Arquivo"
+msgstr "Choose Another File"
+
+msgid "Esperando o teclado voltar"
+msgstr "Waiting for the keyboard to come back"
+
+msgid "Esperando o teclado…"
+msgstr "Waiting for the keyboard…"
+
+msgid "Este arquivo escreve fora da memória do firmware: não é o firmware de um teclado."
+msgstr "This file writes outside the memory of the firmware: it is not the firmware of a keyboard."
+
+msgid "Este arquivo não pode ser gravado"
+msgstr "This file cannot be written"
+
+msgid "Este arquivo não é um firmware no formato UF2."
+msgstr "This file is not a firmware in the UF2 format."
+
+msgid "Este firmware é de outro chip. O Glove só grava teclados com o chip RP2040."
+msgstr "This firmware is for another chip. Glove only writes keyboards with the RP2040 chip."
+
+msgid "Falta o começo do firmware neste arquivo: o teclado não ligaria com ele."
+msgstr "The start of the firmware is missing from this file: the keyboard would not turn on with it."
+
+msgid "Firmware gravado"
+msgstr "Firmware written"
+
+msgid "Firmware para o RP2040, completo, com {} KB."
+msgstr "Firmware for the RP2040, complete, {} KB."
+
+msgid "Gravando. Não tire o cabo"
+msgstr "Writing. Do not unplug the cable"
+
+msgid "Gravar Firmware"
+msgstr "Write Firmware"
+
+msgid "Gravar Firmware…"
+msgstr "Write Firmware…"
+
+msgid "Gravar de Novo"
+msgstr "Write Again"
+
+msgid "Gravar firmware no teclado"
+msgstr "Write firmware to the keyboard"
+
+msgid "Gravar firmware pode deixar o teclado sem funcionar"
+msgstr "Writing firmware can leave the keyboard not working"
+
+msgid "Há mais de um teclado no modo de gravação. Deixe conectado só o que vai ser gravado."
+msgstr "There is more than one keyboard in writing mode. Leave connected only the one to be written."
+
+msgid "Há um teclado no modo de gravação."
+msgstr "There is a keyboard in writing mode."
+
+msgid "Já havia um teclado no modo de gravação antes, e ele não é usado. Tire o cabo dele e conecte de novo segurando o botão."
+msgstr "There was already a keyboard in writing mode before, and it is not used. Unplug it and plug it in again while holding the button."
+
+msgid "Nunca ligue nem desligue o cabo entre as metades com o USB conectado: isso pode queimar o teclado."
+msgstr "Never connect or disconnect the cable between the halves with the USB plugged in: it can burn the keyboard."
+
+msgid "Não deu para abrir o disco de gravação, e nada foi escrito. {}"
+msgstr "The writing disk could not be opened, and nothing was written. {}"
+
+msgid "Não deu para confirmar que ele é deste modelo. Confira a origem do arquivo: um firmware de outro teclado deixa as teclas trocadas ou mudas."
+msgstr "It could not be confirmed that it is for this model. Check where the file came from: the firmware of another keyboard leaves the keys swapped or dead."
+
+msgid "Não deu para copiar a configuração. {}"
+msgstr "The configuration could not be copied. {}"
+
+msgid "O arquivo está danificado. Baixe-o de novo."
+msgstr "The file is damaged. Download it again."
+
+msgid "O arquivo está incompleto. Baixe-o de novo."
+msgstr "The file is incomplete. Download it again."
+
+msgid "O arquivo foi enviado, mas o teclado não respondeu em 30 segundos. O Glove não sabe dizer se deu certo."
+msgstr "The file was sent, but the keyboard did not answer in 30 seconds. Glove cannot tell whether it worked."
+
+msgid "O arquivo foi enviado. Só está pronto quando o teclado voltar e responder, em até 30 segundos."
+msgstr "The file was sent. It is only ready when the keyboard comes back and answers, within 30 seconds."
+
+msgid "O arquivo é maior que a memória do chip."
+msgstr "The file is bigger than the memory of the chip."
+
+msgid "O disco que apareceu não é o de um RP2040, e nada foi escrito nele."
+msgstr "The disk that showed up is not that of an RP2040, and nothing was written to it."
+
+msgid "O firmware é o programa que roda dentro do teclado. Troque-o só se precisar, com um arquivo .uf2 feito para o seu modelo. Para mudar teclas, macros e ajustes, não é preciso gravar firmware."
+msgstr "The firmware is the program that runs inside the keyboard. Change it only if you need to, with a .uf2 file made for your model. To change keys, macros and settings, there is no need to write firmware."
+
+msgid "O teclado não está respondendo."
+msgstr "The keyboard is not answering."
+
+msgid "O teclado não voltou"
+msgstr "The keyboard did not come back"
+
+msgid "O teclado voltou e respondeu."
+msgstr "The keyboard came back and answered."
+
+msgid "Para liberar a gravação, digite {}:"
+msgstr "To allow the writing, type {}:"
+
+msgid "Restaurar a Configuração…"
+msgstr "Restore the Configuration…"
+
+msgid "Se der errado: conecte o cabo segurando o botão BOOT do teclado e grave o arquivo original. Esse modo fica no próprio chip, e um firmware errado não o apaga."
+msgstr "If it goes wrong: plug the cable in while holding the BOOT button of the keyboard and write the original file. This mode is in the chip itself, and a wrong firmware does not erase it."
+
+msgid "Só funciona em teclados com o chip RP2040. O Glove não baixa nem sugere firmware."
+msgstr "It only works on keyboards with the RP2040 chip. Glove does not download or suggest firmware."
+
+msgid "Teclado: {}"
+msgstr "Keyboard: {}"
+
+msgid "Tire o cabo USB antes de ligar de novo o cabo entre as metades."
+msgstr "Unplug the USB cable before connecting the cable between the halves again."
+
+msgid "Tire o cabo, conecte de novo e experimente digitar. Um firmware que não aceita configuração pelo Glove também cai aqui, mesmo funcionando."
+msgstr "Unplug the cable, plug it in again and try typing. A firmware that cannot be configured by Glove also ends here, even when it works."
+
+msgid "Troca o programa dentro do teclado. Tem riscos."
+msgstr "Changes the program inside the keyboard. It has risks."
+
+msgid "nenhum conectado"
+msgstr "none connected"
+
+msgid "no modo de gravação, sem nome"
+msgstr "in writing mode, without a name"
+
+msgid "{} de {} KB"
+msgstr "{} of {} KB"
+
+msgid "É dividido em duas metades"
+msgstr "It is split in two halves"
+
+msgid "• As teclas, as macros e os ajustes podem ser apagados."
+msgstr "• The keys, the macros and the settings can be erased."
+
+msgid "• Com o arquivo errado, ou se o cabo sair no meio, o teclado para de funcionar até ser gravado de novo."
+msgstr "• With the wrong file, or if the cable comes out halfway, the keyboard stops working until it is written again."
+
+msgid "• O firmware de agora não é copiado: tenha à mão o arquivo original do seu teclado."
+msgstr "• The present firmware is not copied: have the original file of your keyboard at hand."
+
+msgid "• O teclado não digita durante a gravação. Deixe outro conectado; sem outro, tudo aqui funciona pelo mouse."
+msgstr "• The keyboard does not type during the writing. Leave another one connected; without one, everything here works with the mouse."

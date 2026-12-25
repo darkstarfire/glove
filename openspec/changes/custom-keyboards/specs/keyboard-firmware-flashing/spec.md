@@ -12,8 +12,8 @@ usuário. O Glove MUST NOT baixar, sugerir nem gravar firmware sozinho.
 Antes de gravar, o assistente SHALL mostrar um alerta destacado com o teclado, o arquivo e os riscos: o teclado pode
 parar de funcionar até ser gravado de novo, a configuração pode ser apagada, o firmware atual não é copiado e ele
 não digita durante a gravação. SHALL mostrar também como recuperar. Gravar SHALL ficar desligado até o usuário
-digitar o nome do teclado; sem outro teclado conectado, o assistente SHALL oferecer a confirmação pelo mouse no
-teclado da tela.
+digitar o nome do modelo (a última palavra do nome do teclado; RP2040 quando não há nome), e a confirmação SHALL poder
+ser feita só com o mouse, em teclas na própria janela.
 
 #### Scenario: Confirmação
 - **WHEN** o nome digitado não é o do teclado
@@ -21,7 +21,7 @@ teclado da tela.
 
 #### Scenario: Só há um teclado
 - **WHEN** o teclado a gravar é o único conectado
-- **THEN** o alerta recomenda conectar outro, e tudo pode ser concluído pelo mouse
+- **THEN** o alerta já recomenda conectar outro, e tudo pode ser concluído pelo mouse
 
 ### Requirement: Cópia da configuração antes de gravar
 O assistente SHALL salvar e conferir a configuração antes de gravar, e oferecer restaurá-la depois. Se não conseguir
@@ -71,3 +71,7 @@ ligar ou desligar o cabo entre as metades.
 #### Scenario: Duas metades
 - **WHEN** a primeira metade termina
 - **THEN** o assistente manda tirar o USB, passar para a outra metade e repete a gravação com o mesmo arquivo
+
+#### Scenario: Restaurar num teclado dividido
+- **WHEN** a segunda metade termina e a configuração mudou
+- **THEN** o assistente avisa que cada metade guarda a sua, pede o USB na metade de sempre e espera a troca do cabo

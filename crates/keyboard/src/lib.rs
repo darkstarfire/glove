@@ -2,6 +2,7 @@
 //! (keys, layers, macros, keys with more than one use, lights and settings), read and changed over its USB configuration interface. The protocol is
 //! described in `openspec/changes/custom-keyboards/design.md`.
 
+pub mod boot;
 pub mod definition;
 pub mod descriptor;
 pub mod extras;
@@ -14,6 +15,7 @@ pub mod settings;
 pub mod sim;
 mod table;
 pub mod transport;
+pub mod uf2;
 pub mod worker;
 
 /// What can go wrong talking to a keyboard.

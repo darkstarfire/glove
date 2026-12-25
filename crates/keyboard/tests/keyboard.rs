@@ -1,5 +1,6 @@
 //! The protocol, the file and the thread against a keyboard that does not exist.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glove_keyboard::definition::Part;
@@ -9,7 +10,8 @@ use glove_keyboard::lights::{Back, Color, Lights};
 use glove_keyboard::profile::{FileError, Profile};
 use glove_keyboard::protocol::{Change, Keyboard};
 use glove_keyboard::sim::{Fault, Sim};
-use glove_keyboard::worker::{Event, Worker};
+use glove_keyboard::uf2::{sample, Image};
+use glove_keyboard::worker::{CopyError, Event, Flash, Worker};
 use glove_keyboard::Error;
 
 const Q: Part = Part::Key { row: 1, col: 1 };
@@ -514,6 +516,106 @@ fn the_thread_tests_the_keys() {
     assert!(sim.with(|f| f.unlocked));
     drop(w);
     assert!(sim.with(|f| !f.unlocked));
+}
+
+/// The steps of a firmware until the last one.
+fn flash_steps(w: &mut Events) -> Vec<Flash> {
+    let mut v = Vec::new();
+    loop {
+        let f = w.wait(|e| if let Event::Flash(f) = e { Some(f) } else { None });
+        let end = matches!(f, Flash::Back { .. } | Flash::NotBack | Flash::Failed(_));
+        v.push(f);
+        if end {
+            return v;
+        }
+    }
+}
+
+#[test]
+fn a_firmware_is_written_once_to_the_new_disk() {
+    let sim = Sim::new();
+    let uid = sim.with(|f| f.uid);
+    // One that was there before it was asked for.
+    sim.with(|f| f.boot.disks = vec!["old".into()]);
+    let mut w = Events(Worker::fake(sim.clone(), None).unwrap(), Default::default());
+    w.wait(|e| if let Event::Found(_, Ok(_)) = e { Some(()) } else { None });
+    let image = Arc::new(Image::parse(sample(uid, 64)).unwrap());
+    w.0.arm(image.clone(), Some(uid));
+    let step = |e| if let Event::Flash(f) = e { Some(f) } else { None };
+    assert_eq!(w.wait(step), Flash::Waiting { old: 1, new: 0 });
+    // The old one still there, then two new ones: no guess is made.
+    sim.with(|f| f.boot.disks.push("new".into()));
+    assert_eq!(w.wait(step), Flash::Waiting { old: 1, new: 1 });
+    sim.with(|f| f.boot.disks = vec!["new".into(), "other".into()]);
+    assert_eq!(w.wait(step), Flash::Waiting { old: 0, new: 2 });
+    assert!(sim.with(|f| f.boot.written.is_empty()));
+    sim.with(|f| (f.boot.disks, f.gone) = (vec!["new".into()], true));
+    let steps = flash_steps(&mut w);
+    assert!(matches!(steps.last(), Some(Flash::Back { .. })), "{steps:?}");
+    assert!(steps.contains(&Flash::Written));
+    let written = sim.with(|f| f.boot.written.clone());
+    assert_eq!(written, [("new".to_string(), image.bytes().to_vec())]);
+    // Another disk later gets nothing.
+    sim.with(|f| f.boot.disks = vec!["later".into()]);
+    w.wait(|e| if let Event::Disks(1) = e { Some(()) } else { None });
+    std::thread::sleep(Duration::from_millis(900));
+    assert_eq!(sim.with(|f| f.boot.written.len()), 1);
+}
+
+#[test]
+fn a_firmware_given_up_or_cut() {
+    let sim = Sim::new();
+    let uid = sim.with(|f| f.uid);
+    let mut w = Events(Worker::fake(sim.clone(), None).unwrap(), Default::default());
+    let image = Arc::new(Image::parse(sample(uid, 64)).unwrap());
+    let step = |e| if let Event::Flash(f) = e { Some(f) } else { None };
+    w.0.arm(image.clone(), Some(uid));
+    w.wait(step);
+    w.0.disarm();
+    // Answered after it: the firmware is given up by now.
+    w.0.copy("none", std::env::temp_dir());
+    w.wait(|e| if let Event::Copied { .. } = e { Some(()) } else { None });
+    sim.with(|f| f.boot.disks = vec!["new".into()]);
+    std::thread::sleep(Duration::from_millis(900));
+    assert!(sim.with(|f| f.boot.written.is_empty()));
+    // The cable out in the middle is never a success, even if the keyboard answers later.
+    sim.with(|f| (f.boot.disks, f.boot.cut) = (vec![], Some(9000)));
+    w.0.arm(image, Some(uid));
+    w.wait(step);
+    sim.with(|f| (f.boot.disks, f.gone) = (vec!["new".into()], true));
+    assert!(matches!(flash_steps(&mut w).last(), Some(Flash::Failed(_))));
+    // The program ends in the middle of a write: it is finished first.
+    sim.with(|f| (f.boot.written, f.boot.slow) = (vec![], Duration::from_millis(250)));
+    let image = Arc::new(Image::parse(sample(uid, 64)).unwrap());
+    w.0.arm(image.clone(), Some(uid));
+    w.wait(|e| if let Event::Flash(Flash::Waiting { .. }) = e { Some(()) } else { None });
+    sim.with(|f| f.boot.disks = vec!["again".into()]);
+    w.wait(|e| if let Event::Flash(Flash::Writing { .. }) = e { Some(()) } else { None });
+    drop(w);
+    assert_eq!(sim.with(|f| f.boot.written[0].1.len()), image.bytes().len());
+}
+
+#[test]
+fn the_copy_before_a_firmware() {
+    let folder = std::env::temp_dir().join(format!("glove-copy-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let sim = with_lights();
+    let mut w = Events(Worker::fake(sim.clone(), None).unwrap(), Default::default());
+    let id = w.wait(|e| if let Event::Found(d, Ok(_)) = e { Some(d.id) } else { None });
+    let copied = |e| if let Event::Copied { result, .. } = e { Some(result) } else { None };
+    // Changed by another program meanwhile: the copy has what is in the keyboard now.
+    sim.with(|f| f.map[1] = 9);
+    w.0.copy(&id, folder.clone());
+    let a = w.wait(copied).unwrap();
+    let state = Keyboard::open(sim.clone()).unwrap().state;
+    assert!(Profile::load(&a).unwrap().plan(&state).changes.is_empty());
+    // A second one does not go over the first.
+    w.0.copy(&id, folder.clone());
+    assert_ne!(w.wait(copied).unwrap(), a);
+    sim.with(|f| f.faults.extend([Fault::Late; 12]));
+    w.0.copy(&id, folder.clone());
+    assert!(matches!(w.wait(copied), Err(CopyError::Keyboard(_))));
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// Reads the keyboards connected now, changing nothing:

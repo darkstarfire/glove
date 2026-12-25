@@ -464,3 +464,201 @@ fn test_of_the_keys() {
     t.until(|k| !k.testing.live);
     assert!(sim.with(|f| !f.unlocked && !f.waiting));
 }
+
+use super::flash::{Copied, Step as At};
+use glove_keyboard::uf2::sample;
+
+impl Test {
+    /// A frame of the assistant.
+    fn flash(&mut self, input: Input, shot: &str) {
+        let (w, h) = (740.0, 640.0);
+        let Some(cmds) = headless_gpu_frame(self.variant, w, h, 1.5, &input, &mut self.mem, |ui| self.k.flash_window(ui)) else { return };
+        assert!(!cmds.iter().any(|c| matches!(c, GCmd::Image { .. })), "{shot}: painted on the CPU");
+        if let (Some(dir), false) = (std::env::var_os("GLOVE_SHOTS"), shot.is_empty()) {
+            let mut pm = Pixmap::new((w * 1.5) as u32, (h * 1.5) as u32).unwrap();
+            replay(&cmds, &mut pm);
+            pm.save_png(PathBuf::from(dir).join(format!("{shot}.png"))).unwrap();
+        }
+    }
+
+    /// The button at the right, below.
+    fn go_on(&mut self) {
+        for (pressed, released) in [(true, false), (false, true)] {
+            self.flash(Input { inside: true, pos: (690.0, 612.0), pressed, released, down: pressed, clicks: 1, ..Default::default() }, "");
+        }
+    }
+}
+
+struct Folder(PathBuf);
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn folder(name: &str) -> Folder {
+    let p = std::env::temp_dir().join(format!("glove-flash-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&p).unwrap();
+    Folder(p)
+}
+
+/// Both halves, from the file to the configuration brought back. Nothing is written before
+/// the name is typed.
+#[test]
+fn firmware_in_two_halves() {
+    let d = folder("halves");
+    let sim = Sim::new();
+    let mut t = Test::new(&sim);
+    t.k.flash_open();
+    t.flash(Input::default(), "flash-file");
+    assert!(t.k.flash.board.is_some());
+    // Without a file there is no going on.
+    t.go_on();
+    assert_eq!(t.k.flash.step, At::File);
+    std::fs::write(d.0.join("bad.uf2"), b"not one").unwrap();
+    t.k.flash.load(&d.0.join("bad.uf2"));
+    t.flash(Input::default(), "flash-refused");
+    t.go_on();
+    assert_eq!(t.k.flash.step, At::File);
+    std::fs::write(d.0.join("silakka54.uf2"), sample(sim.with(|f| f.uid), 400)).unwrap();
+    t.k.flash.load(&d.0.join("silakka54.uf2"));
+    t.k.flash.split = true;
+    t.flash(Input::default(), "flash-good");
+    // The copy goes to the folder of the test.
+    t.k.flash.step = At::Risk;
+    t.k.flash.copy = Copied::Asked;
+    let id = t.k.flash.board.clone().unwrap().0;
+    t.k.worker.as_ref().unwrap().copy(&id, d.0.clone());
+    t.until(|k| matches!(k.flash.copy, Copied::Yes(_)));
+    t.flash(Input::default(), "flash-risk");
+    // A disk that shows up now gets nothing, and the button is off.
+    sim.with(|f| f.boot.disks = vec!["early".into()]);
+    t.until(|k| k.in_boot == 1);
+    for wrong in ["", "silakka", "silakka5", "silakka544"] {
+        t.k.flash.typed = wrong.into();
+        t.go_on();
+        assert_eq!(t.k.flash.step, At::Risk, "{wrong}");
+    }
+    t.k.flash.typed = "Silakka54".into();
+    t.variant = Variant::ModernoEscuro;
+    t.flash(Input::default(), "flash-risk-dark");
+    t.variant = Variant::Moderno;
+    t.go_on();
+    if t.k.flash.step == At::Risk {
+        return; // No fonts.
+    }
+    assert_eq!(t.k.flash.step, At::Mode);
+    std::thread::sleep(Duration::from_millis(500));
+    t.k.poll();
+    t.flash(Input::default(), "flash-mode-old");
+    assert!(sim.with(|f| f.boot.written.is_empty()));
+    sim.with(|f| f.boot.disks.clear());
+    std::thread::sleep(Duration::from_millis(500));
+    sim.with(|f| (f.gone, f.boot.slow, f.boot.disks) = (true, Duration::from_millis(3), vec!["left".into()]));
+    t.until(|k| k.flash.step == At::Writing);
+    t.flash(Input::default(), "flash-writing");
+    t.until(|k| k.flash.step == At::Half);
+    t.flash(Input::default(), "flash-half");
+    t.go_on();
+    assert_eq!(t.k.flash.step, At::Mode);
+    t.flash(Input::default(), "flash-mode");
+    std::thread::sleep(Duration::from_millis(500));
+    // The new firmware forgets the keys.
+    sim.with(|f| {
+        f.map.fill(0);
+        (f.gone, f.boot.disks) = (true, vec!["right".into()]);
+    });
+    t.until(|k| k.flash.step == At::Done);
+    t.flash(Input::default(), "flash-done");
+    assert_eq!(sim.with(|f| f.boot.written.iter().map(|w| w.0.clone()).collect::<Vec<_>>()), ["left", "right"]);
+    // The cable goes to the other half, which kept its keys: nothing to restore in it.
+    let blank = sim.with(|f| std::mem::replace(&mut f.map, Sim::new().with(|s| s.map.clone())));
+    let plug = |t: &mut Test| {
+        sim.with(|f| f.gone = true);
+        t.until(|k| k.boards.is_empty());
+        t.go_on();
+        assert!(t.k.preview.is_none());
+        sim.with(|f| f.gone = false);
+        t.until(|k| k.state().is_some());
+    };
+    plug(&mut t);
+    assert!(!t.k.flash.missing);
+    sim.with(|f| f.map = blank);
+    sim.with(|f| f.gone = true);
+    t.until(|k| k.boards.is_empty());
+    sim.with(|f| f.gone = false);
+    t.until(|k| k.state().is_some());
+    // The copy opens in the editor, to be confirmed there.
+    assert!(t.k.flash.missing);
+    t.go_on();
+    assert!(t.k.preview.is_some() && t.k.take_open());
+}
+
+#[test]
+fn the_tab_with_one_in_the_writing_mode() {
+    let sim = Sim::new();
+    let mut t = Test::new(&sim);
+    sim.with(|f| f.boot.disks = vec!["x".into()]);
+    t.until(|k| k.in_boot == 1);
+    let h = t.k.tab_height();
+    let Some(cmds) = headless_gpu_frame(Variant::Moderno, 620.0, h, 1.5, &Input::default(), &mut t.mem, |ui| {
+        ui.c.fill_rect(0.0, 0.0, 620.0, h, &solid(ui.theme.body_a));
+        t.k.tab(ui);
+        assert!(ui.cursor().1 <= h, "{} in {h}", ui.cursor().1);
+    }) else { return };
+    if let Some(dir) = std::env::var_os("GLOVE_SHOTS") {
+        let mut pm = Pixmap::new(930, (h * 1.5) as u32).unwrap();
+        replay(&cmds, &mut pm);
+        pm.save_png(PathBuf::from(dir).join("tab.png")).unwrap();
+    }
+    // Without the keyboard, the one in the writing mode still shows the tab.
+    sim.with(|f| f.gone = true);
+    t.until(|k| k.boards.is_empty());
+    assert!(t.k.visible());
+}
+
+#[test]
+fn firmware_that_goes_wrong() {
+    let d = folder("wrong");
+    let sim = Sim::new();
+    let mut t = Test::new(&sim);
+    std::fs::write(d.0.join("a.uf2"), sample(1, 40)).unwrap();
+    t.k.flash_open();
+    t.k.flash.load(&d.0.join("a.uf2"));
+    // The copy fails: only with a yes of its own.
+    t.k.flash.step = At::Risk;
+    t.k.flash.copy = Copied::Failed("x".into());
+    t.k.flash.typed = "silakka54".into();
+    t.flash(Input::default(), "flash-no-copy");
+    assert!(!t.k.flash.confirmed());
+    t.k.flash.without = true;
+    assert!(t.k.flash.confirmed());
+    // Not even called without the confirmation is anything written.
+    t.k.flash.typed.clear();
+    t.k.flash_arm();
+    assert_eq!(t.k.flash.step, At::Risk);
+    t.k.flash.typed = "silakka54".into();
+    // Closing the window gives it up.
+    t.k.flash_arm();
+    t.k.flash_closed();
+    std::thread::sleep(Duration::from_millis(400));
+    sim.with(|f| f.boot.disks = vec!["x".into()]);
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!(sim.with(|f| f.boot.written.is_empty()));
+    sim.with(|f| f.boot.disks.clear());
+    // Cut in the middle, and written again.
+    t.k.flash_open();
+    t.k.flash.load(&d.0.join("a.uf2"));
+    (t.k.flash.step, t.k.flash.copy, t.k.flash.without, t.k.flash.typed) = (At::Risk, Copied::Failed("x".into()), true, "silakka54".into());
+    t.k.flash_arm();
+    std::thread::sleep(Duration::from_millis(400));
+    sim.with(|f| (f.gone, f.boot.cut, f.boot.disks) = (true, Some(5000), vec!["x".into()]));
+    t.until(|k| k.flash.step == At::Failed);
+    t.flash(Input::default(), "flash-failed");
+    t.k.flash_arm();
+    std::thread::sleep(Duration::from_millis(400));
+    sim.with(|f| f.boot.disks = vec!["x".into()]);
+    t.until(|k| k.flash.step == At::Done);
+    t.k.flash.step = At::NotBack;
+    t.flash(Input::default(), "flash-not-back");
+}

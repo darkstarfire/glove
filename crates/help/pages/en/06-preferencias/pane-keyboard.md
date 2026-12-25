@@ -112,3 +112,25 @@ The “Test” page shows which keys the keyboard notices: each one lights up wh
 - “Save a Copy…” keeps on the computer a .glovekbd file with the configuration as it is now. It changes nothing in the keyboard.
 - “Restore a Copy…” opens a file and highlights in the drawing the keys that change, in each layer. Nothing is written before you click “Restore”.
 - If the cable comes out halfway, connect it again and choose “Continue” or “Go back to how it was”.
+
+## Writing firmware (advanced)
+
+The firmware is the program that runs inside the keyboard. To change keys, macros, lights and settings, there is no need to replace it. “Write Firmware…”, under “Advanced”, writes a .uf2 file you already have, to keyboards with the RP2040 chip.
+
+It can leave the keyboard not working. Before you start:
+
+- Have the original firmware of the keyboard at hand: the present one is not copied.
+- Use only a file made for your model. Glove refuses files that are damaged or for another chip, but it cannot always tell whether the file is for your keyboard.
+- Connect another keyboard, if you have one. Without one, everything can be done with the mouse.
+
+Glove saves and checks a copy of the configuration, and only allows the writing when you type the name of the keyboard. Then unplug the cable, hold the BOOT button and plug the cable in: the writing starts by itself. Do not unplug the cable until the keyboard comes back.
+
+- For a split keyboard, check “It is split in two halves”: each one is written through its own USB. Never connect or disconnect the cable between the halves with the USB plugged in, because it can burn the keyboard.
+- Each half keeps its own configuration. To restore, use the USB in the usual half.
+
+## If the keyboard does not come back
+
+- Unplug the cable and plug it in again while holding the BOOT button. This mode is in the chip itself: a wrong firmware does not erase it.
+- In Preferences, “Custom Keyboards” appears even if the keyboard has no name. Click “Write Firmware…” and choose the original file.
+- If the keyboard was already in writing mode before, unplug it and plug it in again when Glove asks.
+- With the keyboard working, use “Restore Copy…” with the latest “before-firmware” file.

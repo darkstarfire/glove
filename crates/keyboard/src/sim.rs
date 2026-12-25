@@ -58,11 +58,30 @@ pub struct Firmware {
     pub pressed: Vec<(u8, u8)>,
     pub faults: VecDeque<Fault>,
     pub gone: bool,
+    pub boot: Boot,
     /// The cable goes out after this many messages.
     pub gone_after: Option<usize>,
     /// Changes received.
     pub writes: usize,
     pub messages: usize,
+}
+
+/// The writing mode of the fake chip.
+#[derive(Default)]
+pub struct Boot {
+    /// The writing disks connected, by name.
+    pub disks: Vec<String>,
+    /// Goes into the writing mode by itself, a moment after it is asked for.
+    pub auto: bool,
+    pub asked: Option<std::time::Instant>,
+    /// What was written, and to which disk.
+    pub written: Vec<(String, Vec<u8>)>,
+    /// The write stops after this many bytes.
+    pub cut: Option<usize>,
+    /// The keyboard does not come back.
+    pub dead: bool,
+    /// Bytes for each step of the progress take this long.
+    pub slow: Duration,
 }
 
 /// The same firmware can be opened again, as when the cable goes back in.
@@ -147,6 +166,7 @@ impl Sim {
             entries: [vec![[0; 10]; 32], vec![[0; 10]; 32], vec![[0; 10]; 32], Vec::new()],
             faults: VecDeque::new(),
             gone: false,
+            boot: Boot::default(),
             gone_after: None,
             writes: 0,
             messages: 0,

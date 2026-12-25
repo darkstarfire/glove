@@ -53,18 +53,21 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
   um teclado com luzes).
   Feito: Ajuda, traduções, teclado simulado, leitura do silakka54 (555 ms, 20 ajustes, sem luzes). Falta: sessão
   oculta (sem o Xvfb nesta máquina).
-- [ ] 4.6 Teste do usuário no silakka54.
+- [x] 4.6 Teste do usuário no silakka54.
 
 ## 5. Fase 4: gravar firmware
 
 - [ ] 5.1 Confirmar com o usuário o chip do silakka54 e se ele tem o firmware original. Se não for RP2040, o teste de
   verdade espera um teclado que seja.
-- [ ] 5.2 Leitor de UF2 e corpus: válidos, cortados, de outra família, fora da flash, blocos repetidos.
+- [x] 5.2 Leitor de UF2 e corpus: válidos, cortados, de outra família, fora da flash, blocos repetidos.
 - [ ] 5.3 Achar só o disco de gravação novo, testado com discos de imagem e um pendrive comum presente.
-- [ ] 5.4 Assistente: cópia da configuração, arquivo, alerta, confirmação, modo de gravação, cópia e retorno.
-- [ ] 5.5 Recuperação e o caminho das duas metades.
-- [ ] 5.6 Ajuda com os riscos e a recuperação (pt e en) e traduções.
+  Feito: árvore falsa do sistema (disco do chip, pendrive comum, pendrive do mesmo fabricante, disco interno) e escrita
+  numa pasta. Falta: montar um disco RP2040 de verdade, que só acontece no teste do usuário.
+- [x] 5.4 Assistente: cópia da configuração, arquivo, alerta, confirmação, modo de gravação, cópia e retorno.
+- [x] 5.5 Recuperação e o caminho das duas metades.
+- [x] 5.6 Ajuda com os riscos e a recuperação (pt e en) e traduções.
 - [ ] 5.7 Verificação completa sem teclado: nenhum caminho escreve antes da confirmação nem em outro disco.
+  Feito: leitor, disco, thread e assistente contra o teclado simulado. Falta: sessão oculta e disco de verdade.
 - [ ] 5.8 Teste do usuário: gravar as duas metades e restaurar a configuração.
 
 ## 6. Versão única

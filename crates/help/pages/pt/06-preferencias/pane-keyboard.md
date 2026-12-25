@@ -112,3 +112,25 @@ A página “Teste” mostra quais teclas o teclado percebe: cada uma acende ao 
 - “Salvar Cópia…” guarda no computador um arquivo .glovekbd com a configuração de agora. Não muda nada no teclado.
 - “Restaurar Cópia…” abre um arquivo e destaca no desenho as teclas que mudam, em cada camada. Nada é gravado antes de clicar em “Restaurar”.
 - Se o cabo sair no meio, conecte-o de novo e escolha “Continuar” ou “Voltar ao que era”.
+
+## Gravar firmware (avançado)
+
+O firmware é o programa que roda dentro do teclado. Para mudar teclas, macros, luzes e ajustes, não é preciso trocá-lo. “Gravar Firmware…”, em “Avançado”, grava um arquivo .uf2 que você já tem, em teclados com o chip RP2040.
+
+Pode deixar o teclado sem funcionar. Antes de começar:
+
+- Tenha à mão o firmware original do teclado: o de agora não é copiado.
+- Use só um arquivo feito para o seu modelo. O Glove recusa arquivos danificados ou de outro chip, mas nem sempre consegue dizer se o arquivo é do seu teclado.
+- Conecte outro teclado, se tiver. Sem outro, tudo pode ser feito pelo mouse.
+
+O Glove salva e confere uma cópia da configuração, e só libera a gravação quando você digita o nome do teclado. Depois, tire o cabo, segure o botão BOOT e conecte o cabo: a gravação começa sozinha. Não tire o cabo até o teclado voltar.
+
+- Num teclado dividido, marque “É dividido em duas metades”: cada uma é gravada pelo próprio USB. Nunca ligue nem desligue o cabo entre as metades com o USB conectado, porque isso pode queimar o teclado.
+- Cada metade guarda a própria configuração. Para restaurar, use o USB na metade de sempre.
+
+## Se o teclado não voltar
+
+- Tire o cabo e conecte-o de novo segurando o botão BOOT. Esse modo fica no próprio chip: um firmware errado não o apaga.
+- Em Preferências, “Teclados Customizados” aparece mesmo que o teclado não tenha nome. Clique em “Gravar Firmware…” e escolha o arquivo original.
+- Se o teclado já estava no modo de gravação antes, tire e conecte de novo quando o Glove pedir.
+- Com o teclado funcionando, use “Restaurar Cópia…” com o arquivo “before-firmware” mais recente.

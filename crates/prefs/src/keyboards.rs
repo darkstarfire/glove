@@ -22,8 +22,10 @@ use glove_ui::{Choice, FileBrowser, Rect, Ui};
 
 mod extras;
 mod firmware;
+mod flash;
 use extras::{Draft, Mode};
 use firmware::{Choosing, Testing, Typing};
+use flash::Flasher;
 
 /// Undo steps kept for each keyboard.
 const UNDO: usize = 200;
@@ -115,6 +117,9 @@ pub struct Keyboards {
     glow_open: bool,
     testing: Testing,
     typing: Option<Typing>,
+    /// The keyboards in the writing mode.
+    in_boot: usize,
+    flash: Flasher,
     save: Option<FileBrowser>,
     open: Option<FileBrowser>,
 }
@@ -162,7 +167,8 @@ impl Keyboards {
 
     /// Is there a keyboard to show? (One that cannot be configured does not count.)
     pub fn visible(&self) -> bool {
-        self.boards.iter().any(shown)
+        // One in the writing mode has no name, but it can be recovered from here.
+        self.boards.iter().any(shown) || self.in_boot > 0
     }
 
     pub fn take_open(&mut self) -> bool {
@@ -185,6 +191,7 @@ impl Keyboards {
                     self.boards.retain(|b| b.dev.id != dev.id);
                     self.boards.push(Board { dev, state });
                     self.boards.sort_by(|a, b| a.dev.id.cmp(&b.dev.id));
+                    self.flash_compare();
                 }
                 Event::Lost(id) => {
                     self.boards.retain(|b| b.dev.id != id);
@@ -232,6 +239,9 @@ impl Keyboards {
                     }
                 }
                 Event::Applied { id, done, total, state, error } => self.applied(&id, done, total, state, error),
+                Event::Copied { id, result } => self.flash.copied(&id, result),
+                Event::Disks(n) => self.in_boot = n,
+                Event::Flash(f) => self.flash_step(f),
                 Event::BackupFailed(why) => self.status = Some((tr!("Não deu para guardar a cópia da configuração original: {}", why), true)),
             }
         }
@@ -325,7 +335,7 @@ impl Keyboards {
     }
 
     pub fn tab_height(&self) -> f32 {
-        110.0 + self.boards.iter().filter(|b| shown(b)).count() as f32 * 64.0
+        200.0 + self.boards.iter().filter(|b| shown(b)).count() as f32 * 64.0
     }
 
     /// The tab in Preferences ▸ Keyboard.
@@ -351,6 +361,21 @@ impl Keyboards {
                 ui.space(8.0);
             });
         }
+        ui.space(6.0);
+        ui.separator();
+        ui.space(6.0);
+        ui.label_ex(tr!("Avançado"), 13.0, true, ui.theme.text);
+        if self.in_boot > 0 && !self.flash.busy() {
+            ui.small_wrapped(tr!("Há um teclado no modo de gravação."));
+        }
+        ui.horizontal(|ui| {
+            if ui.button(tr!("Gravar Firmware…")) {
+                self.flash_open();
+                ui.redraw = true;
+            }
+            ui.space(8.0);
+            ui.small(tr!("Troca o programa dentro do teclado. Tem riscos."));
+        });
         if open.is_some() {
             self.current = open;
             self.want_open = true;
