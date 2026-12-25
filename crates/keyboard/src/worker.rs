@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::profile::{uid_text, Profile, EXTENSION};
-use crate::protocol::{Change, Keyboard, State};
+use crate::protocol::{Change, Keyboard, State, UNLOCK_POLL};
 use crate::sim::Sim;
 use crate::transport::{find, Device, HidRaw, Msg, Transport};
 use crate::{Error, Result};
@@ -20,6 +20,8 @@ const OPEN_TRIES: u8 = 4;
 
 enum Cmd {
     Apply { id: String, changes: Vec<Change> },
+    /// Gives up waiting for the keys of the unlock.
+    Cancel,
 }
 
 #[derive(Clone, Debug)]
@@ -31,6 +33,8 @@ pub enum Event {
     Applied { id: String, done: usize, total: usize, state: State, error: Option<Error> },
     /// While many are made.
     Progress { id: String, done: usize, total: usize },
+    /// Waiting for the keys of the unlock to be held: how much is missing, of how much.
+    Unlocking { id: String, left: u8, total: u8 },
     /// The copy made when a keyboard is seen for the first time could not be saved.
     BackupFailed(String),
 }
@@ -90,7 +94,9 @@ impl Worker {
     /// `backups`: the folder of the copies made when a keyboard is seen for the first time.
     pub fn start(backups: Option<PathBuf>) -> std::io::Result<Self> {
         if std::env::var_os("GLOVE_FAKE_KEYBOARD").is_some() {
-            return Self::fake(Sim::new(), None);
+            let sim = Sim::new();
+            sim.with(|f| f.holding = true);
+            return Self::fake(sim, None);
         }
         Self::run(System, backups)
     }
@@ -126,6 +132,11 @@ impl Worker {
 
     pub fn apply(&self, id: &str, changes: Vec<Change>) {
         let _ = self.cmds.send(Cmd::Apply { id: id.into(), changes });
+    }
+
+    /// Gives up the unlock being waited for; the changes are not made.
+    pub fn cancel(&self) {
+        let _ = self.cmds.send(Cmd::Cancel);
     }
 }
 
@@ -192,8 +203,15 @@ fn work(mut source: impl Source, cmds: Receiver<Cmd>, out: Out, backups: Option<
                 let Some(o) = open.iter_mut().find(|o| o.dev.id == id) else { continue };
                 let Some(k) = o.keyboard.as_mut() else { continue };
                 let total = changes.len();
-                let (mut done, mut error) = (0, None);
+                let mut done = 0;
+                let (opened, mut error) = match unlock(k, &id, &changes, &cmds, &out) {
+                    Ok(o) => (o, None),
+                    Err(e) => (false, Some(e)),
+                };
                 for c in changes {
+                    if error.is_some() {
+                        break;
+                    }
                     if let Err(e) = k.apply(c) {
                         error = Some(e);
                         break;
@@ -203,6 +221,10 @@ fn work(mut source: impl Source, cmds: Receiver<Cmd>, out: Out, backups: Option<
                         out.send(Event::Progress { id: id.clone(), done, total });
                     }
                 }
+                // Never left open; without the keyboard there is nothing to close.
+                if opened {
+                    let _ = k.lock();
+                }
                 let state = k.state.clone();
                 // Taken out or silent: it is read again from the start when it answers.
                 if matches!(error, Some(Error::Gone | Error::Timeout | Error::Io(_))) {
@@ -211,9 +233,34 @@ fn work(mut source: impl Source, cmds: Receiver<Cmd>, out: Out, backups: Option<
                 }
                 out.send(Event::Applied { id, done, total, state, error });
             }
-            Err(RecvTimeoutError::Timeout) => {}
+            Ok(Cmd::Cancel) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
+    }
+}
+
+/// Unlocks the keyboard when the changes ask for it, with the keys held by the user. True:
+/// it was locked and is not any more.
+fn unlock(k: &mut Keyboard<Any>, id: &str, changes: &[Change], cmds: &Receiver<Cmd>, out: &Out) -> Result<bool> {
+    let lock = k.lock_state()?;
+    if !lock.waiting && (lock.unlocked || !changes.iter().any(Change::needs_unlock)) {
+        return Ok(false);
+    }
+    k.unlock_start()?;
+    let mut total = 0;
+    loop {
+        // A timeout is the right moment to ask again.
+        match cmds.recv_timeout(UNLOCK_POLL) {
+            Ok(Cmd::Cancel) | Err(RecvTimeoutError::Disconnected) => return Err(Error::Cancelled),
+            Ok(Cmd::Apply { .. }) => continue,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        let (open, left) = k.unlock_poll()?;
+        if open {
+            return Ok(true);
+        }
+        total = total.max(left);
+        out.send(Event::Unlocking { id: id.into(), left, total });
     }
 }
 
@@ -221,7 +268,16 @@ fn work(mut source: impl Source, cmds: Receiver<Cmd>, out: Out, backups: Option<
 fn first_copy(folder: &std::path::Path, s: &State, name: &str) -> std::io::Result<()> {
     let path = folder.join(format!("{}.{EXTENSION}", uid_text(s.uid)));
     if path.exists() {
-        return Ok(());
+        // One made before the macros and the other entries were known gets them now.
+        return match Profile::load(&path) {
+            Ok(mut old) => {
+                if old.complete(s) {
+                    old.save(&path)?;
+                }
+                Ok(())
+            }
+            Err(_) => Ok(()),
+        };
     }
     std::fs::create_dir_all(folder)?;
     Profile::of(s, name).save(&path)

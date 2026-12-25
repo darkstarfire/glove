@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use xkbcommon::xkb;
 
+use crate::extras::Step;
 use crate::keycodes::{Code, LayerOp, ALT, BELOW, CTRL, NONE, RIGHT, SHIFT, SUPER};
 
 /// The texts of a key.
@@ -167,10 +168,88 @@ fn symbol(s: xkb::Keysym) -> String {
     xkb::keysym_to_utf8(s).chars().filter(|c| !c.is_control() && *c != '\0').collect()
 }
 
+/// The keys that write in the US layout, from usage 0x04, without and with Shift. The
+/// firmware writes the text of a macro with them, whatever the layout of the system.
+const US: [(u8, &str, &str); 3] = [
+    (0x04, "abcdefghijklmnopqrstuvwxyz1234567890", "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()"),
+    (0x2C, " -=[]\\", " _+{}|"),
+    (0x33, ";'`,./", ":\"~<>?"),
+];
+
+/// A key with the modifiers that change what it writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Press {
+    key: u8,
+    mods: u8,
+}
+
+const ALTGR: u8 = ALT | RIGHT;
+
+fn us_press(c: char) -> Option<Press> {
+    US.iter().find_map(|(first, plain, shift)| {
+        let at = |s: &str| s.chars().position(|x| x == c).map(|i| first + i as u8);
+        at(plain).map(|key| Press { key, mods: 0 }).or_else(|| at(shift).map(|key| Press { key, mods: SHIFT }))
+    })
+}
+
+fn us_char(p: Press) -> Option<char> {
+    US.iter().find_map(|(first, plain, shift)| {
+        let s = match p.mods {
+            0 => plain,
+            SHIFT if p.key != 0x2C => shift,
+            _ => return None,
+        };
+        s.chars().nth(p.key.checked_sub(*first)? as usize)
+    })
+}
+
+/// The letters an accent key makes: the accent, the letters after it and what they become.
+const ACCENTS: [(&str, &str, &str); 6] = [
+    ("´", "aeiouycnszlrAEIOUYCNSZLR", "áéíóúýćńśźĺŕÁÉÍÓÚÝĆŃŚŹĹŔ"),
+    ("`", "aeiouAEIOU", "àèìòùÀÈÌÒÙ"),
+    ("^", "aeiouAEIOU", "âêîôûÂÊÎÔÛ"),
+    ("~", "aonAON", "ãõñÃÕÑ"),
+    ("¨", "aeiouyAEIOU", "äëïöüÿÄËÏÖÜ"),
+    ("¸", "cC", "çÇ"),
+];
+
+fn accented(accent: &str, letter: char) -> Option<char> {
+    if letter == ' ' {
+        // The accent alone, as the plain character where there is one.
+        return match accent {
+            "´" => Some('\''),
+            "¨" => Some('"'),
+            a => a.chars().next(),
+        };
+    }
+    let (_, from, to) = ACCENTS.iter().find(|a| a.0 == accent)?;
+    to.chars().nth(from.chars().position(|c| c == letter)?)
+}
+
+/// What a press writes in the layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Writes {
+    Char(char),
+    /// An accent that waits for the next letter.
+    Accent(String),
+}
+
+/// A macro the way it is shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Piece {
+    /// Text in the layout in use.
+    Text(String),
+    /// Anything but a `Type`.
+    Step(Step),
+}
+
 /// The legends in one layout of the system.
 #[derive(Clone, Default)]
 pub struct Legends {
     keys: HashMap<u8, (String, String)>,
+    writes: HashMap<Press, Writes>,
+    /// The shortest way to write each character.
+    typed: HashMap<char, Vec<Press>>,
 }
 
 impl Legends {
@@ -180,7 +259,109 @@ impl Legends {
         let Some(map) = xkb::Keymap::new_from_names(&ctx, "", "", layout, variant, None, xkb::KEYMAP_COMPILE_NO_FLAGS) else { return Self::default() };
         let sym = |code: u32, level: u32| map.key_get_syms_by_level(xkb::Keycode::new(code + 8), 0, level).first().map(|s| symbol(*s)).unwrap_or_default();
         let keys = (0x04..=0x89u8).filter_map(|u| evdev(u).map(|e| (u, (sym(e, 0), sym(e, 1))))).filter(|(_, t)| !t.0.is_empty()).collect();
-        Self { keys }
+        let mut writes = HashMap::from([(Press { key: 0x2C, mods: 0 }, Writes::Char(' '))]);
+        let mut order = vec![Press { key: 0x2C, mods: 0 }];
+        for (level, mods) in [(0, 0), (1, SHIFT), (2, ALTGR)] {
+            for key in 0x04..=0x89u8 {
+                let Some(s) = evdev(key).and_then(|e| map.key_get_syms_by_level(xkb::Keycode::new(e + 8), 0, level).first().copied()) else { continue };
+                let t = symbol(s);
+                let w = if xkb::keysym_get_name(s).starts_with("dead_") {
+                    Writes::Accent(t)
+                } else {
+                    let mut c = t.chars();
+                    match (c.next(), c.next()) {
+                        (Some(c), None) => Writes::Char(c),
+                        _ => continue,
+                    }
+                };
+                let p = Press { key, mods };
+                writes.insert(p, w);
+                order.push(p);
+            }
+        }
+        let mut typed: HashMap<char, Vec<Press>> = HashMap::new();
+        for p in &order {
+            if let Writes::Char(c) = &writes[p] {
+                typed.entry(*c).or_insert_with(|| vec![*p]);
+            }
+        }
+        let plain = typed.clone();
+        for p in &order {
+            let Writes::Accent(a) = &writes[p] else { continue };
+            for (c, how) in &plain {
+                if let (Some(out), [last]) = (accented(a, *c), how.as_slice()) {
+                    typed.entry(out).or_insert_with(|| vec![*p, *last]);
+                }
+            }
+        }
+        Self { keys, writes, typed }
+    }
+
+    /// The keys that write a text in this layout; the character that no key writes, if any.
+    pub fn type_out(&self, text: &str) -> Result<Vec<Step>, char> {
+        let mut out: Vec<Step> = Vec::new();
+        for c in text.chars() {
+            for p in self.typed.get(&c).ok_or(c)? {
+                match (us_char(*p), out.last_mut()) {
+                    (Some(u), Some(Step::Type(s))) => s.push(u),
+                    (Some(u), _) => out.push(Step::Type(u.into())),
+                    (None, _) => out.push(Step::Tap(if p.mods == 0 { Code::Named(p.key as u16) } else { Code::Mods { mods: p.mods, key: p.key } })),
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The other way: what the keys of a macro write in this layout.
+    pub fn read_back(&self, m: &[Step]) -> Vec<Piece> {
+        // What was not text goes with the step it came from.
+        let mut flat: Vec<Result<Press, Step>> = Vec::new();
+        for s in m {
+            match s {
+                Step::Type(t) => {
+                    for c in t.chars() {
+                        flat.push(us_press(c).ok_or_else(|| match c {
+                            '\n' => Step::Tap(Code::Named(0x28)),
+                            '\x1b' => Step::Tap(Code::Named(0x29)),
+                            '\x08' => Step::Tap(Code::Named(0x2A)),
+                            '\t' => Step::Tap(Code::Named(0x2B)),
+                            c => Step::Raw(vec![c as u8]),
+                        }));
+                    }
+                }
+                Step::Tap(Code::Named(v)) if *v < 0x100 && self.writes.contains_key(&Press { key: *v as u8, mods: 0 }) => flat.push(Ok(Press { key: *v as u8, mods: 0 })),
+                Step::Tap(Code::Mods { mods, key }) if self.writes.contains_key(&Press { key: *key, mods: *mods }) => flat.push(Ok(Press { key: *key, mods: *mods })),
+                s => flat.push(Err(s.clone())),
+            }
+        }
+        let mut out: Vec<Piece> = Vec::new();
+        let mut it = flat.into_iter().peekable();
+        while let Some(f) = it.next() {
+            let c = match &f {
+                Ok(p) => match self.writes.get(p) {
+                    Some(Writes::Char(c)) => Some(*c),
+                    Some(Writes::Accent(a)) => {
+                        let next = it.peek().and_then(|n| n.as_ref().ok()).and_then(|n| self.writes.get(n));
+                        let made = if let Some(Writes::Char(n)) = next { accented(a, *n) } else { None };
+                        if made.is_some() {
+                            it.next();
+                        }
+                        made
+                    }
+                    None => None,
+                },
+                Err(_) => None,
+            };
+            match (c, f) {
+                (Some(c), _) => match out.last_mut() {
+                    Some(Piece::Text(t)) => t.push(c),
+                    _ => out.push(Piece::Text(c.into())),
+                },
+                (None, Ok(p)) => out.push(Piece::Step(Step::Tap(if p.mods == 0 { Code::Named(p.key as u16) } else { Code::Mods { mods: p.mods, key: p.key } }))),
+                (None, Err(s)) => out.push(Piece::Step(s)),
+            }
+        }
+        out
     }
 
     /// The Shift text is only there when it is not just the capital letter.
@@ -244,6 +425,51 @@ impl Legends {
 mod tests {
     use super::*;
     use crate::keycodes::key;
+
+    /// Text written in each layout goes to the keys and comes back.
+    #[test]
+    fn texts() {
+        let br = Legends::new("br", "");
+        // One byte each: the place of the ç is the ; of the US layout.
+        assert_eq!(br.type_out("aço"), Ok(vec![Step::Type("a;o".into())]));
+        assert_eq!(br.type_out("não é"), Ok(vec![Step::Type("n'ao [e".into())]));
+        // The key the US layout does not have.
+        assert_eq!(br.type_out("/"), Ok(vec![Step::Tap(key("KC_INTERNATIONAL_1"))]));
+        assert_eq!(br.type_out("日"), Err('日'));
+        for (layout, variant, text) in [
+            ("br", "", "Olá, Ação! São 10% de R$ 5,00 @ [x] {y} \\ | / ? ~ ^ ü À ; : < > \" ' `"),
+            ("us", "", "Hello, World! ~/a_b [x] {y} \\ | \" ' ` ^ #1;"),
+            ("us", "intl", "Olá, Ação! \" ' ` ~ ^"),
+            ("de", "", "Grüße, y z ß ä @ { } \\ ~ é"),
+            ("fr", "", "Été: ça va 123 @ # à"),
+        ] {
+            let l = Legends::new(layout, variant);
+            let steps = l.type_out(text).unwrap_or_else(|c| panic!("{layout} {variant}: {c}"));
+            assert_eq!(l.read_back(&steps), [Piece::Text(text.into())], "{layout} {variant} {steps:?}");
+            let bytes = crate::extras::encode(&steps, crate::keycodes::Proto::New).unwrap();
+            let again = crate::extras::decode_all(&bytes, 1, crate::keycodes::Proto::New);
+            assert_eq!(l.read_back(&again[0]), [Piece::Text(text.into())]);
+        }
+    }
+
+    #[test]
+    fn texts_with_keys() {
+        let l = Legends::new("br", "");
+        let m = vec![Step::Type("oi\n".into()), Step::Pause(500), Step::Tap(key("KC_F5")), Step::Tap(Code::Mods { mods: CTRL, key: 6 }), Step::Type("[".into())];
+        let p = l.read_back(&m);
+        assert_eq!(
+            p,
+            [
+                Piece::Text("oi".into()),
+                Piece::Step(Step::Tap(key("KC_ENTER"))),
+                Piece::Step(Step::Pause(500)),
+                Piece::Step(Step::Tap(key("KC_F5"))),
+                Piece::Step(Step::Tap(Code::Mods { mods: CTRL, key: 6 })),
+                // An accent with no letter after it.
+                Piece::Step(Step::Tap(key("KC_LEFT_BRACKET"))),
+            ]
+        );
+    }
 
     #[test]
     fn abnt2() {

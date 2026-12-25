@@ -335,7 +335,7 @@ impl Keyboards {
             {
                 let p = if p.extension().is_some_and(|e| e == EXTENSION) { p } else { PathBuf::from(format!("{}.{EXTENSION}", p.display())) };
                 self.status = Some(match Profile::of(s, name(&b.dev)).save(&p) {
-                    Ok(()) => (tr!("Configuração salva em {}.", p.display()), false),
+                    Ok(()) => (tr!("Cópia da configuração salva em {}.", p.display()), false),
                     Err(e) => (tr!("Não deu para salvar: {}", e), true),
                 });
             }
@@ -619,14 +619,14 @@ impl Keyboards {
     fn footer(&mut self, ui: &mut Ui, state: &State, r: Rect) {
         let stopped = self.stopped.as_ref().is_some_and(|s| s.uid == state.uid);
         let can_undo = self.undo.get(&state.uid).is_some_and(|u| !u.is_empty());
-        let labels: Vec<&str> = if stopped { vec![tr!("Continuar"), tr!("Voltar ao que era")] } else { vec![tr!("Desfazer"), tr!("Salvar…"), tr!("Restaurar…")] };
+        let labels: Vec<&str> = if stopped { vec![tr!("Continuar"), tr!("Voltar ao que era")] } else { vec![tr!("Desfazer"), tr!("Salvar Cópia…"), tr!("Restaurar Cópia…")] };
         let bw = ui.segmented_text_width(&labels);
         let idle = self.sent.is_none() && self.preview.is_none();
         let on: Vec<bool> = if stopped { vec![idle; 2] } else { vec![idle && can_undo, idle, idle] };
         let hint = match self.selected {
             _ if self.preview.is_some() => "",
-            Some(_) => tr!("Clique na tecla que deve ficar neste lugar. A troca vale na hora."),
-            None => tr!("Clique numa tecla do desenho para trocá-la."),
+            Some(_) => tr!("Clique na tecla que deve ficar neste lugar: a troca já fica gravada no teclado."),
+            None => tr!("Clique numa tecla do desenho para trocá-la. As trocas já ficam gravadas no teclado."),
         };
         let (text, bad) = self.status.as_ref().map_or((hint, false), |s| (s.0.as_str(), s.1));
         let room = r.w - bw - 20.0;

@@ -70,6 +70,7 @@ Alguns teclados customizados (divididos, ortolineares, com camadas) guardam dent
 ## Salvar e restaurar a configuração
 
 - Na primeira vez que vê um teclado, o Glove guarda uma cópia da configuração dele em ~/.local/share/glove/keyboards.
-- “Salvar…” guarda a configuração num arquivo .glovekbd.
-- “Restaurar…” abre um arquivo e destaca no desenho as teclas que mudam, em cada camada. Nada é gravado antes de clicar em “Restaurar”.
+- As trocas já ficam gravadas no teclado: não é preciso salvar para elas valerem.
+- “Salvar Cópia…” guarda no computador um arquivo .glovekbd com a configuração de agora. Não muda nada no teclado.
+- “Restaurar Cópia…” abre um arquivo e destaca no desenho as teclas que mudam, em cada camada. Nada é gravado antes de clicar em “Restaurar”.
 - Se o cabo sair no meio, conecte-o de novo e escolha “Continuar” ou “Voltar ao que era”.

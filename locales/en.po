@@ -10706,11 +10706,11 @@ msgstr "Layer {} for the next key only"
 msgid "Camadas"
 msgstr "Layers"
 
-msgid "Clique na tecla que deve ficar neste lugar. A troca vale na hora."
-msgstr "Click the key that should go here. The change applies right away."
+msgid "Clique na tecla que deve ficar neste lugar: a troca já fica gravada no teclado."
+msgstr "Click the key that should go here: the change is written to the keyboard at once."
 
-msgid "Clique numa tecla do desenho para trocá-la."
-msgstr "Click a key in the drawing to change it."
+msgid "Clique numa tecla do desenho para trocá-la. As trocas já ficam gravadas no teclado."
+msgstr "Click a key in the drawing to change it. Changes are written to the keyboard at once."
 
 msgid "Configurar…"
 msgstr "Configure…"
@@ -10718,8 +10718,8 @@ msgstr "Configure…"
 msgid "Configuração restaurada: {} mudanças."
 msgstr "Configuration restored: {} changes."
 
-msgid "Configuração salva em {}."
-msgstr "Configuration saved to {}."
+msgid "Cópia da configuração salva em {}."
+msgstr "Copy of the configuration saved to {}."
 
 msgid "Código que o Glove não conhece: fica como está"
 msgstr "A code Glove does not know: it stays as it is"
@@ -10823,11 +10823,11 @@ msgstr "Others"
 msgid "Restaurar “{}”?"
 msgstr "Restore “{}”?"
 
-msgid "Restaurar…"
-msgstr "Restore…"
+msgid "Restaurar Cópia…"
+msgstr "Restore a Copy…"
 
-msgid "Salvar…"
-msgstr "Save…"
+msgid "Salvar Cópia…"
+msgstr "Save a Copy…"
 
 msgid "Sozinha"
 msgstr "On its own"

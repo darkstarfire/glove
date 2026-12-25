@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use glove_keyboard::definition::Part;
+use glove_keyboard::extras::{Entry, Kind, Step, KINDS};
 use glove_keyboard::keycodes::{key, Code, BOOTLOADER};
 use glove_keyboard::profile::{FileError, Profile};
 use glove_keyboard::protocol::{Change, Keyboard};
@@ -61,10 +62,140 @@ fn the_firmware_key_waits_for_the_unlock() {
     let sim = Sim::new();
     let mut k = Keyboard::open(sim.clone()).unwrap();
     let c = Change::Key { layer: 0, part: Q, code: BOOTLOADER };
-    assert_eq!(k.apply(c), Err(Error::Locked));
+    assert_eq!(k.apply(c.clone()), Err(Error::Locked));
     assert_eq!(sim.with(|f| f.writes), 0);
     sim.with(|f| f.unlocked = true);
     assert_eq!(k.apply(c), Ok(()));
+}
+
+fn hello() -> Vec<Step> {
+    vec![Step::Type("oi".into()), Step::Pause(500), Step::Tap(key("KC_ENTER"))]
+}
+
+fn dance(index: u8) -> Change {
+    let codes = ["KC_A", "KC_B", "KC_C", "KC_NO"].map(key).to_vec();
+    Change::Entry { index, entry: Entry { kind: Kind::Dance, codes, numbers: vec![180] } }
+}
+
+#[test]
+fn macros_need_the_unlock_and_fit_the_space() {
+    let sim = Sim::new();
+    let mut k = Keyboard::open(sim.clone()).unwrap();
+    assert_eq!((k.state.macros.len(), k.state.macro_size, k.state.unlock_keys.as_slice()), (16, 2580, &[(0, 0), (0, 1)][..]));
+    let mut m = k.state.macros.clone();
+    m[1] = hello();
+    assert_eq!(k.apply(Change::Macros(m.clone())), Err(Error::Locked));
+    assert!(sim.with(|f| f.macros.iter().all(|b| *b == 0)));
+    sim.with(|f| f.unlocked = true);
+    let undo = k.state.undo_of(&Change::Macros(m.clone())).unwrap();
+    k.apply(Change::Macros(m.clone())).unwrap();
+    assert_eq!(k.state.macros[1], hello());
+    assert_eq!(sim.with(|f| f.macros[..12].to_vec()), b"\0oi\x01\x04\xf6\x02\x01\x01\x28\0\0");
+    assert_eq!(Keyboard::open(sim.clone()).unwrap().state, k.state);
+    // Full to the last byte, and one more.
+    m[0] = vec![Step::Type("x".repeat(2580 - 16 - 10))];
+    m[1] = hello();
+    m[2] = vec![Step::Type("y".into())];
+    k.apply(Change::Macros(m.clone())).unwrap();
+    m[3] = vec![Step::Type("z".into())];
+    let writes = sim.with(|f| f.writes);
+    assert_eq!(k.apply(Change::Macros(m)), Err(Error::Rejected));
+    assert_eq!(sim.with(|f| f.writes), writes);
+    k.apply(undo).unwrap();
+    assert!(sim.with(|f| f.macros.iter().all(|b| *b == 0)));
+}
+
+/// The cable goes out while the macros are being written: the last byte tells the firmware
+/// not to play any.
+#[test]
+fn half_written_macros_are_not_played() {
+    let sim = Sim::new();
+    sim.with(|f| f.unlocked = true);
+    let mut k = Keyboard::open(sim.clone()).unwrap();
+    let mut m = k.state.macros.clone();
+    m[0] = vec![Step::Type("x".repeat(200))];
+    // The lock, 93 readings, the mark and two pieces.
+    sim.with(|f| f.gone_after = Some(1 + 93 + 1 + 2));
+    assert_eq!(k.apply(Change::Macros(m.clone())), Err(Error::Gone));
+    sim.with(|f| (f.gone, f.gone_after) = (false, None));
+    assert_eq!(sim.with(|f| (f.macros[0], f.macros[2579])), (b'x', 0xFF));
+    let mut k = Keyboard::open(sim.clone()).unwrap();
+    k.apply(Change::Macros(m.clone())).unwrap();
+    assert_eq!((&k.state.macros, sim.with(|f| f.macros[2579])), (&m, 0));
+}
+
+#[test]
+fn entries() {
+    let sim = Sim::new();
+    let mut k = Keyboard::open(sim.clone()).unwrap();
+    assert_eq!(KINDS.map(|x| k.state.entries(x).len()), [32, 32, 32, 0]);
+    let c = dance(31);
+    let undo = k.state.undo_of(&c).unwrap();
+    k.apply(c.clone()).unwrap();
+    assert_eq!(k.state.entries(Kind::Dance)[31].numbers, [180]);
+    assert_eq!(sim.with(|f| f.entries[0][31]), [4, 0, 5, 0, 6, 0, 0, 0, 180, 0]);
+    assert!(matches!(k.apply(dance(32)), Err(Error::Invalid(_))));
+    let none = Change::Entry { index: 0, entry: Entry::empty(Kind::Repeat) };
+    assert!(matches!(k.apply(none), Err(Error::Invalid(_))));
+    // The key that writes the firmware only goes in unlocked.
+    let mut e = Entry::empty(Kind::Combo);
+    e.codes[4] = BOOTLOADER;
+    assert_eq!(k.apply(Change::Entry { index: 0, entry: e }), Err(Error::Locked));
+    k.apply(undo).unwrap();
+    assert!(k.state.entries(Kind::Dance)[31].is_empty());
+}
+
+#[test]
+fn older_firmwares_have_less() {
+    for (extended, macros, dances) in [(0, 0, 0), (2, 16, 0), (5, 16, 32)] {
+        let sim = Sim::new();
+        sim.with(|f| f.extended = extended);
+        let s = Keyboard::open(sim).unwrap().state;
+        assert_eq!((s.macros.len(), s.entries(Kind::Dance).len()), (macros, dances), "{extended}");
+    }
+}
+
+/// A file with everything, one from before the macros, and one too big for the keyboard.
+#[test]
+fn files_with_macros() {
+    let sim = Sim::new();
+    sim.with(|f| f.unlocked = true);
+    let mut k = Keyboard::open(sim.clone()).unwrap();
+    let empty = k.state.clone();
+    let mut m = k.state.macros.clone();
+    m[3] = hello();
+    k.apply(Change::Macros(m)).unwrap();
+    k.apply(dance(2)).unwrap();
+    let full = Profile::parse(&serde_json::to_vec(&Profile::of(&k.state, "x")).unwrap()).unwrap();
+    assert!(full.plan(&k.state).changes.is_empty());
+    let p = full.plan(&empty);
+    assert_eq!((p.changes.len(), p.skipped), (2, 0));
+    let bytes = sim.with(|f| (f.macros.clone(), f.entries.clone()));
+    let mut k = Keyboard::open(Sim::new()).unwrap();
+    // Locked: the dance goes in, the macros do not.
+    let r: Vec<_> = p.changes.iter().map(|c| k.apply(c.clone())).collect();
+    assert_eq!(r, [Ok(()), Err(Error::Locked)]);
+    let sim = Sim::new();
+    sim.with(|f| f.unlocked = true);
+    let mut k = Keyboard::open(sim.clone()).unwrap();
+    for c in p.changes {
+        k.apply(c).unwrap();
+    }
+    assert_eq!(sim.with(|f| (f.macros.clone(), f.entries.clone())), bytes);
+    // Of the phase before: nothing it does not know is touched, and it can be completed.
+    let mut v = serde_json::to_value(&full).unwrap();
+    for n in ["macros", "tap_dances", "combos", "overrides"] {
+        v.as_object_mut().unwrap().remove(n).unwrap();
+    }
+    let mut old = Profile::parse(&serde_json::to_vec(&v).unwrap()).unwrap();
+    assert_eq!((old.plan(&k.state).changes.len(), old.plan(&k.state).skipped), (0, 0));
+    assert!(old.complete(&k.state) && !old.complete(&k.state));
+    assert_eq!(old, full);
+    let small = Sim::new();
+    small.with(|f| f.macros.truncate(18));
+    let s = Keyboard::open(small).unwrap().state;
+    let p = full.plan(&s);
+    assert_eq!((p.changes.len(), p.skipped), (1, 1));
 }
 
 #[test]
@@ -215,6 +346,39 @@ fn the_thread() {
     assert_eq!(std::fs::read(&copy).unwrap(), first);
 }
 
+#[test]
+fn the_thread_unlocks_and_locks_again() {
+    let sim = Sim::new();
+    let mut w = Events(Worker::fake(sim.clone(), None).unwrap(), Default::default());
+    let (id, s) = w.wait(|e| if let Event::Found(d, Ok(s)) = e { Some((d.id, s)) } else { None });
+    let mut m = s.macros.clone();
+    m[0] = hello();
+    // Nobody holds the keys: nothing is missing less, and it can be given up.
+    w.0.apply(&id, vec![Change::Macros(m.clone())]);
+    for _ in 0..2 {
+        let left = w.wait(|e| if let Event::Unlocking { left, total, .. } = e { Some((left, total)) } else { None });
+        assert_eq!(left.0, left.1);
+    }
+    w.0.cancel();
+    let applied = |e| if let Event::Applied { done, error, state, .. } = e { Some((done, error, state.locked)) } else { None };
+    assert_eq!(w.wait(applied), (0, Some(Error::Cancelled), true));
+    assert!(sim.with(|f| f.waiting && f.macros.iter().all(|b| *b == 0)));
+    // It still waits for the keys: even a plain change goes through them.
+    sim.with(|f| f.holding = true);
+    w.0.apply(&id, vec![set(0, Q, "KC_TAB")]);
+    assert_eq!(w.wait(applied), (1, None, true));
+    w.0.apply(&id, vec![Change::Macros(m)]);
+    assert_eq!(w.wait(applied), (1, None, true));
+    assert!(sim.with(|f| !f.unlocked && !f.waiting && f.macros[0] == b'o'));
+    // One that needs no unlock does not ask for it.
+    sim.with(|f| f.holding = false);
+    w.0.apply(&id, vec![dance(0)]);
+    assert_eq!(w.wait(applied), (1, None, true));
+    // Opened in the middle of an unlock left by another program.
+    sim.with(|f| f.waiting = true);
+    assert_eq!(Keyboard::open(sim).err(), Some(Error::Waiting));
+}
+
 /// Reads the keyboards connected now, changing nothing:
 /// `cargo test -p glove-keyboard -- --ignored --nocapture the_real_ones`.
 #[test]
@@ -224,7 +388,16 @@ fn the_real_ones() {
     for d in find() {
         let start = Instant::now();
         let k = Keyboard::open(HidRaw::open(&d.path).unwrap()).unwrap();
-        println!("{}: {} keys, {} layers, read in {:?}", d.name, k.state.definition.keys.len(), k.state.layers, start.elapsed());
+        println!(
+            "{}: {} keys, {} layers, {} macros in {} bytes, {:?} entries, read in {:?}",
+            d.name,
+            k.state.definition.keys.len(),
+            k.state.layers,
+            k.state.macros.len(),
+            k.state.macro_size,
+            KINDS.map(|x| k.state.entries(x).len()),
+            start.elapsed()
+        );
         let again = Keyboard::open(HidRaw::open(&d.path).unwrap()).unwrap();
         assert_eq!(k.state, again.state);
         assert!(Profile::of(&k.state, &d.name).plan(&k.state).changes.is_empty());

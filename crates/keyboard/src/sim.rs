@@ -35,8 +35,18 @@ pub struct Firmware {
     pub knob_codes: Vec<[u8; 4]>,
     pub options: u32,
     pub unlocked: bool,
+    /// An unlock was started; the calls missing; the keys are held.
+    pub waiting: bool,
+    pub unlock_left: u8,
+    pub holding: bool,
+    pub macro_count: u8,
+    pub macros: Vec<u8>,
+    /// Tap dances, combos, overrides and alternate repeats.
+    pub entries: [Vec<[u8; 10]>; 4],
     pub faults: VecDeque<Fault>,
     pub gone: bool,
+    /// The cable goes out after this many messages.
+    pub gone_after: Option<usize>,
     /// Changes received.
     pub writes: usize,
     pub messages: usize,
@@ -47,6 +57,9 @@ pub struct Firmware {
 pub struct Sim(pub Arc<Mutex<Firmware>>);
 
 pub const SILAKKA54: &[u8] = include_bytes!("../tests/data/silakka54.definition.xz");
+
+/// Fewer than in a real one (50), for the tests not to wait.
+const UNLOCK_CALLS: u8 = 4;
 
 impl Default for Sim {
     fn default() -> Self {
@@ -77,8 +90,15 @@ impl Sim {
             knob_codes: Vec::new(),
             options: 0,
             unlocked: false,
+            waiting: false,
+            unlock_left: 0,
+            holding: false,
+            macro_count: 16,
+            macros: vec![0; 2580],
+            entries: [vec![[0; 10]; 32], vec![[0; 10]; 32], vec![[0; 10]; 32], Vec::new()],
             faults: VecDeque::new(),
             gone: false,
+            gone_after: None,
             writes: 0,
             messages: 0,
         })))
@@ -102,7 +122,9 @@ impl Transport for Sim {
         self.with(|f| {
             f.messages += 1;
             let fault = f.faults.pop_front();
-            if fault == Some(Fault::Gone) {
+            let last = f.gone_after == Some(0);
+            f.gone_after = f.gone_after.map(|n| n.saturating_sub(1));
+            if fault == Some(Fault::Gone) || last {
                 f.gone = true;
             }
             if f.gone {
@@ -123,6 +145,9 @@ impl Firmware {
     fn answer(&mut self, m: &Msg, ignore: bool) -> Msg {
         let mut a = *m;
         let cols = 6;
+        if self.waiting && !(m[0] == 0xFE && matches!(m[1], 0..=2 | 5..=7)) {
+            return a;
+        }
         match m[0] {
             0x01 => a[1..3].copy_from_slice(&self.basic.to_be_bytes()),
             0x02 if m[1] == 2 => a[2..6].copy_from_slice(&self.options.to_be_bytes()),
@@ -138,6 +163,21 @@ impl Firmware {
                 if !ignore && i + 2 <= self.map.len() {
                     let boot = [m[4], m[5]] == [0x7C, 0] && !self.unlocked;
                     self.map[i..i + 2].copy_from_slice(if boot { &[0, 0] } else { &m[4..6] });
+                }
+            }
+            0x0C => a[1] = self.macro_count,
+            0x0D => a[1..3].copy_from_slice(&(self.macros.len() as u16).to_be_bytes()),
+            0x0E => {
+                let (at, n) = (u16::from_be_bytes([m[1], m[2]]) as usize, (m[3] as usize).min(28));
+                for i in 0..n {
+                    a[4 + i] = self.macros.get(at + i).copied().unwrap_or(0);
+                }
+            }
+            0x0F => {
+                self.writes += 1;
+                let (at, n) = (u16::from_be_bytes([m[1], m[2]]) as usize, (m[3] as usize).min(28));
+                if self.unlocked && !ignore && at + n <= self.macros.len() {
+                    self.macros[at..at + n].copy_from_slice(&m[4..4 + n]);
                 }
             }
             0x11 => a[1] = self.layers,
@@ -172,7 +212,35 @@ impl Firmware {
                             k[m[4] as usize * 2..][..2].copy_from_slice(&m[5..7]);
                         }
                     }
-                    0x05 => a[0] = self.unlocked as u8,
+                    0x05 => {
+                        a = [0xFF; MSG];
+                        a[..6].copy_from_slice(&[self.unlocked as u8, self.waiting as u8, 0, 0, 0, 1]);
+                    }
+                    0x06 => (self.waiting, self.unlock_left) = (true, UNLOCK_CALLS),
+                    0x07 => {
+                        if self.waiting {
+                            self.unlock_left = if self.holding { self.unlock_left - 1 } else { UNLOCK_CALLS };
+                            if self.unlock_left == 0 {
+                                (self.waiting, self.unlocked) = (false, true);
+                            }
+                        }
+                        a[..3].copy_from_slice(&[self.unlocked as u8, self.waiting as u8, self.unlock_left]);
+                    }
+                    0x08 => self.unlocked = false,
+                    0x0D if m[2] == 0 => {
+                        for (a, e) in a.iter_mut().zip(&self.entries) {
+                            *a = e.len() as u8;
+                        }
+                    }
+                    0x0D => {
+                        let write = m[2] % 2 == 0;
+                        self.writes += write as usize;
+                        match self.entries.get_mut((m[2] as usize - 1) / 2).and_then(|k| k.get_mut(m[3] as usize)) {
+                            Some(e) if write && !ignore => e.copy_from_slice(&m[4..14]),
+                            Some(e) => a[1..11].copy_from_slice(e),
+                            None => a[0] = 0xFF,
+                        }
+                    }
                     _ => {}
                 }
             }

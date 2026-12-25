@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::definition::{Definition, Part, MAX_PACKED};
+use crate::extras::{decode_all, encode_all, Entry, Kind, Macro, KINDS};
 use crate::keycodes::{Code, Proto, BOOTLOADER};
 use crate::transport::{Msg, Transport, MSG};
 use crate::{invalid, Error, Result};
@@ -13,6 +14,8 @@ const BASIC: u16 = 9;
 const EXTENDED: u32 = 6;
 const TRIES: usize = 3;
 const TIMEOUT: Duration = Duration::from_millis(500);
+/// How often to ask whether the keys of the unlock are held.
+pub const UNLOCK_POLL: Duration = Duration::from_millis(150);
 /// The most of the map that fits in an answer.
 const CHUNK: usize = 28;
 
@@ -32,13 +35,44 @@ pub struct State {
     pub options: u32,
     /// It asks to be unlocked for what may be dangerous.
     pub locked: bool,
+    /// The keys to hold to unlock it (row, column).
+    pub unlock_keys: Vec<(u8, u8)>,
+    pub macros: Vec<Macro>,
+    /// Bytes for all the macros.
+    pub macro_size: usize,
+    /// Tap dances, combos, overrides and alternate repeats, in the order of `KINDS`.
+    entries: [Vec<Entry>; 4],
 }
 
 /// One change to the configuration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     Key { layer: u8, part: Part, code: Code },
     Options(u32),
+    /// All of them: they share the space.
+    Macros(Vec<Macro>),
+    Entry { index: u8, entry: Entry },
+}
+
+impl Change {
+    /// The keyboard has to be unlocked for it.
+    pub fn needs_unlock(&self) -> bool {
+        match self {
+            Change::Key { code, .. } => *code == BOOTLOADER,
+            Change::Options(_) => false,
+            Change::Macros(_) => true,
+            Change::Entry { entry, .. } => entry.needs_unlock(),
+        }
+    }
+}
+
+/// Whether what may be dangerous can be changed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lock {
+    pub unlocked: bool,
+    /// An unlock was started: until it ends (or the cable goes out) the keyboard takes no
+    /// other change.
+    pub waiting: bool,
 }
 
 impl State {
@@ -63,11 +97,17 @@ impl State {
         Some(Code::decode(v, self.proto()))
     }
 
+    pub fn entries(&self, k: Kind) -> &[Entry] {
+        &self.entries[k.index()]
+    }
+
     /// The change that undoes `c` in this state.
-    pub fn undo_of(&self, c: Change) -> Option<Change> {
+    pub fn undo_of(&self, c: &Change) -> Option<Change> {
         match c {
-            Change::Key { layer, part, .. } => Some(Change::Key { layer, part, code: self.code(layer, part)? }),
+            Change::Key { layer, part, .. } => Some(Change::Key { layer: *layer, part: *part, code: self.code(*layer, *part)? }),
             Change::Options(_) => Some(Change::Options(self.options)),
+            Change::Macros(_) => Some(Change::Macros(self.macros.clone())),
+            Change::Entry { index, entry } => Some(Change::Entry { index: *index, entry: self.entries(entry.kind).get(*index as usize)?.clone() }),
         }
     }
 
@@ -120,7 +160,12 @@ fn le32(a: &[u8]) -> u32 {
 impl<T: Transport> Keyboard<T> {
     /// Reads everything. Nothing is changed in the keyboard.
     pub fn open(mut t: T) -> Result<Self> {
-        let basic = be(&ask(&mut t, &[0x01], 1)?[1..]);
+        // Waiting for the keys of an unlock, it gives every other question back as it came.
+        let first = ask(&mut t, &[0x01], 1)?;
+        if first[1..] == [0; MSG - 1] && read_lock(&mut t)?.0.waiting {
+            return Err(Error::Waiting);
+        }
+        let basic = be(&first[1..]);
         if basic != BASIC {
             return Err(Error::NotCompatible);
         }
@@ -161,8 +206,24 @@ impl<T: Transport> Keyboard<T> {
             }
         }
         let options = if definition.choices.is_empty() { 0 } else { read_options(&mut t)? };
-        let locked = ask(&mut t, &[0xFE, 0x05], 0)?[0] != 1;
-        Ok(Self { transport: t, state: State { uid, basic, extended, definition, layers, keys, knobs, options, locked } })
+        let (lock, unlock_keys) = read_lock(&mut t)?;
+        let proto = if extended >= 6 { Proto::New } else { Proto::Old };
+        // The older firmwares wrote the macros in another way.
+        let macro_count = if extended >= 2 { ask(&mut t, &[0x0C], 1)?[1] } else { 0 };
+        let macro_size = if macro_count > 0 { be(&ask(&mut t, &[0x0D], 1)?[1..]) as usize } else { 0 };
+        let macro_count = if macro_size == 0 { 0 } else { macro_count };
+        let macros = decode_all(&read_macros(&mut t, macro_size)?, macro_count, proto);
+        let mut entries: [Vec<Entry>; 4] = Default::default();
+        if extended >= 4 {
+            let n = ask(&mut t, &[0xFE, 0x0D, 0x00], 0)?;
+            for k in KINDS {
+                for i in 0..n[k.index()] {
+                    entries[k.index()].push(read_entry(&mut t, k, i, proto)?);
+                }
+            }
+        }
+        let state = State { uid, basic, extended, definition, layers, keys, knobs, options, locked: !lock.unlocked, unlock_keys, macros, macro_size, entries };
+        Ok(Self { transport: t, state })
     }
 
     /// Makes a change and reads it back: the state always has what is in the keyboard.
@@ -175,7 +236,86 @@ impl<T: Transport> Keyboard<T> {
                 self.state.options = read_options(&mut self.transport)?;
                 if self.state.options == v { Ok(()) } else { Err(Error::Rejected) }
             }
+            Change::Macros(m) => self.set_macros(&m),
+            Change::Entry { index, entry } => self.set_entry(index, &entry),
         }
+    }
+
+    fn unlocked(&mut self) -> Result<()> {
+        if self.lock_state()?.unlocked { Ok(()) } else { Err(Error::Locked) }
+    }
+
+    pub fn lock_state(&mut self) -> Result<Lock> {
+        let (l, _) = read_lock(&mut self.transport)?;
+        self.state.locked = !l.unlocked;
+        Ok(l)
+    }
+
+    /// Starts waiting for the keys of the unlock. There is no way back but holding them or
+    /// taking the cable out.
+    pub fn unlock_start(&mut self) -> Result<()> {
+        ask(&mut self.transport, &[0xFE, 0x06], 0).map(|_| ())
+    }
+
+    /// Is it unlocked, and how many calls with the keys held are missing. Not more often than
+    /// `UNLOCK_POLL`: sooner than 100 ms the firmware starts the count again.
+    pub fn unlock_poll(&mut self) -> Result<(bool, u8)> {
+        let a = ask(&mut self.transport, &[0xFE, 0x07], 0)?;
+        self.state.locked = a[0] != 1;
+        Ok((a[0] == 1, a[2]))
+    }
+
+    pub fn lock(&mut self) -> Result<()> {
+        ask(&mut self.transport, &[0xFE, 0x08], 0)?;
+        self.lock_state().map(|_| ())
+    }
+
+    fn set_macros(&mut self, m: &[Macro]) -> Result<()> {
+        let (size, proto) = (self.state.macro_size, self.state.proto());
+        let Some(mut new) = encode_all(m, proto).filter(|b| b.len() <= size && m.len() == self.state.macros.len()) else { return Err(Error::Rejected) };
+        self.unlocked()?;
+        new.resize(size, 0);
+        let old = read_macros(&mut self.transport, size)?;
+        if old != new {
+            // While the last byte is not zero the firmware plays no macro: one half written
+            // is never played.
+            self.write_macros(size - 1, &[0xFF])?;
+            let last = size - 1;
+            for (i, (a, b)) in new[..last].chunks(CHUNK).zip(old[..last].chunks(CHUNK)).enumerate() {
+                if a != b {
+                    self.write_macros(i * CHUNK, a)?;
+                }
+            }
+            self.write_macros(last, &new[last..])?;
+        }
+        let got = read_macros(&mut self.transport, size)?;
+        self.state.macros = decode_all(&got, m.len() as u8, proto);
+        if got == new { Ok(()) } else { Err(Error::Rejected) }
+    }
+
+    fn write_macros(&mut self, at: usize, b: &[u8]) -> Result<()> {
+        let [hi, lo] = (at as u16).to_be_bytes();
+        let mut q = vec![0x0F, hi, lo, b.len() as u8];
+        q.extend_from_slice(b);
+        ask(&mut self.transport, &q, 4).map(|_| ())
+    }
+
+    fn set_entry(&mut self, index: u8, e: &Entry) -> Result<()> {
+        let proto = self.state.proto();
+        if index as usize >= self.state.entries(e.kind).len() {
+            return invalid("no such entry");
+        }
+        let Some(b) = e.encode(proto) else { return Err(Error::Rejected) };
+        if e.needs_unlock() {
+            self.unlocked()?;
+        }
+        let mut q = vec![0xFE, 0x0D, e.kind.op() + 1, index];
+        q.extend(b);
+        ask(&mut self.transport, &q, 0)?;
+        let got = read_entry(&mut self.transport, e.kind, index, proto)?;
+        let ok = got == *e;
+        self.state.entries[e.kind.index()][index as usize] = got;
+        if ok { Ok(()) } else { Err(Error::Rejected) }
     }
 
     fn set(&mut self, layer: u8, part: Part, code: Code) -> Result<()> {
@@ -185,10 +325,7 @@ impl<T: Transport> Keyboard<T> {
         let Some(v) = code.encode(self.state.proto()) else { return Err(Error::Rejected) };
         // Locked, the firmware puts nothing in the place of this one.
         if code == BOOTLOADER {
-            self.state.locked = ask(&mut self.transport, &[0xFE, 0x05], 0)?[0] != 1;
-            if self.state.locked {
-                return Err(Error::Locked);
-            }
+            self.unlocked()?;
         }
         let [hi, lo] = v.to_be_bytes();
         let got = match part {
@@ -215,4 +352,29 @@ fn read_map(t: &mut impl Transport, at: usize, n: usize) -> Result<Msg> {
 fn read_options(t: &mut impl Transport) -> Result<u32> {
     let a = ask(t, &[0x02, 0x02], 2)?;
     Ok(u32::from_be_bytes([a[2], a[3], a[4], a[5]]))
+}
+
+/// The state of the lock and the keys that open it.
+fn read_lock(t: &mut impl Transport) -> Result<(Lock, Vec<(u8, u8)>)> {
+    let a = ask(t, &[0xFE, 0x05], 0)?;
+    let keys = a[2..].chunks_exact(2).take_while(|k| k[0] != 0xFF).map(|k| (k[0], k[1])).collect();
+    Ok((Lock { unlocked: a[0] == 1, waiting: a[1] == 1 }, keys))
+}
+
+fn read_macros(t: &mut impl Transport, size: usize) -> Result<Vec<u8>> {
+    let mut b = Vec::with_capacity(size);
+    while b.len() < size {
+        let n = (size - b.len()).min(CHUNK);
+        let [hi, lo] = (b.len() as u16).to_be_bytes();
+        b.extend_from_slice(&ask(t, &[0x0E, hi, lo, n as u8], 4)?[4..4 + n]);
+    }
+    Ok(b)
+}
+
+fn read_entry(t: &mut impl Transport, k: Kind, i: u8, p: Proto) -> Result<Entry> {
+    let a = ask(t, &[0xFE, 0x0D, k.op(), i], 0)?;
+    if a[0] != 0 {
+        return invalid("entry");
+    }
+    Ok(Entry::decode(k, &a[1..], p))
 }

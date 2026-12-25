@@ -70,6 +70,7 @@ Some custom keyboards (split, ortholinear, with layers) keep inside them what ea
 ## Saving and restoring the configuration
 
 - The first time it sees a keyboard, Glove keeps a copy of its configuration in ~/.local/share/glove/keyboards.
-- “Save…” keeps the configuration in a .glovekbd file.
-- “Restore…” opens a file and highlights in the drawing the keys that change, in each layer. Nothing is written before you click “Restore”.
+- Changes are already written to the keyboard: there is no need to save for them to apply.
+- “Save a Copy…” keeps on the computer a .glovekbd file with the configuration as it is now. It changes nothing in the keyboard.
+- “Restore a Copy…” opens a file and highlights in the drawing the keys that change, in each layer. Nothing is written before you click “Restore”.
 - If the cable comes out halfway, connect it again and choose “Continue” or “Go back to how it was”.

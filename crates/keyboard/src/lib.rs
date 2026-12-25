@@ -1,9 +1,10 @@
 //! Custom keyboards: the configuration kept inside a keyboard with a configurable firmware
-//! (keys and layers), read and changed over its USB configuration interface. The protocol is
+//! (keys, layers, macros and keys with more than one use), read and changed over its USB configuration interface. The protocol is
 //! described in `openspec/changes/custom-keyboards/design.md`.
 
 pub mod definition;
 pub mod descriptor;
+pub mod extras;
 pub mod keycodes;
 pub mod legend;
 pub mod profile;
@@ -30,6 +31,10 @@ pub enum Error {
     Rejected,
     /// The keyboard asks to be unlocked first.
     Locked,
+    /// An unlock was started and not finished: the cable has to go out and in.
+    Waiting,
+    /// The user gave up.
+    Cancelled,
     Io(String),
 }
 
