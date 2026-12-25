@@ -54,6 +54,9 @@ pub struct Settings {
     pub format_on_save: bool,
     /// The text pasted is formatted by the server (`format_on_paste`, `editor.formatOnPaste`).
     pub format_on_paste: bool,
+    /// The actions run before formatting on save (`code_actions_on_format` of the Zed, the
+    /// `editor.codeActionsOnSave` of the VS Code): `source.fixAll.eslint`, for one.
+    pub code_actions_on_format: Vec<String>,
     pub theme: ThemeMode,
     /// The color theme of each mode (a Zed theme of an extension; "Glove" or empty: the
     /// Glove's own colors).
@@ -162,6 +165,7 @@ impl Default for Settings {
             autosave: Autosave::Off,
             format_on_save: false,
             format_on_paste: false,
+            code_actions_on_format: Vec::new(),
             theme: ThemeMode::System,
             theme_light: String::new(),
             theme_dark: String::new(),
@@ -391,6 +395,9 @@ impl Settings {
         if let Some(b) = v.get("format_on_paste").and_then(Value::as_bool) {
             s.format_on_paste = b;
         }
+        if let Some(m) = v.get("code_actions_on_format").and_then(Value::as_object) {
+            s.code_actions_on_format = m.iter().filter(|(_, v)| v.as_bool() == Some(true)).map(|(k, _)| k.clone()).collect();
+        }
         match v.get("format_on_save") {
             Some(Value::Bool(b)) => s.format_on_save = *b,
             Some(Value::String(k)) => s.format_on_save = k == "on",
@@ -496,6 +503,9 @@ impl Settings {
         // Out of the macro (its recursion has a limit).
         v["code_lens"] = json!(self.code_lens);
         v["format_on_paste"] = json!(self.format_on_paste);
+        if !self.code_actions_on_format.is_empty() {
+            v["code_actions_on_format"] = Value::Object(self.code_actions_on_format.iter().map(|k| (k.clone(), json!(true))).collect());
+        }
         v["diagnostics"] = json!({ "inline": { "enabled": self.inline_diagnostics } });
         v["semantic_tokens"] = json!(self.semantic_tokens);
         if !self.agent_options.is_empty() {
@@ -670,6 +680,13 @@ pub fn from_vscode(v: &Value) -> Value {
     }
     if let Some(b) = get("editor.formatOnPaste").and_then(Value::as_bool) {
         out.insert("format_on_paste".into(), json!(b));
+    }
+    // { "source.fixAll.eslint": "explicit" } (or true, "always").
+    if let Some(m) = get("editor.codeActionsOnSave").and_then(Value::as_object) {
+        let on: serde_json::Map<String, Value> = m.iter().filter(|(_, v)| v.as_bool() == Some(true) || matches!(v.as_str(), Some("explicit") | Some("always"))).map(|(k, _)| (k.clone(), json!(true))).collect();
+        if !on.is_empty() {
+            out.insert("code_actions_on_format".into(), Value::Object(on));
+        }
     }
     if let Some(b) = get("editor.formatOnSave").and_then(Value::as_bool) {
         out.insert("format_on_save".into(), json!(if b { "on" } else { "off" }));

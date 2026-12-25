@@ -254,6 +254,9 @@ def main():
     ap.add_argument("--corpus", default=os.path.join(REPO, "target/code-bench"))
     ap.add_argument("--only", default="")
     ap.add_argument("--json")
+    # code-06: a web project (Next with TypeScript, ESLint and Tailwind, its node_modules
+    # installed) typed with the real servers, those installed in the hidden session.
+    ap.add_argument("--web", default="")
     a = ap.parse_args()
     k = a.session
     if not os.path.exists(os.path.join(k, "rt/wayland-1")):
@@ -278,6 +281,15 @@ def main():
         ("slow-lsp", [c["slow"], os.path.join(c["slow"], "main.go")], 3.0, {"text": "\tfmt.Pr" + "intln(\"x\")\n\tfmt." * 6 + "P\n"}),
         ("agent", [c["project"], os.path.join(c["project"], "main.rs")], 2.0, {"agent": True}),
     ]
+    if a.web:
+        page = next((os.path.join(a.web, p) for p in ("src/app/page.tsx", "app/page.tsx", "src/App.tsx") if os.path.exists(os.path.join(a.web, p))), None)
+        servers = os.path.join(k, "sess/home/.local/share/glove/code/servers")
+        mine = os.path.join(home, ".local/share/glove/code/servers")
+        if page and os.path.isdir(servers) and not os.path.exists(mine):
+            os.makedirs(os.path.dirname(mine), exist_ok=True)
+            os.symlink(servers, mine)
+        if page:
+            cases.append(("web", [a.web, page], 25.0, {"text": "<div className=\"flex items-center p-4 text-sm\">" * 4 + "\n"}))
     only = set(filter(None, a.only.split(",")))
     out = []
     for name, args, settle, kw in cases:

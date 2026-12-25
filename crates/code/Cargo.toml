@@ -34,3 +34,5 @@ wasmtime-wasi = "29.0.1"
 anyhow = "1"
 # The pictures pasted for the agent (code-05), in the message.
 base64 = "0.22"
+# The preview of the Markdown (code-06), beside its text.
+pulldown-cmark = { version = "0.13", default-features = false }

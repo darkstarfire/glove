@@ -129,14 +129,26 @@ pub const LANGUAGES: &[Language] = &[
     Language { id: "lua", name: "Lua", exts: &["lua"], files: &[], family: Family::Lua, comment: "--", keywords: LUA_KW, types: &[] },
     Language { id: "sql", name: "SQL", exts: &["sql"], files: &[], family: Family::Sql, comment: "--", keywords: SQL_KW, types: &[] },
     Language { id: "html", name: "HTML", exts: &["html", "htm", "xhtml"], files: &[], family: Family::Markup, comment: "", keywords: &[], types: &[] },
+    Language { id: "vue", name: "Vue", exts: &["vue"], files: &[], family: Family::Markup, comment: "", keywords: &[], types: &[] },
+    Language { id: "svelte", name: "Svelte", exts: &["svelte"], files: &[], family: Family::Markup, comment: "", keywords: &[], types: &[] },
     Language { id: "xml", name: "XML", exts: &["xml", "svg", "xsd", "plist", "ui", "glade"], files: &[], family: Family::Markup, comment: "", keywords: &[], types: &[] },
     Language { id: "markdown", name: "Markdown", exts: &["md", "markdown", "mdown"], files: &["README"], family: Family::Markdown, comment: "", keywords: &[], types: &[] },
     Language { id: "json", name: "JSON", exts: &["json", "json5"], files: &[], family: Family::Data, comment: "//", keywords: DATA_KW, types: &[] },
     // JSON com comentários (o `languageId` do LSP é `jsonc`): configurações do Code, do
     // Zed e do VS Code e os `tsconfig`, que aceitam `//`.
-    Language { id: "jsonc", name: "JSON with Comments", exts: &["jsonc"], files: &["code-settings.json", "code-keymap.json", "settings.json", "keymap.json", "tsconfig.json", "jsconfig.json", "tasks.json", "launch.json"], family: Family::Data, comment: "//", keywords: DATA_KW, types: &[] },
+    Language { id: "jsonc", name: "JSON with Comments", exts: &["jsonc"], files: &["code-settings.json", "code-keymap.json", "settings.json", "keymap.json", "tsconfig.json", "jsconfig.json", "tasks.json", "launch.json", ".eslintrc", ".babelrc", ".swcrc", "tsconfig.app.json", "tsconfig.node.json"], family: Family::Data, comment: "//", keywords: DATA_KW, types: &[] },
     Language { id: "toml", name: "TOML", exts: &["toml"], files: &["Cargo.lock"], family: Family::Data, comment: "#", keywords: DATA_KW, types: &[] },
     Language { id: "yaml", name: "YAML", exts: &["yaml", "yml"], files: &[], family: Family::Data, comment: "#", keywords: DATA_KW, types: &[] },
+    Language {
+        id: "dotenv",
+        name: "Dotenv",
+        exts: &["env"],
+        files: &[".env", ".env.local", ".env.development", ".env.production", ".env.test", ".env.example", ".env.sample", ".env.development.local", ".env.production.local", ".env.test.local", ".envrc"],
+        family: Family::Data,
+        comment: "#",
+        keywords: DATA_KW,
+        types: &[],
+    },
     Language { id: "ini", name: "INI", exts: &["ini", "conf", "cfg", "desktop", "service", "properties"], files: &[".gitconfig", ".editorconfig"], family: Family::Data, comment: "#", keywords: DATA_KW, types: &[] },
 ];
 
@@ -209,6 +221,12 @@ pub fn detect(path: &Path, first_line: &str) -> &'static Language {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if let Some(l) = LANGUAGES.iter().find(|l| l.files.contains(&name.as_str())) {
         return l;
+    }
+    // .env.staging, .env.qa…: the variables of an environment.
+    if name.starts_with(".env.") {
+        if let Some(l) = LANGUAGES.iter().find(|l| l.id == "dotenv") {
+            return l;
+        }
     }
     if let Some(ext) = path.extension().map(|e| e.to_string_lossy().to_lowercase()) {
         // Linguagens das extensões (as do Zed também): as de extensão composta

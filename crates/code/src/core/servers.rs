@@ -35,6 +35,8 @@ pub struct Spec {
 pub const KNOWN: &[Spec] = &[
     Spec { id: "jdtls", name: "Eclipse JDT (Java)", langs: &["java"], program: "java", args: &[], install: Install::Jdtls },
     Spec { id: "typescript", name: "TypeScript e JavaScript", langs: &["typescript", "javascript"], program: "typescript-language-server", args: &["--stdio"], install: Install::Npm("typescript-language-server typescript") },
+    Spec { id: "vue", name: "Vue", langs: &["vue"], program: "vue-language-server", args: &["--stdio"], install: Install::Npm("@vue/language-server @vue/typescript-plugin typescript-language-server typescript") },
+    Spec { id: "svelte", name: "Svelte", langs: &["svelte"], program: "svelteserver", args: &["--stdio"], install: Install::Npm("svelte-language-server") },
     Spec { id: "css", name: "CSS", langs: &["css"], program: "vscode-css-language-server", args: &["--stdio"], install: Install::Npm("vscode-langservers-extracted") },
     Spec { id: "html", name: "HTML", langs: &["html"], program: "vscode-html-language-server", args: &["--stdio"], install: Install::Npm("vscode-langservers-extracted") },
     Spec { id: "json", name: "JSON", langs: &["json", "jsonc"], program: "vscode-json-language-server", args: &["--stdio"], install: Install::Npm("vscode-langservers-extracted") },
@@ -54,7 +56,11 @@ pub const KNOWN: &[Spec] = &[
 /// problems, completions and fixes are given with the main one's.
 pub const EXTRA: &[Spec] = &[
     Spec { id: "eslint", name: "ESLint", langs: &["javascript", "typescript"], program: "vscode-eslint-language-server", args: &["--stdio"], install: Install::Npm("vscode-langservers-extracted") },
-    Spec { id: "tailwindcss", name: "Tailwind CSS", langs: &["html", "css", "javascript", "typescript"], program: "tailwindcss-language-server", args: &["--stdio"], install: Install::Npm("@tailwindcss/language-server") },
+    // The TypeScript of a .vue: the tsserver of the project with the plugin of the Vue (the
+    // Vue server asks it what it needs).
+    Spec { id: "typescript", name: "TypeScript e JavaScript", langs: &["vue"], program: "typescript-language-server", args: &["--stdio"], install: Install::Npm("typescript-language-server typescript") },
+    Spec { id: "angular", name: "Angular", langs: &["typescript", "html"], program: "ngserver", args: &["--stdio"], install: Install::Npm("@angular/language-server") },
+    Spec { id: "tailwindcss", name: "Tailwind CSS", langs: &["html", "css", "javascript", "typescript", "vue", "svelte"], program: "tailwindcss-language-server", args: &["--stdio"], install: Install::Npm("@tailwindcss/language-server") },
 ];
 
 const ESLINT_FLAT: &[&str] = &["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", "eslint.config.mts", "eslint.config.cts"];
@@ -86,6 +92,8 @@ pub fn extras_for(path: &Path, lang: &str, root: &Path) -> Vec<&'static Spec> {
         .filter(|s| match s.id {
             "eslint" => uses(path, root, &[ESLINT_FLAT, ESLINT_OLD].concat(), "\"eslintConfig\"").is_some(),
             "tailwindcss" => uses(path, root, TAILWIND, "\"tailwindcss\"").is_some(),
+            "typescript" => true,
+            "angular" => uses(path, root, &["angular.json"], "\"@angular/core\"").is_some(),
             _ => false,
         })
         .collect()
@@ -94,12 +102,21 @@ pub fn extras_for(path: &Path, lang: &str, root: &Path) -> Vec<&'static Spec> {
 /// The settings of ESLint as the VS Code sends them (it asks them with the section "").
 fn eslint_settings(root: &Path) -> Value {
     let flat = ESLINT_FLAT.iter().any(|f| root.join(f).is_file());
+    // The experimental way (FlatESLint) is only for the ESLint before 8.57: the 10 does not
+    // have it any more, and the server then lints nothing.
+    let version: Vec<u32> = root
+        .ancestors()
+        .find_map(|d| std::fs::read_to_string(d.join("node_modules/eslint/package.json")).ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v["version"].as_str().map(|s| s.split('.').filter_map(|x| x.parse().ok()).collect()))
+        .unwrap_or_default();
+    let old = version.len() >= 2 && (version[0], version[1]) < (8, 57);
     let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     json!({
         "validate": "on",
         "packageManager": "npm",
         "useESLintClass": false,
-        "experimental": { "useFlatConfig": flat },
+        "experimental": { "useFlatConfig": flat && old },
         "useFlatConfig": flat,
         "codeAction": { "disableRuleComment": { "enable": true, "location": "separateLine" }, "showDocumentation": { "enable": true } },
         "codeActionOnSave": { "enable": false, "mode": "all" },
@@ -114,6 +131,29 @@ fn eslint_settings(root: &Path) -> Value {
         "workspaceFolder": { "name": name, "uri": super::lsp::uri(root) },
         "workingDirectory": { "mode": "location" },
     })
+}
+
+/// The schemas of the configuration files of the web (as the VS Code knows them): what each
+/// key is, the completion of the keys and the errors of the values.
+fn json_schemas() -> Value {
+    const S: &[(&[&str], &str)] = &[
+        (&["package.json"], "https://json.schemastore.org/package.json"),
+        (&["tsconfig.json", "tsconfig.*.json", "tsconfig-*.json"], "https://json.schemastore.org/tsconfig.json"),
+        (&["jsconfig.json", "jsconfig.*.json"], "https://json.schemastore.org/jsconfig.json"),
+        (&[".eslintrc", ".eslintrc.json"], "https://json.schemastore.org/eslintrc.json"),
+        (&[".prettierrc", ".prettierrc.json"], "https://json.schemastore.org/prettierrc.json"),
+        (&[".babelrc", ".babelrc.json", "babel.config.json"], "https://json.schemastore.org/babelrc.json"),
+        (&["vercel.json"], "https://openapi.vercel.sh/vercel.json"),
+        (&["turbo.json"], "https://turborepo.com/schema.json"),
+        (&["angular.json"], "https://raw.githubusercontent.com/angular/angular-cli/main/packages/angular/cli/lib/config/schema.json"),
+        (&["nest-cli.json"], "https://json.schemastore.org/nest-cli.json"),
+        (&["deno.json", "deno.jsonc"], "https://raw.githubusercontent.com/denoland/deno/main/cli/schemas/config-file.v1.json"),
+        (&["composer.json"], "https://getcomposer.org/schema.json"),
+        (&[".swcrc"], "https://swc.rs/schema.json"),
+        (&["lerna.json"], "https://json.schemastore.org/lerna.json"),
+        (&["components.json"], "https://ui.shadcn.com/schema.json"),
+    ];
+    Value::Array(S.iter().map(|(files, url)| json!({ "fileMatch": files, "url": url })).collect())
 }
 
 pub fn for_lang(lang: &str) -> Option<&'static Spec> {
@@ -544,6 +584,26 @@ pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
             return Some(Launch { program: native, args: vec!["--lsp".into(), "--stdio".into()], env, init, settings: Value::Null });
         }
     }
+    // A project of the Vue: the tsserver with the plugin of the Vue (from the project, or the
+    // one installed with the Vue server).
+    if spec.id == "typescript" && std::fs::read_to_string(root.join("package.json")).is_ok_and(|t| t.contains("\"vue\"")) {
+        let plugin_dir = |base: &Path| base.ancestors().find(|p| p.join("node_modules/@vue/typescript-plugin/package.json").is_file()).map(Path::to_path_buf);
+        let loc = plugin_dir(&root.join("x")).or_else(|| find_program("vue-language-server").and_then(|p| std::fs::canonicalize(p).ok()).and_then(|p| plugin_dir(&p)));
+        if let Some(loc) = loc {
+            if !init.is_object() {
+                init = json!({});
+            }
+            init["plugins"] = json!([{ "name": "@vue/typescript-plugin", "location": loc, "languages": ["vue"] }]);
+        }
+    }
+    // The Angular server finds the typescript and itself by the folders it is given.
+    if spec.id == "angular" {
+        let own = std::fs::canonicalize(&program).ok().and_then(|p| p.ancestors().find(|a| a.file_name().is_some_and(|n| n == "node_modules")).map(Path::to_path_buf)).unwrap_or_default();
+        let modules = root.join("node_modules");
+        let probe = format!("{},{}", modules.display(), own.display());
+        let args = vec!["--stdio".into(), "--tsProbeLocations".into(), probe.clone(), "--ngProbeLocations".into(), probe];
+        return Some(Launch { program, args, env, init, settings: Value::Null });
+    }
     let settings = match spec.id {
         // ESLint works from the folder of its configuration.
         "eslint" => eslint_settings(&uses(&root.join("x"), root, &[ESLINT_FLAT, ESLINT_OLD].concat(), "\"eslintConfig\"").unwrap_or_else(|| root.to_path_buf())),
@@ -557,12 +617,14 @@ pub fn launch(spec: &Spec, root: &Path) -> Option<Launch> {
             json!({ "css": lint, "scss": lint, "less": lint })
         }
         "html" => json!({ "html": { "validate": { "scripts": true, "styles": true }, "autoClosingTags": true, "suggest": { "html5": true }, "format": { "enable": true, "wrapLineLength": 120, "unformatted": "wbr", "indentInnerHtml": false, "preserveNewLines": true, "indentHandlebars": false, "endWithNewline": false, "extraLiners": "head, body, /html", "wrapAttributes": "auto" } }, "css": { "validate": true }, "javascript": { "validate": { "enable": true } } }),
-        "json" => json!({ "json": { "validate": { "enable": true }, "format": { "enable": true }, "schemas": [] } }),
+        "json" => json!({ "json": { "validate": { "enable": true }, "format": { "enable": true }, "schemas": json_schemas() }, "http": { "proxy": "", "proxyStrictSSL": true } }),
         _ => Value::Null,
     };
     // The servers of the VS Code format only when asked to at the start.
     let init = match spec.id {
-        "css" | "html" | "json" if init.is_null() => json!({ "provideFormatter": true }),
+        // The JSON one fetches the schemas of the web by itself (else it asks the client).
+        "json" if init.is_null() => json!({ "provideFormatter": true, "handledSchemaProtocols": ["file", "http", "https"] }),
+        "css" | "html" if init.is_null() => json!({ "provideFormatter": true }),
         _ => init,
     };
     Some(Launch { program, args: spec.args.iter().map(|a| a.to_string()).collect(), env, init, settings })
@@ -793,7 +855,8 @@ mod tests {
         }
         assert_eq!(for_file(Path::new("/p/src/main/resources/application-dev.yml"), "yaml").unwrap().id, "spring-properties");
         assert_eq!(for_file(Path::new("/p/config.yml"), "yaml").unwrap().id, "yaml");
-        for s in EXTRA {
+        // The TypeScript of a .vue is the same server (the same id) as that of the .ts.
+        for s in EXTRA.iter().filter(|s| s.id != "typescript") {
             assert!(seen.insert(s.id));
         }
     }

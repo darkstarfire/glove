@@ -32,6 +32,10 @@ pub(super) struct Server {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Pending {
     Hover,
+    /// The edits of the files renamed in the tree (the old and new paths are in `renames`).
+    FileRename,
+    /// The fix-all of ESLint before formatting on save.
+    FixSave,
     Definition,
     References,
     Actions { auto: bool },
@@ -148,6 +152,20 @@ pub(super) struct Caret {
     r: Rect,
 }
 
+pub(super) struct ColorEdit {
+    tab: u64,
+    server: usize,
+    start: lsp::Pos,
+    end: lsp::Pos,
+    alpha: f32,
+    panel: glove_ui::ColorPanel,
+    /// The color written last, and the presentation asked (one at a time).
+    written: (u8, u8, u8),
+    req: Option<u64>,
+    /// How the file wrote it (`#`, `rgb`, `hsl`…): the presentation kept.
+    prefix: String,
+}
+
 #[derive(Default)]
 pub(super) struct Ide {
     servers: Vec<Server>,
@@ -158,6 +176,21 @@ pub(super) struct Ide {
     /// The fixes asked of the servers of the file: the answers wait for all of them.
     action_wait: Option<ActionWait>,
     pending: HashMap<(usize, u64), (Pending, u64)>,
+    /// The requests of the Vue server sent to the tsserver: (tsserver, request) → (Vue server, its id).
+    ts_forward: HashMap<(usize, u64), (usize, serde_json::Value)>,
+    /// The Prettier of each project (by its library) and the format asked: (lib, id) → (tab, save).
+    prettier: HashMap<PathBuf, crate::core::prettier::Prettier>,
+    prettier_wait: HashMap<(PathBuf, u64), (u64, bool)>,
+    renames: HashMap<(usize, u64), Vec<(PathBuf, PathBuf)>>,
+    /// The colors of the tab shown (code-06): its id and version, what each server gave, and
+    /// the requests going (server, id).
+    colors: Option<(u64, u64, Vec<(usize, lsp::Pos, lsp::Pos, [f32; 4])>)>,
+    colors_wait: Vec<(usize, u64)>,
+    colors_changed: Option<(u64, u64, Instant)>,
+    /// A color being chosen in the panel Cores.
+    color_edit: Option<ColorEdit>,
+    /// Where the swatches were drawn (reserved before the editor, that would take the click).
+    pub color_rects: Vec<Rect>,
     pub(super) completion: Option<CompletionList>,
     accepting: Option<Accepting>,
     signature: Option<(u64, Signature)>,
@@ -759,6 +792,42 @@ impl CodeApp {
     }
 
     /// The tab is going away (closed, renamed, another language).
+    /// A file or folder of the tree is going to be renamed: the servers that care give the
+    /// edits of the others (the imports), applied when they come.
+    pub(super) fn will_rename(&mut self, old: &Path, new: &Path) {
+        let files = vec![(old.to_path_buf(), new.to_path_buf())];
+        for s in 0..self.ide.servers.len() {
+            let srv = &mut self.ide.servers[s];
+            if srv.dead.is_some() || !srv.client.ready || !old.starts_with(&srv.root) {
+                continue;
+            }
+            if let Some(id) = srv.client.will_rename_files(&files) {
+                self.ide.pending.insert((s, id), (Pending::FileRename, 0));
+                self.ide.renames.insert((s, id), files.clone());
+            }
+        }
+    }
+
+    /// It was renamed: the servers hear it, and its open tabs are opened again by the new name.
+    pub(super) fn did_rename(&mut self, old: &Path, new: &Path) {
+        let files = vec![(old.to_path_buf(), new.to_path_buf())];
+        for srv in &mut self.ide.servers {
+            if srv.dead.is_none() && srv.client.ready && old.starts_with(&srv.root) {
+                srv.client.did_rename_files(&files);
+            }
+        }
+        for i in 0..self.tabs.len() {
+            let Some(p) = self.tabs[i].path.clone() else { continue };
+            let Ok(rest) = p.strip_prefix(old) else { continue };
+            self.lsp_forget(i);
+            let t = &mut self.tabs[i];
+            t.path = Some(if rest.as_os_str().is_empty() { new.to_path_buf() } else { new.join(rest) });
+            t.lsp_tried = false;
+            t.extra_tried = false;
+            self.ensure_lsp(i);
+        }
+    }
+
     /// The servers of a project that left the window stop.
     pub(super) fn stop_servers_under(&mut self, root: &Path) {
         for s in &mut self.ide.servers {
@@ -879,10 +948,14 @@ impl CodeApp {
         if self.ide.action_wait.as_ref().is_some_and(|w| w.at.elapsed() > Duration::from_millis(1500)) {
             self.show_actions();
         }
-        // A format that did not come in time: the file is saved as it is.
-        if let Some((tab, _)) = self.ide.format_save.filter(|(_, at)| at.elapsed() > Duration::from_millis(1500)) {
+        // A format that did not come in time: the file is saved as it is (the first Prettier
+        // of a project takes a moment to load).
+        let wait = if self.ide.prettier_wait.is_empty() { 1500 } else { 4000 };
+        if let Some((tab, _)) = self.ide.format_save.filter(|(_, at)| at.elapsed() > Duration::from_millis(wait)) {
+            self.ide.prettier_wait.retain(|_, (t, _)| *t != tab);
             self.finish_format_save(tab);
         }
+        self.prettier_poll();
         // The installer.
         let finished = self.ide.installing.as_ref().and_then(|ins| ins.done.try_recv().ok().map(|r| (ins.spec, r)));
         if let Some((spec, r)) = finished {
@@ -911,6 +984,49 @@ impl CodeApp {
     fn lsp_event(&mut self, s: usize, e: Event) {
         match e {
             Event::Ready => {}
+            Event::Colors { id, items } => {
+                if let Some(k) = self.ide.colors_wait.iter().position(|w| *w == (s, id)) {
+                    self.ide.colors_wait.remove(k);
+                    if let Some(c) = self.ide.colors.as_mut() {
+                        c.2.retain(|x| x.0 != s);
+                        c.2.extend(items.into_iter().map(|(a, b, k)| (s, a, b, k)));
+                    }
+                }
+            }
+            Event::ColorPresentations { id, items } => {
+                let Some(e) = self.ide.color_edit.as_mut().filter(|e| e.server == s && e.req == Some(id)) else { return };
+                e.req = None;
+                let pre = e.prefix.clone();
+                let pick = items.iter().position(|(l, _)| !pre.is_empty() && l.starts_with(&pre)).unwrap_or(0);
+                let Some((label, edit)) = items.into_iter().nth(pick) else { return };
+                let edit = edit.unwrap_or(lsp::TextEdit { start: e.start, end: e.end, text: label.clone() });
+                let new_end = (edit.start.0, edit.start.1 + edit.text.encode_utf16().count() as u32);
+                let (start, tab) = (edit.start, e.tab);
+                e.start = start;
+                e.end = new_end;
+                let Some(path) = self.tab_index(tab).and_then(|i| self.tabs[i].path.clone()) else { return };
+                self.apply_workspace_edit(s, lsp::WorkspaceEdit::of(path, vec![edit]), Some(tab));
+            }
+            Event::TsRequest { id, command, args } => {
+                let root = self.ide.servers[s].root.clone();
+                let ts = self.ide.servers.iter().position(|x| x.spec.id == "typescript" && x.root == root && x.dead.is_none());
+                match ts {
+                    Some(t) => {
+                        let req = self.ide.servers[t].client.tsserver_request(&command, args);
+                        self.ide.ts_forward.insert((t, req), (s, id));
+                    }
+                    None => self.ide.servers[s].client.send_notification("tsserver/response", serde_json::json!([[id, null]])),
+                }
+            }
+            Event::Forwarded { id, value } => {
+                if let Some((vue, vid)) = self.ide.ts_forward.remove(&(s, id)) {
+                    // The answer of the tsserver comes whole ({ body, … }): the Vue wants the body.
+                    let body = value.get("body").cloned().unwrap_or(value);
+                    if let Some(v) = self.ide.servers.get_mut(vue).filter(|v| v.dead.is_none()) {
+                        v.client.send_notification("tsserver/response", serde_json::json!([[vid, body]]));
+                    }
+                }
+            }
             Event::Diagnostics { path, items } => {
                 let parts = self.ide.diag_parts.entry(path.clone()).or_default();
                 if items.is_empty() {
@@ -1099,11 +1215,40 @@ impl CodeApp {
                         }
                     }
                     (Event::Edit { edit, .. }, Some((Pending::Format, tab))) => self.apply_workspace_edit(s, edit, Some(tab)),
+                    (Event::Actions { items, .. }, Some((Pending::FixSave, tab))) => {
+                        // The fix-all (one action, with its edit).
+                        for a in items {
+                            if let Some(e) = a.edit {
+                                self.apply_workspace_edit(s, e, Some(tab));
+                            }
+                        }
+                        let fmt = self.tab_index(tab).is_some_and(|i| self.s.for_lang(self.tabs[i].lang.name, self.tabs[i].lang.id).format_on_save);
+                        let next = self.tab_index(tab).is_some_and(|i| fmt && self.format_stage(i, true));
+                        if !next {
+                            self.finish_format_save(tab);
+                        }
+                    }
                     (Event::Edit { edit, .. }, Some((Pending::FormatSave, tab))) => {
                         self.apply_workspace_edit(s, edit, Some(tab));
                         self.finish_format_save(tab);
                     }
                     (Event::Edit { edit, .. }, Some((Pending::Rename, tab))) => self.apply_workspace_edit(s, edit, Some(tab)),
+                    (Event::Edit { mut edit, .. }, Some((Pending::FileRename, _))) => {
+                        // The edits name the files by their old paths: the renamed are where they went.
+                        let moved = self.ide.renames.remove(&(s, id)).unwrap_or_default();
+                        for (p, _) in edit.files.iter_mut() {
+                            if let Some((a, b)) = moved.iter().find(|(a, _)| p.starts_with(a)) {
+                                if let Ok(rest) = p.strip_prefix(a) {
+                                    *p = if rest.as_os_str().is_empty() { b.clone() } else { b.join(rest) };
+                                }
+                            }
+                        }
+                        let n = edit.files.iter().filter(|(_, e)| !e.is_empty()).count();
+                        self.apply_workspace_edit(s, edit, None);
+                        if n > 0 {
+                            self.say(tr!("Os imports de {} arquivo(s) seguiram o arquivo renomeado (não salvos ainda).", n).to_string());
+                        }
+                    }
                     // Edits the server sends by itself (a command it ran).
                     (Event::Edit { id: 0, edit }, None) => self.apply_workspace_edit(s, edit, None),
                     (Event::ClassFile { text, .. }, Some((Pending::ClassFile, _))) => {
@@ -1473,11 +1618,102 @@ impl CodeApp {
     /// Saving with `format_on_save`: asks the format first (the save comes with its answer).
     /// False when there is nothing to format with (save now).
     pub(super) fn format_then_save(&mut self, i: usize) -> bool {
-        let fmt = self.tabs.get(i).is_some_and(|t| self.s.for_lang(t.lang.name, t.lang.id).format_on_save);
-        if !fmt || self.ide.format_save.is_some() || self.tabs.get(i).is_none_or(|t| t.path.is_none() || t.virt.is_some()) {
+        let Some((fmt, fix)) = self.tabs.get(i).map(|t| {
+            let set = self.s.for_lang(t.lang.name, t.lang.id);
+            (set.format_on_save, set.code_actions_on_format.iter().find(|k| k.starts_with("source.")).cloned())
+        }) else {
+            return false;
+        };
+        if (!fmt && fix.is_none()) || self.ide.format_save.is_some() || self.tabs.get(i).is_none_or(|t| t.path.is_none() || t.virt.is_some()) {
             return false;
         }
         self.sync_tab(i);
+        // First the actions (the fix-all of ESLint), by the server that has them.
+        if let Some(kind) = fix {
+            let t = &self.tabs[i];
+            let want = if kind.ends_with(".eslint") { Some("eslint") } else { None };
+            let s = t.lsp_extra.iter().copied().chain(t.lsp).find(|&s| self.server(s).is_some_and(|x| x.client.ready && x.client.can("codeActionProvider") && want.is_none_or(|w| x.spec.id == w)));
+            if let Some(s) = s {
+                let (tab, path, len) = (t.id, t.path.clone().unwrap_or_default(), t.doc.rope().len_chars());
+                let id = self.ide.servers[s].client.code_actions(&path, 0, len, &[], Some(&kind));
+                self.ide.pending.insert((s, id), (Pending::FixSave, tab));
+                self.ide.format_save = Some((tab, Instant::now()));
+                return true;
+            }
+        }
+        fmt && self.format_stage(i, true)
+    }
+
+    /// The Prettier of the project of the file, started once.
+    fn prettier_for(&mut self, i: usize) -> Option<PathBuf> {
+        let path = self.tabs.get(i)?.path.clone()?;
+        let lib = crate::core::web::prettier_of(&path)?;
+        if !self.ide.prettier.get_mut(&lib).is_some_and(|p| p.alive()) {
+            match crate::core::prettier::Prettier::start(&lib, self.waker.handle()) {
+                Ok(p) => {
+                    self.ide.prettier.insert(lib.clone(), p);
+                }
+                Err(e) => {
+                    self.say(tr!("Não deu para iniciar o Prettier: {}", e).to_string());
+                    return None;
+                }
+            }
+        }
+        Some(lib)
+    }
+
+    /// Formats the tab by the Prettier of its project; false without one.
+    fn prettier_format(&mut self, i: usize, save: bool) -> bool {
+        let Some(lib) = self.prettier_for(i) else { return false };
+        let t = &self.tabs[i];
+        let (tab, path) = (t.id, t.path.clone().unwrap_or_default());
+        let root = project_root(self.root.as_deref(), &path);
+        let text = t.doc.rope().to_string();
+        let Some(id) = self.ide.prettier.get_mut(&lib).and_then(|p| p.format(&root, &path, &text)) else { return false };
+        self.ide.prettier_wait.insert((lib, id), (tab, save));
+        if save {
+            self.ide.format_save = Some((tab, Instant::now()));
+        }
+        true
+    }
+
+    fn prettier_poll(&mut self) {
+        if self.ide.prettier_wait.is_empty() {
+            return;
+        }
+        let mut got = Vec::new();
+        for (lib, p) in &mut self.ide.prettier {
+            for (id, a) in p.poll() {
+                got.push((lib.clone(), id, a));
+            }
+        }
+        for (lib, id, a) in got {
+            let Some((tab, save)) = self.ide.prettier_wait.remove(&(lib, id)) else { continue };
+            use crate::core::prettier::Answer;
+            match a {
+                Answer::Text(new) => {
+                    if let Some(i) = self.tab_index(tab) {
+                        let edits = lsp::replace_edits(self.tabs[i].doc.rope(), &new);
+                        if !edits.is_empty() {
+                            self.tabs[i].doc.apply_edits(edits);
+                            self.sync_tab(i);
+                        }
+                    }
+                }
+                Answer::Skip => {}
+                Answer::Error(e) => self.say(format!("Prettier: {e}")),
+            }
+            if save {
+                self.finish_format_save(tab);
+            }
+        }
+    }
+
+    /// The format of the save: the Prettier of the project, else the server.
+    fn format_stage(&mut self, i: usize, save: bool) -> bool {
+        if self.prettier_format(i, save) {
+            return true;
+        }
         let t = &self.tabs[i];
         let Some(s) = t.lsp.filter(|s| self.server(*s).is_some_and(|x| x.client.ready && x.client.can("documentFormattingProvider"))) else { return false };
         let (tab, path, size, spaces) = (t.id, t.path.clone().unwrap_or_default(), t.doc.tab_size, t.doc.soft_tabs);
@@ -2191,6 +2427,11 @@ impl CodeApp {
                 }
             }
             "lsp.format" => {
+                if self.active < self.tabs.len() {
+                    if self.prettier_format(self.active, false) {
+                        return;
+                    }
+                }
                 let Some((i, s)) = self.current() else {
                     self.no_server();
                     return;
@@ -3449,6 +3690,118 @@ impl CodeApp {
 
     /// The ▶ in the gutter of a Java file (as in the IntelliJ): beside `main`, the class with
     /// tests and each `@Test`. A click runs it.
+    /// The colors of the file (the CSS, the classes of the Tailwind): a swatch in the gutter of
+    /// each line that has one (as in the IntelliJ); a click opens the panel Cores, and the color
+    /// chosen is written by the server the way the file writes it.
+    pub(super) fn color_gutter(&mut self, ui: &mut Ui, r: Rect, resp: &glove_ui::CodeResponse) {
+        self.ide.color_rects.clear();
+        let i = self.active;
+        let Some(t) = self.tabs.get(i) else { return };
+        let Some(path) = t.path.clone() else { return };
+        let (tab, version) = (t.id, t.doc.version);
+        let servers: Vec<usize> = t.lsp.into_iter().chain(t.lsp_extra.iter().copied()).filter(|&s| self.server(s).is_some_and(|x| x.client.ready && x.client.can("colorProvider"))).collect();
+        if servers.is_empty() {
+            return;
+        }
+        // Asked again once the typing rests (the old swatches stay meanwhile).
+        let stale = self.ide.colors.as_ref().is_none_or(|c| c.0 != tab || c.1 != version);
+        if stale && self.ide.colors_wait.is_empty() {
+            let rested = match self.ide.colors_changed {
+                Some((t0, v0, at)) if t0 == tab && v0 == version => at.elapsed() >= Duration::from_millis(400),
+                _ => {
+                    self.ide.colors_changed = Some((tab, version, Instant::now()));
+                    self.ide.colors.as_ref().is_none_or(|c| c.0 != tab)
+                }
+            };
+            if rested {
+                self.sync_tab(i);
+                let keep = self.ide.colors.take().filter(|c| c.0 == tab).map(|c| c.2).unwrap_or_default();
+                self.ide.colors = Some((tab, version, keep));
+                for s in servers {
+                    let id = self.ide.servers[s].client.document_color(&path);
+                    self.ide.colors_wait.push((s, id));
+                }
+            } else {
+                ui.wake_after(Duration::from_millis(420));
+            }
+        }
+        self.ide.color_rects.clear();
+        let Some((ctab, _, items)) = self.ide.colors.as_ref() else { return };
+        if *ctab != tab {
+            return;
+        }
+        let mut rects = Vec::new();
+        let lh = resp.line_h;
+        let old = Self::clip(ui, r);
+        let mut clicked = None;
+        let mut done_lines: Vec<u32> = Vec::new();
+        for (s, a, b, c) in items {
+            if done_lines.contains(&a.0) {
+                continue;
+            }
+            let Some(&(_, y)) = resp.line_y.iter().find(|(l, _)| *l == a.0 as usize) else { continue };
+            done_lines.push(a.0);
+            let sz = (lh * 0.55).clamp(8.0, 12.0);
+            let sr = Rect::new(r.x + 4.0, y + (lh - sz) / 2.0, sz, sz);
+            let hr = Rect::new(r.x, y, sz + 8.0, lh);
+            rects.push(hr);
+            let hit = ui.unreserved(|ui| ui.hit(hr));
+            let col = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            // A checkerboard under a color with alpha.
+            if c[3] < 1.0 {
+                ui.c.fill(rrect(sr.x, sr.y, sr.w, sr.h, 2.0), &solid(rgba(255, 255, 255, 255)));
+                ui.c.fill(rrect(sr.x, sr.y, sr.w / 2.0, sr.h / 2.0, 0.0), &solid(rgba(200, 200, 200, 255)));
+                ui.c.fill(rrect(sr.x + sr.w / 2.0, sr.y + sr.h / 2.0, sr.w / 2.0, sr.h / 2.0, 0.0), &solid(rgba(200, 200, 200, 255)));
+            }
+            ui.c.fill(rrect(sr.x, sr.y, sr.w, sr.h, 2.0), &solid(rgba(col(c[0]), col(c[1]), col(c[2]), col(c[3]))));
+            ui.c.stroke(rrect(sr.x + 0.5, sr.y + 0.5, sr.w - 1.0, sr.h - 1.0, 2.0), &solid(rgba(0, 0, 0, if hit.hover { 200 } else { 90 })), 1.0);
+            if hit.clicked {
+                clicked = Some((*s, *a, *b, *c));
+            }
+        }
+        ui.c.set_clip(old);
+        self.ide.color_rects = rects;
+        if let Some((s, a, b, c)) = clicked {
+            let col = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let rgb = (col(c[0]), col(c[1]), col(c[2]));
+            let mut panel = glove_ui::ColorPanel::new(rgb);
+            panel.open = true;
+            let utf8 = self.utf8_of(s);
+            let rope = self.tabs[i].doc.rope();
+            let text = rope.slice(lsp::char_at(rope, a, utf8)..lsp::char_at(rope, b, utf8).max(lsp::char_at(rope, a, utf8))).to_string();
+            let prefix = if text.starts_with('#') { "#".to_string() } else { text.chars().take_while(|c| c.is_ascii_alphabetic()).collect::<String>().trim_end_matches('a').to_string() };
+            self.ide.color_edit = Some(ColorEdit { tab, server: s, start: a, end: b, alpha: c[3], panel, written: rgb, req: None, prefix });
+        }
+        self.color_panel(ui);
+    }
+
+    fn color_panel(&mut self, ui: &mut Ui) {
+        let Some(e) = self.ide.color_edit.as_mut() else { return };
+        ui.unreserved(|ui| ui.color_panel(&mut e.panel));
+        // The editor under it does not take its clicks (the next frame on).
+        if let Some(pr) = e.panel.rect(ui.c.w, ui.c.h) {
+            self.ide.color_rects.push(pr);
+        }
+        if !e.panel.open || self.tabs.get(self.active).is_none_or(|t| t.id != e.tab) {
+            self.ide.color_edit = None;
+            return;
+        }
+        if e.panel.rgb != e.written && e.req.is_none() {
+            let (r, g, b) = e.panel.rgb;
+            e.written = e.panel.rgb;
+            let c = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, e.alpha];
+            let (s, start, end) = (e.server, e.start, e.end);
+            let Some(path) = self.tabs[self.active].path.clone() else { return };
+            self.sync_tab(self.active);
+            if let Some(srv) = self.ide.servers.get_mut(s).filter(|x| x.dead.is_none()) {
+                let id = srv.client.color_presentation(&path, start, end, c);
+                if let Some(e) = self.ide.color_edit.as_mut() {
+                    e.req = Some(id);
+                }
+            }
+        }
+    }
+
     pub(super) fn run_gutter(&mut self, ui: &mut Ui, r: Rect, resp: &glove_ui::CodeResponse) {
         self.ide.gutter.rects.clear();
         let i = self.active;

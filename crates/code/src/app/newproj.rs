@@ -3,6 +3,7 @@
 //! Class (class, interface, enum, record, annotation or JUnit test, with its package).
 
 use crate::core::java::{self, FileKind, Initializr, Kind, NewProject};
+use crate::core::web::{self, Creator, WebOptions};
 use glove_config::tr;
 use glove_ui::paint::draw::{rgba, rrect, solid};
 use glove_ui::{Choice, FileBrowser, Rect, Ui, WindowOptions};
@@ -21,6 +22,59 @@ pub fn file_window() -> WindowOptions {
 }
 
 const KINDS: [Kind; 4] = [Kind::Plain, Kind::Maven, Kind::Gradle, Kind::Spring];
+/// The pages after the Java ones: the web project and the full stack.
+const WEB: usize = 4;
+const FULL: usize = 5;
+const PAGES: usize = 6;
+
+fn page_name(i: usize) -> &'static str {
+    match i {
+        WEB => tr!("Projeto Web"),
+        FULL => tr!("Full stack"),
+        _ => kind_name(KINDS[i]),
+    }
+}
+
+fn page_note(i: usize) -> &'static str {
+    match i {
+        WEB => tr!("Next.js, Vite (React, Vue, Svelte…), Angular, SvelteKit ou Nuxt."),
+        FULL => tr!("Spring Boot em backend/ e um front-end em frontend/, ligados."),
+        _ => kind_note(KINDS[i]),
+    }
+}
+
+/// What the app runs in the terminal for a web project: the command line, the folder it
+/// runs in, then what is done when it ends.
+#[derive(Clone, Debug)]
+pub enum WebJob {
+    Web(WebOptions),
+    /// The back-end is created already (in `dir/backend`).
+    Full { dir: PathBuf, front: WebOptions, package: String },
+}
+
+impl WebJob {
+    pub fn command(&self) -> (PathBuf, String) {
+        match self {
+            WebJob::Web(o) => (o.parent.clone(), web::command(o)),
+            WebJob::Full { dir, front, .. } => (dir.clone(), web::command(front)),
+        }
+    }
+
+    /// When the creator ended: the last touches; the folder and the file to open.
+    pub fn finish(&self) -> Result<(PathBuf, PathBuf), String> {
+        match self {
+            WebJob::Web(o) => {
+                web::after_create(o)?;
+                Ok((o.dir(), web::main_file(o)))
+            }
+            WebJob::Full { dir, front, package } => {
+                web::after_create(front)?;
+                web::wire_full_stack(dir, front.creator, package, &front.pm)?;
+                Ok((dir.clone(), dir.join("README.md")))
+            }
+        }
+    }
+}
 
 fn kind_name(k: Kind) -> &'static str {
     match k {
@@ -46,6 +100,8 @@ pub enum Done {
     Cancel,
     /// The project was created: its folder and the file to open.
     Created(PathBuf, PathBuf),
+    /// A web project: its creator runs in the terminal of the window.
+    Web(WebJob),
 }
 
 pub struct ProjectWin {
@@ -70,6 +126,21 @@ pub struct ProjectWin {
     working: Option<Receiver<Result<(PathBuf, PathBuf), String>>>,
     sheet: Option<FileBrowser>,
     fresh: bool,
+    /// The web page: the creator and its options.
+    creator: usize,
+    vite: usize,
+    style: usize,
+    pms: Vec<&'static str>,
+    pm: usize,
+    ts: bool,
+    tailwind: bool,
+    eslint: bool,
+    app_router: bool,
+    src_dir: bool,
+    routing: bool,
+    node: Option<(u32, u32)>,
+    /// Full stack: the back-end is being made (the front-end runs after it).
+    full_rx: Option<Receiver<Result<WebJob, String>>>,
 }
 
 /// A path with the home as `~`.
@@ -121,16 +192,99 @@ impl ProjectWin {
             working: None,
             sheet: None,
             fresh: true,
+            creator: 0,
+            vite: 0,
+            style: 0,
+            pms: { let p = web::package_managers(); if p.is_empty() { vec!["npm"] } else { p } },
+            pm: 0,
+            ts: true,
+            tailwind: true,
+            eslint: true,
+            app_router: true,
+            src_dir: true,
+            routing: true,
+            full_rx: None,
+            node: web::node_version(),
         }
     }
 
     /// Something arrives from a thread (wakes the window by the tick).
     pub fn waiting(&self) -> bool {
-        self.meta_rx.is_some() || self.working.is_some()
+        self.meta_rx.is_some() || self.working.is_some() || self.full_rx.is_some()
     }
 
     fn kind(&self) -> Kind {
-        KINDS[self.kind]
+        // The full stack has a Spring Boot inside; the web page none (its fields are its own).
+        KINDS[self.kind.min(3)]
+    }
+
+    fn web_options(&self, name: &str, parent: &Path) -> WebOptions {
+        let mut o = WebOptions::new(web::CREATORS[self.creator], name, parent);
+        o.pm = self.pms.get(self.pm).copied().unwrap_or("npm").into();
+        o.typescript = self.ts;
+        o.tailwind = self.tailwind;
+        o.eslint = self.eslint;
+        o.app_router = self.app_router;
+        o.src_dir = self.src_dir;
+        o.vite = web::VITE[self.vite].0.into();
+        o.style = ["css", "scss", "sass", "less"][self.style].into();
+        o.routing = self.routing;
+        o
+    }
+
+    /// The fields of the front-end (the web page and the full stack).
+    fn web_fields(&mut self, ui: &mut Ui, lw: f32) {
+        let names: Vec<String> = web::CREATORS.iter().map(|c| c.name().to_string()).collect();
+        ui.form_row(if self.kind == FULL { tr!("Front-end") } else { tr!("Criador") }, lw, |ui| {
+            ui.popup(&mut self.creator, &names, 160.0);
+        });
+        let c = web::CREATORS[self.creator];
+        if c == Creator::Vite {
+            let fw: Vec<String> = web::VITE.iter().map(|v| v.1.to_string()).collect();
+            ui.form_row(tr!("Framework"), lw, |ui| {
+                ui.popup(&mut self.vite, &fw, 160.0);
+            });
+        }
+        if c == Creator::Angular {
+            let st: Vec<String> = ["CSS", "SCSS", "Sass", "Less"].iter().map(|s| s.to_string()).collect();
+            ui.form_row(tr!("Estilos"), lw, |ui| {
+                ui.popup(&mut self.style, &st, 100.0);
+            });
+        }
+        ui.form_row(tr!("Opções"), lw, |ui| {
+            ui.horizontal(|ui| {
+                if c.has_typescript_choice() {
+                    ui.checkbox(&mut self.ts, "TypeScript");
+                }
+                if c.has_tailwind() {
+                    ui.checkbox(&mut self.tailwind, "Tailwind CSS");
+                }
+                if c.has_eslint() {
+                    ui.checkbox(&mut self.eslint, "ESLint");
+                }
+                if c == Creator::Angular {
+                    ui.checkbox(&mut self.routing, tr!("Rotas"));
+                }
+            });
+        });
+        if c == Creator::Next {
+            ui.form_row("", lw, |ui| {
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.app_router, "App Router");
+                    ui.checkbox(&mut self.src_dir, tr!("Pasta src/"));
+                });
+            });
+        }
+        let pms: Vec<String> = self.pms.iter().map(|p| p.to_string()).collect();
+        ui.form_row(tr!("Pacotes com"), lw, |ui| {
+            ui.popup(&mut self.pm, &pms, 100.0);
+        });
+        let (mj, mn) = c.min_node();
+        match self.node {
+            None => ui.form_note(lw, tr!("Falta o Node.js (apt install nodejs npm).")),
+            Some((a, b)) if (a, b) < (mj, mn) => ui.form_note(lw, &tr!("O {} pede o Node.js {}.{} ou mais novo; este é o {}.{}.", c.name(), mj, mn, a, b)),
+            _ => ui.form_note(lw, tr!("O criador roda no terminal; o projeto abre ao fim.")),
+        }
     }
 
     fn ask_metadata(&mut self) {
@@ -192,33 +346,44 @@ impl ProjectWin {
         let dim = if dark { rgba(150, 154, 160, 255) } else { rgba(110, 114, 120, 255) };
         ui.c.fill_rect(0.0, 0.0, side, h, &solid(side_bg));
         ui.c.vline(side, 0.0, h, if dark { rgba(18, 18, 20, 255) } else { rgba(210, 212, 216, 255) });
-        for (i, k) in KINDS.iter().enumerate() {
-            let r = Rect::new(8.0, 10.0 + i as f32 * 52.0, side - 16.0, 48.0);
+        for i in 0..PAGES {
+            let r = Rect::new(8.0, 10.0 + i as f32 * 52.0 + if i >= WEB { 10.0 } else { 0.0 }, side - 16.0, 48.0);
             let hit = ui.hit(r);
             if i == self.kind {
                 ui.c.fill(rrect(r.x, r.y, r.w, r.h, 6.0), &solid(sel));
             } else if hit.hover {
                 ui.c.fill(rrect(r.x, r.y, r.w, r.h, 6.0), &solid(rgba(128, 128, 128, 30)));
             }
-            ui.fonts.draw(ui.c, kind_name(*k), r.x + 10.0, r.y + 19.0, 13.0, true, text);
-            let note = ui.fonts.ellipsize(kind_note(*k), 11.0, false, r.w - 20.0);
+            ui.fonts.draw(ui.c, page_name(i), r.x + 10.0, r.y + 19.0, 13.0, true, text);
+            let note = ui.fonts.ellipsize(page_note(i), 11.0, false, r.w - 20.0);
             ui.fonts.draw(ui.c, &note, r.x + 10.0, r.y + 37.0, 11.0, false, dim);
-            if hit.clicked && self.working.is_none() {
+            if hit.clicked && self.working.is_none() && self.full_rx.is_none() {
                 self.kind = i;
                 self.error = None;
             }
         }
-        if self.kind() == Kind::Spring {
+        if self.kind() == Kind::Spring && self.kind != WEB {
             self.ask_metadata();
         }
+        if let Some(rx) = &self.full_rx {
+            if let Ok(r) = rx.try_recv() {
+                self.full_rx = None;
+                match r {
+                    Ok(job) => return Done::Web(job),
+                    Err(e) => self.error = Some(e),
+                }
+            }
+        }
+        let page = self.kind;
         let kind = self.kind();
         let lw = 150.0;
         let body = Rect::new(side + 20.0, 14.0, w - side - 40.0, h - 70.0);
         let mut choose_folder = false;
         let fresh = std::mem::take(&mut self.fresh);
         let mut list_rect = None;
+        let web_page = page == WEB;
         ui.area(body, |ui| {
-            ui.heading(kind_name(kind));
+            ui.heading(page_name(page));
             ui.space(4.0);
             ui.form_row(tr!("Nome do projeto"), lw, |ui| {
                 let before = self.name.clone();
@@ -239,6 +404,10 @@ impl ProjectWin {
             });
             let full = Path::new(self.parent.trim()).join(self.name.trim());
             ui.form_note(lw, &tr!("O projeto fica em {}", home_short(&full)));
+            if web_page {
+                self.web_fields(ui, lw);
+                return;
+            }
             if kind != Kind::Plain {
                 ui.form_row(tr!("Grupo (groupId)"), lw, |ui| {
                     let before = self.group.clone();
@@ -259,6 +428,19 @@ impl ProjectWin {
                 let opts: Vec<String> = self.javas.iter().map(|j| j.to_string()).collect();
                 ui.popup(&mut self.java, &opts, 90.0);
             });
+            if page == FULL {
+                if let Some(m) = &self.meta {
+                    let boots: Vec<String> = m.boots.iter().map(|b| b.1.clone()).collect();
+                    ui.form_row(tr!("Spring Boot"), lw, |ui| {
+                        ui.popup(&mut self.boot, &boots, 120.0);
+                    });
+                } else {
+                    let msg = self.meta_error.clone().unwrap_or_else(|| tr!("Perguntando ao Spring Initializr…").to_string());
+                    ui.form_note(lw, &msg);
+                }
+                self.web_fields(ui, lw);
+                return;
+            }
             if kind == Kind::Spring {
                 ui.form_row(tr!("Construir com"), lw, |ui| {
                     ui.horizontal(|ui| {
@@ -294,7 +476,7 @@ impl ProjectWin {
         if let Some(e) = &self.error {
             let e = ui.fonts.ellipsize(e, 12.0, false, w - side - 260.0);
             ui.fonts.draw(ui.c, &e, side + 20.0, by + 18.0, 12.0, false, rgba(220, 60, 60, 255));
-        } else if self.working.is_some() {
+        } else if self.working.is_some() || self.full_rx.is_some() {
             ui.fonts.draw(ui.c, tr!("Criando o projeto…"), side + 20.0, by + 18.0, 12.0, false, dim);
         }
         let mut create = false;
@@ -317,7 +499,7 @@ impl ProjectWin {
         if choose_folder {
             self.sheet = Some(FileBrowser::folder(Some(PathBuf::from(self.parent.trim()))));
         }
-        if create && self.working.is_none() {
+        if create && self.working.is_none() && self.full_rx.is_none() {
             self.start();
         }
         out
@@ -386,6 +568,50 @@ impl ProjectWin {
     fn start(&mut self) {
         let kind = self.kind();
         let name = self.name.trim().to_string();
+        if self.kind == WEB || self.kind == FULL {
+            // npm names: small letters, digits, - _ .
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c)) {
+                self.error = Some(tr!("O nome de um projeto web só pode ter letras minúsculas, números, - _ e .").to_string());
+                return;
+            }
+            let parent = PathBuf::from(self.parent.trim());
+            let dir = parent.join(&name);
+            if dir.exists() && std::fs::read_dir(&dir).map(|mut d| d.next().is_some()).unwrap_or(true) {
+                self.error = Some(tr!("Já existe uma pasta {} com arquivos: escolha outro nome.", name).to_string());
+                return;
+            }
+            if self.kind == WEB {
+                let o = self.web_options(&name, &parent);
+                self.error = None;
+                let (tx, rx) = mpsc::channel();
+                let _ = tx.send(Ok(WebJob::Web(o)));
+                self.full_rx = Some(rx);
+                return;
+            }
+            // Full stack: the back-end by the Initializr first (with Spring Web), then the
+            // front-end in the terminal.
+            let package = self.package.trim().to_string();
+            if !java::valid_package(&package) {
+                self.error = Some(tr!("“{}” não é um nome de pacote do Java.", package).to_string());
+                return;
+            }
+            let Some(m) = &self.meta else {
+                self.error = Some(self.meta_error.clone().unwrap_or_else(|| tr!("Espere o Spring Initializr responder.").to_string()));
+                return;
+            };
+            let boot = m.boots.get(self.boot).map(|b| b.0.clone()).unwrap_or_default();
+            let np = NewProject { kind: Kind::Spring, name: "backend".into(), parent: dir.clone(), group: self.group.trim().to_string(), package: package.clone(), java: self.javas.get(self.java).copied().unwrap_or(21), spring_gradle: false, boot, deps: vec!["web".into(), "devtools".into()] };
+            let mut front = self.web_options("frontend", &dir);
+            front.git = false;
+            self.error = None;
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let r = std::fs::create_dir_all(&dir).map_err(|e| e.to_string()).and_then(|_| java::create(&np)).map(|_| WebJob::Full { dir, front, package });
+                let _ = tx.send(r);
+            });
+            self.full_rx = Some(rx);
+            return;
+        }
         let package = self.package.trim().to_string();
         if !java::valid_name(&name) {
             self.error = Some(tr!("O nome do projeto só pode ter letras, números, - _ e .").to_string());

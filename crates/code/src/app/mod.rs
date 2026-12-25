@@ -18,6 +18,7 @@ mod changesig;
 mod editing;
 mod newproj;
 mod palette;
+mod preview;
 mod prefs;
 mod runwin;
 mod tabbar;
@@ -52,6 +53,8 @@ const TERM_COMMANDS: &[&str] = &["agent.toggle", "agent.stop", "palette", "quick
 
 /// Files bigger than this do not open (the editor would hold several copies).
 const MAX_FILE: u64 = 256 * 1024 * 1024;
+/// The `virt` of the tab of a picture (drawn by its preview, not as text).
+const PICTURE: &str = "\u{1}picture";
 const STATUS_H: f32 = 22.0;
 const ROW_H: f32 = 22.0;
 const BLINK: Duration = Duration::from_millis(530);
@@ -92,7 +95,7 @@ impl Tab {
     /// The name of the file (or of the virtual tab), without the mark of modified.
     fn name(&self) -> String {
         match (&self.path, &self.virt) {
-            (_, Some(v)) => v.clone(),
+            (_, Some(v)) if v != PICTURE => v.clone(),
             (Some(p), _) => p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             (None, _) => tr!("Sem título-{}", self.untitled).to_string(),
         }
@@ -100,7 +103,7 @@ impl Tab {
 
     fn title(&self) -> String {
         let name = match (&self.path, &self.virt) {
-            (_, Some(v)) => return v.clone(),
+            (_, Some(v)) if v != PICTURE => return v.clone(),
             (Some(p), _) => p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             (None, _) => tr!("Sem título-{}", self.untitled).to_string(),
         };
@@ -244,6 +247,16 @@ pub struct CodeApp {
     term_anim: f32,
     /// The panel of the agent (Claude Code), at the right.
     agent: agent::AgentPanel,
+    /// A web project being created in the terminal: the file its end writes, and what then.
+    web_wait: Option<(PathBuf, newproj::WebJob)>,
+    /// The address of a development server each terminal shows (read at most once a second).
+    term_url: HashMap<RawFd, (Instant, Option<String>)>,
+    /// The name of a terminal of a compound (its part: backend, frontend).
+    term_names: HashMap<RawFd, String>,
+    /// The previews: of the pictures (their tab), and of the Markdown and SVG asked (Ctrl+Shift+V).
+    previews: HashMap<u64, preview::Preview>,
+    /// Commands that go together, each in a terminal of its own ("Rodar tudo").
+    run_many: Vec<(String, PathBuf, String)>,
     anim_at: Option<Instant>,
     search: ProjectSearch,
     status: Option<(String, Instant)>,
@@ -540,6 +553,11 @@ impl CodeApp {
             side_anim: 1.0,
             term_anim: 0.0,
             agent: agent::AgentPanel::new(),
+            web_wait: None,
+            term_url: HashMap::new(),
+            term_names: HashMap::new(),
+            previews: HashMap::new(),
+            run_many: Vec::new(),
             anim_at: None,
             search: ProjectSearch::default(),
             status: None,
@@ -758,7 +776,10 @@ impl CodeApp {
             }
             return true;
         }
-        let text = if path.exists() {
+        let picture = preview::is_picture(&path);
+        let text = if picture {
+            String::new()
+        } else if path.exists() {
             match std::fs::metadata(&path) {
                 Ok(m) if m.len() > MAX_FILE => {
                     self.say(tr!("O arquivo é grande demais para abrir aqui ({} MB).", m.len() / 1_048_576).to_string());
@@ -807,7 +828,7 @@ impl CodeApp {
             self.tabs.clear();
         }
         self.push_history();
-        let tab = Tab { id: self.next_id, path: Some(path.clone()), untitled: 0, doc, view: focused_view(), lang, spans: Vec::new(), colored: u64::MAX, asked: None, crlf, mtime: mtime(&path), waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: false, lsp_extra: Vec::new(), extra_tried: false, virt: None, ec: Default::default() };
+        let tab = Tab { id: self.next_id, path: Some(path.clone()), untitled: 0, doc, view: focused_view(), lang, spans: Vec::new(), colored: u64::MAX, asked: None, crlf, mtime: mtime(&path), waiters: Vec::new(), conflict: false, center: None, lsp: None, lsp_tried: picture, lsp_extra: Vec::new(), extra_tried: picture, virt: picture.then(|| PICTURE.to_string()), ec: Default::default() };
         self.next_id += 1;
         let at = if self.tabs.is_empty() { 0 } else { self.active + 1 };
         self.tabs.insert(at, tab);
@@ -1211,9 +1232,12 @@ impl CodeApp {
         }
         match cmd {
             "file.new" => self.new_file(),
+            "markdown.preview" => self.toggle_preview(),
             "java.new_project" => {
                 if self.newproj.is_none() {
-                    self.newproj = Some(newproj::ProjectWin::new(None));
+                    // An empty folder open: the project goes inside it; else next to it.
+                    let parent = self.root.as_ref().map(|r| if std::fs::read_dir(r).map(|mut d| d.next().is_none()).unwrap_or(false) { r.clone() } else { r.parent().map(Path::to_path_buf).unwrap_or_else(|| r.clone()) });
+                    self.newproj = Some(newproj::ProjectWin::new(parent));
                 }
                 ui.open_dialog_window(newproj::PROJECT_WIN, newproj::project_window());
             }
@@ -1577,7 +1601,8 @@ impl CodeApp {
         let mut select = None;
         let mut close = None;
         for (i, t) in self.terms.iter().enumerate() {
-            let name = if t.exited() { format!("{} ✓", t.title()) } else { t.title().to_string() };
+            let title = self.term_names.get(&t.fd()).map(String::as_str).unwrap_or(t.title());
+            let name = if t.exited() { format!("{title} ✓") } else { title.to_string() };
             let name = ui.fonts.ellipsize(&name, 11.5, false, 180.0);
             let tw = ui.fonts.measure(&name, 11.5, false);
             let tr_ = Rect::new(x, r.y + 3.0, tw + 34.0, head_h - 6.0);
@@ -1598,9 +1623,33 @@ impl CodeApp {
             }
             x += tr_.w + 4.0;
         }
+        // The address of a development server the terminal shows: Abrir no navegador.
+        let url = self.terms.get(self.term_cur).and_then(|t| {
+            let fd = t.fd();
+            let fresh = self.term_url.get(&fd).is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(1));
+            if !fresh {
+                // Only while the server is up (the address stays in the text after it stops).
+                let u = crate::core::web::dev_url(&t.recent_text(60)).filter(|u| crate::core::web::listening(u));
+                self.term_url.insert(fd, (Instant::now(), u));
+            }
+            self.term_url.get(&fd).and_then(|v| v.1.clone())
+        });
         // + (another shell) and ˅ (hide).
         let buttons = [("+", 0u8), ("˅", 1)];
         let mut bx = r.x + r.w - 10.0;
+        if let Some(u) = url {
+            let label = format!("↗ {}", tr!("Abrir {} no navegador", u.trim_start_matches("http://").trim_end_matches('/')));
+            let lw = ui.fonts.measure(&label, 11.0, false) + 16.0;
+            let br = Rect::new(bx - 2.0 * 22.0 - lw - 8.0, r.y + 3.0, lw, head_h - 6.0);
+            if br.x > x {
+                let h = ui.hit(br);
+                ui.c.fill(rrect(br.x, br.y, br.w, br.h, 4.0), &solid(if h.hover { ch.row_sel } else { ch.row_hover }));
+                ui.fonts.draw(ui.c, &label, br.x + 8.0, r.y + 17.0, 11.0, false, ch.text);
+                if h.clicked {
+                    glove_ui::links::open_url(&u);
+                }
+            }
+        }
         for (label, what) in buttons.iter().rev() {
             bx -= 22.0;
             let br = Rect::new(bx, r.y + 3.0, 20.0, head_h - 6.0);
@@ -1652,7 +1701,24 @@ impl CodeApp {
 
     fn open_source_ref(&mut self, line: &str, at: usize) {
         use crate::core::java;
-        let Some(r) = java::source_ref(line, at) else { return };
+        let Some(r) = java::source_ref(line, at) else {
+            // The tools of the web (tsc, Vite, Next, ESLint): a path from the folder they ran in.
+            if let Some((p, l, c)) = crate::core::web::web_source_ref(line, at) {
+                let mut dirs: Vec<PathBuf> = self.run_dir.iter().cloned().collect();
+                for root in self.roots.iter().chain(self.root.iter()) {
+                    dirs.push(root.clone());
+                    dirs.extend(crate::core::web::packages(root));
+                }
+                let found = if p.is_absolute() { Some(p.clone()).filter(|p| p.is_file()) } else { dirs.iter().map(|d| d.join(&p)).find(|f| f.is_file()) };
+                match found {
+                    Some(f) => {
+                        self.open_file(&f, Some((l, c)));
+                    }
+                    None => self.say(tr!("{} não está no projeto.", p.display()).to_string()),
+                }
+            }
+            return;
+        };
         let mut roots: Vec<PathBuf> = self.run_dir.iter().cloned().collect();
         roots.extend(self.root.clone());
         match roots.iter().find_map(|root| java::resolve_source(&r, root)) {
@@ -1711,6 +1777,21 @@ impl CodeApp {
                     ui.close = true;
                     self.set_root(dir, &[]);
                     self.open_file(&file, None);
+                    self.redraw_main = true;
+                }
+                newproj::Done::Web(job) => {
+                    self.newproj = None;
+                    ui.close = true;
+                    // The creator runs in the terminal; a file says when it ended (and how).
+                    let (dir, cmd) = job.command();
+                    let rt = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+                    let marker = rt.join(format!("glove-code-web-{}-{}.done", std::process::id(), self.next_id));
+                    self.next_id += 1;
+                    let _ = std::fs::remove_file(&marker);
+                    let _ = std::fs::create_dir_all(&dir);
+                    let line = format!("( {cmd} ) ; echo $? > {}", crate::core::java::sh_quote(&marker.display().to_string()));
+                    self.ide.run_queue = Some((dir, line));
+                    self.web_wait = Some((marker, job));
                     self.redraw_main = true;
                 }
             }
@@ -1878,7 +1959,83 @@ impl CodeApp {
         crate::core::tasks::all(&crate::core::tasks::Vars { root: &root, file: file.as_deref() })
     }
 
+    /// Draws the preview of the tab shown (following its text) and follows its links.
+    fn preview_ui(&mut self, ui: &mut Ui, r: Rect, ch: Chrome) {
+        let Some(t) = self.tabs.get(self.active) else { return };
+        let (id, version, path) = (t.id, t.doc.version, t.path.clone().unwrap_or_default());
+        let dark = self.dark();
+        let bg = self.code_colors(dark).bg;
+        let Some(p) = self.previews.get_mut(&id) else { return };
+        let doc = &self.tabs[self.active].doc;
+        p.update(version, || doc.text());
+        // A line between the text and its preview.
+        if p.kind != preview::Kind::Picture {
+            ui.c.fill_rect(r.x, r.y, 1.0, r.h, &solid(ch.border));
+        }
+        let inner = if p.kind == preview::Kind::Picture { r } else { Rect::new(r.x + 1.0, r.y, r.w - 1.0, r.h) };
+        let click = p.ui(ui, inner, &path, &self.mono, dark, bg);
+        match click {
+            Some(preview::Click::Url(u)) => glove_ui::links::open_url(&u),
+            Some(preview::Click::File(f)) => {
+                if f.is_file() {
+                    self.open_file(&f, None);
+                } else {
+                    self.say(tr!("{} não existe.", f.display()).to_string());
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Ctrl+Shift+V: the preview of the Markdown (or the SVG) beside it, or not.
+    fn toggle_preview(&mut self) {
+        let Some(t) = self.tabs.get(self.active) else { return };
+        let Some(path) = t.path.clone() else { return };
+        let id = t.id;
+        match preview::kind_of(&path) {
+            Some(k @ (preview::Kind::Markdown | preview::Kind::Svg)) => {
+                if self.previews.remove(&id).is_none() {
+                    self.previews.insert(id, preview::Preview::new(k, &path));
+                }
+            }
+            _ => self.say(tr!("A prévia é do Markdown, do SVG e das imagens.").to_string()),
+        }
+        self.redraw_main = true;
+    }
+
+    /// The web creator ended: the last touches, then the project opens.
+    fn web_wait_poll(&mut self, ui: &mut Ui) {
+        let Some((marker, _)) = &self.web_wait else { return };
+        let Ok(st) = std::fs::read_to_string(marker) else {
+            ui.wake_after(Duration::from_millis(500));
+            return;
+        };
+        let Some((marker, job)) = self.web_wait.take() else { return };
+        let _ = std::fs::remove_file(&marker);
+        if st.trim() != "0" {
+            self.say(tr!("O criador do projeto parou com erro ({}): veja o terminal.", st.trim()).to_string());
+            return;
+        }
+        match job.finish() {
+            Ok((dir, file)) => {
+                self.set_root(dir, &[]);
+                self.open_file(&file, None);
+                self.redraw_main = true;
+                self.say(tr!("Projeto criado.").to_string());
+            }
+            Err(e) => self.say(tr!("O projeto foi criado, mas faltou um passo: {}", e).to_string()),
+        }
+    }
+
     fn run_task(&mut self, t: crate::core::tasks::Task) {
+        if !t.parts.is_empty() {
+            self.save_all_quiet();
+            for p in &t.parts {
+                self.run_many.push((p.label.clone(), p.dir.clone(), p.cmd.clone()));
+            }
+            self.last_task = Some(t);
+            return;
+        }
         self.save_all_quiet();
         self.ide.run_queue = Some((t.dir.clone(), t.cmd.clone()));
         self.last_task = Some(t);
@@ -2255,17 +2412,11 @@ impl CodeApp {
             return;
         }
         let res = match &n.old {
-            Some(old) => std::fs::rename(old, &target).map(|_| {
-                for t in &mut self.tabs {
-                    if let Some(p) = &t.path {
-                        if p == old {
-                            t.path = Some(target.clone());
-                        } else if let Ok(rest) = p.strip_prefix(old) {
-                            t.path = Some(target.join(rest));
-                        }
-                    }
-                }
-            }),
+            Some(old) => {
+                // The servers give the edits of the imports before (they come after it moved).
+                self.will_rename(old, &target);
+                std::fs::rename(old, &target).map(|_| self.did_rename(old, &target))
+            }
             None if n.folder => std::fs::create_dir_all(&target),
             None => target.parent().map(std::fs::create_dir_all).unwrap_or(Ok(())).and_then(|_| std::fs::write(&target, "")),
         };
@@ -2385,6 +2536,7 @@ impl CodeApp {
             if let Some(h) = head {
                 let label = match *h {
                     "tasks.json" => tr!("TAREFAS"),
+                    "run.json" => tr!("EXECUTAR"),
                     "npm" => tr!("SCRIPTS"),
                     "cargo" => "CARGO",
                     "make" => "MAKE",
@@ -3075,6 +3227,15 @@ impl CodeApp {
             ui.open_dialog_window(generate::WIN, generate::window(kind));
         }
         self.run_wait_poll();
+        self.web_wait_poll(ui);
+        for (name, dir, cmd) in std::mem::take(&mut self.run_many) {
+            self.new_terminal(ui, Some(dir.clone()));
+            if let Some(t) = self.terms.last_mut() {
+                self.term_names.insert(t.fd(), name);
+                t.send_keys(format!("cd {} && {cmd}\r", crate::core::java::sh_quote(&dir.display().to_string())).as_bytes());
+            }
+            self.focus_editor();
+        }
         if let Some((dir, cmd)) = self.ide.run_queue.take() {
             self.run_in_terminal(ui, &dir, &cmd);
         }
@@ -3095,6 +3256,10 @@ impl CodeApp {
         let mut taken: Vec<String> = Vec::new();
         let mut acts: Vec<&'static str> = Vec::new();
         let agent_typing = (self.agent.open && self.agent.has_focus) || self.agent.inline.is_some();
+        // The name of a file of the tree being typed: its Enter and Esc are not the editor's.
+        if self.naming.is_some() {
+            taken.extend(["Return", "KP_Enter", "Escape"].map(String::from));
+        }
         if !modal && self.palette.is_none() && !self.term_focus && !agent_typing {
             self.lsp_keys(ui, &mut taken);
             self.emmet_tab(ui, &mut taken);
@@ -3245,6 +3410,25 @@ impl CodeApp {
             editor_r.y += 12.0;
             editor_r.h -= 12.0;
         }
+        // The preview beside the text (the Markdown, the SVG) or in its place (a picture).
+        let shown = self.tabs.get(self.active).map(|t| (t.id, t.virt.as_deref() == Some(PICTURE), t.path.clone()));
+        let mut picture = false;
+        let mut prev_r = None;
+        if let Some((id, pic, Some(path))) = shown {
+            if pic && !self.previews.contains_key(&id) {
+                self.previews.insert(id, preview::Preview::new(preview::Kind::Picture, &path));
+            }
+            if self.previews.contains_key(&id) {
+                picture = pic;
+                if pic {
+                    prev_r = Some(editor_r);
+                } else {
+                    let w = (editor_r.w / 2.0).round();
+                    prev_r = Some(Rect::new(editor_r.x + editor_r.w - w, editor_r.y, w, editor_r.h));
+                    editor_r.w -= w;
+                }
+            }
+        }
         if crumbs_h > 0.0 {
             self.breadcrumbs(ui, crumbs_r, ch);
         }
@@ -3265,15 +3449,19 @@ impl CodeApp {
         }
         // The popups of the language servers keep the mouse where they are.
         // The box at the top keeps its clicks (a pick does not move the cursor below it).
-        for r in self.ide.reserved.clone().into_iter().chain(self.agent.review_rects.clone()).chain(self.ide.gutter.rects.iter().map(|g| g.0)).chain(self.ide.lamps.clone()).chain(self.ide.lens_rects.clone()).chain(self.palette.as_ref().and_then(|p| p.rect)) {
+        for r in self.ide.reserved.clone().into_iter().chain(self.agent.review_rects.clone()).chain(self.ide.gutter.rects.iter().map(|g| g.0)).chain(self.ide.lamps.clone()).chain(self.ide.color_rects.clone()).chain(self.ide.lens_rects.clone()).chain(self.palette.as_ref().and_then(|p| p.rect)) {
             ui.reserve(r);
         }
         let lsp_modal = self.lsp_modal();
         let agent_keys = (self.agent.open && self.agent.has_focus) || self.agent.inline.is_some();
-        let resp = self.editor(ui, editor_r, &taken, overlay_open || modal || term_keys || lsp_modal || agent_keys, (term_keys || agent_keys) && !overlay_open && !modal);
+        let resp = if picture { None } else { self.editor(ui, editor_r, &taken, overlay_open || modal || term_keys || lsp_modal || agent_keys, (term_keys || agent_keys) && !overlay_open && !modal) };
         ui.unreserved(|_| ());
+        if let Some(pr) = prev_r {
+            self.preview_ui(ui, pr, ch);
+        }
         if let Some(resp) = resp.filter(|_| !overlay_open && !modal) {
             self.run_gutter(ui, editor_r, &resp);
+            self.color_gutter(ui, editor_r, &resp);
             self.diag_gutter(ui, editor_r, &resp);
             self.lens_clicks(ui, &resp);
             if let (Some((a, b)), true) = (resp.pasted, self.s.format_on_paste) {

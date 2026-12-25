@@ -30,6 +30,26 @@ pub struct RunConfig {
 pub struct RunConfigs {
     pub selected: String,
     pub configurations: Vec<RunConfig>,
+    /// Commands that run together, each in its terminal ("Rodar tudo": the back-end and the
+    /// front-end).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub compounds: Vec<Compound>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Compound {
+    pub name: String,
+    pub parts: Vec<Part>,
+}
+
+/// One command of a compound: its name, its folder (relative to the project) and the command.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Part {
+    pub name: String,
+    pub dir: String,
+    pub command: String,
 }
 
 fn file(root: &Path) -> PathBuf {

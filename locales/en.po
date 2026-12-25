@@ -11909,3 +11909,97 @@ msgstr "• The keyboard does not type during the writing. Leave another one con
 #: crates/prefs/src/keyboards/flash.rs
 msgid "Experimental: ainda não testado em um teclado real"
 msgstr "Experimental: not yet tested on a real keyboard"
+
+msgid "- `backend/`: Spring Boot (porta 8080), com a API em `/api`.\n- `frontend/`: {} (porta {}); o servidor de desenvolvimento repassa `/api` ao back-end.\n\nNo Glove Code: PROJETO ▸ {} liga os dois."
+msgstr "- `backend/`: Spring Boot (port 8080), with the API at `/api`.\n- `frontend/`: {} (port {}); the development server forwards `/api` to the back-end.\n\nIn Glove Code: PROJECT ▸ {} starts both."
+
+msgid "A prévia é do Markdown, do SVG e das imagens."
+msgstr "The preview is for Markdown, SVG and pictures."
+
+msgid "Abrir {} no navegador"
+msgstr "Open {} in the browser"
+
+msgid "Arquivo: Novo Projeto…"
+msgstr "File: New Project…"
+
+msgid "Criador"
+msgstr "Creator"
+
+msgid "EXECUTAR"
+msgstr "RUN"
+
+msgid "Estilos"
+msgstr "Styles"
+
+msgid "Falta o Node.js (apt install nodejs npm)."
+msgstr "Node.js is missing (apt install nodejs npm)."
+
+msgid "Framework"
+msgstr "Framework"
+
+msgid "Front-end"
+msgstr "Front-end"
+
+msgid "Full stack"
+msgstr "Full stack"
+
+msgid "Markdown: Abrir Prévia ao Lado"
+msgstr "Markdown: Open Preview to the Side"
+
+msgid "Next.js, Vite (React, Vue, Svelte…), Angular, SvelteKit ou Nuxt."
+msgstr "Next.js, Vite (React, Vue, Svelte…), Angular, SvelteKit or Nuxt."
+
+msgid "Não deu para desenhar esta imagem."
+msgstr "Could not draw this picture."
+
+msgid "Não deu para iniciar o Prettier: {}"
+msgstr "Could not start Prettier: {}"
+
+msgid "O criador do projeto parou com erro ({}): veja o terminal."
+msgstr "The project creator stopped with an error ({}): see the terminal."
+
+msgid "O criador não terminou: falta o package.json."
+msgstr "The creator did not finish: package.json is missing."
+
+msgid "O criador roda no terminal; o projeto abre ao fim."
+msgstr "The creator runs in the terminal; the project opens at the end."
+
+msgid "O nome de um projeto web só pode ter letras minúsculas, números, - _ e ."
+msgstr "A web project name can only have lowercase letters, digits, - _ and ."
+
+msgid "O projeto foi criado, mas faltou um passo: {}"
+msgstr "The project was created, but a step failed: {}"
+
+msgid "O {} pede o Node.js {}.{} ou mais novo; este é o {}.{}."
+msgstr "{} needs Node.js {}.{} or newer; this one is {}.{}."
+
+msgid "Os imports de {} arquivo(s) seguiram o arquivo renomeado (não salvos ainda)."
+msgstr "The imports of {} file(s) followed the renamed file (not saved yet)."
+
+msgid "Pacotes com"
+msgstr "Packages with"
+
+msgid "Pasta src/"
+msgstr "src/ folder"
+
+msgid "Projeto Web"
+msgstr "Web Project"
+
+msgid "Projeto criado."
+msgstr "Project created."
+
+msgid "Rodar tudo"
+msgstr "Run all"
+
+msgid "Rotas"
+msgstr "Routing"
+
+msgid "Spring Boot em backend/ e um front-end em frontend/, ligados."
+msgstr "Spring Boot in backend/ and a front-end in frontend/, wired."
+
+msgid "{} não está no projeto."
+msgstr "{} is not in the project."
+
+msgid "{} não existe."
+msgstr "{} does not exist."
+

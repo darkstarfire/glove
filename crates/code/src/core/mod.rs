@@ -23,6 +23,7 @@ pub mod jproject;
 pub mod lang;
 pub mod lsp;
 pub mod mcp;
+pub mod prettier;
 pub mod project;
 pub mod runconf;
 pub mod runner;
@@ -38,6 +39,7 @@ pub mod tasks;
 pub mod themes;
 pub mod wasm_ext;
 pub mod watch;
+pub mod web;
 
 use std::io::Write;
 use std::path::Path;

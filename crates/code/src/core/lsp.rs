@@ -133,6 +133,10 @@ pub struct Symbol {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Method {
     Initialize,
+    /// A request made for another server (the tsserver of the Vue): the answer goes back.
+    Forward,
+    Colors,
+    ColorPresentation,
     Completion,
     Resolve,
     Hover,
@@ -202,6 +206,14 @@ pub enum Event {
     /// The source of a class of a library (jdtls decompiles it).
     ClassFile { id: u64, text: String },
     CommandResult { id: u64, value: Value },
+    /// The Vue server asks the tsserver (`tsserver/request`: its id, command and arguments).
+    TsRequest { id: Value, command: String, args: Value },
+    /// The colors written in a document (CSS, the classes of the Tailwind): where and which (r, g, b, a in 0..1).
+    Colors { id: u64, items: Vec<(Pos, Pos, [f32; 4])> },
+    /// How a color can be written: the label and the edit (None: the label replaces the range).
+    ColorPresentations { id: u64, items: Vec<(String, Option<TextEdit>)> },
+    /// The answer to a `forward` (Null when it failed).
+    Forwarded { id: u64, value: Value },
     /// A message to show (`window/showMessage`, a failed request), and whether it is an error.
     Message { text: String, error: bool },
     /// Work going on (jdtls importing the project): the text, or None when it ended.
@@ -294,7 +306,20 @@ pub fn read_message(reader: &mut impl BufRead) -> Option<Value> {
     }
     let mut body = vec![0u8; length?];
     reader.read_exact(&mut body).ok()?;
+    trace("<-", &body);
     serde_json::from_slice(&body).ok()
+}
+
+/// `GLOVE_CODE_LSP_TRACE=file`: every message to and from the servers, one per line.
+fn trace(dir: &str, body: &[u8]) {
+    static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
+    let f = FILE.get_or_init(|| std::env::var_os("GLOVE_CODE_LSP_TRACE").and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()).map(std::sync::Mutex::new));
+    if let Some(m) = f {
+        if let Ok(mut f) = m.lock() {
+            use std::io::Write;
+            let _ = writeln!(f, "{dir} {}", String::from_utf8_lossy(&body[..body.len().min(4000)]));
+        }
+    }
 }
 
 pub fn frame(msg: &Value) -> Vec<u8> {
@@ -476,6 +501,12 @@ pub fn refine(old: &str, new: &str) -> Vec<(usize, usize, String)> {
 }
 
 /// Edits as chars of the rope, each one reduced to what changes ([`refine`]).
+/// The text of a document made `new` (a formatter that gives the whole text back): only the
+/// pieces that changed (so the cursor and the marks stay).
+pub fn replace_edits(rope: &Rope, new: &str) -> Vec<(usize, usize, String)> {
+    refine(&rope.to_string(), new)
+}
+
 pub fn to_fine_edits(rope: &Rope, edits: &[TextEdit], utf8: bool) -> Vec<(usize, usize, String)> {
     let mut out = Vec::new();
     for (a, b, t) in to_char_edits(rope, edits, utf8) {
@@ -827,6 +858,7 @@ impl Client {
                     "applyEdit": true,
                     "configuration": true,
                     "workspaceFolders": true,
+                    "fileOperations": { "willRename": true, "didRename": true },
                     "didChangeConfiguration": { "dynamicRegistration": false },
                     "workspaceEdit": { "documentChanges": true, "resourceOperations": ["create", "rename", "delete"] },
                     "executeCommand": {},
@@ -839,6 +871,7 @@ impl Client {
     }
 
     fn send(&mut self, msg: &Value) {
+        trace("->", msg.to_string().as_bytes());
         let _ = self.outbox.send(frame(msg));
     }
 
@@ -1066,6 +1099,25 @@ impl Client {
         self.caps["codeActionProvider"]["resolveProvider"].as_bool().unwrap_or(false)
     }
 
+    pub fn document_color(&mut self, path: &Path) -> u64 {
+        self.request(Method::Colors, "textDocument/documentColor", json!({ "textDocument": { "uri": uri(path) } }))
+    }
+
+    pub fn color_presentation(&mut self, path: &Path, start: Pos, end: Pos, c: [f32; 4]) -> u64 {
+        let params = json!({ "textDocument": { "uri": uri(path) }, "color": { "red": c[0], "green": c[1], "blue": c[2], "alpha": c[3] }, "range": { "start": { "line": start.0, "character": start.1 }, "end": { "line": end.0, "character": end.1 } } });
+        self.request(Method::ColorPresentation, "textDocument/colorPresentation", params)
+    }
+
+    /// A request of the tsserver for the Vue server (`typescript.tsserverRequest`).
+    pub fn tsserver_request(&mut self, command: &str, args: Value) -> u64 {
+        self.request(Method::Forward, "workspace/executeCommand", json!({ "command": "typescript.tsserverRequest", "arguments": [command, args, { "isAsync": true, "lowPriority": true }] }))
+    }
+
+    /// A notification to the server (the `tsserver/response` of the Vue).
+    pub fn send_notification(&mut self, method: &str, params: Value) {
+        self.notify(method, params);
+    }
+
     pub fn execute_command(&mut self, command: &Value) {
         let params = json!({ "command": command["command"], "arguments": command.get("arguments").cloned().unwrap_or(json!([])) });
         self.request(Method::Other, "workspace/executeCommand", params);
@@ -1098,6 +1150,22 @@ impl Client {
         let (a, b) = self.docs.get(path).map(|d| (position(&d.rope, from, self.utf8), position(&d.rope, to, self.utf8))).unwrap_or(((0, 0), (0, 0)));
         let params = json!({ "textDocument": { "uri": uri(path) }, "range": { "start": { "line": a.0, "character": a.1 }, "end": { "line": b.0, "character": b.1 } }, "options": { "tabSize": tab_size, "insertSpaces": spaces } });
         self.request(Method::Format, "textDocument/rangeFormatting", params)
+    }
+
+    /// Files about to be renamed (moved): the edits the server wants for them (the imports of
+    /// the others), as `Event::Edit`. None when it does not care.
+    pub fn will_rename_files(&mut self, files: &[(PathBuf, PathBuf)]) -> Option<u64> {
+        self.caps["workspace"]["fileOperations"].get("willRename")?;
+        let list: Vec<Value> = files.iter().map(|(a, b)| json!({ "oldUri": uri(a), "newUri": uri(b) })).collect();
+        Some(self.request(Method::Rename, "workspace/willRenameFiles", json!({ "files": list })))
+    }
+
+    pub fn did_rename_files(&mut self, files: &[(PathBuf, PathBuf)]) {
+        if self.caps["workspace"]["fileOperations"].get("didRename").is_none() {
+            return;
+        }
+        let list: Vec<Value> = files.iter().map(|(a, b)| json!({ "oldUri": uri(a), "newUri": uri(b) })).collect();
+        self.notify("workspace/didRenameFiles", json!({ "files": list }));
     }
 
     pub fn rename(&mut self, path: &Path, ch: usize, new_name: &str) -> u64 {
@@ -1219,11 +1287,14 @@ impl Client {
                         }
                         // Cancelled or stale requests are not news.
                         let code = err["code"].as_i64().unwrap_or(0);
-                        if code != -32800 && code != -32801 && !text.is_empty() && kind != Method::Resolve {
+                        if code != -32800 && code != -32801 && !text.is_empty() && kind != Method::Resolve && kind != Method::Forward {
                             out.push(Event::Message { text: format!("{}: {text}", self.name), error: true });
                         }
                         if kind == Method::Initialize {
                             out.push(Event::Exited(text));
+                        }
+                        if kind == Method::Forward {
+                            out.push(Event::Forwarded { id: n, value: Value::Null });
                         }
                         if kind == Method::PullDiagnostics {
                             // Cancelled (the server asks to ask again): asked again.
@@ -1302,6 +1373,25 @@ impl Client {
             }
             Method::ClassFile => out.push(Event::ClassFile { id, text: r.as_str().unwrap_or("").to_string() }),
             Method::Command => out.push(Event::CommandResult { id, value: r.clone() }),
+            Method::Forward => out.push(Event::Forwarded { id, value: r.clone() }),
+            Method::Colors => {
+                let items = r
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|c| {
+                        let (a, b) = range_of(&c["range"]);
+                        let k = &c["color"];
+                        let f = |n: &str| k[n].as_f64().unwrap_or(0.0) as f32;
+                        Some((a, b, [f("red"), f("green"), f("blue"), f("alpha")]))
+                    })
+                    .collect();
+                out.push(Event::Colors { id, items });
+            }
+            Method::ColorPresentation => {
+                let items = r.as_array().into_iter().flatten().filter_map(|p| Some((p["label"].as_str()?.to_string(), text_edit(&p["textEdit"])))).collect();
+                out.push(Event::ColorPresentations { id, items });
+            }
             Method::Lenses => out.push(Event::Lenses { id, items: r.as_array().map(|a| a.iter().map(lens_of).collect()).unwrap_or_default() }),
             Method::ResolveLens => out.push(Event::LensResolved { id, lens: lens_of(r) }),
             Method::PullDiagnostics => {
@@ -1321,6 +1411,13 @@ impl Client {
 
     fn notification(&mut self, m: &str, p: &Value, out: &mut Vec<Event>) {
         match m {
+            // The Vue server (3.x) does the TypeScript of a .vue through the tsserver.
+            "tsserver/request" => {
+                let a = if p[0].is_array() { &p[0] } else { p };
+                if let Some(command) = a[1].as_str() {
+                    out.push(Event::TsRequest { id: a[0].clone(), command: command.to_string(), args: a[2].clone() });
+                }
+            }
             "textDocument/publishDiagnostics" => {
                 let Some(path) = p["uri"].as_str().and_then(path_of) else { return };
                 let items = p["diagnostics"].as_array().map(|a| a.iter().map(diagnostic_of).collect()).unwrap_or_default();
@@ -1689,5 +1786,24 @@ while True:
         assert_eq!(wait(&mut c, &["enviado", "pedido: um dois"]), vec!["enviado", "pedido: um dois"]);
         drop(c);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod rename_files_tests {
+    use super::*;
+
+    #[test]
+    fn the_edit_of_a_renamed_file_goes_where_it_says() {
+        let v: Value = serde_json::from_str(r#"{"documentChanges":[{"textDocument":{"uri":"file:///tmp/x/use.ts","version":null},"edits":[{"range":{"start":{"line":0,"character":19},"end":{"line":0,"character":26}},"newText":"./helpers"}]}]}"#).unwrap();
+        let e = parse_workspace_edit(&v);
+        let rope = Rope::from_str("import { z } from './extra'\nexport const w = z()\n");
+        let ch = to_fine_edits(&rope, &e.files[0].1, false);
+        let mut r = rope.clone();
+        for (a, b, t) in ch.into_iter().rev() {
+            r.remove(a..b);
+            r.insert(a, &t);
+        }
+        assert_eq!(r.to_string(), "import { z } from './helpers'\nexport const w = z()\n");
     }
 }

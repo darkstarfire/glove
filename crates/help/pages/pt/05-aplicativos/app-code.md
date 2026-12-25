@@ -177,6 +177,19 @@ A aba JAVA da barra lateral aparece nos projetos Java:
 - O agente também consulta o Glove Code pelo MCP: os problemas dos servidores das linguagens, os arquivos abertos, a seleção, os símbolos, a saída do terminal, e abrir um arquivo numa linha.
 - Outro agente que fala o ACP (Agent Client Protocol) entra pelo "agent_servers" do settings.json, como no Zed: { "Meu agente": { "command": "…", "args": [], "env": {} } }.
 
+## Web no Glove Code
+
+- Arquivo ▸ Novo Projeto… ▸ Projeto Web cria o projeto pelo criador oficial, sem perguntas no terminal: Next.js, Vite (React, Vue, Svelte, Preact, Solid, Lit ou JavaScript puro), Angular, SvelteKit ou Nuxt, com TypeScript, Tailwind CSS e ESLint quando o criador tem, e o npm, pnpm, yarn ou bun que estiverem instalados. O criador roda no terminal embaixo, e o projeto abre quando ele termina. A janela avisa quando o Node.js é velho demais para o criador escolhido.
+- Full stack cria um Spring Boot em backend/ (pelo Spring Initializr, com Spring Web) e o front-end em frontend/, já ligados: o servidor de desenvolvimento repassa /api para a porta 8080, o Spring libera o CORS no perfil dev, e Rodar tudo (no PROJETO da barra lateral) abre o back-end e o front-end, cada um no seu terminal.
+- PROJETO, na barra lateral, mostra os scripts do package.json do projeto e de cada pacote (as workspaces do npm, do yarn e do pnpm, ou um frontend/ com o seu); um clique roda o script no terminal. Quando o servidor de desenvolvimento sobe, o terminal mostra Abrir localhost:5173 no navegador, enquanto a porta responde. As tarefas compostas ficam em .glove/code/run.json, e as do VS Code com dependsOn também rodam juntas.
+- Ctrl+clique num arquivo:linha:coluna do terminal (do tsc, do Vite, do Next, do ESLint) abre o arquivo no lugar.
+- O Vue, o Svelte e o Angular têm os seus servidores, instalados sozinhos; o do Vue trabalha junto com o do TypeScript, e os erros do template aparecem. O Tailwind CSS (também o 4, com @import "tailwindcss") completa as classes também no .vue e no .svelte.
+- Ao salvar: com "code_actions_on_format": { "source.fixAll.eslint": true } no settings.json (ou o editor.codeActionsOnSave do VS Code), o ESLint corrige o que sabe antes; e num projeto com o Prettier (a configuração dele, ou ele no package.json), o Prettier do próprio projeto formata no lugar do servidor, também com Ctrl+Shift+I.
+- O package.json, o tsconfig.json, o .eslintrc, o .prettierrc, o angular.json e outros arquivos de configuração completam as chaves e mostram os erros pelo esquema de cada um.
+- Renomear um arquivo na árvore conserta os import dos outros arquivos (ficam por salvar).
+- As cores do CSS (e das classes do Tailwind) têm uma amostra na margem; um clique abre o painel Cores, e a cor escolhida é escrita do jeito que o arquivo já escrevia (#hex, rgb()…).
+- Ctrl+Shift+V abre a prévia do Markdown ao lado, que acompanha a digitação (os links abrem, as imagens do projeto aparecem), e também a de um SVG. As imagens (PNG, JPEG, WebP, GIF) abrem numa aba que mostra a imagem e o tamanho dela. Os .env têm cores próprias.
+
 ## Buscar e substituir
 
 - Ctrl+F abre a busca no arquivo, no alto à direita, já com a palavra escolhida. Os lugares achados ficam marcados no texto e a barra mostra “3 de 12”. Enter vai para o próximo e Shift+Enter para o anterior; F3 e Shift+F3 também, com a barra fechada.
