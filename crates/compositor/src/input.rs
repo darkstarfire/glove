@@ -1422,7 +1422,10 @@ impl Glove {
             self.dirty = true;
         }
         // Tela cheia: encostar no alto mostra a barra de menu (até sair dela, sem menu aberto).
-        if self.fullscreen_top() {
+        // In a game the edges are the game's: the bar, the Dock and the corners stay away
+        // (they took the mouse from it, and the bar resized the game's window).
+        let game = self.game_mode_on();
+        if self.fullscreen_top() && !game {
             let peek = if pos.y <= 1.0 { true } else if pos.y > (glove_paint::theme::MENUBAR_H + 6) as f64 && self.chrome.menu.is_none() { false } else { self.bar_peek };
             if peek != self.bar_peek {
                 self.bar_peek = peek;
@@ -1431,8 +1434,12 @@ impl Glove {
             }
         } else if self.bar_peek {
             self.bar_peek = false;
+            if self.fullscreen_top() {
+                self.fullscreen_peek(false);
+                self.dirty = true;
+            }
         }
-        if !self.locked() && !self.greeter {
+        if !self.locked() && !self.greeter && !game {
             self.hot_corner(pos);
         }
         if self.grade_active() {

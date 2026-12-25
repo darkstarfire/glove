@@ -46,6 +46,22 @@ impl Glove {
         crate::vrr::game_like(crate::frametime::content_type(w), crate::tearing::wants_tearing(w), self.pointer_constrained(), self.keys_inhibited())
     }
 
+    /// A window just born from another program (the Steam client, a notice, a helper) while a
+    /// game is in front: it does not take the keyboard and the mouse from the game (the game
+    /// would stop answering until an Alt+Tab). The game's own windows (the same process) do.
+    pub fn keeps_game_focus(&self, new: &smithay::desktop::Window) -> bool {
+        let Some(g) = self.game_window() else { return false };
+        if self.focused_window().as_ref() != Some(g) || g == new {
+            return false;
+        }
+        let (gp, np) = (self.window_pid(g), self.window_pid(new));
+        let keep = gp.is_none() || gp != np;
+        if keep {
+            tracing::info!("janela nova de {} ({np:?}) não tirou o foco do jogo", crate::shell::window_info(new).1);
+        }
+        keep
+    }
+
     /// The game's window, in game mode.
     pub fn game_window(&self) -> Option<&smithay::desktop::Window> {
         self.game_mode.as_ref()?.window.as_ref()

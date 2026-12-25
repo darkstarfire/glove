@@ -1769,6 +1769,17 @@ impl Glove {
     }
 
     pub fn place_new_window(&mut self, w: &Window) {
+        self.place_new_window_inner(w);
+        // Placing raises it: a window of another program stays behind the game in front.
+        if let Some(g) = self.game_window().cloned()
+            && g != *w
+            && self.focused_window().as_ref() == Some(&g)
+        {
+            self.space.raise_element(&g, true);
+        }
+    }
+
+    fn place_new_window_inner(&mut self, w: &Window) {
         // Tela de login com uma janela que pode crescer (o login dos temas modernos): a
         // tela inteira.
         if self.greeter && !fixed_size(w) {

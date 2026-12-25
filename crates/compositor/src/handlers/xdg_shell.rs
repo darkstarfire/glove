@@ -50,6 +50,12 @@ impl XdgShellHandler for Glove {
         // A password window of the system already open keeps the keyboard (and stays on
         // top): the app that asked for it may map after it.
         let auth = self.auth_window();
+        if auth.is_none() && self.keeps_game_focus(&window) {
+            if let Some(g) = self.game_window().cloned() {
+                self.space.raise_element(&g, true);
+            }
+            return;
+        }
         self.focus_window(Some(window));
         if let Some(a) = auth {
             self.focus_window(Some(a));

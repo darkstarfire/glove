@@ -186,13 +186,22 @@ impl XwmHandler for Glove {
         let st = self;
         let w = Window::new_x11_window(window.clone());
         let area = st.work_area();
-        st.space.map_element(w.clone(), (area.loc.x + 80, area.loc.y + 40), true);
+        let keep = st.keeps_game_focus(&w);
+        st.space.map_element(w.clone(), (area.loc.x + 80, area.loc.y + 40), !keep);
         if window.is_maximized() && !crate::shell::fixed_size(&w) {
             st.mark_born_zoomed(&w);
         }
         // Diálogos e janelas pequenas também passam pelo posicionamento do Glove.
         st.place_new_window(&w);
         st.sync_x11(&w);
+        if keep {
+            // Behind the game, which keeps the keyboard and the mouse.
+            if let Some(g) = st.game_window().cloned() {
+                st.space.raise_element(&g, true);
+            }
+            st.dirty = true;
+            return;
+        }
         st.focus_window(Some(w));
     }
 
