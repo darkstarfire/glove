@@ -28,6 +28,8 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 - [x] 2.9 Arquivo `.glovekbd`: cópia automática, salvar, comparar e restaurar.
 - [x] 2.10 Ajuda (pt e en) e traduções.
 - [ ] 2.11 Verificação: testes, sessão oculta, cpu-audit, tempos e permissões das três interfaces.
+  Feito: testes, quadros fora da tela (0 pixels de CPU), cpu-audit, tempos, arquivos do pacote. Falta: sessão oculta
+  (sem o Xvfb nesta máquina) e as permissões numa instalação limpa.
 - [ ] 2.12 Teste do usuário no silakka54: trocar teclas, reconectar, salvar e restaurar.
 
 ## 3. Fase 2: macros e teclas com mais de uma função
