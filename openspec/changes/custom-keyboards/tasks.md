@@ -57,8 +57,9 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 
 ## 5. Fase 4: gravar firmware
 
-- [ ] 5.1 Confirmar com o usuário o chip do silakka54 e se ele tem o firmware original. Se não for RP2040, o teste de
+- [x] 5.1 Confirmar com o usuário o chip do silakka54 e se ele tem o firmware original. Se não for RP2040, o teste de
   verdade espera um teclado que seja.
+  Resposta: o chip é RP2040 (placas RP2040-Zero). Nenhum arquivo `.uf2` foi achado na pasta pessoal do usuário.
 - [x] 5.2 Leitor de UF2 e corpus: válidos, cortados, de outra família, fora da flash, blocos repetidos.
 - [ ] 5.3 Achar só o disco de gravação novo, testado com discos de imagem e um pendrive comum presente.
   Feito: árvore falsa do sistema (disco do chip, pendrive comum, pendrive do mesmo fabricante, disco interno) e escrita
@@ -69,6 +70,8 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 - [ ] 5.7 Verificação completa sem teclado: nenhum caminho escreve antes da confirmação nem em outro disco.
   Feito: leitor, disco, thread e assistente contra o teclado simulado. Falta: sessão oculta e disco de verdade.
 - [ ] 5.8 Teste do usuário: gravar as duas metades e restaurar a configuração.
+  Adiado por decisão do usuário (2026-12-25): a fase 4 fecha só com o ensaio no teclado simulado. **A gravação não foi
+  testada em um teclado real**; o teste, e a parte de disco real de 5.3 e 5.7, esperam o firmware original.
 
 ## 6. Versão única
 
