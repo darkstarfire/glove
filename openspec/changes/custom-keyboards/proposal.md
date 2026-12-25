@@ -72,3 +72,5 @@ A mudança tem quatro fases e sai numa versão só, quando as quatro estiverem p
 - **Desenho:** 0 pixels pintados na CPU por quadro no `cpu-audit`.
 - **Firmware:** todos os arquivos inválidos do corpus são recusados antes de qualquer escrita, e o usuário grava as
   duas metades de um teclado RP2040 e restaura a configuração.
+  A segunda parte foi adiada pelo usuário (2026-12-25): por ora vale o ensaio no teclado simulado, e a gravação segue
+  registrada como não testada em um teclado real.
