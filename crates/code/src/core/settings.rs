@@ -41,6 +41,10 @@ pub struct Settings {
     /// Another program for a language server (`"lsp": {"<server>": {"binary": {"path", "arguments"}}}`,
     /// as in the Zed): the server's id, the program and its arguments.
     pub lsp_binary: Vec<(String, String, Vec<String>)>,
+    /// The agents of `agent_servers` (as in the Zed): name, command, arguments, environment.
+    pub agent_servers: Vec<(String, String, Vec<String>, Vec<(String, String)>)>,
+    /// The options of the agent's sessions chosen last (mode, model, effort).
+    pub agent_options: Vec<(String, String)>,
     /// The colors of the language server (types, fields, parameters) over the syntax's.
     pub semantic_tokens: bool,
     pub show_whitespace: bool,
@@ -126,6 +130,8 @@ impl Default for Settings {
             code_lens: true,
             inline_diagnostics: true,
             lsp_binary: Vec::new(),
+            agent_servers: Vec::new(),
+            agent_options: Vec::new(),
             semantic_tokens: true,
             show_whitespace: false,
             rulers: Vec::new(),
@@ -264,6 +270,17 @@ impl Settings {
                     s.lsp_binary.push((id.clone(), path.to_string(), args));
                 }
             }
+        }
+        if let Some(m) = v.get("agent_servers").and_then(Value::as_object) {
+            for (name, conf) in m {
+                let Some(cmd) = conf.get("command").and_then(Value::as_str) else { continue };
+                let args = conf.get("args").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                let env = conf.get("env").and_then(Value::as_object).map(|e| e.iter().filter_map(|(k, x)| x.as_str().map(|x| (k.clone(), x.to_string()))).collect()).unwrap_or_default();
+                s.agent_servers.push((name.clone(), cmd.to_string(), args, env));
+            }
+        }
+        if let Some(m) = v.get("agent_session_options").and_then(Value::as_object) {
+            s.agent_options = m.iter().filter_map(|(k, x)| x.as_str().map(|x| (k.clone(), x.to_string()))).collect();
         }
         if let Some(b) = v.pointer("/diagnostics/inline/enabled").and_then(Value::as_bool) {
             s.inline_diagnostics = b;
@@ -481,6 +498,9 @@ impl Settings {
         v["format_on_paste"] = json!(self.format_on_paste);
         v["diagnostics"] = json!({ "inline": { "enabled": self.inline_diagnostics } });
         v["semantic_tokens"] = json!(self.semantic_tokens);
+        if !self.agent_options.is_empty() {
+            v["agent_session_options"] = Value::Object(self.agent_options.iter().map(|(k, x)| (k.clone(), json!(x))).collect());
+        }
         if !self.icon_theme.is_empty() {
             v["icon_theme"] = json!(self.icon_theme);
         }

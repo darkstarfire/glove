@@ -32,3 +32,5 @@ tree-sitter = { version = "0.25", features = ["wasm"] }
 wasmtime = { version = "29.0.1", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
 wasmtime-wasi = "29.0.1"
 anyhow = "1"
+# The pictures pasted for the agent (code-05), in the message.
+base64 = "0.22"

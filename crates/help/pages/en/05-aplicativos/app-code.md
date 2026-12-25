@@ -164,6 +164,19 @@ The JAVA tab of the side bar shows in Java projects:
 - In YAML, the chosen key goes in already nested (spring:, datasource:, url:).
 - A key no library knows gets a warning, and a deprecated one says which to use instead. The mouse over a key shows its documentation.
 
+## Claude in Glove Code
+
+- Ctrl+Alt+I (or Ctrl+?) opens the agent panel at the right: a conversation with Claude Code about the open project. It reads the files (with what is not saved yet), changes the code, runs commands and tests, and the panel shows each step: the text, the plan, the tools (a click opens what each one did) and the thinking, closed.
+- The first time, Glove Code installs the Claude Code adapter (npm, in your folder, no password); no Node.js? It uses claude itself (claude -p), with fewer features. The login is Claude Code's: run claude in the terminal (Ctrl+J), or write /login in the panel.
+- Enter sends; Shift+Enter breaks the line. @ mentions a file or folder of the project, a symbol of the file, the selection, the problems, the terminal or the output of the last test; / shows the Claude Code commands. Pasting a picture (a picture file) sends it along. Stop interrupts the answer.
+- At the top, the mode (Manual asks permission for each change; Accept edits; Plan; Auto), the model and the effort; the choice holds for the next conversations. The + starts another conversation, and ≡ shows the earlier ones to go on with.
+- Permissions show up in the conversation, with the change or the command, and the buttons Claude Code offers.
+- What the agent changes shows up in the editor to review: the lines it took out in red, the ones it put in green, and Accept or Reject on each part. Reject puts back the text from before (and saves, when the change went to the disk). Agent changes, at the bottom of the panel, lists the files with Accept all and Reject all; a click opens the file at its first change. Follow opens in the editor the file the agent works on.
+- Ctrl+I asks for a change in the selection (or the line): write what you want and Enter; the change shows up in place, and Enter accepts, Esc discards.
+- Claude: Ask About the Selection (Ctrl+Shift+P) takes the selection and its problems to the conversation; Claude: Ask About the Problems and Claude: Ask About the Test Output take the errors of the project and what the last test (or run) showed.
+- The agent also asks Glove Code through MCP: the problems of the language servers, the open files, the selection, the symbols, the terminal output, and opening a file at a line.
+- Another agent that speaks ACP (Agent Client Protocol) comes in through "agent_servers" in settings.json, as in Zed: { "My agent": { "command": "…", "args": [], "env": {} } }.
+
 ## Find and replace
 
 - Ctrl+F opens the find bar of the file, at the top right, with the selected word already in it. The places found are marked in the text and the bar shows “3 de 12”. Enter goes to the next and Shift+Enter to the previous; F3 and Shift+F3 too, with the bar closed.
@@ -197,6 +210,7 @@ The default shortcuts, as in VS Code; Settings ▸ Shortcuts (Ctrl+,) shows the 
 - Edit: Ctrl+/ Toggle Line Comment · Shift+Alt+Down Copy Line Down · Shift+Alt+Up Copy Line Up · Alt+Down Move Line Down · Alt+Up Move Line Up · Ctrl+Shift+K Delete Line · Ctrl+Enter New Line Below · Ctrl+Shift+Enter New Line Above · Ctrl+] Indent · Ctrl+[ Outdent · Ctrl+D Add Cursor to Next Occurrence · Ctrl+Shift+L Cursors on All Occurrences · Ctrl+K Ctrl+D Skip to Next Occurrence · Alt+Shift+Right Expand Selection · Alt+Shift+Left Shrink Selection · Ctrl+U Undo the Last Cursor Move · Alt+Shift+A Block Comment · Ctrl+K Ctrl+X Trim Trailing Whitespace
 - Language: Ctrl+K Ctrl+F Format Selection · Ctrl+Space Suggest (Code Completion) · Ctrl+Shift+Space Show Signature · Ctrl+K Ctrl+I Show Documentation · F12 Go to Definition · Ctrl+F12 Go to Implementations · Shift+F12 or Alt+Shift+F12 Find All References · Ctrl+Alt+H or Shift+Alt+H Call Hierarchy · Ctrl+Alt+U Type Hierarchy · Ctrl+. Quick Fix… · Alt+Shift+O Organize Imports · Ctrl+Shift+I or Alt+Shift+F Format Document · F2 Rename Symbol · F8 Go to Next Problem · Shift+F8 Go to Previous Problem · Ctrl+Shift+M Problems
 - Run and Java: F5 or Ctrl+F5 Run · Ctrl+Shift+R Task… · Ctrl+Alt+R Run the Last Task · Ctrl+Shift+F10 Test
+- Claude: Ctrl+Alt+I or Ctrl+Shift+? Show the Agent Panel · Ctrl+I Ask for a Change in the Selection
 
 ## Settings
 

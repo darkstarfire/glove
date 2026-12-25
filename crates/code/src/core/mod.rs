@@ -2,9 +2,14 @@
 //! search, the settings, the command line and the session. Tested without a display; the
 //! app (`crate::app`) only draws and reads keys.
 
+pub mod acp;
+pub mod acpterm;
+pub mod agentlog;
+pub mod claudep;
 pub mod cli;
 pub mod colorizer;
 pub mod edit;
+pub mod diff;
 pub mod editorconfig;
 pub mod emmet;
 pub mod extensions;
@@ -17,6 +22,7 @@ pub mod intellij;
 pub mod jproject;
 pub mod lang;
 pub mod lsp;
+pub mod mcp;
 pub mod project;
 pub mod runconf;
 pub mod runner;
