@@ -12,6 +12,9 @@ pub(super) enum Mode {
     Keys,
     Macros,
     Entries(Kind),
+    Lights,
+    Settings,
+    Test,
 }
 
 /// What a line of a macro does (the order of the popup).
@@ -193,20 +196,27 @@ impl Keyboards {
         }
         let names = [tr!("Toques"), tr!("Combinações"), tr!("Substituições"), tr!("Repetição")];
         v.extend(KINDS.into_iter().zip(names).filter(|(k, _)| !state.entries(*k).is_empty()).map(|(k, n)| (Mode::Entries(k), n)));
+        v.extend(firmware::pages(state));
         v
     }
 
     /// Goes to a page; the place chosen in the other one is forgotten.
     pub(super) fn go(&mut self, mode: Mode) {
         if self.mode != mode {
+            // The test only goes on where it is seen.
+            if self.mode == Mode::Test {
+                self.stop();
+            }
             (self.mode, self.field, self.form_scroll) = (mode, None, 0.0);
+            self.typing = None;
             self.status = None;
         }
     }
 
-    fn at(&mut self) -> &mut usize {
+    pub(super) fn at(&mut self) -> &mut usize {
         &mut self.at[match self.mode {
             Mode::Entries(k) => k.index(),
+            Mode::Settings => 5,
             _ => 4,
         }]
     }
@@ -269,7 +279,7 @@ impl Keyboards {
         self.draft = Some(Draft { uid: state.uid, layout: layout.clone(), base: state.macros.clone(), saved, lines });
     }
 
-    fn entry_list(&mut self, ui: &mut Ui, r: Rect, rows: &[String]) {
+    pub(super) fn entry_list(&mut self, ui: &mut Ui, r: Rect, rows: &[String]) {
         let mut sel = Some(*self.at());
         ui.area(r, |ui| {
             ui.list(&mut sel, rows, r.w, r.h);

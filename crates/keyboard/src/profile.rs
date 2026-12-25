@@ -4,11 +4,15 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::definition::Part;
 use crate::extras::{encode_all, Entry, Macro, Step, KINDS};
 use crate::keycodes::Code;
+use crate::lights::Lights;
+use crate::settings::{setting, Setting};
 use crate::protocol::{Change, State};
 
 pub const EXTENSION: &str = "glovekbd";
@@ -44,6 +48,10 @@ pub struct Profile {
     overrides: Option<Vec<EntryText>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     alternate_repeats: Option<Vec<EntryText>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lights: Option<Lights>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settings: Option<BTreeMap<String, u32>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -106,7 +114,7 @@ pub enum FileError {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
     pub changes: Vec<Change>,
-    /// Keys, macros and entries of the file that this keyboard does not have or does not know.
+    /// Keys, macros, entries and settings of the file that this keyboard does not have or does not know.
     pub skipped: usize,
 }
 
@@ -124,6 +132,8 @@ impl Profile {
             combos: None,
             overrides: None,
             alternate_repeats: None,
+            lights: None,
+            settings: None,
             format: FORMAT.into(),
             version: VERSION,
             uid: uid_text(s.uid),
@@ -148,6 +158,14 @@ impl Profile {
         let mut new = false;
         if self.macros.is_none() && !s.macros.is_empty() {
             self.macros = Some(s.macros.iter().map(macro_text).collect());
+            new = true;
+        }
+        if self.lights.is_none() && !s.lights.is_none() {
+            self.lights = Some(s.lights);
+            new = true;
+        }
+        if self.settings.is_none() && !s.settings.is_empty() {
+            self.settings = Some(s.settings.iter().filter_map(|(id, v)| Some((setting(*id)?.name.to_string(), *v))).collect());
             new = true;
         }
         for (k, list) in KINDS.into_iter().zip(self.entry_lists()) {
@@ -245,6 +263,33 @@ impl Profile {
                     _ => p.skipped += 1,
                 }
             }
+        }
+        if let Some(l) = &self.lights {
+            let mut l = l.for_keyboard(&s.lights);
+            // An effect this keyboard does not have: the one it has stays.
+            if let (Some(new), Some(now)) = (&mut l.matrix, s.lights.matrix)
+                && !s.effects.contains(&new.effect)
+            {
+                *new = now;
+                p.skipped += 1;
+            }
+            if l != s.lights {
+                p.changes.push(Change::Lights(l));
+            }
+        }
+        let mut list = Vec::new();
+        for (name, v) in self.settings.iter().flatten() {
+            match Setting::by_name(name).and_then(|x| Some((x, s.setting(x.id)?))) {
+                Some((x, now)) if x.fits(*v) => {
+                    if now != *v {
+                        list.push((x.id, *v));
+                    }
+                }
+                _ => p.skipped += 1,
+            }
+        }
+        if !list.is_empty() {
+            p.changes.push(Change::Settings(list));
         }
         if let Some(list) = &self.macros {
             let mut new = s.macros.clone();

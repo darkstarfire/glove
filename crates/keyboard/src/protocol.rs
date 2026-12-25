@@ -6,6 +6,8 @@ use std::time::Duration;
 use crate::definition::{Definition, Part, MAX_PACKED};
 use crate::extras::{decode_all, encode_all, Entry, Kind, Macro, KINDS};
 use crate::keycodes::{Code, Proto, BOOTLOADER};
+use crate::lights::{Back, Color, Lights};
+use crate::settings::setting;
 use crate::transport::{Msg, Transport, MSG};
 use crate::{invalid, Error, Result};
 
@@ -42,6 +44,12 @@ pub struct State {
     pub macro_size: usize,
     /// Tap dances, combos, overrides and alternate repeats, in the order of `KINDS`.
     entries: [Vec<Entry>; 4],
+    pub lights: Lights,
+    /// The effects of the light of each key, and its brightest.
+    pub effects: Vec<u16>,
+    pub brightest: u8,
+    /// The settings it has, of the ones known here: the number and the value.
+    pub settings: Vec<(u16, u32)>,
 }
 
 /// One change to the configuration.
@@ -52,6 +60,11 @@ pub enum Change {
     /// All of them: they share the space.
     Macros(Vec<Macro>),
     Entry { index: u8, entry: Entry },
+    /// Set and kept.
+    Lights(Lights),
+    Settings(Vec<(u16, u32)>),
+    /// All the settings as the firmware brings them.
+    ResetSettings,
 }
 
 impl Change {
@@ -59,7 +72,7 @@ impl Change {
     pub fn needs_unlock(&self) -> bool {
         match self {
             Change::Key { code, .. } => *code == BOOTLOADER,
-            Change::Options(_) => false,
+            Change::Options(_) | Change::Lights(_) | Change::Settings(_) | Change::ResetSettings => false,
             Change::Macros(_) => true,
             Change::Entry { entry, .. } => entry.needs_unlock(),
         }
@@ -97,6 +110,15 @@ impl State {
         Some(Code::decode(v, self.proto()))
     }
 
+    pub fn setting(&self, id: u16) -> Option<u32> {
+        self.settings.iter().find(|s| s.0 == id).map(|s| s.1)
+    }
+
+    /// Can the keyboard tell which keys are pressed? (They have to fit in one answer.)
+    pub fn can_test(&self) -> bool {
+        (self.definition.cols as usize / 8 + 1) * self.definition.rows as usize <= CHUNK
+    }
+
     pub fn entries(&self, k: Kind) -> &[Entry] {
         &self.entries[k.index()]
     }
@@ -107,6 +129,9 @@ impl State {
             Change::Key { layer, part, .. } => Some(Change::Key { layer: *layer, part: *part, code: self.code(*layer, *part)? }),
             Change::Options(_) => Some(Change::Options(self.options)),
             Change::Macros(_) => Some(Change::Macros(self.macros.clone())),
+            Change::Lights(_) => Some(Change::Lights(self.lights)),
+            Change::Settings(v) => Some(Change::Settings(v.iter().map(|(id, _)| Some((*id, self.setting(*id)?))).collect::<Option<_>>()?)),
+            Change::ResetSettings => Some(Change::Settings(self.settings.clone())),
             Change::Entry { index, entry } => Some(Change::Entry { index: *index, entry: self.entries(entry.kind).get(*index as usize)?.clone() }),
         }
     }
@@ -222,7 +247,27 @@ impl<T: Transport> Keyboard<T> {
                 }
             }
         }
-        let state = State { uid, basic, extended, definition, layers, keys, knobs, options, locked: !lock.unlocked, unlock_keys, macros, macro_size, entries };
+        // Newer firmwares say it beside the number of the model too.
+        let d = &definition.lights;
+        let matrix = d.matrix || a[12] & 1 != 0;
+        let has = Lights { back: d.back.then(Back::default), glow: d.glow.then(Color::default), matrix: matrix.then(Color::default) };
+        let lights = read_lights(&mut t, &has)?;
+        let (mut effects, mut brightest) = (Vec::new(), 255);
+        if matrix {
+            brightest = ask(&mut t, &[0x08, 0x40], 2)?[4];
+            effects = read_ids(&mut t, &[0x08, 0x42], 2)?;
+            // Zero is after no other.
+            effects.insert(0, 0);
+        }
+        let mut settings = Vec::new();
+        if extended >= 4 {
+            for id in read_ids(&mut t, &[0xFE, 0x09], 0)? {
+                if let Some(v) = read_setting(&mut t, id)? {
+                    settings.push((id, v));
+                }
+            }
+        }
+        let state = State { uid, basic, extended, definition, layers, keys, knobs, options, locked: !lock.unlocked, unlock_keys, macros, macro_size, entries, lights, effects, brightest, settings };
         Ok(Self { transport: t, state })
     }
 
@@ -238,7 +283,80 @@ impl<T: Transport> Keyboard<T> {
             }
             Change::Macros(m) => self.set_macros(&m),
             Change::Entry { index, entry } => self.set_entry(index, &entry),
+            Change::Lights(l) => {
+                self.show_lights(&l)?;
+                ask(&mut self.transport, &[0x09], 0)?;
+                self.state.lights = read_lights(&mut self.transport, &self.state.lights)?;
+                if l.taken(&self.state.lights) { Ok(()) } else { Err(Error::Rejected) }
+            }
+            Change::Settings(list) => list.into_iter().try_for_each(|(id, v)| self.set_setting(id, v)),
+            Change::ResetSettings => {
+                ask(&mut self.transport, &[0xFE, 0x0C], 0)?;
+                for s in &mut self.state.settings {
+                    if let Some(v) = read_setting(&mut self.transport, s.0)? {
+                        s.1 = v;
+                    }
+                }
+                Ok(())
+            }
         }
+    }
+
+    /// Sets the lights without keeping them: another setting, or the cable out, and they are
+    /// gone.
+    pub fn show_lights(&mut self, l: &Lights) -> Result<()> {
+        let has = self.state.lights;
+        if (l.back.is_some(), l.glow.is_some(), l.matrix.is_some()) != (has.back.is_some(), has.glow.is_some(), has.matrix.is_some()) {
+            return invalid("no such light");
+        }
+        let t = &mut self.transport;
+        if let Some(b) = l.back {
+            ask(t, &[0x07, 0x09, b.level], 2)?;
+            ask(t, &[0x07, 0x0A, b.breathing as u8], 2)?;
+        }
+        if let Some(c) = l.glow {
+            // The effect first: off, the firmware takes no color.
+            ask(t, &[0x07, 0x81, c.effect as u8], 2)?;
+            if c.effect != 0 {
+                ask(t, &[0x07, 0x82, c.speed], 2)?;
+                ask(t, &[0x07, 0x83, c.hue, c.saturation], 2)?;
+                ask(t, &[0x07, 0x80, c.brightness], 2)?;
+            }
+        }
+        if let Some(c) = l.matrix {
+            let [lo, hi] = c.effect.to_le_bytes();
+            ask(t, &[0x07, 0x41, lo, hi, c.speed, c.hue, c.saturation, c.brightness.min(self.state.brightest)], 2)?;
+        }
+        Ok(())
+    }
+
+    fn set_setting(&mut self, id: u16, v: u32) -> Result<()> {
+        let at = self.state.settings.iter().position(|s| s.0 == id);
+        let (Some(at), Some(s)) = (at, setting(id).filter(|s| s.fits(v))) else { return invalid("no such setting") };
+        let [lo, hi] = id.to_le_bytes();
+        let mut q = vec![0xFE, 0x0B, lo, hi];
+        q.extend(s.encode(v));
+        ask(&mut self.transport, &q, 0)?;
+        let got = read_setting(&mut self.transport, id)?;
+        if let Some(got) = got {
+            self.state.settings[at].1 = got;
+        }
+        if got == Some(v) { Ok(()) } else { Err(Error::Rejected) }
+    }
+
+    /// The keys pressed now. Only unlocked: it would tell what is typed.
+    pub fn pressed(&mut self) -> Result<Vec<(u8, u8)>> {
+        let (rows, cols) = (self.state.definition.rows, self.state.definition.cols);
+        let a = ask(&mut self.transport, &[0x02, 0x03], 2)?;
+        let width = (cols as usize).div_ceil(8);
+        let mut out = Vec::new();
+        for row in 0..rows {
+            let at = 2 + row as usize * width;
+            // The most significant byte comes first.
+            let Some(b) = a.get(at..at + width) else { return invalid("keys pressed") };
+            out.extend((0..cols).filter(|c| b[width - 1 - *c as usize / 8] & 1 << (c % 8) != 0).map(|c| (row, c)));
+        }
+        Ok(out)
     }
 
     fn unlocked(&mut self) -> Result<()> {
@@ -377,4 +495,55 @@ fn read_entry(t: &mut impl Transport, k: Kind, i: u8, p: Proto) -> Result<Entry>
         return invalid("entry");
     }
     Ok(Entry::decode(k, &a[1..], p))
+}
+
+/// The lights now, of the kinds in `has`.
+fn read_lights(t: &mut impl Transport, has: &Lights) -> Result<Lights> {
+    let mut l = Lights::default();
+    if has.back.is_some() {
+        l.back = Some(Back { level: ask(t, &[0x08, 0x09], 2)?[2], breathing: ask(t, &[0x08, 0x0A], 2)?[2] != 0 });
+    }
+    if has.glow.is_some() {
+        let c = ask(t, &[0x08, 0x83], 2)?;
+        l.glow = Some(Color {
+            effect: ask(t, &[0x08, 0x81], 2)?[2] as u16,
+            speed: ask(t, &[0x08, 0x82], 2)?[2],
+            hue: c[2],
+            saturation: c[3],
+            brightness: ask(t, &[0x08, 0x80], 2)?[2],
+        });
+    }
+    if has.matrix.is_some() {
+        let a = ask(t, &[0x08, 0x41], 2)?;
+        l.matrix = Some(Color { effect: u16::from_le_bytes([a[2], a[3]]), speed: a[4], hue: a[5], saturation: a[6], brightness: a[7] });
+    }
+    Ok(l)
+}
+
+/// A list of numbers told in pieces: each question asks for the ones after the last.
+fn read_ids(t: &mut impl Transport, q: &[u8], echo: usize) -> Result<Vec<u16>> {
+    let mut out: Vec<u16> = Vec::new();
+    loop {
+        let last = out.last().copied().unwrap_or(0);
+        let mut m = q.to_vec();
+        m.extend(last.to_le_bytes());
+        let a = ask(t, &m, echo)?;
+        let new: Vec<u16> = a[echo..].chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).take_while(|v| *v != 0xFFFF).collect();
+        // They always go up: anything else would go round forever.
+        let up = new.iter().fold((true, last), |(ok, l), v| (ok && *v > l, *v)).0;
+        if new.is_empty() {
+            return Ok(out);
+        }
+        if !up || out.len() + new.len() > 1024 {
+            return invalid("list");
+        }
+        out.extend(new);
+    }
+}
+
+fn read_setting(t: &mut impl Transport, id: u16) -> Result<Option<u32>> {
+    let Some(s) = setting(id) else { return Ok(None) };
+    let [lo, hi] = id.to_le_bytes();
+    let a = ask(t, &[0xFE, 0x0A, lo, hi], 0)?;
+    Ok((a[0] == 0).then(|| s.decode(&a[1..])))
 }

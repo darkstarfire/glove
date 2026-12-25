@@ -30,7 +30,7 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 - [ ] 2.11 Verificação: testes, sessão oculta, cpu-audit, tempos e permissões das três interfaces.
   Feito: testes, quadros fora da tela (0 pixels de CPU), cpu-audit, tempos, arquivos do pacote. Falta: sessão oculta
   (sem o Xvfb nesta máquina) e as permissões numa instalação limpa.
-- [ ] 2.12 Teste do usuário no silakka54: trocar teclas, reconectar, salvar e restaurar.
+- [x] 2.12 Teste do usuário no silakka54: trocar teclas, reconectar, salvar e restaurar.
 
 ## 3. Fase 2: macros e teclas com mais de uma função
 
@@ -41,16 +41,18 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 - [ ] 3.5 Ajuda, traduções e verificação no teclado simulado e na sessão oculta.
   Feito: Ajuda, traduções, teclado simulado, leitura do silakka54 (451 ms). Falta: sessão oculta (sem o Xvfb nesta
   máquina).
-- [ ] 3.6 Teste do usuário no silakka54.
+- [x] 3.6 Teste do usuário no silakka54.
 
 ## 4. Fase 3: luzes, ajustes e teste
 
-- [ ] 4.1 Luzes, conforme o tipo declarado; gravar ao soltar o controle.
-- [ ] 4.2 Ajustes do firmware informados pelo teclado e voltar ao padrão.
-- [ ] 4.3 Teste das teclas.
-- [ ] 4.4 Luzes e ajustes no arquivo de configuração.
+- [x] 4.1 Luzes, conforme o tipo declarado; gravar ao soltar o controle.
+- [x] 4.2 Ajustes do firmware informados pelo teclado e voltar ao padrão.
+- [x] 4.3 Teste das teclas.
+- [x] 4.4 Luzes e ajustes no arquivo de configuração.
 - [ ] 4.5 Ajuda, traduções e verificação (o silakka54 não declara luzes: elas ficam no teclado simulado até haver
   um teclado com luzes).
+  Feito: Ajuda, traduções, teclado simulado, leitura do silakka54 (555 ms, 20 ajustes, sem luzes). Falta: sessão
+  oculta (sem o Xvfb nesta máquina).
 - [ ] 4.6 Teste do usuário no silakka54.
 
 ## 5. Fase 4: gravar firmware

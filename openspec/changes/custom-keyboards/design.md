@@ -86,6 +86,22 @@ antes de gravar e o zera no fim, então uma gravação interrompida nunca é toc
 O firmware escreve o texto pelo layout americano. O editor converte entre o texto do layout ativo e as posições (no
 ABNT2 "ç" vai como ";", "á" como "[a", e "/" como tecla). Uma macro que o Glove não entende é guardada como está.
 
+### Luzes
+O tipo vem de `lighting` na descrição (luz de fundo, luzes do gabinete, luz por tecla); a luz por tecla também é
+anunciada no bit 0 do byte 12 da identificação, e os efeitos dela vêm do teclado. Mudar (`07`) só mostra; guardar
+(`09`) grava. Enquanto o controle se move o Glove só mostra, no máximo a cada 40 ms, e grava uma vez ao soltar. O
+brilho volta arredondado ou limitado: vale o que foi lido. Sem teclado com luzes, foi conferido só no simulado.
+
+### Ajustes do firmware
+`FE 09` lista os identificadores maiores que o pedido, até `FFFF`. O Glove mostra os que conhece (tabela em
+`settings.rs`) e não mexe nos outros. "Voltar ao padrão" usa o pedido do firmware, e Desfazer regrava os anteriores.
+
+### Teste das teclas
+`02 03` devolve um bit por tecla, só com o teclado desbloqueado: aberto, qualquer programa da sessão poderia ler o que
+se digita. Por isso o teste usa o desbloqueio guiado, e o teclado é bloqueado de novo ao terminar, trocar de página,
+fechar a janela ou o app, ou depois de 2 minutos sem tecla. Se o app for morto à força no meio, ele só volta a ficar
+bloqueado ao reconectar o cabo. Matrizes que não cabem em 28 bytes não têm o teste.
+
 ### Interface toda em glove-ui
 A aba, o editor, os diálogos e o assistente usam só o glove-ui (`ui/crates/ui` e `ui/crates/paint`): nada de Qt, GTK
 próprio ou página web. `crates/keyboard` não depende dele. Os diálogos usam `Ui::open_dialog_window`, como o Discos.

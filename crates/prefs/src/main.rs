@@ -3245,7 +3245,7 @@ impl App for Prefs {
             return;
         }
         if self.keyboards.take_open() {
-            ui.open_window(KEYBOARD_WIN, WindowOptions { title: tr!("Teclados Customizados").into(), app_id: "glove.Preferences".into(), size: (1000, 720), fixed: false, min_size: Some((900, 640)) });
+            ui.open_window(KEYBOARD_WIN, WindowOptions { title: tr!("Teclados Customizados").into(), app_id: "glove.Preferences".into(), size: (1000, 720), fixed: false, min_size: Some((980, 640)) });
         }
         if ui.window_id() == JANELA_TECLADO {
             self.janela_teclado(ui);
@@ -3450,6 +3450,12 @@ impl App for Prefs {
         sorted.sort_by_key(|i| norm(i.name));
         items.extend(sorted.into_iter().map(|i| MenuItem::new(&format!("pane:{}", i.id), i.name, "").checked(self.pane == i.pane)));
         vec![Menu::new(tr!("Visualizar"), items)]
+    }
+
+    fn window_closed(&mut self, id: u32) {
+        if id == KEYBOARD_WIN {
+            self.keyboards.closed();
+        }
     }
 
     fn fd_ready_on(&mut self, fd: std::os::fd::RawFd) -> bool {

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use glove_keyboard::definition::Part;
 use glove_keyboard::extras::{Entry, Kind, Step, KINDS};
 use glove_keyboard::keycodes::{key, Code, BOOTLOADER};
+use glove_keyboard::lights::{Back, Color, Lights};
 use glove_keyboard::profile::{FileError, Profile};
 use glove_keyboard::protocol::{Change, Keyboard};
 use glove_keyboard::sim::{Fault, Sim};
@@ -198,6 +199,118 @@ fn files_with_macros() {
     assert_eq!((p.changes.len(), p.skipped), (1, 1));
 }
 
+/// A keyboard with every kind of light.
+fn with_lights() -> Sim {
+    let sim = Sim::new();
+    sim.with(|f| {
+        f.packed = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/lights.definition.xz")).unwrap();
+        (f.back, f.glow, f.matrix) = ([255, 0], [1, 1, 2, 3, 4], Some([2, 0, 128, 10, 20, 30]));
+        f.effects = (1..40).collect();
+    });
+    sim
+}
+
+#[test]
+fn lights() {
+    let sim = with_lights();
+    let mut k = Keyboard::open(sim.clone()).unwrap();
+    let was = k.state.lights;
+    assert_eq!(was.back, Some(Back { level: 255, breathing: false }));
+    assert_eq!(was.glow, Some(Color { effect: 1, speed: 1, hue: 2, saturation: 3, brightness: 4 }));
+    assert_eq!(was.matrix, Some(Color { effect: 2, speed: 128, hue: 10, saturation: 20, brightness: 30 }));
+    // More effects than fit in one answer, and the one that turns off.
+    assert_eq!((k.state.effects.clone(), k.state.brightest), ((0..40).collect(), 200));
+    let new = Lights {
+        back: Some(Back { level: 130, breathing: true }),
+        glow: Some(Color { effect: 0, ..was.glow.unwrap() }),
+        matrix: Some(Color { effect: 7, brightness: 255, hue: 99, ..was.matrix.unwrap() }),
+    };
+    // Seen, not kept.
+    k.show_lights(&new).unwrap();
+    assert_eq!(sim.with(|f| (f.matrix.unwrap()[0], f.kept.2)), (7, None));
+    assert_eq!(k.state.lights, was);
+    // Kept, with the brightness the keyboard could do.
+    k.apply(Change::Lights(new)).unwrap();
+    assert_eq!((k.state.lights.back.unwrap().level, k.state.lights.matrix.unwrap().brightness), (127, 200));
+    assert_eq!(sim.with(|f| f.kept.2), sim.with(|f| f.matrix));
+    let undo = Change::Lights(was);
+    k.apply(undo).unwrap();
+    assert_eq!(k.state.lights, was);
+    // A keyboard without lights has none, and takes none.
+    let mut k = Keyboard::open(Sim::new()).unwrap();
+    assert!(k.state.lights.is_none());
+    assert!(matches!(k.apply(Change::Lights(new)), Err(Error::Invalid(_))));
+}
+
+#[test]
+fn firmware_settings() {
+    let sim = Sim::new();
+    let mut k = Keyboard::open(sim.clone()).unwrap();
+    // The unknown one is not shown.
+    assert_eq!(k.state.settings.len(), glove_keyboard::settings::SETTINGS.len());
+    assert_eq!((k.state.setting(7), k.state.setting(999)), (Some(200), None));
+    let c = Change::Settings(vec![(7, 180), (21, 0b10_0000_0001), (22, 1)]);
+    let undo = k.state.undo_of(&c).unwrap();
+    k.apply(c).unwrap();
+    assert_eq!([7, 21, 22].map(|i| k.state.setting(i).unwrap()), [180, 0b10_0000_0001, 1]);
+    assert_eq!(Keyboard::open(sim.clone()).unwrap().state, k.state);
+    k.apply(undo).unwrap();
+    assert_eq!(k.state.setting(21), Some(0));
+    for bad in [(7, 70_000), (8, 1), (999, 1), (22, 2)] {
+        assert!(matches!(k.apply(Change::Settings(vec![bad])), Err(Error::Invalid(_))), "{bad:?}");
+    }
+    let first = k.state.settings.clone();
+    k.apply(Change::Settings(vec![(7, 500), (2, 10)])).unwrap();
+    let undo = k.state.undo_of(&Change::ResetSettings).unwrap();
+    k.apply(Change::ResetSettings).unwrap();
+    assert_eq!(k.state.settings, first);
+    k.apply(undo).unwrap();
+    assert_eq!((k.state.setting(7), k.state.setting(2)), (Some(500), Some(10)));
+    // A firmware from before them.
+    let old = Sim::new();
+    old.with(|f| f.extended = 3);
+    assert!(Keyboard::open(old).unwrap().state.settings.is_empty());
+}
+
+#[test]
+fn files_with_lights_and_settings() {
+    let sim = with_lights();
+    let mut k = Keyboard::open(sim).unwrap();
+    let file = Profile::of(&k.state, "x");
+    let file = Profile::parse(&serde_json::to_vec(&file).unwrap()).unwrap();
+    assert!(file.plan(&k.state).changes.is_empty());
+    let mut l = k.state.lights;
+    l.matrix.as_mut().unwrap().hue = 77;
+    k.apply(Change::Lights(l)).unwrap();
+    k.apply(Change::Settings(vec![(7, 333)])).unwrap();
+    let p = file.plan(&k.state);
+    assert_eq!((p.changes.len(), p.skipped), (2, 0));
+    for c in p.changes {
+        k.apply(c).unwrap();
+    }
+    assert!(file.plan(&k.state).changes.is_empty());
+    // One without lights leaves them out; an effect it does not have, too.
+    let plain = Keyboard::open(Sim::new()).unwrap().state;
+    assert!(!file.plan(&plain).changes.iter().any(|c| matches!(c, Change::Lights(_))));
+    let few = with_lights();
+    few.with(|f| (f.effects, f.matrix) = (vec![5], Some([5, 0, 1, 1, 1, 1])));
+    let few = Keyboard::open(few).unwrap().state;
+    let p = file.plan(&few);
+    assert_eq!((p.changes.len(), p.skipped), (0, 1));
+}
+
+#[test]
+fn keys_pressed() {
+    let sim = Sim::new();
+    let mut k = Keyboard::open(sim.clone()).unwrap();
+    assert!(k.state.can_test());
+    // Locked, the answer is the question: no key.
+    sim.with(|f| f.pressed = vec![(0, 0), (9, 5)]);
+    assert_eq!(k.pressed(), Ok(vec![]));
+    sim.with(|f| f.unlocked = true);
+    assert_eq!(k.pressed(), Ok(vec![(0, 0), (9, 5)]));
+}
+
 #[test]
 fn bad_answers() {
     // One or two in a row are asked again; three stop.
@@ -379,6 +492,30 @@ fn the_thread_unlocks_and_locks_again() {
     assert_eq!(Keyboard::open(sim).err(), Some(Error::Waiting));
 }
 
+#[test]
+fn the_thread_tests_the_keys() {
+    let sim = Sim::new();
+    sim.with(|f| f.holding = true);
+    let mut w = Events(Worker::fake(sim.clone(), None).unwrap(), Default::default());
+    let id = w.wait(|e| if let Event::Found(d, Ok(_)) = e { Some(d.id) } else { None });
+    w.0.test(&id);
+    let keys = |e| if let Event::Pressed { keys, .. } = e { Some(keys) } else { None };
+    assert!(w.wait(keys).is_empty());
+    sim.with(|f| f.pressed = vec![(1, 1)]);
+    assert_eq!(w.wait(keys), [(1, 1)]);
+    sim.with(|f| f.pressed.clear());
+    assert!(w.wait(keys).is_empty());
+    w.0.cancel();
+    assert_eq!(w.wait(|e| if let Event::Tested { error, state, .. } = e { Some((error, state.locked)) } else { None }), (None, true));
+    assert!(sim.with(|f| !f.unlocked));
+    // The program ends in the middle of a test: the keyboard is not left open.
+    w.0.test(&id);
+    w.wait(keys);
+    assert!(sim.with(|f| f.unlocked));
+    drop(w);
+    assert!(sim.with(|f| !f.unlocked));
+}
+
 /// Reads the keyboards connected now, changing nothing:
 /// `cargo test -p glove-keyboard -- --ignored --nocapture the_real_ones`.
 #[test]
@@ -389,13 +526,15 @@ fn the_real_ones() {
         let start = Instant::now();
         let k = Keyboard::open(HidRaw::open(&d.path).unwrap()).unwrap();
         println!(
-            "{}: {} keys, {} layers, {} macros in {} bytes, {:?} entries, read in {:?}",
+            "{}: {} keys, {} layers, {} macros in {} bytes, {:?} entries, {} settings, lights {:?}, read in {:?}",
             d.name,
             k.state.definition.keys.len(),
             k.state.layers,
             k.state.macros.len(),
             k.state.macro_size,
             KINDS.map(|x| k.state.entries(x).len()),
+            k.state.settings.len(),
+            k.state.lights,
             start.elapsed()
         );
         let again = Keyboard::open(HidRaw::open(&d.path).unwrap()).unwrap();

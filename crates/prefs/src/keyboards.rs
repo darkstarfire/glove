@@ -21,7 +21,9 @@ use glove_ui::ui::Key as UiKey;
 use glove_ui::{Choice, FileBrowser, Rect, Ui};
 
 mod extras;
+mod firmware;
 use extras::{Draft, Mode};
+use firmware::{Choosing, Testing, Typing};
 
 /// Undo steps kept for each keyboard.
 const UNDO: usize = 200;
@@ -100,14 +102,19 @@ pub struct Keyboards {
     status: Option<(String, bool)>,
     legends: Option<((String, String), Arc<Legends>)>,
     mode: Mode,
-    /// The entry open in each page: the kinds and, last, the macros.
-    at: [usize; 5],
+    /// The entry open in each page: the kinds, the macros and the settings.
+    at: [usize; 6],
     /// The place chosen in it.
     field: Option<usize>,
     form_scroll: f32,
     draft: Option<Draft>,
     /// The keyboard waits for its keys: how much is missing, of how much.
     unlocking: Option<(u8, u8)>,
+    choosing: Choosing,
+    /// Of the two colored lights, the one of the case.
+    glow_open: bool,
+    testing: Testing,
+    typing: Option<Typing>,
     save: Option<FileBrowser>,
     open: Option<FileBrowser>,
 }
@@ -184,10 +191,38 @@ impl Keyboards {
                     if self.sent.as_ref().is_some_and(|s| s.id == id) {
                         (self.sent, self.unlocking) = (None, None);
                     }
+                    if self.testing.id == id {
+                        (self.testing, self.unlocking) = (Testing::default(), None);
+                    }
+                    self.choosing = Choosing::default();
                 }
                 Event::Unlocking { id, left, total } => {
-                    if self.sent.as_ref().is_some_and(|s| s.id == id) {
+                    if self.sent.as_ref().is_some_and(|s| s.id == id) || (self.testing.live && self.testing.id == id) {
                         self.unlocking = Some((left, total));
+                    }
+                }
+                Event::Pressed { id, keys } => {
+                    if self.testing.id == id {
+                        self.unlocking = None;
+                        self.testing.pressed = keys.into_iter().map(|(row, col)| Part::Key { row, col }).collect();
+                        // The matrix has places without a key.
+                        let there: Vec<Part> = self.state().map(|s| s.definition.visible(s.options).map(|k| k.what).collect()).unwrap_or_default();
+                        let new: Vec<Part> = self.testing.pressed.iter().filter(|p| there.contains(p)).copied().collect();
+                        self.testing.seen.extend(new);
+                    }
+                }
+                Event::Tested { id, state, error } => {
+                    if let Some(b) = self.boards.iter_mut().find(|b| b.dev.id == id) {
+                        b.state = Ok(state);
+                    }
+                    if self.testing.id == id {
+                        self.unlocking = None;
+                        self.testing.live = false;
+                        self.testing.pressed.clear();
+                        self.status = match error {
+                            Some(Error::Cancelled) => Some((tr!("O teste não começou. Segure as teclas na próxima troca ou reconecte o cabo.").into(), true)),
+                            e => e.map(|e| (error_text(&e), true)),
+                        };
                     }
                 }
                 Event::Progress { id, done, total } => {
@@ -215,6 +250,10 @@ impl Keyboards {
         }
         self.unlocking = None;
         let Some(mut s) = self.sent.take() else { return };
+        // Other lights may have been chosen while these were kept.
+        if error.is_some() || self.choosing.lights.is_some_and(|l| s.changes.contains(&Change::Lights(l))) {
+            self.choosing = Choosing::default();
+        }
         s.back.truncate(done);
         s.back.reverse();
         // The change that failed may have been made too: going back covers it.
@@ -246,7 +285,7 @@ impl Keyboards {
     }
 
     fn send(&mut self, changes: Vec<Change>, why: Why) {
-        if self.sent.is_some() || changes.is_empty() {
+        if !self.idle() || changes.is_empty() {
             return;
         }
         let (Some(b), Some(w)) = (self.board(), &self.worker) else { return };
@@ -277,6 +316,8 @@ impl Keyboards {
                     self.at[entry.kind.index()] = *index as usize;
                 }
                 [Change::Macros(_)] => self.go(Mode::Macros),
+                [Change::Lights(_)] => self.go(Mode::Lights),
+                [Change::Settings(_)] => self.go(Mode::Settings),
                 _ => {}
             }
             self.send(step, Why::Undo);
@@ -351,7 +392,8 @@ impl Keyboards {
             return;
         }
         // In a field, the keys are of the text.
-        let keys = if ui.has_focus() { Vec::new() } else { ui.keys().to_vec() };
+        let testing = self.testing.live && self.mode == Mode::Test;
+        let keys = if testing || ui.has_focus() { Vec::new() } else { ui.keys().to_vec() };
         for k in keys {
             match k.key {
                 UiKey::Escape if self.preview.is_some() => self.preview = None,
@@ -362,15 +404,20 @@ impl Keyboards {
         }
         self.header(ui, &state, &modes, w);
         let page = Rect::new(20.0, 52.0, w - 40.0, top + body - 52.0);
+        // The pages that need no palette.
+        let whole = Rect::new(20.0, 60.0, w - 40.0, h - 60.0 - 58.0);
         match self.mode {
             _ if self.preview.is_some() => self.drawing(ui, &state, drawing),
             Mode::Keys => self.drawing(ui, &state, drawing),
             Mode::Macros => self.macro_page(ui, &state, page),
             Mode::Entries(k) => self.entry_page(ui, &state, k, page),
+            Mode::Lights => self.lights_page(ui, &state, whole),
+            Mode::Settings => self.settings_page(ui, &state, whole),
+            Mode::Test => self.test_page(ui, &state, whole),
         }
         if self.preview.is_some() {
             self.preview_bar(ui, &state, below);
-        } else {
+        } else if matches!(self.mode, Mode::Keys | Mode::Macros | Mode::Entries(_)) {
             self.palette(ui, &state, below);
         }
         self.footer(ui, &state, Rect::new(20.0, h - 42.0, w - 40.0, 30.0));
@@ -504,16 +551,26 @@ impl Keyboards {
         }
         let u = (area.w / (x1 - x0)).min(area.h / (y1 - y0)).min(UNIT);
         let (ox, oy) = (area.x + (area.w - (x1 - x0) * u) / 2.0 - x0 * u, area.y + (area.h - (y1 - y0) * u) / 2.0 - y0 * u);
+        let test = self.mode == Mode::Test && self.preview.is_none();
+        let layer = if test { 0 } else { self.layer };
         for k in &keys {
             let r = Rect::new(ox + k.x * u + 1.5, oy + k.y * u + 1.5, k.w * u - 3.0, k.h * u - 3.0);
             let t = Turn::new(k.r, ox + k.rx * u, oy + k.ry * u);
-            let new = self.preview.as_ref().and_then(|p| p.changes.get(&(self.layer, k.what))).copied();
-            let Some(code) = new.or_else(|| state.code(self.layer, k.what)) else { continue };
+            let new = self.preview.as_ref().and_then(|p| p.changes.get(&(layer, k.what))).copied();
+            let Some(code) = new.or_else(|| state.code(layer, k.what)) else { continue };
             let label = self.legends.as_ref().map(|l| l.1.label(code)).unwrap_or_default();
             let unlock = self.unlocking.is_some();
             let look = if unlock {
                 let hold = matches!(k.what, Part::Key { row, col } if state.unlock_keys.contains(&(row, col)));
                 if hold { Look::Selected } else { Look::Faint }
+            } else if test {
+                if self.testing.pressed.contains(&k.what) {
+                    Look::Selected
+                } else if self.testing.seen.contains(&k.what) {
+                    Look::Changed
+                } else {
+                    Look::Plain
+                }
             } else if new.is_some() {
                 Look::Changed
             } else if self.selected == Some(k.what) {
@@ -524,7 +581,7 @@ impl Keyboards {
                 Look::Plain
             };
             let round = matches!(k.what, Part::Knob { .. });
-            if cap(ui, r, t, &label, look, u / UNIT, round) && self.preview.is_none() && !unlock {
+            if cap(ui, r, t, &label, look, u / UNIT, round) && self.preview.is_none() && !unlock && !test {
                 self.selected = (self.selected != Some(k.what)).then_some(k.what);
                 self.status = None;
                 ui.redraw = true;
@@ -550,7 +607,7 @@ impl Keyboards {
             if p.all.iter().any(|c| matches!(c, Change::Options(_))) {
                 ui.paragraph(tr!("As opções de montagem também mudam."));
             }
-            let others: Vec<String> = KINDS
+            let mut others: Vec<String> = KINDS
                 .into_iter()
                 .zip([tr!("toques: {}"), tr!("combinações: {}"), tr!("substituições: {}"), tr!("repetições: {}")])
                 .filter_map(|(k, name)| {
@@ -558,6 +615,12 @@ impl Keyboards {
                     (n > 0).then(|| name.replace("{}", &n.to_string()))
                 })
                 .collect();
+            if p.all.iter().any(|c| matches!(c, Change::Lights(_))) {
+                others.push(tr!("as luzes").into());
+            }
+            if let Some(n) = p.all.iter().find_map(|c| if let Change::Settings(v) = c { Some(v.len()) } else { None }) {
+                others.push(tr!("ajustes: {}", n));
+            }
             if !others.is_empty() {
                 ui.paragraph(&tr!("Também mudam: {}.", others.join(", ")));
             }
@@ -728,13 +791,16 @@ impl Keyboards {
             vec![tr!("Desfazer"), tr!("Descartar"), tr!("Gravar Macros")]
         } else if stopped { vec![tr!("Continuar"), tr!("Voltar ao que era")] } else { vec![tr!("Desfazer"), tr!("Salvar Cópia…"), tr!("Restaurar Cópia…")] };
         let bw = ui.segmented_text_width(&labels);
-        let idle = self.sent.is_none() && self.preview.is_none();
+        let idle = self.idle() && self.preview.is_none();
         let dirty = self.draft.as_ref().is_some_and(Draft::dirty);
         let on: Vec<bool> = if macros {
             vec![idle && can_undo && !dirty, idle && dirty, idle && draft.as_ref().is_some_and(|d| d.2)]
         } else if stopped { vec![idle; 2] } else { vec![idle && can_undo, idle, idle] };
         let hint = match self.selected {
             _ if self.preview.is_some() => "",
+            _ if self.mode == Mode::Lights => tr!("O que você escolhe aparece na hora e fica gravado ao soltar o mouse."),
+            _ if self.mode == Mode::Settings => tr!("As trocas já ficam gravadas no teclado."),
+            _ if self.mode == Mode::Test => "",
             _ if self.mode != Mode::Keys => match self.field {
                 Some(_) => tr!("Clique embaixo na tecla que deve ficar neste lugar: a troca já fica gravada no teclado."),
                 None => tr!("Clique num lugar e escolha a tecla embaixo. As trocas já ficam gravadas no teclado."),

@@ -5,6 +5,7 @@ use std::io::Read;
 
 use serde_json::Value;
 
+use crate::lights::Declared;
 use crate::{invalid, Error, Result};
 
 /// The most the keyboard may send, compressed and not.
@@ -62,6 +63,7 @@ pub struct Definition {
     pub keys: Vec<Key>,
     pub choices: Vec<Choice>,
     pub knobs: u8,
+    pub lights: Declared,
 }
 
 /// The dictionary an xz file asks for (its first block header), to refuse one that would take
@@ -125,7 +127,7 @@ impl Definition {
         }
         align_options(&mut keys);
         let knobs = keys.iter().filter_map(|k| if let Part::Knob { index, .. } = k.what { Some(index + 1) } else { None }).max().unwrap_or(0);
-        Ok(Self { rows, cols, keys, choices, knobs })
+        Ok(Self { rows, cols, keys, choices, knobs, lights: Declared::parse(&v["lighting"]) })
     }
 
     /// The choices of assembly in the number the keyboard keeps: the last one in the low bits.

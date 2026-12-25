@@ -245,7 +245,7 @@ fn pages_of_entries() {
     sim.with(|f| f.entries[3] = vec![[0; 10]; 32]);
     let mut t = Test::new(&sim);
     let modes = Keyboards::modes(t.k.state().unwrap());
-    assert_eq!(modes.len(), 6);
+    assert_eq!(modes.len(), 8);
     for (kind, codes, numbers) in [
         (Kind::Dance, &["KC_ESCAPE", "KC_LEFT_CTRL", "KC_GRAVE", "KC_NO"][..], &[200][..]),
         (Kind::Combo, &["KC_J", "KC_K", "KC_NO", "KC_NO", "KC_ESCAPE"], &[]),
@@ -341,4 +341,126 @@ fn macros() {
     t.config.layout = "us".into();
     t.frame(Input::default(), "");
     assert_eq!(t.k.draft.as_ref().unwrap().lines[0][0].text, "Ol[a, aten;'ao");
+}
+
+fn with_lights() -> Sim {
+    let sim = Sim::new();
+    sim.with(|f| {
+        f.packed = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../keyboard/tests/data/lights.definition.xz")).unwrap();
+        (f.back, f.glow, f.matrix) = ([255, 0], [1, 1, 2, 200, 200], Some([6, 0, 128, 140, 220, 150]));
+        f.effects = (1..=44).collect();
+    });
+    sim
+}
+
+/// Seen while the mouse is down, kept once when it is let go, and one step to undo.
+#[test]
+fn lights() {
+    let sim = with_lights();
+    let mut t = Test::new(&sim);
+    t.k.go(Mode::Lights);
+    if !t.frame(Input::default(), "lights") {
+        return;
+    }
+    let before = sim.with(|f| f.matrix.unwrap());
+    // The slider of the hue: heading, color, first line.
+    let y = (90..260).step_by(4).find(|y| {
+        let at = |x: f32, pressed, released, down| Input { inside: true, pos: (x, *y as f32), pressed, released, down, clicks: 1, ..Default::default() };
+        t.frame(at(560.0, true, false, true), "");
+        t.frame(at(600.0, false, false, true), "");
+        let grabbed = t.k.choosing.lights.is_some();
+        if grabbed {
+            std::thread::sleep(Duration::from_millis(60));
+            t.frame(at(640.0, false, false, true), "");
+            let kept = sim.with(|f| f.kept.2);
+            let end = Instant::now() + Duration::from_secs(2);
+            while sim.with(|f| f.matrix.unwrap()) == before {
+                assert!(Instant::now() < end, "not shown while it is moved");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert_eq!(sim.with(|f| f.kept.2), kept);
+        }
+        t.frame(at(640.0, false, true, false), "");
+        grabbed
+    });
+    assert!(y.is_some());
+    t.frame(Input::default(), "");
+    t.until(|k| k.sent.is_none());
+    assert!(t.k.choosing.lights.is_none());
+    assert_ne!(sim.with(|f| f.kept.2).unwrap()[3], before[3]);
+    assert_eq!(t.k.undo.values().map(Vec::len).sum::<usize>(), 1);
+    t.k.undo_last();
+    t.until(|k| k.sent.is_none());
+    assert_eq!(sim.with(|f| f.kept.2).unwrap(), before);
+    t.k.glow_open = true;
+    t.variant = Variant::ModernoEscuro;
+    t.frame(Input::default(), "lights-glow");
+}
+
+#[test]
+fn settings() {
+    let sim = Sim::new();
+    let mut t = Test::new(&sim);
+    t.k.go(Mode::Settings);
+    if !t.frame(Input::default(), "settings-0") {
+        return;
+    }
+    for i in 1..9 {
+        t.k.at[5] = i;
+        t.frame(Input::default(), &format!("settings-{i}"));
+    }
+    // Every setting has its text and its place.
+    t.k.at[5] = 0;
+    // The + of the first number.
+    let x = 20.0 + 274.0 + (960.0 - 274.0 - 210.0) + 102.0 + 13.0;
+    t.click(x, 73.0);
+    t.until(|k| k.sent.is_none());
+    assert_eq!(t.k.state().unwrap().setting(7), Some(205));
+    t.k.send(vec![Change::ResetSettings], Why::Edit);
+    t.until(|k| k.sent.is_none());
+    assert_eq!(t.k.state().unwrap().setting(7), Some(200));
+    for _ in 0..2 {
+        t.k.undo_last();
+        t.until(|k| k.sent.is_none());
+    }
+    assert_eq!(t.k.state().unwrap().setting(7), Some(200));
+    // A number typed goes when Enter is pressed.
+    let key = |k, combo: &str| Input { keys: vec![glove_ui::ui::KeyPress { key: k, combo: combo.into() }], ..Default::default() };
+    t.click(x - 30.0, 73.0);
+    t.frame(Input { text: "1".into(), ..Default::default() }, "");
+    assert!(t.k.typing.is_some() && t.k.sent.is_none());
+    t.frame(key(UiKey::Enter, "Return"), "");
+    t.until(|k| k.sent.is_none());
+    assert_eq!(t.k.state().unwrap().setting(7), Some(2001));
+}
+
+#[test]
+fn test_of_the_keys() {
+    let sim = Sim::new();
+    let mut t = Test::new(&sim);
+    t.k.go(Mode::Test);
+    t.frame(Input::default(), "test-start");
+    // Nobody holds the keys, and it is given up.
+    t.k.start_test();
+    t.until(|k| k.unlocking.is_some());
+    t.frame(Input::default(), "");
+    t.k.stop();
+    t.until(|k| !k.testing.live);
+    assert!(t.k.unlocking.is_none() && t.k.status.is_some());
+    sim.with(|f| f.holding = true);
+    t.k.start_test();
+    for keys in [vec![(0, 0), (0, 1)], vec![(1, 1)], vec![(1, 2), (4, 0)]] {
+        sim.with(|f| f.pressed = keys.clone());
+        t.until(|k| k.testing.pressed.len() == keys.len());
+    }
+    // (4, 0) is a place of the matrix without a key.
+    assert_eq!(t.k.testing.seen.len(), 4);
+    t.frame(Input::default(), "test");
+    // No change is made in the middle of it.
+    t.k.send(vec![Change::ResetSettings], Why::Edit);
+    assert!(t.k.sent.is_none());
+    // Another page ends it, and the keyboard is locked again.
+    t.k.go(Mode::Keys);
+    t.until(|k| !k.testing.live);
+    assert!(sim.with(|f| !f.unlocked && !f.waiting));
 }

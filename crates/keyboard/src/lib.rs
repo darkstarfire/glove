@@ -1,5 +1,5 @@
 //! Custom keyboards: the configuration kept inside a keyboard with a configurable firmware
-//! (keys, layers, macros and keys with more than one use), read and changed over its USB configuration interface. The protocol is
+//! (keys, layers, macros, keys with more than one use, lights and settings), read and changed over its USB configuration interface. The protocol is
 //! described in `openspec/changes/custom-keyboards/design.md`.
 
 pub mod definition;
@@ -7,8 +7,10 @@ pub mod descriptor;
 pub mod extras;
 pub mod keycodes;
 pub mod legend;
+pub mod lights;
 pub mod profile;
 pub mod protocol;
+pub mod settings;
 pub mod sim;
 mod table;
 pub mod transport;

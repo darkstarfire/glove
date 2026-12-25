@@ -87,6 +87,24 @@ The changes on these pages are written to the keyboard at once. Only the ones it
 - Overrides: a key with a modifier becomes another. Shift with Backspace can be Delete; in “Hide these”, mark Shift so that the computer does not get it too.
 - Repeat: what the alternate repeat key does after each key.
 
+## Lights
+
+The “Lights” page appears if the keyboard says it has lights. Choose the effect in the list and move the color, saturation, brightness and speed: the keyboard shows it at once, and the choice is kept in it when you let the mouse go.
+
+## Keyboard settings
+
+The “Settings” page changes how the keyboard decides what to do, without writing another firmware. Only the settings it has appear.
+
+- Tap and hold: how long until a key counts as held. If the wrong key comes out when you type fast, increase the time.
+- Combos: how close together the keys have to be pressed to count as one.
+- Auto Shift: holding a letter types the capital one.
+- Key swaps: Caps Lock as Ctrl, Alt in the place of Super and others.
+- “Reset All to Default” resets the settings, not the keys nor the macros. “Undo” brings back the ones that were there.
+
+## Testing the keys
+
+The “Test” page shows which keys the keyboard notices: each one lights up when pressed and stays marked. Click “Start the Test” and hold the highlighted keys until the bar fills. The keyboard only tells what is pressed while it is unlocked, so that no program can spy on what you type; when you finish, change pages or close the window, it is locked again.
+
 ## Saving and restoring the configuration
 
 - The first time it sees a keyboard, Glove keeps a copy of its configuration in ~/.local/share/glove/keyboards.

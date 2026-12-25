@@ -11107,3 +11107,384 @@ msgstr "Multiple tap TD{}: what it does is on the Taps page"
 
 msgid "Executa a macro M{}"
 msgstr "Plays macro M{}"
+
+msgid "Desligadas"
+msgstr "Off"
+
+msgid "Cor fixa"
+msgstr "Solid color"
+
+msgid "Respirar {}"
+msgstr "Breathing {}"
+
+msgid "Todas as cores {}"
+msgstr "All colors {}"
+
+msgid "Arco-íris girando {}"
+msgstr "Rainbow swirl {}"
+
+msgid "Cobrinha {}"
+msgstr "Snake {}"
+
+msgid "Vai e vem {}"
+msgstr "Back and forth {}"
+
+msgid "Natal"
+msgstr "Christmas"
+
+msgid "Degradê {}"
+msgstr "Gradient {}"
+
+msgid "Vermelho, verde e azul"
+msgstr "Red, green and blue"
+
+msgid "Alternando"
+msgstr "Alternating"
+
+msgid "Cintilar {}"
+msgstr "Twinkle {}"
+
+msgid "Efeito {}"
+msgstr "Effect {}"
+
+msgid "Comandadas por um programa"
+msgstr "Controlled by a program"
+
+msgid "Letras e modificadores"
+msgstr "Letters and modifiers"
+
+msgid "Degradê de cima para baixo"
+msgstr "Gradient from top to bottom"
+
+msgid "Degradê da esquerda para a direita"
+msgstr "Gradient from left to right"
+
+msgid "Respirar"
+msgstr "Breathing"
+
+msgid "Faixa mais clara"
+msgstr "Lighter band"
+
+msgid "Faixa mais forte"
+msgstr "Brighter band"
+
+msgid "Cata-vento mais claro"
+msgstr "Lighter pinwheel"
+
+msgid "Cata-vento mais forte"
+msgstr "Brighter pinwheel"
+
+msgid "Espiral mais clara"
+msgstr "Lighter spiral"
+
+msgid "Espiral mais forte"
+msgstr "Brighter spiral"
+
+msgid "Todas as cores"
+msgstr "All colors"
+
+msgid "Cores da esquerda para a direita"
+msgstr "Colors from left to right"
+
+msgid "Cores de cima para baixo"
+msgstr "Colors from top to bottom"
+
+msgid "Arco-íris em seta"
+msgstr "Rainbow chevron"
+
+msgid "Cores de fora para dentro"
+msgstr "Colors from outside in"
+
+msgid "Cores de fora para dois centros"
+msgstr "Colors from outside to two centers"
+
+msgid "Cores em cata-vento"
+msgstr "Color pinwheel"
+
+msgid "Cores em espiral"
+msgstr "Color spiral"
+
+msgid "Farol de duas cores"
+msgstr "Two-color beacon"
+
+msgid "Farol arco-íris"
+msgstr "Rainbow beacon"
+
+msgid "Cata-ventos arco-íris"
+msgstr "Rainbow pinwheels"
+
+msgid "Gotas"
+msgstr "Drops"
+
+msgid "Gotas coloridas"
+msgstr "Colored drops"
+
+msgid "Cor que respira"
+msgstr "Breathing hue"
+
+msgid "Cor em pêndulo"
+msgstr "Hue pendulum"
+
+msgid "Cor em onda"
+msgstr "Hue wave"
+
+msgid "Mapa de calor do que se digita"
+msgstr "Heat map of the typing"
+
+msgid "Chuva digital"
+msgstr "Digital rain"
+
+msgid "Acender ao tocar"
+msgstr "Light up when tapped"
+
+msgid "Mudar de cor ao tocar"
+msgstr "Change color when tapped"
+
+msgid "Mancha ao tocar"
+msgstr "Spot when tapped"
+
+msgid "Manchas ao tocar"
+msgstr "Spots when tapped"
+
+msgid "Cruz ao tocar"
+msgstr "Cross when tapped"
+
+msgid "Cruzes ao tocar"
+msgstr "Crosses when tapped"
+
+msgid "Linhas ao tocar"
+msgstr "Lines when tapped"
+
+msgid "Muitas linhas ao tocar"
+msgstr "Many lines when tapped"
+
+msgid "Respingo"
+msgstr "Splash"
+
+msgid "Respingos"
+msgstr "Splashes"
+
+msgid "Respingo de uma cor"
+msgstr "Splash of one color"
+
+msgid "Respingos de uma cor"
+msgstr "Splashes of one color"
+
+msgid "Chuva de pontos"
+msgstr "Rain of dots"
+
+msgid "Fractal"
+msgstr "Fractal"
+
+msgid "Só para a próxima tecla"
+msgstr "For the next key only"
+
+msgid "Shift automático"
+msgstr "Auto Shift"
+
+msgid "Trocas de teclas"
+msgstr "Key swaps"
+
+msgid "Esc com acento grave"
+msgstr "Esc with grave accent"
+
+msgid "Mouse pelo teclado"
+msgstr "Mouse from the keyboard"
+
+msgid "Envio das teclas"
+msgstr "Sending of the keys"
+
+msgid "Tempo para apertar as teclas juntas"
+msgstr "Time to press the keys together"
+
+msgid "Tempo segurando para sair maiúscula"
+msgstr "Time held for the capital letter"
+
+msgid "Toques para ficar ligada (0: nunca)"
+msgstr "Taps to stay on (0: never)"
+
+msgid "Tempo de espera pela próxima tecla (0: sem limite)"
+msgstr "Time to wait for the next key (0: no limit)"
+
+msgid "Tempo para contar como segurar"
+msgstr "Time to count as held"
+
+msgid "Espera antes de o ponteiro repetir"
+msgstr "Wait before the pointer repeats"
+
+msgid "Intervalo entre os movimentos"
+msgstr "Interval between movements"
+
+msgid "Tamanho do passo"
+msgstr "Size of the step"
+
+msgid "Passos até a velocidade máxima"
+msgstr "Steps to the top speed"
+
+msgid "Espera antes de a rolagem repetir"
+msgstr "Wait before scrolling repeats"
+
+msgid "Intervalo entre as rolagens"
+msgstr "Interval between scrolls"
+
+msgid "Velocidade máxima da rolagem"
+msgstr "Top speed of scrolling"
+
+msgid "Passos até a velocidade máxima da rolagem"
+msgstr "Steps to the top speed of scrolling"
+
+msgid "Quanto dura um toque mandado pelo teclado"
+msgstr "How long a tap sent by the keyboard lasts"
+
+msgid "Quanto dura o toque do Caps Lock"
+msgstr "How long the tap of Caps Lock lasts"
+
+msgid "Toques para a camada ficar ligada"
+msgstr "Taps for the layer to stay on"
+
+msgid "Segurar vale se outra tecla for tocada inteira nesse tempo"
+msgstr "Counts as held if another key is fully tapped in that time"
+
+msgid "Segurar vale assim que outra tecla for apertada"
+msgstr "Counts as held as soon as another key is pressed"
+
+msgid "Segurar sem apertar outra tecla conta como toque"
+msgstr "Held without pressing another key counts as a tap"
+
+msgid "Tempo para tocar de novo e repetir a tecla"
+msgstr "Time to tap again and repeat the key"
+
+msgid "Segurar só vale com uma tecla da outra mão"
+msgstr "Only counts as held with a key of the other hand"
+
+msgid "Digitando rápido, sempre toque, até (0: desligado)"
+msgstr "When typing fast, always a tap, up to (0: off)"
+
+msgid "Com Alt, sempre Esc"
+msgstr "With Alt, always Esc"
+
+msgid "Com Ctrl, sempre Esc"
+msgstr "With Ctrl, always Esc"
+
+msgid "Com Super, sempre Esc"
+msgstr "With Super, always Esc"
+
+msgid "Com Shift, sempre Esc"
+msgstr "With Shift, always Esc"
+
+msgid "Segurar uma tecla faz a maiúscula"
+msgstr "Holding a key types the capital letter"
+
+msgid "Também com modificadores"
+msgstr "With modifiers too"
+
+msgid "Menos nos símbolos"
+msgstr "Except for symbols"
+
+msgid "Menos nos números"
+msgstr "Except for numbers"
+
+msgid "Menos nas letras"
+msgstr "Except for letters"
+
+msgid "Repetir ao tocar e segurar"
+msgstr "Repeat when tapped and held"
+
+msgid "Não repetir ao continuar segurando"
+msgstr "Do not repeat when still held"
+
+msgid "Trocar Caps Lock e Ctrl esquerdo"
+msgstr "Swap Caps Lock and left Ctrl"
+
+msgid "Caps Lock vira Ctrl"
+msgstr "Caps Lock becomes Ctrl"
+
+msgid "Trocar Alt e Super esquerdos"
+msgstr "Swap left Alt and Super"
+
+msgid "Trocar Alt e Super direitos"
+msgstr "Swap right Alt and Super"
+
+msgid "Desligar as teclas Super"
+msgstr "Turn the Super keys off"
+
+msgid "Trocar acento grave e Esc"
+msgstr "Swap grave accent and Esc"
+
+msgid "Trocar barra invertida e Backspace"
+msgstr "Swap backslash and Backspace"
+
+msgid "Muitas teclas ao mesmo tempo (NKRO)"
+msgstr "Many keys at the same time (NKRO)"
+
+msgid "Trocar Ctrl e Super esquerdos"
+msgstr "Swap left Ctrl and Super"
+
+msgid "Trocar Ctrl e Super direitos"
+msgstr "Swap right Ctrl and Super"
+
+msgid "Saturação"
+msgstr "Saturation"
+
+msgid "Brilho"
+msgstr "Brightness"
+
+msgid "Luz das teclas"
+msgstr "Key lights"
+
+msgid "Luzes do gabinete"
+msgstr "Case lights"
+
+msgid "Luz de fundo"
+msgstr "Backlight"
+
+msgid "Voltar Todos ao Padrão"
+msgstr "Reset All to Default"
+
+msgid "Todas as {} teclas funcionam."
+msgstr "All {} keys work."
+
+msgid "Aperte cada tecla: ela acende no desenho e fica marcada. {} de {} testadas."
+msgstr "Press each key: it lights up in the drawing and stays marked. {} of {} tested."
+
+msgid "Teste terminado: {} de {} teclas responderam. As sem marca não foram apertadas ou não funcionam."
+msgstr "Test finished: {} of {} keys answered. The ones without a mark were not pressed or do not work."
+
+msgid "Mostra no desenho cada tecla que você aperta. Para começar, o teclado pede para segurar as teclas de desbloqueio; ao terminar, ele é bloqueado de novo."
+msgstr "Shows in the drawing each key you press. To start, the keyboard asks you to hold the unlock keys; at the end it is locked again."
+
+msgid "Os atalhos do sistema continuam valendo durante o teste. Sem apertar nada por 2 minutos, ele termina sozinho."
+msgstr "The system shortcuts still work during the test. With nothing pressed for 2 minutes, it ends on its own."
+
+msgid "Terminar o Teste"
+msgstr "End the Test"
+
+msgid "Começar o Teste"
+msgstr "Start the Test"
+
+msgid "Luzes"
+msgstr "Lights"
+
+msgid "Ajustes"
+msgstr "Settings"
+
+msgid "Teste"
+msgstr "Test"
+
+msgid "O teste não começou. Segure as teclas na próxima troca ou reconecte o cabo."
+msgstr "The test did not start. Hold the keys at the next change or reconnect the cable."
+
+msgid "as luzes"
+msgstr "the lights"
+
+msgid "ajustes: {}"
+msgstr "settings: {}"
+
+msgid "Velocidade do efeito"
+msgstr "Effect speed"
+
+msgid "O que você escolhe aparece na hora e fica gravado ao soltar o mouse."
+msgstr "What you choose shows at once and is kept when you let the mouse go."
+
+msgid "As trocas já ficam gravadas no teclado."
+msgstr "Changes are written to the keyboard at once."

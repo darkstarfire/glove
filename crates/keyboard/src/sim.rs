@@ -43,6 +43,19 @@ pub struct Firmware {
     pub macros: Vec<u8>,
     /// Tap dances, combos, overrides and alternate repeats.
     pub entries: [Vec<[u8; 10]>; 4],
+    /// Level and breathing.
+    pub back: [u8; 2],
+    /// Effect, speed, hue, saturation and brightness.
+    pub glow: [u8; 5],
+    /// The same, with the effect in two bytes; the effects it has, the brightest.
+    pub matrix: Option<[u8; 6]>,
+    pub effects: Vec<u16>,
+    pub brightest: u8,
+    /// What is kept when the cable goes out.
+    pub kept: ([u8; 2], [u8; 5], Option<[u8; 6]>),
+    pub settings: Vec<(u16, [u8; 4])>,
+    /// Keys pressed (row, column).
+    pub pressed: Vec<(u8, u8)>,
     pub faults: VecDeque<Fault>,
     pub gone: bool,
     /// The cable goes out after this many messages.
@@ -60,6 +73,34 @@ pub const SILAKKA54: &[u8] = include_bytes!("../tests/data/silakka54.definition.
 
 /// Fewer than in a real one (50), for the tests not to wait.
 const UNLOCK_CALLS: u8 = 4;
+
+/// The settings of the firmware as it comes: numbers and times of QMK, and one this program
+/// does not know.
+fn default_settings() -> Vec<(u16, [u8; 4])> {
+    let mut v: Vec<(u16, [u8; 4])> = crate::settings::SETTINGS
+        .iter()
+        .map(|s| {
+            let v: u32 = match s.id {
+                2 => 50,
+                4 | 7 | 25 => 175 + (s.id != 4) as u32 * 25,
+                5 | 20 => 5,
+                6 => 5000,
+                _ => 0,
+            };
+            (s.id, v.to_le_bytes())
+        })
+        .collect();
+    v.push((999, [1; 4]));
+    v
+}
+
+/// The numbers after `last`, as many as fit; 0xFF where there are no more.
+fn list(out: &mut [u8], all: &[u16], last: u16) {
+    out.fill(0xFF);
+    for (o, v) in out.chunks_exact_mut(2).zip(all.iter().filter(|v| **v > last)) {
+        o.copy_from_slice(&v.to_le_bytes());
+    }
+}
 
 impl Default for Sim {
     fn default() -> Self {
@@ -95,6 +136,14 @@ impl Sim {
             holding: false,
             macro_count: 16,
             macros: vec![0; 2580],
+            back: [0; 2],
+            glow: [0; 5],
+            matrix: None,
+            effects: Vec::new(),
+            brightest: 200,
+            kept: Default::default(),
+            settings: default_settings(),
+            pressed: Vec::new(),
             entries: [vec![[0; 10]; 32], vec![[0; 10]; 32], vec![[0; 10]; 32], Vec::new()],
             faults: VecDeque::new(),
             gone: false,
@@ -157,6 +206,43 @@ impl Firmware {
                     self.options = u32::from_be_bytes([m[2], m[3], m[4], m[5]]);
                 }
             }
+            // Locked, the question goes back as it came.
+            0x02 if m[1] == 3 => {
+                for (r, c) in self.pressed.iter().filter(|_| self.unlocked) {
+                    a[2 + *r as usize] |= 1 << c;
+                }
+            }
+            0x07 => {
+                self.writes += 1;
+                match m[1] {
+                    // Four steps of brightness.
+                    0x09 => self.back[0] = (m[2] as u16 * 4 / 255 * 255 / 4) as u8,
+                    0x0A => self.back[1] = m[2],
+                    0x81 => self.glow[0] = m[2],
+                    0x82 if self.glow[0] > 0 => self.glow[1] = m[2],
+                    0x83 if self.glow[0] > 0 => self.glow[2..4].copy_from_slice(&m[2..4]),
+                    0x80 if self.glow[0] > 0 => self.glow[4] = m[2],
+                    0x41 => {
+                        let mut v: [u8; 6] = m[2..8].try_into().unwrap_or_default();
+                        v[5] = v[5].min(self.brightest);
+                        self.matrix = self.matrix.map(|_| v);
+                    }
+                    _ => {}
+                }
+            }
+            0x08 => match m[1] {
+                0x09 => a[2] = self.back[0],
+                0x0A => a[2] = self.back[1],
+                0x81 => a[2] = self.glow[0],
+                0x82 => a[2] = self.glow[1],
+                0x83 => a[2..4].copy_from_slice(&self.glow[2..4]),
+                0x80 => a[2] = self.glow[4],
+                0x40 => a[2..5].copy_from_slice(&[1, 0, self.brightest]),
+                0x41 => a[2..8].copy_from_slice(&self.matrix.unwrap_or_default()),
+                0x42 => list(&mut a[2..], &self.effects, u16::from_le_bytes([m[2], m[3]])),
+                _ => {}
+            },
+            0x09 => self.kept = (self.back, self.glow, self.matrix),
             0x05 => {
                 self.writes += 1;
                 let i = ((m[1] as usize * 10 + m[2] as usize) * cols + m[3] as usize) * 2;
@@ -193,6 +279,7 @@ impl Firmware {
                     0x00 => {
                         a[..4].copy_from_slice(&self.extended.to_le_bytes());
                         a[4..12].copy_from_slice(&self.uid.to_le_bytes());
+                        a[12] = self.matrix.is_some() as u8;
                     }
                     0x01 => a[..4].copy_from_slice(&(self.packed.len() as u32).to_le_bytes()),
                     0x02 => {
@@ -227,6 +314,27 @@ impl Firmware {
                         a[..3].copy_from_slice(&[self.unlocked as u8, self.waiting as u8, self.unlock_left]);
                     }
                     0x08 => self.unlocked = false,
+                    0x09 => {
+                        let ids: Vec<u16> = self.settings.iter().map(|s| s.0).collect();
+                        list(&mut a, &ids, u16::from_le_bytes([m[2], m[3]]));
+                    }
+                    0x0A | 0x0B => {
+                        let id = u16::from_le_bytes([m[2], m[3]]);
+                        match self.settings.iter_mut().find(|s| s.0 == id) {
+                            Some(s) if m[1] == 0x0B => {
+                                self.writes += 1;
+                                if !ignore {
+                                    s.1.copy_from_slice(&m[4..8]);
+                                }
+                            }
+                            Some(s) => a[1..5].copy_from_slice(&s.1),
+                            None => a[0] = 0xFF,
+                        }
+                    }
+                    0x0C => {
+                        self.writes += 1;
+                        self.settings = default_settings();
+                    }
                     0x0D if m[2] == 0 => {
                         for (a, e) in a.iter_mut().zip(&self.entries) {
                             *a = e.len() as u8;

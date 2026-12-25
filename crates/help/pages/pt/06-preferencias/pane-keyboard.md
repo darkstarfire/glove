@@ -87,6 +87,24 @@ As trocas destas páginas já ficam gravadas no teclado. Só aparecem as que ele
 - Substituições: uma tecla com um modificador vira outra. Shift com Backspace pode ser Delete; em “Esconder estes”, marque o Shift para o computador não o receber junto.
 - Repetição: o que a tecla de repetição alternativa faz depois de cada tecla.
 
+## Luzes
+
+A página “Luzes” aparece se o teclado disser que tem luzes. Escolha o efeito na lista e mexa na cor, na saturação, no brilho e na velocidade: o teclado mostra na hora, e a escolha fica gravada nele quando você solta o mouse.
+
+## Ajustes do teclado
+
+A página “Ajustes” muda como o teclado decide o que fazer, sem gravar outro firmware. Só aparecem os ajustes que ele tem.
+
+- Tocar e segurar: em quanto tempo uma tecla conta como segurada. Se sair a tecla errada ao digitar rápido, aumente o tempo.
+- Combinações: em quanto tempo as teclas precisam ser apertadas para contar como juntas.
+- Shift automático: segurar uma letra escreve a maiúscula.
+- Trocas de teclas: Caps Lock como Ctrl, Alt no lugar do Super e outras.
+- “Voltar Todos ao Padrão” volta os ajustes, não as teclas nem as macros. “Desfazer” traz de volta os que estavam.
+
+## Testar as teclas
+
+A página “Teste” mostra quais teclas o teclado percebe: cada uma acende ao ser apertada e fica marcada. Clique em “Começar o Teste” e segure as teclas destacadas até a barra encher. O teclado só conta o que é apertado enquanto está desbloqueado, para nenhum programa espiar o que você digita; ao terminar, trocar de página ou fechar a janela, ele é bloqueado de novo.
+
 ## Salvar e restaurar a configuração
 
 - Na primeira vez que vê um teclado, o Glove guarda uma cópia da configuração dele em ~/.local/share/glove/keyboards.
