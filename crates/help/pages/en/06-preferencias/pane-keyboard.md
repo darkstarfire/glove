@@ -119,6 +119,7 @@ The firmware is the program that runs inside the keyboard. To change keys, macro
 
 It can leave the keyboard not working. Before you start:
 
+- Experimental: writing has not been tested on a real keyboard yet, only on a simulated one.
 - Have the original firmware of the keyboard at hand: the present one is not copied.
 - Use only a file made for your model. Glove refuses files that are damaged or for another chip, but it cannot always tell whether the file is for your keyboard.
 - Connect another keyboard, if you have one. Without one, everything can be done with the mouse.

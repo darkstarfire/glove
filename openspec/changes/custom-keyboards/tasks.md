@@ -76,5 +76,7 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 ## 6. Versão única
 
 - [ ] 6.1 As quatro fases prontas e testadas juntas, com todas as metas do "Pronto quando" conferidas.
-- [ ] 6.2 Perguntar ao usuário se já pode juntar com o trabalho principal e publicar.
-- [ ] 6.3 Juntar, repetir os testes, e só então a versão do glove-ui, a do Glove OS e a CI.
+  Falta conferir: gravação num teclado real (5.8), instalação limpa e sessão oculta.
+- [x] 6.2 Perguntar ao usuário se já pode juntar com o trabalho principal e publicar.
+- [x] 6.3 Juntar, repetir os testes, e só então a versão do glove-ui, a do Glove OS e a CI.
+  Glove OS 0.15.235 e glove-ui 0.2.197; a CI começa com a tag.

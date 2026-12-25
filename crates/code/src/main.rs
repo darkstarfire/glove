@@ -23,6 +23,18 @@ pub fn main() {
         core::springls::serve();
         return;
     }
+    // The Claude Code through `claude -p`, and the MCP server of the editor (for the agent).
+    match std::env::var("GLOVE_CODE_SERVER").as_deref() {
+        Ok("claude-p") => return core::claudep::serve(),
+        Ok("mcp") => {
+            let a: Vec<String> = std::env::args().collect();
+            if let Some(k) = a.iter().position(|x| x == "--mcp-editor") {
+                core::mcp::serve(a.get(k + 1).map(String::as_str).unwrap_or(""));
+            }
+            return;
+        }
+        _ => {}
+    }
     // The window itself (started by the command, detached; or the CPU audit of the apps).
     if std::env::var_os("GLOVE_CPU_AUDIT").is_some() {
         window(Request::default());

@@ -3,6 +3,7 @@
 //! reads keys; what it does lives in `crate::core` and in the code editor of the kit.
 
 pub mod commands;
+mod agent;
 mod findbar;
 mod trace;
 mod generate;
@@ -47,7 +48,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tree::Tree;
 
 /// The commands the window keeps while the terminal has the keyboard.
-const TERM_COMMANDS: &[&str] = &["palette", "quick_open", "view.terminal", "terminal.new", "view.sidebar", "view.explorer", "search.project", "tab.next", "tab.prev", "file.save_all", "app.quit", "settings", "go.line"];
+const TERM_COMMANDS: &[&str] = &["agent.toggle", "agent.stop", "palette", "quick_open", "view.terminal", "terminal.new", "view.sidebar", "view.explorer", "search.project", "tab.next", "tab.prev", "file.save_all", "app.quit", "settings", "go.line"];
 
 /// Files bigger than this do not open (the editor would hold several copies).
 const MAX_FILE: u64 = 256 * 1024 * 1024;
@@ -241,6 +242,8 @@ pub struct CodeApp {
     /// out from the edge, a few frames, drawn on the GPU.
     side_anim: f32,
     term_anim: f32,
+    /// The panel of the agent (Claude Code), at the right.
+    agent: agent::AgentPanel,
     anim_at: Option<Instant>,
     search: ProjectSearch,
     status: Option<(String, Instant)>,
@@ -363,6 +366,8 @@ struct Deco<'a> {
     utf8: bool,
     /// The lines with a bookmark.
     marks: &'a [usize],
+    /// The lines the agent put in (green until reviewed).
+    added: &'a [usize],
     /// The code lenses of each line, and their color.
     lenses: &'a HashMap<usize, Vec<String>>,
     lens_color: Color,
@@ -413,6 +418,9 @@ impl Decorate for Deco<'_> {
                 }
                 st.backgrounds.push((a.max(ls) - ls, b.min(le) - ls, self.match_bg));
             }
+        }
+        if self.added.binary_search(&line).is_ok() {
+            st.line_bg = Some(if self.dark { rgba(30, 70, 40, 255) } else { rgba(220, 248, 226, 255) });
         }
         if self.marks.contains(&line) {
             st.gutter_mark = Some(if self.dark { rgba(86, 156, 214, 255) } else { rgba(0, 110, 210, 255) });
@@ -531,6 +539,7 @@ impl CodeApp {
             side_visible: true,
             side_anim: 1.0,
             term_anim: 0.0,
+            agent: agent::AgentPanel::new(),
             anim_at: None,
             search: ProjectSearch::default(),
             status: None,
@@ -1114,6 +1123,10 @@ impl CodeApp {
                 let crlf = text.contains("\r\n");
                 let text = if crlf { text.replace("\r\n", "\n") } else { text };
                 if text != t.doc.text() {
+                    // Changed while the agent works (by its commands too): to review.
+                    if self.agent.working() && self.agent.log.get(f).is_none() {
+                        self.agent.log.track(f, Some(&t.doc.text()), true);
+                    }
                     t.doc.replace_all(&text);
                     t.doc.mark_saved();
                 }
@@ -1339,6 +1352,26 @@ impl CodeApp {
             }
             "view.sidebar" => self.side_visible = !self.side_visible,
             "view.terminal" => self.toggle_terminal(ui),
+            "agent.toggle" => {
+                self.agent.open = !self.agent.open || !self.agent.has_focus;
+                if self.agent.open {
+                    self.agent.focus_input = true;
+                    self.agent_start();
+                } else if let Some(t) = self.tabs.get_mut(self.active) {
+                    t.view.take_focus = true;
+                }
+            }
+            "agent.new" => {
+                self.agent.open = true;
+                self.agent_new();
+            }
+            "agent.inline" => self.inline_open(),
+            "agent.ask" => self.agent_ask_selection(),
+            "agent.ask_problems" => self.agent_ask_mention(&tr!("problemas")),
+            "agent.ask_test" => self.agent_ask_mention(&tr!("teste")),
+            "agent.accept_all" => self.agent_review_all(true),
+            "agent.refuse_all" => self.agent_review_all(false),
+            "agent.stop" => self.agent_cancel(),
             "terminal.new" => {
                 let d = self.term_dir();
                 self.new_terminal(ui, d);
@@ -2601,6 +2634,8 @@ impl CodeApp {
             }
         }
         let colors = self.code_colors(dark);
+        let mut added = self.agent_review_marks(i, dark);
+        added.sort_unstable();
         // The options of the language of the tab over the general ones.
         let (ws, rulers, guides, wrap) = {
             let ls = match self.tabs.get(self.active) {
@@ -2646,7 +2681,7 @@ impl CodeApp {
         let marks = t.doc.mark_lines();
         let lens_color = if dark { rgba(140, 146, 156, 255) } else { rgba(120, 126, 136, 255) };
         let sem = self.ide.sem.get(&t.id).map(|s| &s.lines);
-        let mut deco = Deco { lenses: &lenses, lens_color, inline_diags: self.s.inline_diagnostics, sem, fg: look.colors.fg, spans: &t.spans, dark, syntax: self.color_theme.as_ref().map(|t| &t.syntax), matches, match_bg, diags, utf8, marks: &marks };
+        let mut deco = Deco { lenses: &lenses, lens_color, inline_diags: self.s.inline_diagnostics, sem, fg: look.colors.fg, spans: &t.spans, dark, syntax: self.color_theme.as_ref().map(|t| &t.syntax), matches, match_bg, diags, utf8, marks: &marks, added: &added };
         let skip = |k: &glove_ui::ui::KeyPress| modal || taken.iter().any(|c| c == &k.combo);
         let resp = scoped(ui, "gcode-editor", |ui| ui.code_view(&mut t.doc, &mut t.view, &look, &mut deco, &skip, r));
         if resp.moved {
@@ -3016,6 +3051,8 @@ impl CodeApp {
         }
         // What the language servers said (and the edits they follow).
         self.lsp_poll();
+        self.agent_poll();
+        self.mcp_poll(ui);
         if self.ide.move_later.as_ref().is_some_and(|(t, _, _)| t.elapsed() >= Duration::from_millis(1500)) {
             if let Some((_, w, d)) = self.ide.move_later.take() {
                 self.move_to(w, d);
@@ -3057,7 +3094,8 @@ impl CodeApp {
         let modal = self.sheet.is_some() || self.ask.is_some();
         let mut taken: Vec<String> = Vec::new();
         let mut acts: Vec<&'static str> = Vec::new();
-        if !modal && self.palette.is_none() && !self.term_focus {
+        let agent_typing = (self.agent.open && self.agent.has_focus) || self.agent.inline.is_some();
+        if !modal && self.palette.is_none() && !self.term_focus && !agent_typing {
             self.lsp_keys(ui, &mut taken);
             self.emmet_tab(ui, &mut taken);
             // Esc in the Zen mode, with nothing else to close: back to the window.
@@ -3105,7 +3143,7 @@ impl CodeApp {
                     }
                     // In the terminal the shell keeps Ctrl+C, Ctrl+D, Ctrl+W…; the window only
                     // these (as the commands the VS Code skips the shell for).
-                    if self.term_focus && self.term_open && !TERM_COMMANDS.contains(&cmd) {
+                    if ((self.term_focus && self.term_open) || agent_typing) && !TERM_COMMANDS.contains(&cmd) {
                         continue;
                     }
                     taken.push(k.combo.clone());
@@ -3149,6 +3187,13 @@ impl CodeApp {
         let term_target = if self.term_open && !self.terms.is_empty() && !zen { 1.0 } else { 0.0 };
         self.side_anim = slide(self.side_anim, side_target, dt, animate);
         self.term_anim = slide(self.term_anim, term_target, dt, animate);
+        let agent_target = if self.agent.open && !zen { 1.0 } else { 0.0 };
+        self.agent.anim = slide(self.agent.anim, agent_target, dt, animate);
+        if self.agent.anim != agent_target {
+            ui.wake_after(Duration::from_millis(16));
+        }
+        let agent_full = self.agent.width().clamp(300.0, (w * 0.6).max(300.0));
+        let agent_w = (agent_full * ease(self.agent.anim)).round();
         // The next frame, as the kit's transitions ask it (not `redraw`, which draws the
         // same frame again, up to three times, each moving the slide only a little).
         if self.side_anim != side_target || self.term_anim != term_target {
@@ -3156,7 +3201,7 @@ impl CodeApp {
         }
         let side_full = self.s.tree_width.clamp(140.0, (w * 0.6).max(140.0));
         let side_w = (side_full * ease(self.side_anim)).round();
-        let main = Rect::new(side_w, 0.0, w - side_w, h - if zen { 0.0 } else { STATUS_H });
+        let main = Rect::new(side_w, 0.0, w - side_w - agent_w, h - if zen { 0.0 } else { STATUS_H });
         if side_w > 0.0 {
             let old = Self::clip(ui, Rect::new(0.0, 0.0, side_w, h - STATUS_H));
             self.sidebar(ui, Rect::new(side_w - side_full, 0.0, side_full, h - STATUS_H), ch);
@@ -3220,11 +3265,12 @@ impl CodeApp {
         }
         // The popups of the language servers keep the mouse where they are.
         // The box at the top keeps its clicks (a pick does not move the cursor below it).
-        for r in self.ide.reserved.clone().into_iter().chain(self.ide.gutter.rects.iter().map(|g| g.0)).chain(self.ide.lamps.clone()).chain(self.ide.lens_rects.clone()).chain(self.palette.as_ref().and_then(|p| p.rect)) {
+        for r in self.ide.reserved.clone().into_iter().chain(self.agent.review_rects.clone()).chain(self.ide.gutter.rects.iter().map(|g| g.0)).chain(self.ide.lamps.clone()).chain(self.ide.lens_rects.clone()).chain(self.palette.as_ref().and_then(|p| p.rect)) {
             ui.reserve(r);
         }
         let lsp_modal = self.lsp_modal();
-        let resp = self.editor(ui, editor_r, &taken, overlay_open || modal || term_keys || lsp_modal, term_keys && !overlay_open && !modal);
+        let agent_keys = (self.agent.open && self.agent.has_focus) || self.agent.inline.is_some();
+        let resp = self.editor(ui, editor_r, &taken, overlay_open || modal || term_keys || lsp_modal || agent_keys, (term_keys || agent_keys) && !overlay_open && !modal);
         ui.unreserved(|_| ());
         if let Some(resp) = resp.filter(|_| !overlay_open && !modal) {
             self.run_gutter(ui, editor_r, &resp);
@@ -3235,6 +3281,8 @@ impl CodeApp {
             }
             self.after_editor(ui, &resp, editor_r);
             self.tags_follow(&resp);
+            self.agent_review_buttons(ui, editor_r, &resp, ch);
+            self.inline_ui(ui, editor_r, &resp, ch);
         }
         if !zen {
             self.tabs_ui(ui, tabs_r, ch);
@@ -3254,6 +3302,12 @@ impl CodeApp {
             if blocked {
                 self.term_focus = focus;
             }
+        }
+        if agent_w > 0.0 {
+            let pr = Rect::new(w - agent_w, 0.0, agent_w, h - STATUS_H);
+            let old = Self::clip(ui, pr);
+            scoped(ui, "gcode-agent", |ui| self.agent_panel(ui, Rect::new(w - agent_w, 0.0, agent_full, h - STATUS_H), ch, dark));
+            ui.c.set_clip(old);
         }
 
         // ---- Find bar ----

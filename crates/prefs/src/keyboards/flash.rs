@@ -279,6 +279,8 @@ impl Keyboards {
         let mut pick = false;
         ui.area(r, |ui| {
             ui.heading(tr!("Gravar firmware no teclado"));
+            ui.label_ex(tr!("Experimental: ainda não testado em um teclado real"), 13.0, true, ui.theme.text);
+            ui.space(4.0);
             ui.paragraph(tr!("O firmware é o programa que roda dentro do teclado. Troque-o só se precisar, com um arquivo .uf2 feito para o seu modelo. Para mudar teclas, macros e ajustes, não é preciso gravar firmware."));
             ui.space(4.0);
             ui.paragraph(tr!("Só funciona em teclados com o chip RP2040. O Glove não baixa nem sugere firmware."));
@@ -351,7 +353,8 @@ impl Keyboards {
         let f = &mut self.flash;
         let board = f.board.as_ref().map_or(tr!("no modo de gravação, sem nome"), |b| b.1.as_str());
         let file = f.image.as_ref().map_or("", |i| i.0.as_str());
-        ui.danger_panel(Rect::new(r.x, r.y, r.w, 290.0), tr!("Gravar firmware pode deixar o teclado sem funcionar"), |ui| {
+        ui.danger_panel(Rect::new(r.x, r.y, r.w, 326.0), tr!("Gravar firmware pode deixar o teclado sem funcionar"), |ui| {
+            ui.label_ex(tr!("Experimental: ainda não testado em um teclado real"), 13.0, true, ui.theme.text);
             ui.label_ex(&tr!("Teclado: {}", board), 13.0, true, ui.theme.text);
             ui.label_ex(&tr!("Arquivo: {}", file), 13.0, true, ui.theme.text);
             ui.space(5.0);
@@ -366,7 +369,7 @@ impl Keyboards {
             ui.space(5.0);
             ui.paragraph(tr!("Se der errado: conecte o cabo segurando o botão BOOT do teclado e grave o arquivo original. Esse modo fica no próprio chip, e um firmware errado não o apaga."));
         });
-        ui.area(Rect::new(r.x, r.y + 298.0, r.w, 62.0), |ui| match &f.copy {
+        ui.area(Rect::new(r.x, r.y + 334.0, r.w, 62.0), |ui| match &f.copy {
             Copied::Yes(p) => ui.paragraph(&tr!("A cópia da configuração foi salva e conferida: {}", p.file_name().unwrap_or_default().to_string_lossy())),
             Copied::Failed(why) => {
                 ui.paragraph(&tr!("Não deu para copiar a configuração. {}", why));
@@ -374,7 +377,7 @@ impl Keyboards {
             }
             _ => ui.paragraph(tr!("Copiando a configuração do teclado…")),
         });
-        let y = r.y + 366.0;
+        let y = r.y + 402.0;
         ui.area(Rect::new(r.x, y, r.w, 22.0), |ui| ui.label(&tr!("Para liberar a gravação, digite {}:", word)));
         ui.text_field_in(Rect::new(r.x, y + 26.0, 260.0, 24.0), &mut f.typed, true);
         // The same with the mouse, for who has only this keyboard.

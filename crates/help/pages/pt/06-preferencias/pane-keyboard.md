@@ -119,6 +119,7 @@ O firmware é o programa que roda dentro do teclado. Para mudar teclas, macros, 
 
 Pode deixar o teclado sem funcionar. Antes de começar:
 
+- Experimental: a gravação ainda não foi testada em um teclado real, só no simulado.
 - Tenha à mão o firmware original do teclado: o de agora não é copiado.
 - Use só um arquivo feito para o seu modelo. O Glove recusa arquivos danificados ou de outro chip, mas nem sempre consegue dizer se o arquivo é do seu teclado.
 - Conecte outro teclado, se tiver. Sem outro, tudo pode ser feito pelo mouse.

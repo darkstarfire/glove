@@ -10669,6 +10669,186 @@ msgstr "The line's problem written at its end"
 
 msgid "Formatar o que é colado (com o servidor da linguagem)"
 msgstr "Format pasted text (with the language server)"
+msgid "@problemas"
+msgstr "@problems"
+
+msgid "@terminal"
+msgstr "@terminal"
+
+msgid "@teste"
+msgstr "@test"
+
+msgid "A instalação do adaptador falhou: {}"
+msgstr "The installation of the adapter failed: {}"
+
+msgid "Aceitar"
+msgstr "Accept"
+
+msgid "Aceitar tudo"
+msgstr "Accept all"
+
+msgid "Claude Code (claude -p)"
+msgstr "Claude Code (claude -p)"
+
+msgid "Claude: Aceitar Todas as Mudanças do Agente"
+msgstr "Claude: Accept All the Agent's Changes"
+
+msgid "Claude: Mostrar o Painel do Agente"
+msgstr "Claude: Show the Agent Panel"
+
+msgid "Claude: Nova Conversa"
+msgstr "Claude: New Conversation"
+
+msgid "Claude: Parar o Agente"
+msgstr "Claude: Stop the Agent"
+
+msgid "Claude: Pedir uma Mudança na Seleção"
+msgstr "Claude: Ask for a Change in the Selection"
+
+msgid "Claude: Perguntar Sobre a Seleção"
+msgstr "Claude: Ask About the Selection"
+
+msgid "Claude: Recusar Todas as Mudanças do Agente"
+msgstr "Claude: Reject All the Agent's Changes"
+
+msgid "Conversas anteriores"
+msgstr "Earlier conversations"
+
+msgid "Enter aceita, Esc descarta."
+msgstr "Enter accepts, Esc discards."
+
+msgid "Entrar na conta do Claude"
+msgstr "Log in to the Claude account"
+
+msgid "Escreva para começar."
+msgstr "Write to start."
+
+msgid "Escreva para o Claude (Enter envia, Shift+Enter quebra a linha)"
+msgstr "Write to Claude (Enter sends, Shift+Enter breaks the line)"
+
+msgid "Falta o Node.js para o Claude Code no painel (sudo apt install nodejs npm), ou o próprio Claude Code (claude.ai/install.sh)."
+msgstr "Claude Code in the panel needs Node.js (sudo apt install nodejs npm), or Claude Code itself (claude.ai/install.sh)."
+
+msgid "Fechar o painel"
+msgstr "Close the panel"
+
+msgid "Iniciando o {}…"
+msgstr "Starting {}…"
+
+msgid "Instalando o adaptador do Claude Code (npm, na sua pasta)…"
+msgstr "Installing the Claude Code adapter (npm, in your folder)…"
+
+msgid "Mudanças do agente ({})"
+msgstr "Agent changes ({})"
+
+msgid "Nenhuma ainda (ou o agente não guarda as conversas)."
+msgstr "None yet (or the agent does not keep its conversations)."
+
+msgid "Nova conversa"
+msgstr "New conversation"
+
+msgid "Não deu certo ({}). Esc fecha."
+msgstr "It did not work ({}). Esc closes."
+
+msgid "Não deu para iniciar o agente: {}"
+msgstr "Could not start the agent: {}"
+
+msgid "O Claude Code pede o login: rode claude no terminal (Ctrl+J) e use /login, ou escreva /login aqui."
+msgstr "Claude Code asks for the login: run claude in the terminal (Ctrl+J) and use /login, or write /login here."
+
+msgid "O Claude está mudando…"
+msgstr "Claude is changing it…"
+
+msgid "O adaptador do Claude Code foi instalado."
+msgstr "The Claude Code adapter was installed."
+
+msgid "O agente parou no limite da resposta."
+msgstr "The agent stopped at the limit of the answer."
+
+msgid "O agente parou."
+msgstr "The agent stopped."
+
+msgid "O agente parou: {}"
+msgstr "The agent stopped: {}"
+
+msgid "O agente pede licença"
+msgstr "The agent asks permission"
+
+msgid "O agente recusou o pedido."
+msgstr "The agent refused the request."
+
+msgid "O contexto usado da conversa"
+msgstr "The context used by the conversation"
+
+msgid "O login abre no terminal: siga o que ele pede, depois volte e escreva de novo."
+msgstr "The login opens in the terminal: follow what it asks, then come back and write again."
+
+msgid "Parado."
+msgstr "Stopped."
+
+msgid "Pensamento"
+msgstr "Thinking"
+
+msgid "Pergunte sobre o projeto, peça uma mudança ou um teste. @ menciona um arquivo, a seleção, os problemas ou o terminal; / mostra os comandos."
+msgstr "Ask about the project, ask for a change or a test. @ mentions a file, the selection, the problems or the terminal; / shows the commands."
+
+msgid "Peça uma mudança nestas linhas (Enter envia, Esc fecha)"
+msgstr "Ask for a change in these lines (Enter sends, Esc closes)"
+
+msgid "Plano"
+msgstr "Plan"
+
+msgid "Recusar"
+msgstr "Reject"
+
+msgid "Recusar tudo"
+msgstr "Reject all"
+
+msgid "Salve o arquivo antes de pedir ao Claude."
+msgstr "Save the file before asking Claude."
+
+msgid "Seguir"
+msgstr "Follow"
+
+msgid "Seguir o agente: o arquivo em que ele mexe abre no editor"
+msgstr "Follow the agent: the file it works on opens in the editor"
+
+msgid "a saída da última execução ou teste"
+msgstr "the output of the last run or test"
+
+msgid "a seleção"
+msgstr "the selection"
+
+msgid "o que o terminal mostra"
+msgstr "what the terminal shows"
+
+msgid "os erros e avisos do projeto"
+msgstr "the errors and warnings of the project"
+
+msgid "problemas"
+msgstr "problems"
+
+msgid "seleção"
+msgstr "selection"
+
+msgid "sem nome"
+msgstr "untitled"
+
+msgid "terminal"
+msgstr "terminal"
+
+msgid "teste"
+msgstr "test"
+
+msgid "Claude: Perguntar Sobre os Problemas"
+msgstr "Claude: Ask About the Problems"
+
+msgid "Claude: Perguntar Sobre a Saída do Teste"
+msgstr "Claude: Ask About the Test Output"
+
+msgid "Nada executado ainda."
+msgstr "Nothing run yet."
+
 
 msgid "Ao segurar, camada {}"
 msgstr "When held, layer {}"
@@ -11725,3 +11905,7 @@ msgstr "• The present firmware is not copied: have the original file of your k
 
 msgid "• O teclado não digita durante a gravação. Deixe outro conectado; sem outro, tudo aqui funciona pelo mouse."
 msgstr "• The keyboard does not type during the writing. Leave another one connected; without one, everything here works with the mouse."
+
+#: crates/prefs/src/keyboards/flash.rs
+msgid "Experimental: ainda não testado em um teclado real"
+msgstr "Experimental: not yet tested on a real keyboard"

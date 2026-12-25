@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/code-bench: measures the Glove Code (code-01 1.1, code-03 1.3).
+"""tools/code-bench: measures the Glove Code (code-01 1.1, code-03 1.3, code-05 1.2).
 
 Generates the corpus (a file of 1 million lines, a file of 50 MB, a project of 5000 files,
 and a small Go project whose language server is slow_lsp.py, answering after 500 ms), runs
@@ -7,7 +7,8 @@ gcode in the hidden test session (GLOVE_DEBUG_CTL), and for each case measures:
   - the window ready (from the start to the first frame);
   - the CPU time of the frame (p50/p99/max) while typing and while scrolling;
   - the memory (RSS) at the end;
-  - the frames drawn while nothing happens (it should be 0).
+  - the frames drawn while nothing happens (it should be 0);
+  - the frame while the agent panel streams an answer (fake_agent.py, 200 chunks a second).
 The times come from the Code itself (GLOVE_CODE_TRACE). Writes a text report (and --json).
 
 Usage: tools/code-bench/bench.py [--session DIR] [--only NAME,...] [--json FILE]
@@ -205,7 +206,15 @@ def scrolling(k, n=60):
         time.sleep(1.0 / 30)
 
 
-def case(k, home, name, args, settle, do_type=True, do_scroll=True, text=None):
+def agent_stream(k):
+    # The panel of the agent opens, a message goes and the fake agent answers for 5 s.
+    ctl(k, "key ctrl+alt+i", 1.0)
+    ctl(k, "type oi", 0.3)
+    ctl(k, "key enter")
+    time.sleep(6.0)
+
+
+def case(k, home, name, args, settle, do_type=True, do_scroll=True, text=None, agent=False):
     stop_test_gcode()
     r = Run(k, home, f"/tmp/code-bench-{os.getpid()}-{name}.trace", args)
     res = {"case": name, "ready_s": r.ready}
@@ -216,6 +225,10 @@ def case(k, home, name, args, settle, do_type=True, do_scroll=True, text=None):
     time.sleep(settle)
     ctl(k, "move 700 300", 0.1)
     ctl(k, "click", 0.5)
+    if agent:
+        a, ap = r.during(lambda: agent_stream(k))
+        res.update(agent_n=len(a), agent_p50=pct(a, 50), agent_p99=pct(a, 99), agent_max=pct(a, 100), agent_paint_p99=pct(ap, 99))
+        do_type = do_scroll = False
     if do_type:
         t, tp = r.during(lambda: typing(k, text or "let soma = valor + 1; // digitado pelo code-bench\n" * 3))
         res.update(type_n=len(t), type_p50=pct(t, 50), type_p99=pct(t, 99), type_max=pct(t, 100), type_paint_p99=pct(tp, 99))
@@ -253,7 +266,7 @@ def main():
     conf = os.path.join(home, ".config/glove/code")
     os.makedirs(conf, exist_ok=True)
     with open(os.path.join(conf, "settings.json"), "w") as f:
-        json.dump({"auto_install_language_servers": False, "restore_on_startup": "none", "cursor_blink": False, "lsp": {"go": {"binary": {"path": sys.executable, "arguments": [os.path.join(HERE, "slow_lsp.py")]}}}}, f)
+        json.dump({"auto_install_language_servers": False, "restore_on_startup": "none", "cursor_blink": False, "lsp": {"go": {"binary": {"path": sys.executable, "arguments": [os.path.join(HERE, "slow_lsp.py")]}}}, "agent_servers": {"Fake": {"command": sys.executable, "args": [os.path.join(HERE, "fake_agent.py")]}}}, f)
     for d in ("fonts", ".fonts"):
         src = os.path.join(k, "sess/home", d)
         if os.path.isdir(src) and not os.path.exists(os.path.join(home, d)):
@@ -263,6 +276,7 @@ def main():
         ("fifty", [c["fifty"]], 3.0, {"text": "palavra " * 20}),
         ("project", [c["project"], os.path.join(c["project"], "main.rs")], 3.0, {}),
         ("slow-lsp", [c["slow"], os.path.join(c["slow"], "main.go")], 3.0, {"text": "\tfmt.Pr" + "intln(\"x\")\n\tfmt." * 6 + "P\n"}),
+        ("agent", [c["project"], os.path.join(c["project"], "main.rs")], 2.0, {"agent": True}),
     ]
     only = set(filter(None, a.only.split(",")))
     out = []
@@ -284,12 +298,16 @@ def report(rows):
         if "error" in r:
             lines.append(f"{r['case']:<10} {r['error']}")
             continue
-        t = f"{r.get('type_p50', 0):.1f}/{r.get('type_p99', 0):.1f}/{r.get('type_max', 0):.1f}" if "type_n" in r else "-"
+        if "agent_n" in r:
+            t = f"{r['agent_p50']:.1f}/{r['agent_p99']:.1f}/{r['agent_max']:.1f}"
+        else:
+            t = f"{r.get('type_p50', 0):.1f}/{r.get('type_p99', 0):.1f}/{r.get('type_max', 0):.1f}" if "type_n" in r else "-"
         s = f"{r.get('scroll_p50', 0):.1f}/{r.get('scroll_p99', 0):.1f}/{r.get('scroll_max', 0):.1f}" if "scroll_n" in r else "-"
-        pp = f"{max(r.get('type_paint_p99', 0), r.get('scroll_paint_p99', 0)):.1f}"
+        pp = f"{max(r.get('type_paint_p99', 0), r.get('scroll_paint_p99', 0), r.get('agent_paint_p99', 0)):.1f}"
         lines.append(f"{r['case']:<10} {r['ready_s']:>6.2f}s {t:>22} {s:>22} {pp:>11} {r['idle_fps']:>5.1f}/s {r['rss_mb']:>7.0f}MB" + ("" if r.get("slow_server", True) else "  (sem o servidor lento!)"))
     lines += ["", "pronta: do início ao primeiro quadro; digitar e rolar: o preparo de cada quadro (a meta é",
-              "p99 ≤ 8 ms); pintar: cada região pintada (na CPU quando a GPU é emulada, como na sessão",
+              "p99 ≤ 8 ms; no caso agent, a coluna de digitar é o agente respondendo, 200 trechos por",
+              "segundo); pintar: cada região pintada (na CPU quando a GPU é emulada, como na sessão",
               "oculta); parado: quadros por segundo sem nada acontecer (a meta é 0)."]
     return "\n".join(lines)
 

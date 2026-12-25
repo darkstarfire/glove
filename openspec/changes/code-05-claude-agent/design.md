@@ -48,3 +48,16 @@ O agente manda ao cliente:
 - Com o Claude real, o juiz é o disco e o compilador: o que ficou no arquivo (só os trechos aceitos)
   e o `./mvnw -q compile`.
 - O `code-bench` mede o quadro com o streaming de um agente falso que manda 200 pedaços por segundo.
+
+## O que a implementação mostrou
+
+- O adaptador do Claude Code não usa o `fs/write_text_file` do cliente: as ferramentas Edit e Write do
+  Claude Code gravam no disco (depois da licença, no modo Manual). A revisão, então, não é de mudanças
+  pendentes antes do disco, mas de um registro (`core/agentlog.rs`): o texto de cada arquivo antes do
+  agente (lido quando a ferramenta começa, ou o `originalFile` que o adaptador manda em
+  `_meta.claudeCode.toolResponse`) contra o texto de agora. Recusar um trecho põe de volta as linhas de
+  antes e salva. O `fs/write_text_file` de outros agentes vira uma mudança no editor, não salva.
+- Os arquivos que o agente muda pelos comandos (o Bash) entram no registro quando o vigia do disco os vê
+  mudar durante o turno (só os abertos: dos outros não há o texto de antes).
+- O diff no lugar usa as linhas fantasma do `code_view` (glove-ui 0.2.196) para as linhas tiradas, e o
+  fundo verde da linha para as postas.

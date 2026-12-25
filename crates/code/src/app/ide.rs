@@ -212,7 +212,7 @@ pub(super) struct Ide {
     /// Go to Symbol: what the server gave, what it is for ("doc:<tab>:<version>" or
     /// "ws:<query>"), the request out (server, id, key) and the server it came from.
     pub symbols: Vec<lsp::Symbol>,
-    symbols_have: String,
+    pub symbols_have: String,
     symbols_asked: Option<(usize, u64, String)>,
     pub symbols_server: usize,
     /// The code lenses of each tab: the version they are of, the lenses, and the version asked.
@@ -552,7 +552,7 @@ fn strip_emphasis(s: &str) -> String {
 }
 
 /// Breaks a text in lines of at most `w` points.
-fn wrap(fonts: &Fonts, text: &str, px: f32, w: f32) -> Vec<String> {
+pub(super) fn wrap(fonts: &Fonts, text: &str, px: f32, w: f32) -> Vec<String> {
     let mut lines = Vec::new();
     let mut cur = String::new();
     for word in text.split(' ') {

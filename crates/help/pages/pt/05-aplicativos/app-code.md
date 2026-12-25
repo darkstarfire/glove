@@ -164,6 +164,19 @@ A aba JAVA da barra lateral aparece nos projetos Java:
 - No YAML, a chave escolhida entra já aninhada (spring:, datasource:, url:).
 - Uma chave que nenhuma biblioteca conhece ganha um aviso, e uma obsoleta diz qual usar no lugar. O mouse em cima de uma chave mostra a documentação dela.
 
+## Claude no Glove Code
+
+- Ctrl+Alt+I (ou Ctrl+?) abre o painel do agente à direita: uma conversa com o Claude Code sobre o projeto aberto. Ele lê os arquivos (com o que ainda não foi salvo), muda o código, roda comandos e testes, e o painel mostra cada passo: o texto, o plano, as ferramentas (um clique abre o que cada uma fez) e o pensamento, fechado.
+- A primeira vez, o Glove Code instala o adaptador do Claude Code (npm, na sua pasta, sem senha); falta o Node.js? Ele usa o próprio claude (claude -p), com menos recursos. O login é o do Claude Code: rode claude no terminal (Ctrl+J), ou escreva /login no painel.
+- Enter envia; Shift+Enter quebra a linha. @ menciona um arquivo ou pasta do projeto, um símbolo do arquivo, a seleção, os problemas, o terminal ou a saída do último teste; / mostra os comandos do Claude Code. Colar uma imagem (um arquivo de imagem) a manda junto. Parar interrompe a resposta.
+- No alto, o modo (Manual pede licença para cada mudança; Aceitar as edições; Planejar; Auto), o modelo e o esforço; a escolha vale para as próximas conversas. O + começa outra conversa, e ≡ mostra as anteriores para continuar.
+- As licenças aparecem na conversa, com a mudança ou o comando, e os botões que o Claude Code oferece.
+- O que o agente muda aparece no editor para revisar: as linhas que ele tirou em vermelho, as que pôs em verde, e Aceitar ou Recusar em cada trecho. Recusar devolve o texto de antes (e salva, quando a mudança foi para o disco). Mudanças do agente, embaixo do painel, lista os arquivos com Aceitar tudo e Recusar tudo; um clique abre o arquivo na primeira mudança. Seguir abre no editor o arquivo em que o agente mexe.
+- Ctrl+I pede uma mudança na seleção (ou na linha): escreva o que quer e Enter; a mudança aparece no lugar, e Enter aceita, Esc descarta.
+- Claude: Perguntar Sobre a Seleção (Ctrl+Shift+P) leva a seleção e os problemas dela para a conversa; Claude: Perguntar Sobre os Problemas e Claude: Perguntar Sobre a Saída do Teste levam os erros do projeto e o que o último teste (ou execução) mostrou.
+- O agente também consulta o Glove Code pelo MCP: os problemas dos servidores das linguagens, os arquivos abertos, a seleção, os símbolos, a saída do terminal, e abrir um arquivo numa linha.
+- Outro agente que fala o ACP (Agent Client Protocol) entra pelo "agent_servers" do settings.json, como no Zed: { "Meu agente": { "command": "…", "args": [], "env": {} } }.
+
 ## Buscar e substituir
 
 - Ctrl+F abre a busca no arquivo, no alto à direita, já com a palavra escolhida. Os lugares achados ficam marcados no texto e a barra mostra “3 de 12”. Enter vai para o próximo e Shift+Enter para o anterior; F3 e Shift+F3 também, com a barra fechada.
@@ -197,6 +210,7 @@ Os atalhos de fábrica, como no VS Code; Configurações ▸ Atalhos (Ctrl+,) mo
 - Editar: Ctrl+/ Comentar a Linha · Shift+Alt+Down Copiar a Linha para Baixo · Shift+Alt+Up Copiar a Linha para Cima · Alt+Down Mover a Linha para Baixo · Alt+Up Mover a Linha para Cima · Ctrl+Shift+K Apagar a Linha · Ctrl+Enter Linha Nova Abaixo · Ctrl+Shift+Enter Linha Nova Acima · Ctrl+] Recuar · Ctrl+[ Desfazer o Recuo · Ctrl+D Mais um Cursor na Próxima Ocorrência · Ctrl+Shift+L Cursores em Todas as Ocorrências · Ctrl+K Ctrl+D Pular para a Próxima Ocorrência · Alt+Shift+Right Expandir a Seleção · Alt+Shift+Left Encolher a Seleção · Ctrl+U Desfazer o Último Movimento do Cursor · Alt+Shift+A Comentário de Bloco · Ctrl+K Ctrl+X Tirar os Espaços do Fim das Linhas
 - Linguagem: Ctrl+K Ctrl+F Formatar a Seleção · Ctrl+Espaço Sugerir (Completar o Código) · Ctrl+Shift+Espaço Mostrar a Assinatura · Ctrl+K Ctrl+I Mostrar a Documentação · F12 Ir para a Definição · Ctrl+F12 Ir para as Implementações · Shift+F12 ou Alt+Shift+F12 Achar Todas as Referências · Ctrl+Alt+H ou Shift+Alt+H Hierarquia de Chamadas · Ctrl+Alt+U Hierarquia de Tipos · Ctrl+. Correção Rápida… · Alt+Shift+O Organizar os Imports · Ctrl+Shift+I ou Alt+Shift+F Formatar o Documento · F2 Renomear o Símbolo · F8 Ir para o Próximo Problema · Shift+F8 Ir para o Problema Anterior · Ctrl+Shift+M Problemas
 - Executar e Java: F5 ou Ctrl+F5 Executar · Ctrl+Shift+R Tarefa… · Ctrl+Alt+R Executar a Última Tarefa · Ctrl+Shift+F10 Testar
+- Claude: Ctrl+Alt+I ou Ctrl+Shift+? Mostrar o Painel do Agente · Ctrl+I Pedir uma Mudança na Seleção
 
 ## Configurações
 
