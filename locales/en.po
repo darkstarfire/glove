@@ -10669,3 +10669,201 @@ msgstr "The line's problem written at its end"
 
 msgid "Formatar o que é colado (com o servidor da linguagem)"
 msgstr "Format pasted text (with the language server)"
+
+msgid "Ao segurar, camada {}"
+msgstr "When held, layer {}"
+
+msgid "Ao segurar, {}"
+msgstr "When held, {}"
+
+msgid "As teclas destacadas no desenho mudam ({}). As outras já estão como o arquivo."
+msgstr "The keys highlighted in the drawing change ({}). The others are already as in the file."
+
+msgid "Atenção: este arquivo é de outro teclado. As teclas podem ficar fora de lugar."
+msgstr "Attention: this file is from another keyboard. The keys may end up out of place."
+
+msgid "Buscar tecla"
+msgstr "Search keys"
+
+msgid "Camada {}"
+msgstr "Layer {}"
+
+msgid "Camada {} como a principal até desligar o teclado"
+msgstr "Layer {} as the main one until the keyboard is unplugged"
+
+msgid "Camada {} como a principal, guardada no teclado"
+msgstr "Layer {} as the main one, kept in the keyboard"
+
+msgid "Camada {} enquanto segurar"
+msgstr "Layer {} while held"
+
+msgid "Camada {} enquanto segurar; tocando várias vezes, fica ligada"
+msgstr "Layer {} while held; tapped several times, it stays on"
+
+msgid "Camada {} só para a próxima tecla"
+msgstr "Layer {} for the next key only"
+
+msgid "Camadas"
+msgstr "Layers"
+
+msgid "Clique na tecla que deve ficar neste lugar. A troca vale na hora."
+msgstr "Click the key that should go here. The change applies right away."
+
+msgid "Clique numa tecla do desenho para trocá-la."
+msgstr "Click a key in the drawing to change it."
+
+msgid "Configurar…"
+msgstr "Configure…"
+
+msgid "Configuração restaurada: {} mudanças."
+msgstr "Configuration restored: {} changes."
+
+msgid "Configuração salva em {}."
+msgstr "Configuration saved to {}."
+
+msgid "Código que o Glove não conhece: fica como está"
+msgstr "A code Glove does not know: it stays as it is"
+
+msgid "Edição e F1–F24"
+msgstr "Editing and F1–F24"
+
+msgid "Escolha primeiro uma tecla no desenho do teclado."
+msgstr "First choose a key in the drawing of the keyboard."
+
+msgid "Este arquivo não é uma configuração de teclado do Glove, ou está danificado."
+msgstr "This file is not a Glove keyboard configuration, or it is damaged."
+
+msgid "Este arquivo é de uma versão mais nova do Glove."
+msgstr "This file is from a newer version of Glove."
+
+msgid "Este teclado não aceita configuração pelo Glove."
+msgstr "This keyboard cannot be configured by Glove."
+
+msgid "Falha ao falar com o teclado: {}"
+msgstr "Failed to talk to the keyboard: {}"
+
+msgid "Gravando no teclado: {} de {}…"
+msgstr "Writing to the keyboard: {} of {}…"
+
+msgid "Junto com {}"
+msgstr "Together with {}"
+
+msgid "Letras"
+msgstr "Letters"
+
+msgid "Liga e desliga a camada {}"
+msgstr "Turns layer {} on and off"
+
+msgid "Modificadores"
+msgstr "Modifiers"
+
+msgid "Mude o que cada tecla faz dentro do próprio teclado. As mudanças ficam guardadas nele e valem em qualquer computador."
+msgstr "Change what each key does inside the keyboard itself. The changes are kept in it and work on any computer."
+
+msgid "Mídia e Mouse"
+msgstr "Media and Mouse"
+
+msgid "Nada"
+msgstr "None"
+
+msgid "Nenhuma tecla encontrada."
+msgstr "No keys found."
+
+msgid "Nenhuma tecla muda."
+msgstr "No key changes."
+
+msgid "Numérico"
+msgstr "Numeric"
+
+msgid "Não deu para abrir o arquivo: {}"
+msgstr "Could not open the file: {}"
+
+msgid "Não deu para guardar a cópia da configuração original: {}"
+msgstr "Could not keep the copy of the original configuration: {}"
+
+msgid "Não faz nada"
+msgstr "Does nothing"
+
+msgid "O modificador vale só para a próxima tecla"
+msgstr "The modifier applies to the next key only"
+
+msgid "O sistema não deixou abrir o teclado. Desconecte e conecte o cabo; se continuar, reinstale o pacote do Glove."
+msgstr "The system did not allow opening the keyboard. Unplug the cable and plug it in again; if it continues, reinstall the Glove package."
+
+msgid "O teclado foi desconectado."
+msgstr "The keyboard was disconnected."
+
+msgid "O teclado foi desconectado. Conecte-o de novo para continuar."
+msgstr "The keyboard was disconnected. Connect it again to continue."
+
+msgid "O teclado já está assim."
+msgstr "The keyboard is already like that."
+
+msgid "O teclado já está como o arquivo."
+msgstr "The keyboard is already as in the file."
+
+msgid "O teclado não aceitou a troca: ele continua com o que está no desenho."
+msgstr "The keyboard did not accept the change: it still has what the drawing shows."
+
+msgid "O teclado não respondeu. Feche outros programas que o configurem e reconecte o cabo."
+msgstr "The keyboard did not answer. Close other programs that configure it and reconnect the cable."
+
+msgid "O teclado protege esta tecla e pede um desbloqueio, que o Glove ainda não faz."
+msgstr "The keyboard protects this key and asks to be unlocked, which Glove does not do yet."
+
+msgid "O teclado respondeu algo que o Glove não entendeu ({})."
+msgstr "The keyboard answered something Glove did not understand ({})."
+
+msgid "O teclado voltou. A restauração parou em {} de {} mudanças."
+msgstr "The keyboard is back. The restore stopped at {} of {} changes."
+
+msgid "Outras"
+msgstr "Others"
+
+msgid "Restaurar “{}”?"
+msgstr "Restore “{}”?"
+
+msgid "Restaurar…"
+msgstr "Restore…"
+
+msgid "Salvar…"
+msgstr "Save…"
+
+msgid "Sozinha"
+msgstr "On its own"
+
+msgid "Teclado sem nome"
+msgstr "Unnamed keyboard"
+
+msgid "Teclados Customizados"
+msgstr "Custom Keyboards"
+
+msgid "Usa a tecla da camada de baixo"
+msgstr "Uses the key of the layer below"
+
+msgid "Usar a tecla escolhida"
+msgstr "Use the chosen key"
+
+msgid "Vai para a camada {} e fica nela"
+msgstr "Goes to layer {} and stays there"
+
+msgid "Voltar ao que era"
+msgstr "Go back to how it was"
+
+msgid "camada {}: {}"
+msgstr "layer {}: {}"
+
+msgid "{} de {} mudanças feitas."
+msgstr "{} of {} changes made."
+
+msgid "{} teclas do arquivo não existem neste teclado e ficam de fora."
+msgstr "{} keys of the file do not exist on this keyboard and are left out."
+
+msgid "{} teclas, {} camadas"
+msgstr "{} keys, {} layers"
+
+msgid "Montagem"
+msgstr "Assembly"
+
+msgid "As opções de montagem também mudam."
+msgstr "The assembly options change too."

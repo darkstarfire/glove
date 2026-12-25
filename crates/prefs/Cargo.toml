@@ -16,4 +16,5 @@ glove-ui = { path = "../../ui/crates/ui" }
 glove-paint = { path = "../../ui/crates/paint" }
 glove-config = { path = "../../ui/crates/config" }
 glove-power = { path = "../power" }
+glove-keyboard = { path = "../keyboard" }
 libc = "0.2"

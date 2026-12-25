@@ -163,7 +163,7 @@ stage() {
     # with a partial build, it staged old programs, or stopped on a missing one.
     # stage_no_build: the Arch recipe calls this right after its own build.
     [ -n "${stage_no_build:-}" ] || compile
-    for b in glove glove-apps glove-portal glove-chooser glove-battery glove-art; do
+    for b in glove glove-apps glove-portal glove-chooser glove-battery glove-art glove-hid-id; do
         [ -x "target/release/$b" ] || die "$(t "falta o programa target/release/$b; compile com: cargo build --release" "the program target/release/$b is missing; build with: cargo build --release")"
     done
     [ "$(app_links | wc -l)" -ge 30 ] || die "$(t "não achei a lista de apps em crates/apps/src/main.rs" "could not find the app list in crates/apps/src/main.rs")"
@@ -180,6 +180,13 @@ stage() {
     # To enable: sudo systemctl enable --force glove-login
     mkdir -p "$dest$prefix/lib/glove" "$dest$prefix/lib/systemd/system"
     install -m 755 data/glove-login-greetd "$dest$prefix/lib/glove/glove-login-greetd"
+    # Custom keyboards: the user of the session gets the configuration interface, and only it
+    # (the typing ones stay closed). Before 73-seat-late.rules, which gives the access.
+    install -m 755 target/release/glove-hid-id "$dest$prefix/lib/glove/glove-hid-id"
+    udev_rules="$prefix/lib/udev/rules.d"
+    mkdir -p "$dest$udev_rules"
+    sed "s|@PREFIX@|$prefix|" data/60-glove-keyboard.rules > "$dest$udev_rules/60-glove-keyboard.rules"
+    chmod 644 "$dest$udev_rules/60-glove-keyboard.rules"
     sed "s|@PREFIX@|$prefix|" data/glove-login.service > "$dest$prefix/lib/systemd/system/glove-login.service"
     chmod 644 "$dest$prefix/lib/systemd/system/glove-login.service"
     # Chromebook battery the firmware does not recognise: glove-battery reads it from
@@ -240,6 +247,11 @@ mkdir -p /var/lib/glove/wallpapers && chmod 1777 /var/lib/glove/wallpapers
 # The inotify limit of sysctl.d/60-glove-inotify.conf, right now (not only after a reboot).
 cur=$(cat /proc/sys/fs/inotify/max_user_instances 2>/dev/null || echo 0)
 [ "$cur" -ge 1024 ] 2>/dev/null || { echo 1024 > /proc/sys/fs/inotify/max_user_instances; } 2>/dev/null || true
+# The rule of the custom keyboards for one that is already connected.
+if command -v udevadm >/dev/null 2>&1; then
+  udevadm control --reload 2>/dev/null || true
+  udevadm trigger --subsystem-match=hidraw --action=change 2>/dev/null || true
+fi
 # Chromebook battery (the service skips itself on other computers). Up to 0.14 the service
 # was called glove-bateria: what an older install left enabled goes away.
 if command -v systemctl >/dev/null 2>&1; then

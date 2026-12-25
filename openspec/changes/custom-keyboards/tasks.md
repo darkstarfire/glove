@@ -7,26 +7,26 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 
 ## 1. Preparação e medição
 
-- [ ] 1.0 Branch e worktree próprios, no Glove e no submódulo `ui/`, sem mudar o número da versão.
-- [ ] 1.1 `crates/keyboard` com o transporte separado do protocolo e um teclado simulado, com respostas do silakka54.
-- [ ] 1.2 Corpus de descrições e respostas inválidas (curtas, atrasadas, enormes, fora da matriz) e o teste de que
+- [x] 1.0 Branch e worktree próprios, no Glove e no submódulo `ui/`, sem mudar o número da versão.
+- [x] 1.1 `crates/keyboard` com o transporte separado do protocolo e um teclado simulado, com respostas do silakka54.
+- [x] 1.2 Corpus de descrições e respostas inválidas (curtas, atrasadas, enormes, fora da matriz) e o teste de que
   nenhuma derruba nem trava.
-- [ ] 1.3 Conferência da tabela de códigos com as constantes do QMK, para as versões 5 e 6.
-- [ ] 1.4 Medidor do tempo de abertura e de troca de tecla.
+- [x] 1.3 Conferência da tabela de códigos com as constantes do QMK, para as versões 5 e 6.
+- [x] 1.4 Medidor do tempo de abertura e de troca de tecla.
 
 ## 2. Fase 1: teclas e camadas
 
-- [ ] 2.1 `glove-hid-id` e a regra do udev; instalação pelo `glove-setup-tool.sh` em todos os pacotes e na ISO.
-- [ ] 2.2 Achar teclados, conectar e desconectar ao vivo, thread com prazo e novas tentativas.
-- [ ] 2.3 Identificação, descrição (LZMA com limites), matriz, camadas, encoders e opções de montagem.
-- [ ] 2.4 Tabela de códigos, com os desconhecidos preservados.
-- [ ] 2.5 glove-ui: conferir tudo o que o editor precisa e completar o que falta, a começar pelo giro nas formas da
+- [x] 2.1 `glove-hid-id` e a regra do udev; instalação pelo `glove-setup-tool.sh` em todos os pacotes e na ISO.
+- [x] 2.2 Achar teclados, conectar e desconectar ao vivo, thread com prazo e novas tentativas.
+- [x] 2.3 Identificação, descrição (LZMA com limites), matriz, camadas, encoders e opções de montagem.
+- [x] 2.4 Tabela de códigos, com os desconhecidos preservados.
+- [x] 2.5 glove-ui: conferir tudo o que o editor precisa e completar o que falta, a começar pelo giro nas formas da
   GPU, nas letras e no clique, com testes no kit.
-- [ ] 2.6 Aba "Teclados Customizados" e janela do editor, só com o glove-ui.
-- [ ] 2.7 Desenho do teclado na GPU, com giro e tamanhos; camadas; legendas pelo layout ativo.
-- [ ] 2.8 Paleta com grupos e busca; trocar, reler e Desfazer.
-- [ ] 2.9 Arquivo `.glovekbd`: cópia automática, salvar, comparar e restaurar.
-- [ ] 2.10 Ajuda (pt e en) e traduções.
+- [x] 2.6 Aba "Teclados Customizados" e janela do editor, só com o glove-ui.
+- [x] 2.7 Desenho do teclado na GPU, com giro e tamanhos; camadas; legendas pelo layout ativo.
+- [x] 2.8 Paleta com grupos e busca; trocar, reler e Desfazer.
+- [x] 2.9 Arquivo `.glovekbd`: cópia automática, salvar, comparar e restaurar.
+- [x] 2.10 Ajuda (pt e en) e traduções.
 - [ ] 2.11 Verificação: testes, sessão oculta, cpu-audit, tempos e permissões das três interfaces.
 - [ ] 2.12 Teste do usuário no silakka54: trocar teclas, reconectar, salvar e restaurar.
 

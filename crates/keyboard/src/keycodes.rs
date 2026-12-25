@@ -112,6 +112,11 @@ pub fn key(name: &str) -> Code {
     named(name).unwrap_or_else(|| panic!("no key {name}"))
 }
 
+/// Every key with a name.
+pub fn all() -> impl Iterator<Item = Code> {
+    TABLE.iter().map(|e| Code::Named(e.1))
+}
+
 fn named(name: &str) -> Option<Code> {
     TABLE.iter().find(|e| e.0 == name).map(|e| Code::Named(e.1))
 }

@@ -1,6 +1,6 @@
 # Keyboard
 
-This pane adjusts key repeat and the keyboard layout, changes keyboard shortcuts and chooses the Input Menu layouts. It has three tabs.
+This pane adjusts key repeat and the keyboard layout, changes keyboard shortcuts and chooses the Input Menu layouts. It has three tabs, and a fourth when a custom keyboard is connected.
 
 ## Keyboard
 
@@ -48,3 +48,28 @@ The Input Menu switches keyboard layouts from the menu bar or from the keyboard.
 - The menu bar and the “Next keyboard layout” shortcut (Super+Alt+Space, if not changed) cycle through the checked layouts.
 - Show the Input Menu in the menu bar: it comes off.
 - Show clipboard history in menu bar: it comes on.
+
+## Custom Keyboards
+
+Some custom keyboards (split, ortholinear, with layers) keep inside them what each key does. With a compatible keyboard connected by the USB cable, the “Custom Keyboards” tab appears, and “Configure…” opens the editor. The changes stay in the keyboard: they work on any computer, without Glove.
+
+- The drawing shows the keyboard as it is, with the letters of the layout in use in the system.
+- Layers are keyboards on top of each other: a layer key changes what the others do. ▽ on a key means that it uses the one of the layer below.
+- The keyboard is recognized on its own, without a password. If the tab does not appear, its firmware does not accept configuration over USB.
+
+## How to change a key
+
+- Choose the layer at the top of the window.
+- Click the key in the drawing.
+- Click, below, the key that should go in its place. The change applies right away and is kept in the keyboard.
+- “Use the chosen key” puts the key together with a modifier (Together with Ctrl) or gives it a second use when held (When held, Ctrl; When held, layer 1).
+- “Search keys” looks in all of them by what is written on the key or by its name in English.
+- “Assembly” appears on keyboards that can be put together in more than one way (a split space bar, for example): choose yours, and the drawing follows.
+- “Undo”, or Ctrl+Z, takes back the last change. If a key you need goes missing from the keyboard, everything can be done with the mouse.
+
+## Saving and restoring the configuration
+
+- The first time it sees a keyboard, Glove keeps a copy of its configuration in ~/.local/share/glove/keyboards.
+- “Save…” keeps the configuration in a .glovekbd file.
+- “Restore…” opens a file and highlights in the drawing the keys that change, in each layer. Nothing is written before you click “Restore”.
+- If the cable comes out halfway, connect it again and choose “Continue” or “Go back to how it was”.

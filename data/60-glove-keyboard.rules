@@ -1,0 +1,8 @@
+# Custom keyboards (Preferences > Keyboard): the user of the local session may open the
+# configuration interface of a keyboard, found by its HID descriptor. The interfaces the
+# typing goes through are not marked and stay closed.
+ACTION=="remove", GOTO="glove_keyboard_end"
+SUBSYSTEM!="hidraw", GOTO="glove_keyboard_end"
+IMPORT{program}="@PREFIX@/lib/glove/glove-hid-id"
+ENV{ID_GLOVE_KEYBOARD}=="1", TAG+="uaccess"
+LABEL="glove_keyboard_end"

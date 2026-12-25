@@ -214,3 +214,19 @@ fn the_thread() {
     assert_eq!(s.code(0, Q), Some(key("KC_ESCAPE")));
     assert_eq!(std::fs::read(&copy).unwrap(), first);
 }
+
+/// Reads the keyboards connected now, changing nothing:
+/// `cargo test -p glove-keyboard -- --ignored --nocapture the_real_ones`.
+#[test]
+#[ignore = "needs a keyboard"]
+fn the_real_ones() {
+    use glove_keyboard::transport::{find, HidRaw};
+    for d in find() {
+        let start = Instant::now();
+        let k = Keyboard::open(HidRaw::open(&d.path).unwrap()).unwrap();
+        println!("{}: {} keys, {} layers, read in {:?}", d.name, k.state.definition.keys.len(), k.state.layers, start.elapsed());
+        let again = Keyboard::open(HidRaw::open(&d.path).unwrap()).unwrap();
+        assert_eq!(k.state, again.state);
+        assert!(Profile::of(&k.state, &d.name).plan(&k.state).changes.is_empty());
+    }
+}

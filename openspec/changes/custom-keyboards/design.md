@@ -74,9 +74,9 @@ trocar o layout do sistema muda as legendas, não o teclado.
 A aba, o editor, os diálogos e o assistente usam só o glove-ui (`ui/crates/ui` e `ui/crates/paint`): nada de Qt, GTK
 próprio ou página web. `crates/keyboard` não depende dele. Os diálogos usam `Ui::open_dialog_window`, como o Discos.
 
-Falta no kit, visto em 25/12/2026: `Ui::hit` só aceita retângulos retos, e as formas da GPU (`ShapeCmd`) são
-retângulos arredondados e ovais sem giro. As teclas do polegar de muitos teclados são giradas, então o kit ganha giro
-nas formas, nas letras e no clique.
+Faltava no kit, visto em 25/12/2026: o clique (`Ui::hit`) só aceitava retângulos retos, e as letras não giravam. As
+formas da GPU já aceitavam qualquer caminho, inclusive girado. O kit ganhou `Turn` (o giro em torno de um ponto),
+`Ui::hit_turned` e `Fonts::draw_turned`, para as teclas do polegar que muitos teclados têm giradas.
 
 Regra para as quatro fases (decisão do usuário): todo recurso de interface que o glove-ui não oferecer é criado nele,
 como peça geral que os outros apps também possam usar, com teste no kit. Nada de contornar a falta com um desenho

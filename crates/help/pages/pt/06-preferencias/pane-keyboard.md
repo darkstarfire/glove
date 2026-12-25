@@ -1,6 +1,6 @@
 # Teclado
 
-Este painel ajusta a repetição das teclas e o layout do teclado, troca os atalhos de teclado e escolhe os layouts do Menu de Entrada. Tem três abas.
+Este painel ajusta a repetição das teclas e o layout do teclado, troca os atalhos de teclado e escolhe os layouts do Menu de Entrada. Tem três abas, e uma quarta quando há um teclado customizado conectado.
 
 ## Teclado
 
@@ -48,3 +48,28 @@ O Menu de Entrada troca de layout de teclado pela barra de menu ou pelo teclado.
 - A barra de menu e o atalho “Próximo layout de teclado” (Super+Alt+espaço, se não foi trocado) passam pelos layouts marcados.
 - Mostrar o Menu de Entrada na barra de menu: vem desligado.
 - Mostrar o histórico da área de transferência na barra de menu: vem ligado.
+
+## Teclados Customizados
+
+Alguns teclados customizados (divididos, ortolineares, com camadas) guardam dentro deles o que cada tecla faz. Com um teclado compatível conectado pelo cabo USB, a aba “Teclados Customizados” aparece, e “Configurar…” abre o editor. As mudanças ficam no teclado: valem em qualquer computador, sem o Glove.
+
+- O desenho mostra o teclado como ele é, com as letras do layout em uso no sistema.
+- As camadas são teclados sobrepostos: uma tecla de camada troca o que as outras fazem. ▽ numa tecla quer dizer que ela usa a da camada de baixo.
+- O teclado é reconhecido sozinho, sem senha. Se a aba não aparece, ele não tem um firmware que aceite configuração pelo USB.
+
+## Como trocar uma tecla
+
+- Escolha a camada no alto da janela.
+- Clique na tecla do desenho.
+- Clique, embaixo, na tecla que deve ficar no lugar dela. A troca vale na hora e fica guardada no teclado.
+- “Usar a tecla escolhida” põe a tecla junto com um modificador (Junto com Ctrl) ou dá a ela um segundo uso quando segurada (Ao segurar, Ctrl; Ao segurar, camada 1).
+- “Buscar tecla” procura em todas pelo que está escrito nela ou pelo nome em inglês.
+- “Montagem” aparece nos teclados que têm mais de uma forma de montar (barra de espaço dividida, por exemplo): escolha a sua, e o desenho acompanha.
+- “Desfazer”, ou Ctrl+Z, volta a última troca. Se uma tecla necessária sumir do teclado, tudo pode ser feito com o mouse.
+
+## Salvar e restaurar a configuração
+
+- Na primeira vez que vê um teclado, o Glove guarda uma cópia da configuração dele em ~/.local/share/glove/keyboards.
+- “Salvar…” guarda a configuração num arquivo .glovekbd.
+- “Restaurar…” abre um arquivo e destaca no desenho as teclas que mudam, em cada camada. Nada é gravado antes de clicar em “Restaurar”.
+- Se o cabo sair no meio, conecte-o de novo e escolha “Continuar” ou “Voltar ao que era”.

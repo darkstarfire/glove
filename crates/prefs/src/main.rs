@@ -16,6 +16,7 @@ mod datahora;
 mod inicio;
 mod internacional;
 mod jogos;
+mod keyboards;
 mod outros;
 mod padrao;
 mod rede;
@@ -38,6 +39,8 @@ const W: u32 = 660;
 const H: u32 = 480;
 /// A janela "Adicionar Teclado" (o catálogo de layouts do sistema).
 const JANELA_TECLADO: u32 = 1;
+/// The editor of custom keyboards.
+const KEYBOARD_WIN: u32 = 2;
 const TOOLBAR_H: f32 = 78.0;
 /// Intervalo mínimo entre gravações da configuração enquanto se arrasta um slider.
 const SAVE_EVERY: Duration = Duration::from_millis(150);
@@ -348,6 +351,8 @@ struct Prefs {
     icon_themes: Option<Vec<(String, String)>>,
     /// Aba aberta no painel Teclado.
     kbd_tab: usize,
+    /// Custom keyboards: what is inside the keyboard (the fourth tab, with one connected).
+    keyboards: keyboards::Keyboards,
     /// "Adicionar Layout…": aberto, e a busca no catálogo do sistema.
     layout_add: bool,
     layout_busca: String,
@@ -523,6 +528,7 @@ impl Prefs {
             mono_fonts: None,
             icon_themes: None,
             kbd_tab,
+            keyboards: Default::default(),
             layout_add: false,
             layout_busca: String::new(),
             telas_previa: 0,
@@ -1663,6 +1669,10 @@ impl Prefs {
     }
 
     fn teclado(&mut self, ui: &mut Ui) {
+        let custom = self.keyboards.visible();
+        if self.kbd_tab == 3 && !custom {
+            self.kbd_tab = 0;
+        }
         let mut tab = self.kbd_tab;
         let shown = tab;
         ui.space(4.0);
@@ -1671,9 +1681,14 @@ impl Prefs {
         let height = match shown {
             1 => 120.0 + SHORTCUT_GROUPS.len() as f32 * 24.0 + open_rows as f32 * 30.0,
             2 => 410.0,
+            3 => self.keyboards.tab_height(),
             _ => 314.0,
         };
-        crate::grown_tab_box(ui, &mut tab, &[tr!("Teclado"), tr!("Atalhos de Teclado"), tr!("Menu de Entrada")], height, |ui| match shown {
+        let mut labels = vec![tr!("Teclado"), tr!("Atalhos de Teclado"), tr!("Menu de Entrada")];
+        if custom {
+            labels.push(tr!("Teclados Customizados"));
+        }
+        crate::grown_tab_box(ui, &mut tab, &labels, height, |ui| match shown {
             0 => {
                 const LW: f32 = 170.0;
                 let mut delay = self.config.keyboard.repeat_delay as f32;
@@ -1738,6 +1753,7 @@ impl Prefs {
                 });
             }
             1 => self.atalhos(ui),
+            3 => self.keyboards.tab(ui),
             _ => self.menu_entrada(ui),
         });
         self.kbd_tab = tab;
@@ -3221,6 +3237,16 @@ thread_local! {
 
 impl App for Prefs {
     fn ui(&mut self, ui: &mut Ui) {
+        if self.pane == Pane::Teclado || ui.window_id() == KEYBOARD_WIN {
+            self.keyboards.start(ui);
+        }
+        if ui.window_id() == KEYBOARD_WIN {
+            self.keyboards.window(ui, &self.config.keyboard);
+            return;
+        }
+        if self.keyboards.take_open() {
+            ui.open_window(KEYBOARD_WIN, WindowOptions { title: tr!("Teclados Customizados").into(), app_id: "glove.Preferences".into(), size: (1000, 640), fixed: false, min_size: Some((820, 560)) });
+        }
         if ui.window_id() == JANELA_TECLADO {
             self.janela_teclado(ui);
             return;
@@ -3424,6 +3450,10 @@ impl App for Prefs {
         sorted.sort_by_key(|i| norm(i.name));
         items.extend(sorted.into_iter().map(|i| MenuItem::new(&format!("pane:{}", i.id), i.name, "").checked(self.pane == i.pane)));
         vec![Menu::new(tr!("Visualizar"), items)]
+    }
+
+    fn fd_ready_on(&mut self, fd: std::os::fd::RawFd) -> bool {
+        self.keyboards.ready(fd)
     }
 
     fn config_changed(&mut self) {

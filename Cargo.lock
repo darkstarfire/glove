@@ -2090,6 +2090,7 @@ name = "glove-prefs"
 version = "0.15.233"
 dependencies = [
  "glove-config",
+ "glove-keyboard",
  "glove-paint",
  "glove-power",
  "glove-ui",

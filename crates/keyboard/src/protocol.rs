@@ -63,6 +63,14 @@ impl State {
         Some(Code::decode(v, self.proto()))
     }
 
+    /// The change that undoes `c` in this state.
+    pub fn undo_of(&self, c: Change) -> Option<Change> {
+        match c {
+            Change::Key { layer, part, .. } => Some(Change::Key { layer, part, code: self.code(layer, part)? }),
+            Change::Options(_) => Some(Change::Options(self.options)),
+        }
+    }
+
     fn put(&mut self, layer: u8, part: Part, v: u16) {
         match part {
             Part::Key { row, col } => {
