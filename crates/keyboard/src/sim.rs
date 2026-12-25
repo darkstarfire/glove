@@ -1,0 +1,183 @@
+//! A keyboard that does not exist, for the tests and to see the editor without one
+//! (`GLOVE_FAKE_KEYBOARD=1`). It answers as the silakka54 the protocol was read from, and
+//! can fail in every way a real one can.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use crate::transport::{Msg, Transport, MSG};
+use crate::{Error, Result};
+
+/// The next answer goes wrong.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// None in time.
+    Late,
+    /// Of another question.
+    Other,
+    /// All zeros.
+    Empty,
+    /// The cable is out, from now on.
+    Gone,
+    /// The change is answered, but not made.
+    Ignored,
+}
+
+pub struct Firmware {
+    pub basic: u16,
+    pub extended: u32,
+    pub uid: u64,
+    pub packed: Vec<u8>,
+    pub layers: u8,
+    pub map: Vec<u8>,
+    pub knobs: u8,
+    pub knob_codes: Vec<[u8; 4]>,
+    pub options: u32,
+    pub unlocked: bool,
+    pub faults: VecDeque<Fault>,
+    pub gone: bool,
+    /// Changes received.
+    pub writes: usize,
+    pub messages: usize,
+}
+
+/// The same firmware can be opened again, as when the cable goes back in.
+#[derive(Clone)]
+pub struct Sim(pub Arc<Mutex<Firmware>>);
+
+pub const SILAKKA54: &[u8] = include_bytes!("../tests/data/silakka54.definition.xz");
+
+impl Default for Sim {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Sim {
+    pub fn new() -> Self {
+        // A plain map: letters on the first layer, a few keys on the second.
+        let mut map = vec![0u8; 4 * 60 * 2];
+        for (i, k) in map.chunks_exact_mut(2).enumerate() {
+            let v: u16 = match i {
+                0..60 => LETTERS[i],
+                66..76 => 0x3A + (i - 66) as u16,
+                _ => 1,
+            };
+            k.copy_from_slice(&v.to_be_bytes());
+        }
+        Self(Arc::new(Mutex::new(Firmware {
+            basic: 9,
+            extended: 6,
+            uid: 0x1122_3344_5566_7788,
+            packed: SILAKKA54.to_vec(),
+            layers: 4,
+            map,
+            knobs: 0,
+            knob_codes: Vec::new(),
+            options: 0,
+            unlocked: false,
+            faults: VecDeque::new(),
+            gone: false,
+            writes: 0,
+            messages: 0,
+        })))
+    }
+
+    pub fn with<R>(&self, f: impl FnOnce(&mut Firmware) -> R) -> R {
+        f(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
+/// QWERTY on the matrix of the silakka54 (rows 0 to 4 on the left, 5 to 9 on the right, the
+/// right ones from the outside in), with layer keys on the thumbs.
+const LETTERS: [u16; 60] = [
+    0x29, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x2B, 0x14, 0x1A, 0x08, 0x15, 0x17, 0x39, 0x04, 0x16, 0x07, 0x09, 0x0A, 0xE1, 0x1D, 0x1B, 0x06, 0x19, 0x05, 0,
+    0, 0, 0xE3, 0x5221, 0x2C, 0x2A, 0x27, 0x26, 0x25, 0x24, 0x23, 0x2F, 0x13, 0x12, 0x0C, 0x18, 0x1C, 0x34, 0x33, 0x0F, 0x0E, 0x0D, 0x0B, 0x2138, 0x37,
+    0x36, 0x10, 0x11, 0x2D, 0, 0, 0, 0xE6, 0x4228, 0x28,
+];
+
+impl Transport for Sim {
+    fn exchange(&mut self, m: &Msg, _: Duration) -> Result<Msg> {
+        self.with(|f| {
+            f.messages += 1;
+            let fault = f.faults.pop_front();
+            if fault == Some(Fault::Gone) {
+                f.gone = true;
+            }
+            if f.gone {
+                return Err(Error::Gone);
+            }
+            match fault {
+                Some(Fault::Late) => return Err(Error::Timeout),
+                Some(Fault::Other) => return Ok([0x5A; MSG]),
+                Some(Fault::Empty) => return Ok([0; MSG]),
+                _ => {}
+            }
+            Ok(f.answer(m, fault == Some(Fault::Ignored)))
+        })
+    }
+}
+
+impl Firmware {
+    fn answer(&mut self, m: &Msg, ignore: bool) -> Msg {
+        let mut a = *m;
+        let cols = 6;
+        match m[0] {
+            0x01 => a[1..3].copy_from_slice(&self.basic.to_be_bytes()),
+            0x02 if m[1] == 2 => a[2..6].copy_from_slice(&self.options.to_be_bytes()),
+            0x03 if m[1] == 2 => {
+                self.writes += 1;
+                if !ignore {
+                    self.options = u32::from_be_bytes([m[2], m[3], m[4], m[5]]);
+                }
+            }
+            0x05 => {
+                self.writes += 1;
+                let i = ((m[1] as usize * 10 + m[2] as usize) * cols + m[3] as usize) * 2;
+                if !ignore && i + 2 <= self.map.len() {
+                    let boot = [m[4], m[5]] == [0x7C, 0] && !self.unlocked;
+                    self.map[i..i + 2].copy_from_slice(if boot { &[0, 0] } else { &m[4..6] });
+                }
+            }
+            0x11 => a[1] = self.layers,
+            0x12 => {
+                let (at, n) = (u16::from_be_bytes([m[1], m[2]]) as usize, (m[3] as usize).min(28));
+                for i in 0..n {
+                    a[4 + i] = self.map.get(at + i).copied().unwrap_or(0);
+                }
+            }
+            0xFE if self.extended <= 6 => {
+                a = [0; MSG];
+                match m[1] {
+                    0x00 => {
+                        a[..4].copy_from_slice(&self.extended.to_le_bytes());
+                        a[4..12].copy_from_slice(&self.uid.to_le_bytes());
+                    }
+                    0x01 => a[..4].copy_from_slice(&(self.packed.len() as u32).to_le_bytes()),
+                    0x02 => {
+                        let at = u32::from_le_bytes([m[2], m[3], m[4], m[5]]) as usize * MSG;
+                        for (i, b) in self.packed.iter().skip(at).take(MSG).enumerate() {
+                            a[i] = *b;
+                        }
+                    }
+                    0x03 => {
+                        if let Some(k) = self.knob_codes.get(m[2] as usize * self.knobs as usize + m[3] as usize) {
+                            a[..4].copy_from_slice(k);
+                        }
+                    }
+                    0x04 => {
+                        self.writes += 1;
+                        if let Some(k) = self.knob_codes.get_mut(m[2] as usize * self.knobs as usize + m[3] as usize) {
+                            k[m[4] as usize * 2..][..2].copy_from_slice(&m[5..7]);
+                        }
+                    }
+                    0x05 => a[0] = self.unlocked as u8,
+                    _ => {}
+                }
+            }
+            _ => a[0] = 0xFF,
+        }
+        a
+    }
+}

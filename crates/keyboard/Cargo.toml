@@ -1,0 +1,26 @@
+[package]
+name = "glove-keyboard"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The configuration kept inside a custom keyboard: finding it, the protocol, the codes of the
+# keys and the configuration file. No interface here: the editor is in glove-prefs.
+
+[lib]
+path = "src/lib.rs"
+
+# Run by udev for each hidraw device: says which one is the configuration interface.
+[[bin]]
+name = "glove-hid-id"
+path = "src/bin/glove-hid-id.rs"
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The description the keyboard sends is an xz file; read as a stream, so a limit holds.
+lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz"] }
+# The legends of the keys in the layout in use (the library is already used by the kit).
+xkbcommon = "0.8"

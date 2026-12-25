@@ -1,0 +1,132 @@
+## Contexto
+
+O painel Teclado (`crates/prefs/src/main.rs`, `teclado`) cuida da repetição, do layout, dos atalhos e do Menu de
+Entrada, tudo do lado do sistema. Esta mudança cuida do que fica **dentro** do teclado. Fontes: `resources.md`.
+
+Teclado de referência, lido em 25/12/2026 só com comandos de leitura:
+
+| Dado | silakka54 |
+|---|---|
+| USB | `feed:0000`, três interfaces HID; a de configuração é a página de uso `0xFF60`, uso `0x61` |
+| Versões | protocolo básico 9, estendido 6 |
+| Matriz | 10 linhas × 6 colunas, 54 teclas, sem encoder |
+| Camadas | 4 (480 bytes de mapa) |
+| Descrição | 280 bytes compactados |
+| Macros | 16, em 2580 bytes |
+| Tap dance / combos / key overrides / repetição alternativa | 32 / 32 / 32 / 0 |
+| Desbloqueio | bloqueado; segurar as teclas (0,0) e (0,1) |
+| Luzes | nenhuma declarada |
+
+O chip **não** foi confirmado: a leitura não o informa, e `feed:0000` é um identificador genérico. Confirmar é a
+primeira tarefa da fase 4.
+
+## Decisões
+
+### Implementação própria em Rust
+`crates/keyboard` é escrito para o Glove a partir da descrição do protocolo abaixo, sem código copiado de outros
+programas. Se algum trecho vier a ser portado, os créditos e a licença de origem entram junto.
+
+### Achar o teclado e a permissão
+A interface é reconhecida pelo descritor HID (página `0xFF60`, uso `0x61`), não por fabricante, modelo ou nome; o
+teclado é compatível se responder à identificação e entregar uma descrição válida.
+
+O udev não lê o descritor numa regra, então um programa pequeno (`glove-hid-id`, no molde do `fido_id` do systemd)
+o lê no sysfs e marca o dispositivo; a regra dá `uaccess` só ao marcado. A regra vem antes da `73-seat-late.rules`,
+que aplica o acesso. As interfaces de digitação continuam só do root: liberá-las deixaria qualquer programa ler o
+que se digita. Qualquer programa da sessão poderá mudar a configuração do teclado; o desbloqueio do firmware
+protege as macros e a tecla de gravação.
+
+### Protocolo
+Mensagens de 32 bytes por `/dev/hidraw*` (na escrita, mais o byte 0 do relatório). Uma thread por teclado, um
+pedido por vez, prazo de 500 ms e novas tentativas só para leituras e escritas repetíveis.
+
+| Operação | Pedido | Resposta ou observação |
+|---|---|---|
+| Versão básica | `01` | bytes 1–2, big-endian |
+| Ler / mudar opções de montagem | `02 02` / `03 02` + u32 BE | leitura nos bytes 2–5 |
+| Estado das teclas (teste) | `02 03` | exige desbloqueio nas versões novas |
+| Mudar tecla | `05 camada linha coluna` + u16 BE | vale na hora |
+| Luzes: mudar / ler / guardar | `07` / `08` / `09` | conforme o tipo de luz declarado |
+| Macros: número / tamanho | `0C` / `0D` | byte 1 / bytes 1–2 BE |
+| Macros: ler / gravar | `0E` / `0F` + posição u16 BE + tamanho | até 28 bytes por vez |
+| Número de camadas | `11` | byte 1 |
+| Ler o mapa | `12` + posição u16 BE + tamanho | até 28 bytes, a partir do byte 4 |
+| Identificação | `FE 00` | versão u32 LE + identificador u64 LE |
+| Descrição: tamanho / bloco | `FE 01` / `FE 02` + bloco u32 LE | JSON compactado em LZMA |
+| Encoder: ler / mudar | `FE 03` / `FE 04` | por camada, encoder e sentido |
+| Desbloqueio: estado / iniciar / acompanhar / bloquear | `FE 05` / `06` / `07` / `08` | o estado traz as teclas a segurar |
+| Ajustes: listar / ler / mudar / padrão | `FE 09` / `0A` / `0B` / `0C` | identificador u16 LE |
+| Tap dance, combos, overrides, repetição | `FE 0D` + operação | operação 0 devolve as quantidades |
+
+As leituras usadas na tabela do silakka54 foram conferidas nele; as escritas são conferidas na fase de cada uma.
+
+A descrição vem de fora e é tratada como não confiável: limite de tamanho compactado e descompactado, matriz e
+camadas dentro do protocolo, e toda tecla dentro da matriz. A posição segue o formato do keyboard-layout-editor.
+
+### Códigos das teclas
+Uma tabela única (`keycodes.rs`) com nome, grupo, legenda e valor por versão: os valores mudaram entre a versão 5 e a
+6 do protocolo estendido. Código desconhecido aparece em hexadecimal e é preservado, nunca trocado por "nada".
+
+O teclado manda posições, não letras. A legenda vem do layout ativo pela libxkbcommon (já dependência do Glove);
+trocar o layout do sistema muda as legendas, não o teclado.
+
+### Interface toda em glove-ui
+A aba, o editor, os diálogos e o assistente usam só o glove-ui (`ui/crates/ui` e `ui/crates/paint`): nada de Qt, GTK
+próprio ou página web. `crates/keyboard` não depende dele. Os diálogos usam `Ui::open_dialog_window`, como o Discos.
+
+Falta no kit, visto em 25/12/2026: `Ui::hit` só aceita retângulos retos, e as formas da GPU (`ShapeCmd`) são
+retângulos arredondados e ovais sem giro. As teclas do polegar de muitos teclados são giradas, então o kit ganha giro
+nas formas, nas letras e no clique.
+
+Regra para as quatro fases (decisão do usuário): todo recurso de interface que o glove-ui não oferecer é criado nele,
+como peça geral que os outros apps também possam usar, com teste no kit. Nada de contornar a falta com um desenho
+particular no Preferências nem com outra biblioteca de interface.
+
+### Uma versão só, no fim
+Por decisão do usuário, esta mudança não segue a publicação por etapa do `openspec/config.yaml`: nenhuma versão,
+tag ou publicação (do Glove ou do glove-ui) sai antes de as quatro fases estarem prontas e testadas. Há outra
+implementação grande em andamento, e as duas não podem se misturar: o trabalho fica em branch e worktree próprios,
+também no submódulo `ui/`, sem mexer no número da versão. No fim, o usuário diz quando juntar e publicar.
+
+### Editor
+Janela própria do Preferências: teclado em cima, camadas ao lado, paleta com busca embaixo. Teclas são formas da
+GPU, com giro, e as legendas usam os glifos guardados pela placa. Cada troca é gravada, lida de volta e só então
+mostrada como feita. Desfazer grava o valor anterior.
+
+### Arquivo de configuração
+JSON próprio e versionado (`.glovekbd`): identificador, versões do protocolo e, conforme a fase, mapa, encoders,
+macros, demais entradas, luzes e ajustes. Os códigos vão pelo nome, com o valor bruto quando não há nome, para
+atravessar versões. Restaurar mostra antes o que muda; se falhar no meio, diz o que foi aplicado e oferece voltar.
+
+### Gravar firmware
+- Só RP2040. O modo de gravação fica na ROM do chip e aparece como um disco com `INFO_UF2.TXT`; por isso um
+  firmware errado normalmente se resolve gravando de novo.
+- Entrar nesse modo é pelo botão do teclado, com instruções. O disco precisa ter aparecido depois do início do
+  assistente; com mais de um, o Glove não escolhe sozinho.
+- O leitor confere cada bloco: marcas, tamanho, numeração, família `0xE48BFF56` e endereços dentro da flash.
+- O UF2 não diz com segurança para qual teclado foi feito. O Glove não finge saber: avisa e deixa a decisão ao
+  usuário.
+- O disco some quando o chip reinicia, às vezes antes de a cópia confirmar o fim. Sucesso é o teclado voltar e
+  responder, não o retorno da cópia.
+- Por esse modo não há como copiar o firmware atual: o alerta pede ter à mão o arquivo original.
+- Num teclado dividido, cada metade é gravada pelo próprio USB. O cabo entre as metades só é ligado ou desligado
+  com o USB fora.
+
+## Quem julga
+
+- **Teclado simulado** (`/dev/uhid` ou um transporte em memória), com respostas gravadas do silakka54: independe
+  da interface. O corpus tem também descrições e respostas estragadas.
+- **QMK:** a tabela de códigos é comparada com as constantes publicadas por ele, para as duas versões.
+- **O sistema:** `evtest`/`libinput debug-events` mostram o que a tecla trocada realmente manda.
+- **UF2:** arquivos gerados pela ferramenta da especificação, e os mesmos arquivos estragados de propósito.
+- **`tools/cpu-audit`** e a sessão oculta, para o desenho e as janelas.
+- **O usuário**, no teclado de verdade: escritas e gravação de firmware nunca são testadas nele sem ele pedir.
+
+## Riscos
+
+- **Ficar sem uma tecla necessária:** as trocas valem na hora. Cópia automática ao abrir o editor pela primeira vez
+  em cada teclado, Desfazer e edição toda pelo mouse.
+- **Outro programa configurando ao mesmo tempo:** respostas trocadas. O Glove confere o eco dos comandos que o têm e
+  relê o que gravou; se não bater, para e avisa.
+- **Memória do teclado tem vida limitada:** gravar só o que mudou; controles deslizantes gravam ao soltar.
+- **Teclado sem funcionar depois da gravação:** proteções da fase 4 e recuperação mostrada antes de começar.
