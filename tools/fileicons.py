@@ -12,6 +12,15 @@ import io, json, os, sys, tarfile
 src, mit, apache = sys.argv[1:4]
 theme = json.load(open(os.path.join(src, 'icon_themes', 'material-icon-theme.json')))
 t = theme['themes'][0]
+# Nomes que a tabela usa sem o ícone na lista (o .gitignore, o .gitattributes) e o ícone dos
+# arquivos sem tipo conhecido ("default", o que o Glove Code procura).
+for key, svg in (('git', 'git'), ('template', 'template'), ('default', 'file')):
+    if key not in t['file_icons'] and os.path.exists(os.path.join(src, 'icons', svg + '.svg')):
+        t['file_icons'][key] = {'path': './icons/' + svg + '.svg'}
+# Os do Eclipse e os scripts do Maven e do Gradle, que a tabela não conhece.
+for stem, key in (('.classpath', 'xml'), ('.factorypath', 'xml'), ('mvnw', 'console'), ('gradlew', 'console')):
+    if key in t['file_icons']:
+        t['file_stems'].setdefault(stem, key)
 used = set(t['file_suffixes'].values()) | set(t['file_stems'].values()) | {'default'}
 icons = {k: v for k, v in t['file_icons'].items() if k in used}
 out = {'name': 'Glove', 'themes': [{'name': 'Glove', 'appearance': 'light', 'file_icons': icons,
