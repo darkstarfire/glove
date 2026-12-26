@@ -531,25 +531,25 @@ impl Glove {
             }
             // Mouse e touchpad de verdade (sessão própria): movimento relativo.
             InputEvent::PointerMotion { event, .. } => {
-                // Hidden while typing: a real move brings the arrow back, not the jitter of a
-                // finger resting on the touchpad. Never with the mouse held by a game: that path
-                // sent the pointer's place and no relative motion, so a key (W, A, S, D) and
-                // the mouse together threw the game's cursor from where the lock kept it to
-                // the pointer's, and the camera turned at once.
-                if (self.typing_hide || self.game_cursor_hidden) && !self.pointer_constrained() && !self.focused_is_x11() && !self.game_mode_on() {
+                // Hidden while typing (or over a game, standing still): a real move brings the
+                // arrow back, not the jitter of a finger resting on the touchpad. Only the arrow:
+                // every move goes the one way, with the relative motion and through the game's
+                // lock. (A path of its own for the small moves sent the pointer's place alone,
+                // past the lock, and a game's camera jumped when keys and the mouse went
+                // together.)
+                let mut quiet = false;
+                if self.typing_hide || self.game_cursor_hidden {
                     let d = event.delta();
                     let moved = TYPING_MOVED.get() + (d.x * d.x + d.y * d.y).sqrt();
                     TYPING_MOVED.set(moved);
-                    if moved < 12.0 {
-                        let pos = self.clamp_to_outputs(self.pointer_pos + d);
-                        self.pointer_moved_quietly(pos, event.time_msec());
-                        return;
-                    }
+                    quiet = moved < 12.0;
                 }
                 // Pode passar de um monitor para o outro; nunca sai de todos. O app sob o
                 // ponteiro recebe o movimento relativo; um jogo que prendeu o mouse o
                 // segura (`pointer_lock`).
+                QUIET_MOTION.set(quiet);
                 self.relative_mouse_motion(event.delta(), event.delta_unaccel(), event.time(), event.time_msec());
+                QUIET_MOTION.set(false);
             }
             InputEvent::PointerButton { event, .. } => self.on_button(event.button_code(), event.state(), event.time_msec()),
             // Gestos do touchpad (sessão própria): somados até o fim e decididos ao soltar.
@@ -1335,17 +1335,6 @@ impl Glove {
         }
     }
 
-    /// A small move while the arrow is hidden for typing: the pointer goes there (apps see it),
-    /// the arrow stays hidden.
-    fn pointer_moved_quietly(&mut self, pos: Point<f64, Logical>, time: u32) {
-        self.pointer_pos = pos;
-        let Some(pointer) = self.seat.get_pointer() else { return };
-        let under = self.surface_under(pos);
-        let serial = SERIAL_COUNTER.next_serial();
-        pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
-        pointer.frame(self);
-    }
-
     /// Over a game the mouse moved: the arrow back, and gone again once it stands still.
     fn game_mouse_moved(&mut self) {
         self.last_game_motion = std::time::Instant::now();
@@ -1413,9 +1402,12 @@ impl Glove {
 
     fn on_motion(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.note_input();
-        self.show_after_typing();
-        if self.game_mode_on() {
-            self.game_mouse_moved();
+        // A small move with the arrow hidden: it stays hidden (the move itself goes on).
+        if !QUIET_MOTION.get() {
+            self.show_after_typing();
+            if self.game_mode_on() {
+                self.game_mouse_moved();
+            }
         }
         // Into another monitor with the login or the lock screen: they go there now.
         if (self.greeter || self.lock.is_some()) && self.output_rect_at(pos) != self.output_rect_at(self.pointer_pos) {
@@ -2030,6 +2022,8 @@ fn debug_keycode(k: &str) -> (u32, bool) {
 thread_local! {
     /// How far the mouse moved since the arrow was hidden for typing.
     static TYPING_MOVED: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    /// The move going on is a small one with the arrow hidden: the arrow stays hidden.
+    static QUIET_MOTION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The pinch going on goes to the window under the pointer (not taken by the system).
     static PINCH_TO_APP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
