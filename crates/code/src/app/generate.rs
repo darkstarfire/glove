@@ -226,79 +226,92 @@ impl GenWin {
             ui.fonts.draw(ui.c, tr!("A classe já tem: o código novo fica no lugar do antigo."), 16.0, y + 11.0, 11.5, false, dim);
             y += 20.0;
         }
-        // The list.
-        let list = Rect::new(16.0, y, w - 32.0, (h - y - 92.0).max(60.0));
+        // The buttons: on the dialog's bottom, against the same right margin as the list.
+        let by = h - 16.0 - 22.0;
+        // The list, with the "all" row on top (a mixed box when only some are on).
+        let list = Rect::new(16.0, y, w - 32.0, (by - 16.0 - y).max(80.0));
         let border = if dark { rgba(70, 72, 78, 255) } else { rgba(200, 202, 208, 255) };
         let field = if dark { rgba(30, 31, 34, 255) } else { rgba(255, 255, 255, 255) };
+        let head_bg = if dark { rgba(40, 41, 45, 255) } else { rgba(246, 246, 248, 255) };
         ui.c.fill(rrect(list.x, list.y, list.w, list.h, 5.0), &solid(border));
         ui.c.fill(rrect(list.x + 1.0, list.y + 1.0, list.w - 2.0, list.h - 2.0, 4.0), &solid(field));
+        let accent = ui.theme.accent;
+        let check = |ui: &mut Ui, bx: Rect, state: u8| {
+            // 0 off, 1 on, 2 some.
+            ui.c.fill(rrect(bx.x, bx.y, bx.w, bx.h, 3.0), &solid(if state > 0 { accent } else { border }));
+            match state {
+                1 => ui.fonts.draw(ui.c, "✓", bx.x + 2.0, bx.y + 11.5, 11.0, true, rgba(255, 255, 255, 255)),
+                2 => ui.c.fill_rect(bx.x + 3.5, bx.y + 6.0, bx.w - 7.0, 2.0, &solid(rgba(255, 255, 255, 255))),
+                _ => ui.c.fill(rrect(bx.x + 1.0, bx.y + 1.0, bx.w - 2.0, bx.h - 2.0, 2.0), &solid(field)),
+            }
+        };
+        let head = Rect::new(list.x + 1.0, list.y + 1.0, list.w - 2.0, 26.0);
+        let on = self.items.iter().filter(|i| i.on).count();
+        let total = self.items.len();
+        ui.c.fill(rrect(head.x, head.y, head.w, head.h, 4.0), &solid(head_bg));
+        ui.c.fill_rect(head.x, head.y + head.h - 4.0, head.w, 4.0, &solid(head_bg));
+        ui.c.fill_rect(head.x, head.y + head.h, head.w, 1.0, &solid(border));
+        let hh = ui.hit(head);
+        check(ui, Rect::new(head.x + 9.0, head.y + 6.0, 14.0, 14.0), if on == 0 { 0 } else if on == total { 1 } else { 2 });
+        ui.fonts.draw(ui.c, tr!("Todos"), head.x + 31.0, head.y + 17.5, 12.5, true, text);
+        let count = tr!("{} de {}", on, total);
+        let cw = ui.fonts.measure(&count, 11.5, false);
+        ui.fonts.draw(ui.c, &count, head.x + head.w - 10.0 - cw, head.y + 17.5, 11.5, false, dim);
+        if hh.clicked {
+            let to = on < total;
+            for it in &mut self.items {
+                it.on = to;
+            }
+        }
+        let body = Rect::new(list.x, head.y + head.h + 1.0, list.w, list.y + list.h - (head.y + head.h + 1.0));
         let row = 24.0;
-        let content = self.items.len() as f32 * row;
-        self.scroll = (self.scroll + ui.scroll_in(list)).clamp(0.0, (content - list.h + 4.0).max(0.0));
+        let content = self.items.len() as f32 * row + 4.0;
+        self.scroll = (self.scroll + ui.scroll_in(body)).clamp(0.0, (content - body.h).max(0.0));
         let s = ui.c.scale;
         let old = ui.c.clip();
-        ui.c.set_clip(Some([(list.x * s) as i32, ((list.y + 1.0) * s) as i32, ((list.x + list.w) * s) as i32, ((list.y + list.h - 1.0) * s) as i32]));
-        let accent = ui.theme.accent;
-        for (i, it) in self.items.iter_mut().enumerate() {
-            let ry = list.y + 2.0 + i as f32 * row - self.scroll;
-            if ry + row < list.y || ry > list.y + list.h {
+        ui.c.set_clip(Some([(body.x * s) as i32, (body.y * s) as i32, ((body.x + body.w) * s) as i32, ((body.y + body.h - 1.0) * s) as i32]));
+        for i in 0..self.items.len() {
+            let ry = body.y + 2.0 + i as f32 * row - self.scroll;
+            if ry + row < body.y || ry > body.y + body.h {
                 continue;
             }
-            let rr = Rect::new(list.x + 2.0, ry, list.w - 4.0, row);
+            let rr = Rect::new(body.x + 2.0, ry, body.w - 4.0, row);
             let hit = ui.hit(rr);
             if hit.hover {
                 ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(rgba(128, 128, 128, 25)));
             }
-            let bx = Rect::new(rr.x + 8.0, rr.y + 5.0, 14.0, 14.0);
-            ui.c.fill(rrect(bx.x, bx.y, bx.w, bx.h, 3.0), &solid(if it.on { accent } else { border }));
-            if it.on {
-                ui.fonts.draw(ui.c, "✓", bx.x + 2.0, bx.y + 11.5, 11.0, true, rgba(255, 255, 255, 255));
-            } else {
-                ui.c.fill(rrect(bx.x + 1.0, bx.y + 1.0, bx.w - 2.0, bx.h - 2.0, 2.0), &solid(field));
-            }
+            let it = &self.items[i];
+            check(ui, Rect::new(rr.x + 8.0, rr.y + 5.0, 14.0, 14.0), it.on as u8);
             let name = format!("{}  ", it.label);
             ui.fonts.draw(ui.c, &name, rr.x + 30.0, rr.y + 16.5, 12.5, false, text);
             let nw = ui.fonts.measure(&name, 12.5, false);
             let det = ui.fonts.ellipsize(&it.detail, 11.5, false, (rr.w - 40.0 - nw).max(0.0));
             ui.fonts.draw(ui.c, &det, rr.x + 30.0 + nw, rr.y + 16.5, 11.5, false, dim);
             if hit.clicked {
-                it.on = !it.on;
+                self.items[i].on = !self.items[i].on;
             }
         }
         ui.c.set_clip(old);
-        // Buttons.
         let mut out = Done::None;
-        let by = h - 46.0;
-        let mut all = None;
-        ui.area(Rect::new(16.0, list.y + list.h + 8.0, w - 32.0, 26.0), |ui| {
-            ui.horizontal(|ui| {
-                if ui.small_button(tr!("Marcar Todos")) {
-                    all = Some(true);
-                }
-                if ui.small_button(tr!("Nenhum")) {
-                    all = Some(false);
-                }
-            });
-        });
-        if let Some(a) = all {
-            for it in &mut self.items {
-                it.on = a;
-            }
-        }
+        let none = !self.items.iter().any(|i| i.on);
+        // Nothing to make with no field marked (a constructor with none is still one).
+        let can = !(none && matches!(self.kind, Kind::Accessors | Kind::Override | Kind::Delegates));
         let mut go = ui.keys().iter().any(|k| k.combo == "Return");
         if ui.keys().iter().any(|k| k.combo == "Escape") {
             out = Done::Cancel;
         }
-        ui.area(Rect::new(w - 220.0, by, 210.0, 32.0), |ui| {
+        let bw = |ui: &Ui, t: &str| (ui.fonts.measure(t, 13.0, false) + 32.0).max(70.0).ceil();
+        let (cancel, gerar) = (tr!("Cancelar"), tr!("Gerar"));
+        let row_w = bw(ui, &cancel) + 8.0 + bw(ui, &gerar);
+        ui.area(Rect::new(w - 16.0 - row_w, by, row_w + 1.0, 22.0), |ui| {
             ui.horizontal(|ui| {
-                if ui.button(tr!("Cancelar")) {
+                if ui.button(&cancel) {
                     out = Done::Cancel;
                 }
-                go |= ui.button(tr!("Gerar"));
+                go |= ui.default_button_on(&gerar, can);
             });
         });
-        let none = !self.items.iter().any(|i| i.on);
-        if go && !(none && matches!(self.kind, Kind::Accessors | Kind::Override | Kind::Delegates)) {
+        if go && can {
             out = Done::Generate(self.kind.generate_method(), self.request());
         }
         out
