@@ -1829,6 +1829,10 @@ impl Glove {
                         self.ping_window(&window);
                         if self.focused_window().as_ref() != Some(&window) {
                             self.focus_window(Some(window));
+                        } else if let Some(x) = window.x11_surface().filter(|x| x.hints().is_some_and(|h| h.input == Some(false))) {
+                            // Um clique no jogo (Wine, Proton) já em foco: o Glove confere na hora
+                            // se o teclado está com ele e pede de novo se não está (xfoco.rs).
+                            crate::xfoco::focou(self.xdisplay, Some(x.window_id()));
                         }
                     }
                     Hit::DesktopIcon(i) => {
