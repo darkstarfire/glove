@@ -207,7 +207,28 @@ impl XwmHandler for Glove {
             st.dirty = true;
             return;
         }
-        st.focus_window(Some(w));
+        st.focus_window(Some(w.clone()));
+        // Born minimized (WM_HINTS initial state iconic, ICCCM): a Wine game that started
+        // while Steam was in front asks for it, and turned down the keyboard while Glove
+        // showed it as normal. It goes to the Dock, as asked; a game comes back from there at
+        // once, as a click on it would bring it (Wine restores it, in front, with the keys).
+        let iconic = matches!(window.hints().and_then(|h| h.initial_state), Some(smithay::reexports::x11rb::properties::WmHintsState::Iconic));
+        if iconic {
+            tracing::info!("X11: {} nasce minimizada", window.title());
+            st.minimize_window(&w);
+            let app = crate::shell::window_info(&w).1.to_lowercase();
+            if app.starts_with("steam_app_") || app.ends_with(".exe") {
+                use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+                let _ = st.loop_handle.insert_source(Timer::from_duration(std::time::Duration::from_millis(400)), move |_, _, data| {
+                    let st = &mut data.state;
+                    if let Some(i) = st.minimized.iter().position(|(m, _)| *m == w) {
+                        tracing::info!("X11: o jogo volta do Dock");
+                        st.restore_minimized(i);
+                    }
+                    TimeoutAction::Drop
+                });
+            }
+        }
     }
 
     fn mapped_override_redirect_window(&mut self, _xwm: XwmId, window: X11Surface) {

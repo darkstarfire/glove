@@ -1406,6 +1406,12 @@ impl Glove {
         if let Some(t) = w.toplevel() {
             t.send_pending_configure();
         }
+        // An X11 window learns it too (WM_STATE iconic, as ICCCM asks): Wine waits for it
+        // after asking to minimize, and until then turns down the keyboard (WM_TAKE_FOCUS).
+        if let Some(x) = w.x11_surface() {
+            let _ = x.set_mapped(false);
+            let _ = x.set_suspended(true);
+        }
         self.space.unmap_elem(w);
         self.minimized.push((w.clone(), loc));
         self.animate_minimize(w, loc);
@@ -1418,6 +1424,10 @@ impl Glove {
         }
         let slot = self.dock_slot(&self.minimized[idx].0);
         let (w, loc) = self.minimized.remove(idx);
+        if let Some(x) = w.x11_surface() {
+            let _ = x.set_mapped(true);
+            let _ = x.set_suspended(false);
+        }
         self.space.map_element(w.clone(), loc, true);
         self.animate_restore(&w, loc, slot);
         self.focus_window(Some(w.clone()));

@@ -536,7 +536,7 @@ impl Glove {
                 // sent the pointer's place and no relative motion, so a key (W, A, S, D) and
                 // the mouse together threw the game's cursor from where the lock kept it to
                 // the pointer's, and the camera turned at once.
-                if (self.typing_hide || self.game_cursor_hidden) && !self.pointer_constrained() {
+                if (self.typing_hide || self.game_cursor_hidden) && !self.pointer_constrained() && !self.focused_is_x11() && !self.game_mode_on() {
                     let d = event.delta();
                     let moved = TYPING_MOVED.get() + (d.x * d.x + d.y * d.y).sqrt();
                     TYPING_MOVED.set(moved);
@@ -691,7 +691,9 @@ impl Glove {
             let sym = handle.modified_sym();
             let text_key = sym.key_char().is_some_and(|c| !c.is_control() || c == '\r' || c == '\x08')
                 || matches!(sym.raw(), 0xff08 | 0xff0d | 0xff8d | 0xffff);
-            if text_key && !mods.ctrl && !mods.alt && !mods.logo && !st.pointer_held() {
+            // Not over a game or an X11 window (Proton, Wine): W, A, S, D are not typing, and
+            // the arrow is the game's.
+            if text_key && !mods.ctrl && !mods.alt && !mods.logo && !st.pointer_held() && !st.game_mode_on() && !st.focused_is_x11() {
                 st.hide_for_typing();
             }
             // Ctrl+Alt+F1…F12 (o xkb já entrega como XF86Switch_VT_N).
@@ -1301,6 +1303,11 @@ impl Glove {
     /// A mouse button is down (a drag, a selection): the arrow stays.
     fn pointer_held(&self) -> bool {
         self.seat.get_pointer().is_some_and(|p| p.is_grabbed())
+    }
+
+    /// The window in front is an X11 one (Proton, Wine, the old apps).
+    fn focused_is_x11(&self) -> bool {
+        self.focused_window().is_some_and(|w| w.x11_surface().is_some())
     }
 
     /// Typing: the arrow goes away; it comes back a while after the last key (or at once
