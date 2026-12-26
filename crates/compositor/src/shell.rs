@@ -1220,12 +1220,17 @@ impl Glove {
                     Some(x) => Some(crate::handlers::focus::KbFocus::X11(x.clone())),
                     None => window_surface(&kb).cloned().map(Into::into),
                 };
+                // O Wine e o Proton pegam o teclado eles mesmos (WM_TAKE_FOCUS) e às vezes
+                // recusam o pedido: o Glove confere e pede de novo (xfoco.rs).
+                let pede = kb.x11_surface().filter(|x| x.hints().is_some_and(|h| h.input == Some(false))).map(|x| x.window_id());
+                crate::xfoco::focou(self.xdisplay, pede);
                 keyboard.set_focus(self, target, serial);
             }
             None => {
                 for w in self.space.elements() {
                     w.set_activated(false);
                 }
+                crate::xfoco::focou(self.xdisplay, None);
                 keyboard.set_focus(self, None, serial);
             }
         }

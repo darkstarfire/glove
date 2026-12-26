@@ -1,6 +1,7 @@
 //! Glove: ambiente gráfico leve com visual da era "gel".
 
 mod reap;
+mod xfoco;
 mod partidas;
 mod registro;
 mod prof;
