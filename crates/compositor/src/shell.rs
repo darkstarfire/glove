@@ -1778,6 +1778,18 @@ impl Glove {
 
     pub fn place_new_window(&mut self, w: &Window) {
         self.place_new_window_inner(w);
+        // An X11 window born as big as a monitor (a game in the old full screen): the full
+        // screen, not a window hanging past the bottom of the screen.
+        if let Some(x) = w.x11_surface()
+            && !x.is_override_redirect()
+            && x.is_transient_for().is_none()
+            && !is_fullscreen(w)
+            && self.space.element_location(w).is_some()
+            && self.covers_a_monitor(w.geometry().size)
+        {
+            tracing::info!("X11: {} nasce do tamanho do monitor: tela cheia", x.title());
+            self.set_fullscreen(w, true);
+        }
         // Placing raises it: a window of another program stays behind the game in front.
         if let Some(g) = self.game_window().cloned()
             && g != *w

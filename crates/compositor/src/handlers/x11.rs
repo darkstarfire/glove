@@ -101,6 +101,11 @@ impl Glove {
         }
     }
 
+    /// A size as big as one of the monitors (the whole of it, in points).
+    pub fn covers_a_monitor(&self, size: smithay::utils::Size<i32, Logical>) -> bool {
+        self.space.outputs().filter_map(|o| self.space.output_geometry(o)).any(|g| size.w >= g.size.w && size.h >= g.size.h)
+    }
+
     /// A geometry as Smithay 0.7 gives it when an X11 window is born, in the screen's units:
     /// there it is turned into them with the scale of the X11 apps cut to a whole number (1.5
     /// becomes 1, `Rectangle::to_logical(scale as i32)`), and everywhere else with the scale
@@ -263,6 +268,20 @@ impl XwmHandler for Glove {
             geo.size.h = h as i32;
         }
         let _ = window.configure(geo);
+        // A game "in full screen" the old way (BioShock Infinite, Unreal 3 games under Wine):
+        // a window born small grows to the whole monitor without asking for the full screen
+        // state. Taken as one: it fills the monitor, not hanging below the menu bar.
+        if let Some(m) = &mapped
+            && !window.is_override_redirect()
+            && window.is_transient_for().is_none()
+            && !crate::shell::is_fullscreen(m)
+            && self.covers_a_monitor(geo.size)
+        {
+            tracing::info!("X11: {} pede o monitor inteiro: tela cheia", window.title());
+            self.set_fullscreen(m, true);
+            self.dirty = true;
+            return;
+        }
         // Janela recém-aberta que mudou de tamanho: volta para o centro.
         if let Some(m) = mapped {
             self.recenter_if_fresh(&m);
