@@ -1,0 +1,14 @@
+# Glove OS: the GRUB menu theme made for the screen mode GRUB really got (the firmware may
+# not have the monitor's native mode; see /usr/share/glove-os/grub-theme). Runs after the
+# boot, off its path; does nothing when nothing changed. Pulled in by glove-login.service.
+[Unit]
+Description=Glove: the GRUB menu fitted to the screen
+After=glove-login.service
+ConditionPathExists=/usr/share/glove-os/grub-theme
+ConditionPathIsDirectory=/boot/grub/themes/glove-os
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/share/glove-os/grub-theme

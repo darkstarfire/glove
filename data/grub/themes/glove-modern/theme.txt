@@ -1,10 +1,11 @@
 # Glove OS: o menu do GRUB (gerado por glove-art grub; instalado em /boot/grub/themes/glove-os
-# pelo pacote glove-os).
+# pelo pacote glove-os). Os {{n}} são pixels numa tela de 1080 linhas: o grub-theme os
+# multiplica pela escala da tela (2 numa 4K), e o menu fica com o mesmo tamanho em qualquer uma.
 title-text: ""
 desktop-image: "background.png"
 desktop-image-scale-method: "crop"
 desktop-color: "#ececef"
-terminal-font: "DejaVu Sans Regular 16"
+terminal-font: "DejaVu Sans Regular {{16}}"
 terminal-left: "10%"
 terminal-top: "10%"
 terminal-width: "80%"
@@ -13,9 +14,9 @@ terminal-border: "0"
 
 + image {
     top = 9%
-    left = 50%-48
-    width = 96
-    height = 96
+    left = 50%-@MEIO@
+    width = @LUVA@
+    height = @LUVA@
     file = "logo.png"
 }
 
@@ -24,16 +25,16 @@ terminal-border: "0"
     top = 30%
     width = 40%
     height = 52%
-    item_font = "DejaVu Sans Regular 20"
+    item_font = "DejaVu Sans Regular {{20}}"
     item_color = "#1d1d1f"
-    selected_item_font = "DejaVu Sans Bold 20"
+    selected_item_font = "DejaVu Sans Bold {{20}}"
     selected_item_color = "#1d1d1f"
-    icon_width = 48
-    icon_height = 48
-    item_icon_space = 18
-    item_height = 64
-    item_padding = 6
-    item_spacing = 10
+    icon_width = {{48}}
+    icon_height = {{48}}
+    item_icon_space = {{18}}
+    item_height = {{64}}
+    item_padding = {{6}}
+    item_spacing = {{10}}
     selected_item_pixmap_style = "select_*.png"
     scrollbar = false
 }
@@ -43,9 +44,9 @@ terminal-border: "0"
     top = 88%
     left = 0
     width = 100%
-    height = 24
+    height = {{24}}
     align = "center"
     color = "#6e6e73"
-    font = "DejaVu Sans Regular 16"
+    font = "DejaVu Sans Regular {{16}}"
     text = "%d s"
 }

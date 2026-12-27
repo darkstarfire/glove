@@ -201,6 +201,7 @@ stage() {
     chmod 644 "$dest$prefix/lib/systemd/system/glove-nvidia-early.service"
     sed "s|@PREFIX@|$prefix|" data/glove-nvidia-uncompress.service > "$dest$prefix/lib/systemd/system/glove-nvidia-uncompress.service"
     chmod 644 "$dest$prefix/lib/systemd/system/glove-nvidia-uncompress.service"
+    install -m 644 data/glove-grub-theme.service "$dest$prefix/lib/systemd/system/glove-grub-theme.service"
     # Chromebook battery the firmware does not recognise: glove-battery reads it from
     # the EC as root (the service only runs on Chromebooks) and a sleep hook checks it
     # while suspended.
@@ -702,6 +703,11 @@ package_glove_os() {
         mkdir -p "$o/grub-themes/$t/icons"
         install -m 644 "$root_dir/data/grub/themes/$t"/*.png "$root_dir/data/grub/themes/$t/theme.txt" "$o/grub-themes/$t/"
         install -m 644 "$root_dir/data/grub/themes/$t"/icons/*.png "$o/grub-themes/$t/icons/"
+        # The glove in its sizes and the doubled corners of the highlight (grub-theme picks
+        # by the screen).
+        mkdir -p "$o/grub-themes/$t/luvas" "$o/grub-themes/$t/2x"
+        install -m 644 "$root_dir/data/grub/themes/$t"/luvas/*.png "$o/grub-themes/$t/luvas/"
+        install -m 644 "$root_dir/data/grub/themes/$t"/2x/*.png "$o/grub-themes/$t/2x/"
     done
     # Boot and shutdown screen: the Glove Plymouth themes (boot-screen turns on the
     # classic one; "Use the appearance everywhere" switches to the Modern ones).

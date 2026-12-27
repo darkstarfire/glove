@@ -83,12 +83,13 @@ fn boot(dir: &Path) -> Result<(), String> {
 /// geradas na instalação pelo grub-mkfont, nos tamanhos citados aqui; o fundo são as ondas
 /// do Glove (background.png).
 pub const GRUB_THEME: &str = r##"# Glove OS: o menu do GRUB (gerado por glove-art grub; instalado em /boot/grub/themes/glove-os
-# pelo pacote glove-os).
+# pelo pacote glove-os). Os {{n}} são pixels numa tela de 1080 linhas: o grub-theme os
+# multiplica pela escala da tela (2 numa 4K), e o menu fica com o mesmo tamanho em qualquer uma.
 title-text: ""
 desktop-image: "background.png"
 desktop-image-scale-method: "crop"
 desktop-color: "@FUNDO@"
-terminal-font: "DejaVu Sans Regular 16"
+terminal-font: "DejaVu Sans Regular {{16}}"
 terminal-left: "10%"
 terminal-top: "10%"
 terminal-width: "80%"
@@ -97,9 +98,9 @@ terminal-border: "0"
 
 + image {
     top = 9%
-    left = 50%-48
-    width = 96
-    height = 96
+    left = 50%-@MEIO@
+    width = @LUVA@
+    height = @LUVA@
     file = "logo.png"
 }
 
@@ -108,16 +109,16 @@ terminal-border: "0"
     top = 30%
     width = 40%
     height = 52%
-    item_font = "DejaVu Sans Regular 20"
+    item_font = "DejaVu Sans Regular {{20}}"
     item_color = "@TEXTO@"
-    selected_item_font = "DejaVu Sans Bold 20"
+    selected_item_font = "DejaVu Sans Bold {{20}}"
     selected_item_color = "@ESCOLHIDO@"
-    icon_width = 48
-    icon_height = 48
-    item_icon_space = 18
-    item_height = 64
-    item_padding = 6
-    item_spacing = 10
+    icon_width = {{48}}
+    icon_height = {{48}}
+    item_icon_space = {{18}}
+    item_height = {{64}}
+    item_padding = {{6}}
+    item_spacing = {{10}}
     selected_item_pixmap_style = "select_*.png"
     scrollbar = false
 }
@@ -127,10 +128,10 @@ terminal-border: "0"
     top = 88%
     left = 0
     width = 100%
-    height = 24
+    height = {{24}}
     align = "center"
     color = "@CONTAGEM@"
-    font = "DejaVu Sans Regular 16"
+    font = "DejaVu Sans Regular {{16}}"
     text = "%d s"
 }
 "##;
@@ -140,6 +141,9 @@ terminal-border: "0"
 /// sistema achado pelo os-prober (Windows, outro Linux) fica com o disco, sem imitar o
 /// logo de ninguém; a configuração do UEFI, com a engrenagem; o memtest, com o chip.
 pub const GRUB_ICONS: &[(&str, &str)] = &[("glove", "glove"), ("debian", "disk"), ("gnu-linux", "disk"), ("os", "disk"), ("windows", "disk"), ("efi", "settings"), ("memtest", "info")];
+
+/// Os tamanhos da luva no alto (96 numa tela de 1080 linhas; 192 numa 4K).
+pub const GRUB_LOGOS: &[u32] = &[60, 72, 96, 120, 144, 168, 192, 240];
 
 /// As nove partes do realce (select_nw … select_c), de um retângulo arredondado de raio R.
 pub const GRUB_SELECT: &[(&str, u32, u32, u32, u32)] = {
@@ -162,19 +166,25 @@ fn grub(dir: &Path, tema: &str) -> Result<(), String> {
     // Os ícones das modernas são os Mide (os da aparência), se instalados.
     icons::set_theme(glove_config_icons(tema));
     let fonts = glove_paint::Fonts::load_system().ok_or("nenhuma fonte do sistema")?;
-    let mut c = Canvas::new(96.0, 96.0, 2.0).ok_or("canvas")?;
-    icons::logo_for(&mut c, &theme, 0.0, 0.0, 96.0);
-    save_compact(&c, dir, "logo.png")?;
+    // A luva no alto em vários tamanhos: o GRUB desenha a imagem no tamanho do arquivo, sem
+    // reduzir nem esticar, e o grub-theme põe como logo.png a da escala da tela (96 px numa de
+    // 1080 linhas). Os ícones do menu, ele reduz sozinho: vão com o dobro de pixels.
+    std::fs::create_dir_all(dir.join("luvas")).map_err(|e| e.to_string())?;
+    for px in GRUB_LOGOS {
+        let mut c = Canvas::new(*px as f32, *px as f32, 1.0).ok_or("canvas")?;
+        icons::logo_for(&mut c, &theme, 0.0, 0.0, *px as f32);
+        save_compact(&c, &dir.join("luvas"), &format!("{px}.png"))?;
+    }
     // O fundo: no clássico, as ondas do Glove sem a luva nem o nome (o papel de parede do
     // Glove OS já os tem, e o menu ficava por cima deles); nas modernas, o degradê liso do
     // Plymouth Moderno.
     let bg = if theme.modern {
         let (cima, baixo) = if theme.dark { (rgba(30, 30, 33, 255), rgba(22, 22, 25, 255)) } else { (rgba(242, 242, 244, 255), rgba(230, 230, 234, 255)) };
-        let mut c = Canvas::new(1920.0, 1080.0, 1.0).ok_or("canvas")?;
+        let mut c = Canvas::new(1920.0, 1080.0, 2.0).ok_or("canvas")?;
         c.fill_rect(0.0, 0.0, 1920.0, 1080.0, &glove_paint::draw::vgrad(0.0, 1080.0, &[(0.0, cima), (1.0, baixo)]));
         c
     } else {
-        glove_paint::wallpaper::render(&theme, 1920.0, 1080.0, 1.0).ok_or("fundo")?
+        glove_paint::wallpaper::render(&theme, 1920.0, 1080.0, 2.0).ok_or("fundo")?
     };
     save_compact(&bg, dir, "background.png")?;
     for (class, kind) in GRUB_ICONS {
@@ -190,21 +200,40 @@ fn grub(dir: &Path, tema: &str) -> Result<(), String> {
     // O realce: no clássico, vidro branco translúcido com a borda um pouco mais clara; nas
     // modernas, um cinza suave liso: o ícone de cada sistema (preto no claro, branco no
     // escuro) continua legível em cima dele, o que no azul do destaque não acontecia.
-    let r = 14.0;
-    let side = 2.0 * r + 1.0;
-    let mut c = Canvas::new(side, side, 1.0).ok_or("canvas")?;
-    if theme.modern {
-        let cor = if theme.dark { rgba(255, 255, 255, 30) } else { rgba(0, 0, 0, 22) };
-        c.fill(glove_paint::draw::rrect(0.0, 0.0, side, side, r), &glove_paint::draw::solid(cor));
-    } else {
-        c.fill(glove_paint::draw::rrect(0.0, 0.0, side, side, r), &glove_paint::draw::solid(rgba(255, 255, 255, 70)));
-        c.fill(glove_paint::draw::rrect(1.0, 1.0, side - 2.0, side - 2.0, r - 1.0), &glove_paint::draw::solid(rgba(255, 255, 255, 40)));
-    }
-    for (name, x, y, w, h) in GRUB_SELECT {
-        let part = c.pm.clone_rect(glove_paint::tiny_skia::IntRect::from_xywh(*x as i32, *y as i32, *w, *h).ok_or("rect")?).ok_or("corte")?;
-        part.save_png(dir.join(format!("select_{name}.png"))).map_err(|e| format!("select_{name}: {e}"))?;
+    // Em dois tamanhos: o de 1080 linhas e, em 2x/, o dobro (o grub-theme o põe no lugar
+    // numa tela 4K, onde os cantos ficariam pequenos).
+    for (k, out) in [(1u32, dir.to_path_buf()), (2, dir.join("2x"))] {
+        std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        let r = 14.0 * k as f32;
+        let side = 2.0 * r + 1.0;
+        let mut c = Canvas::new(side, side, 1.0).ok_or("canvas")?;
+        if theme.modern {
+            let cor = if theme.dark { rgba(255, 255, 255, 30) } else { rgba(0, 0, 0, 22) };
+            c.fill(glove_paint::draw::rrect(0.0, 0.0, side, side, r), &glove_paint::draw::solid(cor));
+        } else {
+            let b = k as f32;
+            c.fill(glove_paint::draw::rrect(0.0, 0.0, side, side, r), &glove_paint::draw::solid(rgba(255, 255, 255, 70)));
+            c.fill(glove_paint::draw::rrect(b, b, side - 2.0 * b, side - 2.0 * b, r - b), &glove_paint::draw::solid(rgba(255, 255, 255, 40)));
+        }
+        for (name, x, y, w, h) in GRUB_SELECT {
+            let (x, y, w, h) = (sel(*x, k), sel(*y, k), sel(*w, k), sel(*h, k));
+            let part = c.pm.clone_rect(glove_paint::tiny_skia::IntRect::from_xywh(x as i32, y as i32, w, h).ok_or("rect")?).ok_or("corte")?;
+            part.save_png(out.join(format!("select_{name}.png"))).map_err(|e| format!("select_{name}: {e}"))?;
+        }
     }
     Ok(())
+}
+
+/// Uma medida do realce (GRUB_SELECT, feita para o raio de 14) na escala k: o raio cresce, a
+/// faixa do meio continua com 1 pixel.
+fn sel(v: u32, k: u32) -> u32 {
+    match v {
+        0 => 0,
+        1 => 1,
+        14 => 14 * k,
+        15 => 14 * k + 1,
+        _ => v,
+    }
 }
 
 /// O tema de ícones de uma aparência (o mesmo de glove_config::icones_da_aparencia).
@@ -539,15 +568,21 @@ mod tests {
         super::grub(&dir, tema).unwrap();
         let txt = std::fs::read_to_string(dir.join("theme.txt")).unwrap();
         assert!(txt.contains("selected_item_pixmap_style = \"select_*.png\""));
-        assert_eq!(image_size(&dir.join("background.png")), (1920, 1080));
+        assert_eq!(image_size(&dir.join("background.png")), (3840, 2160));
         for (class, _) in super::GRUB_ICONS {
             assert!(dir.join("icons").join(format!("{class}.png")).is_file(), "{class}");
         }
         for (name, _, _, w, h) in super::GRUB_SELECT {
             let img = image_size(&dir.join(format!("select_{name}.png")));
             assert_eq!(img, (*w, *h), "{name}");
+            let img = image_size(&dir.join("2x").join(format!("select_{name}.png")));
+            assert_eq!(img, (super::sel(*w, 2), super::sel(*h, 2)), "2x {name}");
         }
-        assert!(!txt.contains('@'), "{tema}");
+        assert!(!["@FUNDO@", "@TEXTO@", "@ESCOLHIDO@", "@CONTAGEM@"].iter().any(|t| txt.contains(t)), "{tema}");
+        assert!(txt.contains("icon_width = {{48}}") && txt.contains("width = @LUVA@"), "{tema}");
+        for px in super::GRUB_LOGOS {
+            assert_eq!(image_size(&dir.join("luvas").join(format!("{px}.png"))), (*px, *px));
+        }
         std::fs::remove_dir_all(&dir).unwrap();
         }
     }
