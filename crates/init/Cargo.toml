@@ -1,0 +1,17 @@
+[package]
+name = "glove-init"
+# O Glove Init (openspec/changes/02-glove-init): o PID 1, o supervisor dos serviços (svc), o
+# glove-seat (o assento, no protocolo do seatd) e o comando glove-svc, num programa só.
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "glove-init"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+toml = "1.1.8"

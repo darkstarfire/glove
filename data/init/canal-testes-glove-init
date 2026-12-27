@@ -1,0 +1,6 @@
+#!/bin/sh
+# Ao sair do canal Testes ("voltar agora"): o Glove Init desligado antes de o pacote estável
+# entrar (o boot volta ao init anterior).
+[ "$1" = desligar ] || exit 0
+[ -x /usr/lib/glove/glove-init ] || exit 0
+/usr/lib/glove/glove-init ctl desativar || true

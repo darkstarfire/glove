@@ -59,3 +59,15 @@ If Glove was installed from the source code on this computer, the pane explains 
 ## Drivers, codecs and tools
 
 At the end of the pane, “Drivers and Codecs…” opens System Information on Graphics: each of its sections shows the drivers, codecs and firmware of that part, with “Installed” or the Install… button. “Developer Tools…” opens the development screen of the first-use assistant. See the topic Drivers, codecs and tools.
+
+## The Glove Init (Testes channel only)
+
+On the Testes channel, **Glove Init (test)** shows up: Glove's own init, in place of systemd.
+**Turn on** asks for the password and takes effect from the next boot.
+
+- If the Glove Init does not reach the desktop, the computer restarts on its own and, within
+  3 boots, goes back to systemd. Nobody needs to pick anything in the menu.
+- The recovery entry of the GRUB menu always uses systemd.
+- **Turn off**, or going back to the Stable channel, makes the boot go through systemd again.
+- In the terminal: `glove-svc estado`, `glove-svc status` and `glove-svc log NAME`. The services'
+  logs are in `/var/log/glove/services`.

@@ -12212,3 +12212,63 @@ msgstr "Go back to the Stable channel?"
 
 msgid "o repositório do Glove não tem uma versão estável"
 msgstr "the Glove repository has no stable version"
+
+msgid "Ativado: este boot foi pelo Glove Init."
+msgstr "On: this boot went through the Glove Init."
+
+msgid "Ativado: o próximo boot é pelo Glove Init ({} tentativas)."
+msgstr "On: the next boot goes through the Glove Init ({} tries)."
+
+msgid "O Glove Init não chegou à área de trabalho e o computador voltou sozinho ao init anterior."
+msgstr "The Glove Init did not reach the desktop and the computer went back to the previous init on its own."
+
+msgid "Desativado: o boot é pelo systemd, como sempre."
+msgstr "Off: the boot goes through systemd, as always."
+
+msgid "Ligar o Glove Init a partir do próximo boot."
+msgstr "Turn on the Glove Init from the next boot."
+
+msgid "Desligar o Glove Init."
+msgstr "Turn off the Glove Init."
+
+msgid "Atualizando o menu do GRUB…"
+msgstr "Updating the GRUB menu…"
+
+msgid "O Glove Init liga no próximo boot. Se ele não chegar à área de trabalho em 3 tentativas, o computador volta sozinho ao init anterior."
+msgstr "The Glove Init starts on the next boot. If it does not reach the desktop in 3 tries, the computer goes back to the previous init on its own."
+
+msgid "Glove Init desligado: o próximo boot é pelo systemd."
+msgstr "Glove Init off: the next boot goes through systemd."
+
+msgid "Glove Init (teste):"
+msgstr "Glove Init (test):"
+
+msgid "Desativar"
+msgstr "Turn off"
+
+msgid "Ativar"
+msgstr "Turn on"
+
+msgid "Ligar o Glove Init?"
+msgstr "Turn on the Glove Init?"
+
+msgid "Desligar o Glove Init?"
+msgstr "Turn off the Glove Init?"
+
+msgid "A partir do próximo boot, o Glove Init fica no lugar do systemd. Ele é novo e pode falhar: se não chegar à área de trabalho, o computador reinicia e, em até 3 boots, volta sozinho ao systemd. A entrada de recuperação do menu do GRUB usa sempre o systemd."
+msgstr "From the next boot, the Glove Init takes the place of systemd. It is new and may fail: if it does not reach the desktop, the computer restarts and, within 3 boots, goes back to systemd on its own. The recovery entry of the GRUB menu always uses systemd."
+
+msgid "O próximo boot volta a ser pelo systemd, como antes."
+msgstr "The next boot goes through systemd again, as before."
+
+msgid "Ligar"
+msgstr "Turn on"
+
+msgid "Voltar ao systemd"
+msgstr "Back to systemd"
+
+msgid "Glove Init"
+msgstr "Glove Init"
+
+msgid "o canal Testes ainda não tem versões publicadas; nada foi mudado"
+msgstr "the Testes channel has no published versions yet; nothing was changed"

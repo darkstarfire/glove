@@ -1,0 +1,27 @@
+// Glove Init (canal Testes): sem o logind, o polkit não sabe qual sessão está ativa e trata
+// todo mundo como "fora de sessão" (allow_any: a senha de administrador). Enquanto o Glove
+// Init roda (/run/glove/init), quem está nos grupos de sempre tem, na rede e nos discos, o que
+// teria numa sessão ativa. Com o systemd, esta regra não faz nada.
+polkit.addRule(function(action, subject) {
+    var rede = action.id.indexOf("org.freedesktop.NetworkManager.") == 0;
+    var discos = ["org.freedesktop.udisks2.filesystem-mount",
+                  "org.freedesktop.udisks2.encrypted-unlock",
+                  "org.freedesktop.udisks2.eject-media",
+                  "org.freedesktop.udisks2.power-off-drive",
+                  "org.freedesktop.udisks2.loop-setup"].indexOf(action.id) >= 0;
+    if (!rede && !discos) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    try {
+        polkit.spawn(["/usr/bin/test", "-e", "/run/glove/init"]);
+    } catch (e) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (rede && (subject.isInGroup("netdev") || subject.isInGroup("sudo"))) {
+        return polkit.Result.YES;
+    }
+    if (discos && (subject.isInGroup("plugdev") || subject.isInGroup("sudo"))) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

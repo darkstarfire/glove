@@ -11,12 +11,21 @@ for u in _greetd greetd greeter; do
     if id "$u" >/dev/null 2>&1; then user=$u; break; fi
 done
 mkdir -p /run/glove
+# Booted by the Glove Init: no logind to give the login screen its runtime folder.
+rundir=
+if [ -e /run/glove/init ]; then
+    uid=$(id -u "$user" 2>/dev/null)
+    if [ -n "$uid" ]; then
+        mkdir -p "/run/user/$uid" && chown "$user:" "/run/user/$uid" && chmod 700 "/run/user/$uid"
+        rundir="XDG_RUNTIME_DIR=/run/user/$uid "
+    fi
+fi
 cat > /run/glove/greetd.toml <<END
 [terminal]
 vt = 7
 
 [default_session]
-command = "env GLOVE_SESSION=$bin/glove-session $bin/glove --greeter"
+command = "env ${rundir}GLOVE_SESSION=$bin/glove-session $bin/glove --greeter"
 user = "$user"
 END
 # Automatic login (live Glove): /etc/glove/autologin holds the user name.

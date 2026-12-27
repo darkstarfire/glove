@@ -3258,8 +3258,15 @@ impl App for Prefs {
             return;
         }
         if std::mem::take(&mut self.atualizacao.abrir_janela_canal) {
-            let alto = if self.atualizacao.pedido_canal.as_ref().is_some_and(|p| p.testes) { 170 } else { 250 };
-            ui.open_dialog_window(outros::CANAL_WIN, WindowOptions { title: tr!("Canal de Atualização").into(), app_id: "glove.Preferences".into(), size: (480, alto), fixed: true, min_size: None });
+            let init = self.atualizacao.pedido_canal.as_ref().and_then(|p| p.init);
+            let alto = match init {
+                Some(true) => 200,
+                Some(false) => 150,
+                None if self.atualizacao.pedido_canal.as_ref().is_some_and(|p| p.testes) => 170,
+                None => 250,
+            };
+            let titulo = if init.is_some() { tr!("Glove Init") } else { tr!("Canal de Atualização") };
+            ui.open_dialog_window(outros::CANAL_WIN, WindowOptions { title: titulo.into(), app_id: "glove.Preferences".into(), size: (480, alto), fixed: true, min_size: None });
         }
         if self.keyboards.take_flash() {
             ui.open_window(FIRMWARE_WIN, WindowOptions { title: tr!("Gravar Firmware").into(), app_id: "glove.Preferences".into(), size: (740, 640), fixed: true, min_size: None });

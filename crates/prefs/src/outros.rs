@@ -105,6 +105,26 @@ pub enum Op {
     CanalTestes,
     CanalEsperar,
     CanalVoltar,
+    /// O Glove Init (só no canal Testes): ligar ou desligar a partir do próximo boot.
+    InitAtivar,
+    InitDesativar,
+}
+
+/// O programa do Glove Init (só os pacotes do canal Testes o trazem).
+pub const GLOVE_INIT: &str = "/usr/lib/glove/glove-init";
+
+/// O estado do Glove Init no grubenv: (ativado, o texto para a tela).
+pub fn estado_init() -> (bool, String) {
+    let env = std::fs::read_to_string("/boot/grub/grubenv").unwrap_or_default();
+    let get = |k: &str| env.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).unwrap_or("").to_string();
+    let agora = std::path::Path::new("/run/glove/init").exists();
+    let (on, t) = match get("glove_init").as_str() {
+        "on" if agora => (true, tr!("Ativado: este boot foi pelo Glove Init.").to_string()),
+        "on" => (true, tr!("Ativado: o próximo boot é pelo Glove Init ({} tentativas).", get("glove_init_tries"))),
+        "voltou" => (false, tr!("O Glove Init não chegou à área de trabalho e o computador voltou sozinho ao init anterior.").to_string()),
+        _ => (false, tr!("Desativado: o boot é pelo systemd, como sempre.").to_string()),
+    };
+    (on, t)
 }
 
 /// A janela da troca de canal (própria, presa às Preferências).
@@ -116,6 +136,8 @@ pub struct PedidoCanal {
     pub testes: bool,
     /// Na volta: 0 esperar a próxima estável, 1 voltar agora.
     pub como: usize,
+    /// A mesma janela para o Glove Init: Some(ligar) (e então o resto não conta).
+    pub init: Option<bool>,
 }
 
 pub use glove_ui::admin::apt_progress;
@@ -228,6 +250,8 @@ impl Atualizacao {
             Op::CanalTestes => sh(a::script_canal_testes(&a::repo_url())),
             Op::CanalEsperar => sh(a::script_canal_esperar()),
             Op::CanalVoltar => sh(a::script_canal_voltar_agora()),
+            Op::InitAtivar => vec![GLOVE_INIT.to_string(), "ctl".into(), "ativar".into()],
+            Op::InitDesativar => vec![GLOVE_INIT.to_string(), "ctl".into(), "desativar".into()],
         })
     }
 
@@ -245,6 +269,8 @@ impl Atualizacao {
             Op::CanalTestes => tr!("Receber as versões de teste do Glove."),
             Op::CanalEsperar => tr!("Voltar ao canal Estável do Glove."),
             Op::CanalVoltar => tr!("Voltar agora à última versão estável do Glove."),
+            Op::InitAtivar => tr!("Ligar o Glove Init a partir do próximo boot."),
+            Op::InitDesativar => tr!("Desligar o Glove Init."),
         };
         match crate::admin::sudo_state() {
             crate::admin::Sudo::Free => self.start(op, args, None),
@@ -264,6 +290,7 @@ impl Atualizacao {
             Op::Repositorio => tr!("Adicionando o repositório…").into(),
             Op::CanalTestes | Op::CanalEsperar => tr!("Trocando de canal…").into(),
             Op::CanalVoltar => tr!("Preparando…").into(),
+            Op::InitAtivar | Op::InitDesativar => tr!("Atualizando o menu do GRUB…").into(),
             Op::Aplicar if !Self::com_andamento(op) => tr!("Baixando e instalando…").into(),
             Op::Aplicar => tr!("Preparando…").into(),
         };
@@ -281,8 +308,17 @@ impl Atualizacao {
         }
         let ink = rgba(20, 20, 20, 255);
         let testes = p.testes;
+        let init = p.init;
         ui.area(Rect::new(20.0, 14.0, w - 40.0, h - 64.0), |ui| {
-            if testes {
+            if let Some(ligar) = init {
+                ui.fonts.draw(ui.c, if ligar { tr!("Ligar o Glove Init?") } else { tr!("Desligar o Glove Init?") }, 20.0, 30.0, 13.0, true, ink);
+                ui.space(28.0);
+                ui.paragraph(if ligar {
+                    tr!("A partir do próximo boot, o Glove Init fica no lugar do systemd. Ele é novo e pode falhar: se não chegar à área de trabalho, o computador reinicia e, em até 3 boots, volta sozinho ao systemd. A entrada de recuperação do menu do GRUB usa sempre o systemd.")
+                } else {
+                    tr!("O próximo boot volta a ser pelo systemd, como antes.")
+                });
+            } else if testes {
                 ui.fonts.draw(ui.c, tr!("Receber as versões de teste?"), 20.0, 30.0, 13.0, true, ink);
                 ui.space(28.0);
                 ui.paragraph(tr!("As versões de teste trazem as novidades do Glove antes, mas podem ter defeitos. Você pode voltar ao canal Estável quando quiser."));
@@ -299,7 +335,12 @@ impl Atualizacao {
                 ui.paragraph(t);
             }
         });
-        let ok_label = if testes { tr!("Usar o Canal Testes") } else { tr!("Voltar ao Estável") };
+        let ok_label = match init {
+            Some(true) => tr!("Ligar"),
+            Some(false) => tr!("Voltar ao systemd"),
+            None if testes => tr!("Usar o Canal Testes"),
+            None => tr!("Voltar ao Estável"),
+        };
         let bw = (ui.fonts.measure(ok_label, 13.0, false) + 32.0).max(70.0).ceil();
         let cw = (ui.fonts.measure(tr!("Cancelar"), 13.0, false) + 32.0).max(70.0).ceil();
         let (mut cancel, mut ok) = (false, false);
@@ -314,10 +355,12 @@ impl Atualizacao {
             return true;
         }
         if ok {
-            let op = match (testes, p.como) {
-                (true, _) => Op::CanalTestes,
-                (false, 0) => Op::CanalEsperar,
-                (false, _) => Op::CanalVoltar,
+            let op = match (init, testes, p.como) {
+                (Some(true), _, _) => Op::InitAtivar,
+                (Some(false), _, _) => Op::InitDesativar,
+                (None, true, _) => Op::CanalTestes,
+                (None, false, 0) => Op::CanalEsperar,
+                (None, false, _) => Op::CanalVoltar,
             };
             self.pedido_canal = None;
             self.canal = None;
@@ -365,6 +408,8 @@ impl Atualizacao {
             }
             (_, Err(e)) => self.msg = Some(tr!("Não deu certo: {}", e)),
             (Op::Repositorio, Ok(())) => self.msg = Some(tr!("Repositório do Glove adicionado.").into()),
+            (Op::InitAtivar, Ok(())) => self.msg = Some(tr!("O Glove Init liga no próximo boot. Se ele não chegar à área de trabalho em 3 tentativas, o computador volta sozinho ao init anterior.").into()),
+            (Op::InitDesativar, Ok(())) => self.msg = Some(tr!("Glove Init desligado: o próximo boot é pelo systemd.").into()),
             (Op::CanalTestes, Ok(())) => self.msg = Some(tr!("Canal Testes. As versões de teste aparecem em Buscar Atualizações.").into()),
             (Op::CanalEsperar, Ok(())) => self.msg = Some(tr!("Canal Estável. A próxima versão estável chega como uma atualização normal.").into()),
             (Op::CanalVoltar, Ok(())) => {
@@ -434,7 +479,7 @@ impl Atualizacao {
                 if ui.popup(&mut escolha, &[tr!("Estável").to_string(), tr!("Testes").to_string()], 140.0) {
                     let testes = escolha == 1;
                     if testes != (canal == a::Canal::Testes) {
-                        self.pedido_canal = Some(PedidoCanal { testes, como: 0 });
+                        self.pedido_canal = Some(PedidoCanal { testes, como: 0, init: None });
                         self.abrir_janela_canal = true;
                     }
                 }
@@ -442,6 +487,21 @@ impl Atualizacao {
             });
             if let a::Canal::Esperando(v) = &canal {
                 ui.small(&tr!("Esperando a versão estável {} (a instalada é de teste).", v));
+            }
+            // O Glove Init, para quem está no Testes e com o pacote que o traz.
+            if canal == a::Canal::Testes && (std::path::Path::new(GLOVE_INIT).exists() || std::env::var_os("GLOVE_TEST_INIT").is_some()) {
+                let (on, texto) = estado_init();
+                ui.space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(tr!("Glove Init (teste):"));
+                    ui.set_active(!busy);
+                    if ui.button(if on { tr!("Desativar") } else { tr!("Ativar") }) {
+                        self.pedido_canal = Some(PedidoCanal { testes: false, como: 0, init: Some(!on) });
+                        self.abrir_janela_canal = true;
+                    }
+                    ui.set_active(true);
+                });
+                ui.small(&texto);
             }
         }
         if a::copia_local_sobrando() {
