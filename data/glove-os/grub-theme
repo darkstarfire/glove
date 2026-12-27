@@ -1,13 +1,16 @@
 #!/bin/sh
 # Glove OS: the GRUB menu theme (made by glove-art grub, shipped in
-# /usr/share/glove-os/grub-theme) installed in /boot/grub/themes/glove-os, where GRUB can
+# /usr/share/glove-os/grub-themes/<name>) installed in /boot/grub/themes/glove-os, where GRUB can
 # always read it, with the fonts made here by grub-mkfont (DejaVu Sans, the font of the
 # Glove interface). The menu is rebuilt only
 # when something changed. "grub-theme remove" takes it away.
+#   grub-theme [glove|glove-modern|glove-modern-dark]
+# Without a name it follows the boot screen (the Plymouth theme the Appearance picks):
+# glove-modern and glove-modern-dark have their own flat menus, anything else the classic.
 # Without grub-mkfont or the font, nothing is installed and the menu stays
 # as it was (the wallpaper with white text, from glove-os.cfg).
 set -e
-src=/usr/share/glove-os/grub-theme
+themes=/usr/share/glove-os/grub-themes
 dst=/boot/grub/themes/glove-os
 font=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 bold=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
@@ -22,6 +25,15 @@ if [ "${1:-}" = remove ]; then
     fi
     exit 0
 fi
+name=${1:-}
+if [ -z "$name" ]; then
+    name=$(plymouth-set-default-theme 2>/dev/null || true)
+fi
+case "$name" in
+    glove-modern|glove-modern-dark) ;;
+    *) name=glove ;;
+esac
+src=$themes/$name
 [ -d /boot/grub ] && [ -f "$src/theme.txt" ] || exit 0
 for f in "$font" "$bold"; do
     [ -f "$f" ] || { echo "glove-os: the GRUB theme needs $f; the menu stays as it was" >&2; exit 0; }

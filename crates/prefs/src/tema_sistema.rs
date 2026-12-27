@@ -19,6 +19,8 @@ use std::time::Duration;
 const LOGIN: &str = "/etc/glove/login/config.toml";
 /// Os temas do Plymouth do Glove.
 const PLYMOUTH: &str = "/usr/share/plymouth/themes";
+/// Instala o tema do menu do GRUB de uma aparência (glove, glove-modern, glove-modern-dark).
+const GRUB_THEME: &str = "/usr/share/glove-os/grub-theme";
 
 /// O tema do Plymouth de cada aparência (os clássicos usam o "glove").
 pub fn plymouth_de(tema: &str) -> &'static str {
@@ -209,6 +211,10 @@ pub fn aplicar_como_admin(login: &str, abertura: &str) -> Result<(), String> {
             }
             feito.push("plymouth");
         }
+    }
+    // O menu do GRUB com a mesma aparência (o pacote glove-os; só refaz o que mudou).
+    if Path::new(GRUB_THEME).exists() && Command::new(GRUB_THEME).arg(nome).status().is_ok_and(|s| s.success()) {
+        feito.push("grub");
     }
     eprintln!("glove-prefs: login {login}, abertura {abertura}: {}", if feito.is_empty() { "nada a fazer".to_string() } else { feito.join(", ") });
     Ok(())

@@ -81,3 +81,26 @@ pub fn block_on_acquire(handle: &LoopHandle<'static, CalloopData>, surface: &WlS
     add_blocker(surface, blocker);
     true
 }
+
+/// Uma superfície que ficou sem buffer (`attach(None)`): o ponto de liberação do buffer que ela
+/// mostrava é sinalizado agora. O smithay só o sinaliza quando outro buffer com pontos entra
+/// no lugar, e com o vazio ele ficava para sempre por sinalizar: o driver da NVIDIA, ao
+/// reaproveitar a superfície (as faixas da lista do Glove UI guardadas para depois), esperava
+/// esse buffer no eglSwapBuffers, e o app congelava (o Arquivos ao entrar numa pasta).
+/// Chamado no commit já aplicado, antes do buffer sair do estado.
+pub fn release_on_detach(surface: &WlSurface) {
+    with_states(surface, |s| {
+        let detached = matches!(s.cached_state.get::<SurfaceAttributes>().current().buffer, Some(BufferAssignment::Removed));
+        if !detached {
+            return;
+        }
+        let mut cached = s.cached_state.get::<DrmSyncobjCachedState>();
+        let current = cached.current();
+        if let Some(release) = current.release_point.take() {
+            if let Err(e) = release.signal() {
+                tracing::warn!("sincronia explícita: o ponto de liberação de uma superfície sem buffer: {e}");
+            }
+        }
+        current.acquire_point = None;
+    });
+}

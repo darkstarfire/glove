@@ -10,8 +10,10 @@
 //!   glove-art boot <pasta>       arte da partida do Glove OS BSD: logo.png (a luva, fundo
 //!                                 transparente, para o carregador) e splash.png (a luva sobre
 //!                                 preto, enquanto o sistema sobe e ao desligar)
-//!   glove-art grub <pasta>       tema do menu do GRUB: theme.txt, a luva no alto, os ícones de
-//!                                 cada tipo de sistema (icons/) e o realce da escolha (select_*)
+//!   glove-art grub <pasta> [tema] tema do menu do GRUB: theme.txt, a luva no alto, os ícones de
+//!                                 cada tipo de sistema (icons/) e o realce da escolha (select_*);
+//!                                 tema: light (o clássico, ondas azuis e vidro), modern ou
+//!                                 modern-dark (lisos, como o Plymouth Moderno)
 //!   glove-art preview <arquivo>   folha de amostra do tema de ícones (PNG): todos os ícones
 //!                                 a 128 px com o nome freedesktop embaixo (preview do glove-icons)
 
@@ -85,7 +87,7 @@ pub const GRUB_THEME: &str = r##"# Glove OS: o menu do GRUB (gerado por glove-ar
 title-text: ""
 desktop-image: "background.png"
 desktop-image-scale-method: "crop"
-desktop-color: "#1b2a3a"
+desktop-color: "@FUNDO@"
 terminal-font: "DejaVu Sans Regular 16"
 terminal-left: "10%"
 terminal-top: "10%"
@@ -107,9 +109,9 @@ terminal-border: "0"
     width = 40%
     height = 52%
     item_font = "DejaVu Sans Regular 20"
-    item_color = "#ffffff"
+    item_color = "@TEXTO@"
     selected_item_font = "DejaVu Sans Bold 20"
-    selected_item_color = "#ffffff"
+    selected_item_color = "@ESCOLHIDO@"
     icon_width = 48
     icon_height = 48
     item_icon_space = 18
@@ -127,7 +129,7 @@ terminal-border: "0"
     width = 100%
     height = 24
     align = "center"
-    color = "#e8eef5"
+    color = "@CONTAGEM@"
     font = "DejaVu Sans Regular 16"
     text = "%d s"
 }
@@ -145,18 +147,35 @@ pub const GRUB_SELECT: &[(&str, u32, u32, u32, u32)] = {
     &[("nw", 0, 0, R, R), ("n", R, 0, 1, R), ("ne", R + 1, 0, R, R), ("w", 0, R, R, 1), ("c", R, R, 1, 1), ("e", R + 1, R, R, 1), ("sw", 0, R + 1, R, R), ("s", R, R + 1, 1, R), ("se", R + 1, R + 1, R, R)]
 };
 
-fn grub(dir: &Path) -> Result<(), String> {
+fn grub(dir: &Path, tema: &str) -> Result<(), String> {
     use glove_paint::icons::{self, Icon};
     std::fs::create_dir_all(dir.join("icons")).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("theme.txt"), GRUB_THEME).map_err(|e| e.to_string())?;
-    let theme = Theme::new(Variant::from_config("light"));
+    let theme = Theme::new(Variant::from_config(tema));
+    // As cores: (fundo de reserva, texto, texto escolhido, contagem).
+    let (fundo, texto, escolhido, contagem) = match (theme.modern, theme.dark) {
+        (false, _) => ("#1b2a3a", "#ffffff", "#ffffff", "#e8eef5"),
+        (true, false) => ("#ececef", "#1d1d1f", "#1d1d1f", "#6e6e73"),
+        (true, true) => ("#1a1a1d", "#f5f5f7", "#ffffff", "#98989d"),
+    };
+    let txt = GRUB_THEME.replace("@FUNDO@", fundo).replace("@TEXTO@", texto).replace("@ESCOLHIDO@", escolhido).replace("@CONTAGEM@", contagem);
+    std::fs::write(dir.join("theme.txt"), txt).map_err(|e| e.to_string())?;
+    // Os ícones das modernas são os Mide (os da aparência), se instalados.
+    icons::set_theme(glove_config_icons(tema));
     let fonts = glove_paint::Fonts::load_system().ok_or("nenhuma fonte do sistema")?;
     let mut c = Canvas::new(96.0, 96.0, 2.0).ok_or("canvas")?;
     icons::logo_for(&mut c, &theme, 0.0, 0.0, 96.0);
     save_compact(&c, dir, "logo.png")?;
-    // O fundo: as ondas do Glove sem a luva nem o nome (o papel de parede do Glove OS
-    // já os tem, e o menu ficava por cima deles).
-    let bg = glove_paint::wallpaper::render(&theme, 1920.0, 1080.0, 1.0).ok_or("fundo")?;
+    // O fundo: no clássico, as ondas do Glove sem a luva nem o nome (o papel de parede do
+    // Glove OS já os tem, e o menu ficava por cima deles); nas modernas, o degradê liso do
+    // Plymouth Moderno.
+    let bg = if theme.modern {
+        let (cima, baixo) = if theme.dark { (rgba(30, 30, 33, 255), rgba(22, 22, 25, 255)) } else { (rgba(242, 242, 244, 255), rgba(230, 230, 234, 255)) };
+        let mut c = Canvas::new(1920.0, 1080.0, 1.0).ok_or("canvas")?;
+        c.fill_rect(0.0, 0.0, 1920.0, 1080.0, &glove_paint::draw::vgrad(0.0, 1080.0, &[(0.0, cima), (1.0, baixo)]));
+        c
+    } else {
+        glove_paint::wallpaper::render(&theme, 1920.0, 1080.0, 1.0).ok_or("fundo")?
+    };
     save_compact(&bg, dir, "background.png")?;
     for (class, kind) in GRUB_ICONS {
         let mut c = Canvas::new(48.0, 48.0, 2.0).ok_or("canvas")?;
@@ -168,17 +187,33 @@ fn grub(dir: &Path) -> Result<(), String> {
         }
         save_compact(&c, &dir.join("icons"), &format!("{class}.png"))?;
     }
-    // O realce: vidro branco translúcido com a borda um pouco mais clara.
+    // O realce: no clássico, vidro branco translúcido com a borda um pouco mais clara; nas
+    // modernas, um cinza suave liso: o ícone de cada sistema (preto no claro, branco no
+    // escuro) continua legível em cima dele, o que no azul do destaque não acontecia.
     let r = 14.0;
     let side = 2.0 * r + 1.0;
     let mut c = Canvas::new(side, side, 1.0).ok_or("canvas")?;
-    c.fill(glove_paint::draw::rrect(0.0, 0.0, side, side, r), &glove_paint::draw::solid(rgba(255, 255, 255, 70)));
-    c.fill(glove_paint::draw::rrect(1.0, 1.0, side - 2.0, side - 2.0, r - 1.0), &glove_paint::draw::solid(rgba(255, 255, 255, 40)));
+    if theme.modern {
+        let cor = if theme.dark { rgba(255, 255, 255, 30) } else { rgba(0, 0, 0, 22) };
+        c.fill(glove_paint::draw::rrect(0.0, 0.0, side, side, r), &glove_paint::draw::solid(cor));
+    } else {
+        c.fill(glove_paint::draw::rrect(0.0, 0.0, side, side, r), &glove_paint::draw::solid(rgba(255, 255, 255, 70)));
+        c.fill(glove_paint::draw::rrect(1.0, 1.0, side - 2.0, side - 2.0, r - 1.0), &glove_paint::draw::solid(rgba(255, 255, 255, 40)));
+    }
     for (name, x, y, w, h) in GRUB_SELECT {
         let part = c.pm.clone_rect(glove_paint::tiny_skia::IntRect::from_xywh(*x as i32, *y as i32, *w, *h).ok_or("rect")?).ok_or("corte")?;
         part.save_png(dir.join(format!("select_{name}.png"))).map_err(|e| format!("select_{name}: {e}"))?;
     }
     Ok(())
+}
+
+/// O tema de ícones de uma aparência (o mesmo de glove_config::icones_da_aparencia).
+fn glove_config_icons(tema: &str) -> &'static str {
+    match tema {
+        "modern" => "mide",
+        "modern-dark" => "mide-dark",
+        _ => "",
+    }
 }
 
 fn plymouth(dir: &Path, tema: &str) -> Result<(), String> {
@@ -478,7 +513,7 @@ fn main() {
             None => Err("usage: glove-art firefox <folder>".into()),
         },
         Some("grub") => match args.get(1) {
-            Some(d) => grub(Path::new(d)).map(|_| println!("tema do GRUB em {d}")),
+            Some(d) => grub(Path::new(d), args.get(2).map(String::as_str).unwrap_or("light")).map(|_| println!("tema do GRUB em {d}")),
             None => Err("usage: glove-art grub <folder>".into()),
         },
         Some("preview") => match args.get(1) {
@@ -499,8 +534,9 @@ mod tests {
 
     #[test]
     fn gera_o_tema_do_grub() {
-        let dir = std::env::temp_dir().join(format!("glove-art-grub-{}", std::process::id()));
-        super::grub(&dir).unwrap();
+        for tema in ["light", "modern", "modern-dark"] {
+        let dir = std::env::temp_dir().join(format!("glove-art-grub-{}-{tema}", std::process::id()));
+        super::grub(&dir, tema).unwrap();
         let txt = std::fs::read_to_string(dir.join("theme.txt")).unwrap();
         assert!(txt.contains("selected_item_pixmap_style = \"select_*.png\""));
         assert_eq!(image_size(&dir.join("background.png")), (1920, 1080));
@@ -511,7 +547,9 @@ mod tests {
             let img = image_size(&dir.join(format!("select_{name}.png")));
             assert_eq!(img, (*w, *h), "{name}");
         }
+        assert!(!txt.contains('@'), "{tema}");
         std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     fn image_size(p: &std::path::Path) -> (u32, u32) {

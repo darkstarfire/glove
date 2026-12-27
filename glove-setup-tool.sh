@@ -696,10 +696,13 @@ package_glove_os() {
     mkdir -p "$o" "$tmp/DEBIAN" "$tmp/etc/xdg/fastfetch" "$tmp/etc/skel/.config/neofetch" "$tmp/etc/apt/apt.conf.d" "$tmp/etc/default/grub.d" "$tmp/usr/share/pixmaps"
     echo "$version" > "$o/version"
     install -m 755 "$d/identity" "$d/boot-screen" "$d/grub-theme" "$o/"
-    # The GRUB menu theme (made by glove-art grub; installed in /boot by grub-theme).
-    mkdir -p "$o/grub-theme/icons"
-    install -m 644 "$root_dir"/data/grub/theme/*.png "$root_dir/data/grub/theme/theme.txt" "$o/grub-theme/"
-    install -m 644 "$root_dir"/data/grub/theme/icons/*.png "$o/grub-theme/icons/"
+    # The GRUB menu themes (made by glove-art grub; the one of the appearance goes to /boot
+    # by grub-theme).
+    for t in glove glove-modern glove-modern-dark; do
+        mkdir -p "$o/grub-themes/$t/icons"
+        install -m 644 "$root_dir/data/grub/themes/$t"/*.png "$root_dir/data/grub/themes/$t/theme.txt" "$o/grub-themes/$t/"
+        install -m 644 "$root_dir/data/grub/themes/$t"/icons/*.png "$o/grub-themes/$t/icons/"
+    done
     # Boot and shutdown screen: the Glove Plymouth themes (boot-screen turns on the
     # classic one; "Use the appearance everywhere" switches to the Modern ones).
     for p in glove glove-modern glove-modern-dark; do
