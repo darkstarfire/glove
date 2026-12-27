@@ -2,6 +2,10 @@
 //! navegador, pelo portal). Escreve o caminho escolhido na saída e sai com 0;
 //! cancelar ou fechar sai com 1.
 //!   glove-chooser open|save|folder [--title T] [--name N] [--in PASTA] [--types png,jpg]
+//! Com `share`, a pergunta de qual tela mostrar a um app (ver `share.rs`).
+
+#[path = "../share.rs"]
+mod share;
 
 use glove_config::tr;
 use std::path::PathBuf;
@@ -27,6 +31,9 @@ impl App for Escolher {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let val = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
+    if args.first().is_some_and(|a| a == "share") {
+        return share::main(val("--app").filter(|a| !a.is_empty()));
+    }
     let mode = args.first().map(String::as_str).unwrap_or("open");
     let dir = val("--in").map(PathBuf::from);
     let types: Vec<String> = val("--types").map(|t| t.split(',').map(str::to_string).filter(|s| !s.is_empty()).collect()).unwrap_or_default();

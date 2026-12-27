@@ -1,7 +1,10 @@
 //! glove-portal: o "escolher arquivo" do sistema (portal FileChooser) atendido
-//! pela janela Abrir/Salvar do Glove. Navegadores e outros apps pedem ao
-//! xdg-desktop-portal, que repassa para cá (glove-portals.conf).
+//! pela janela Abrir/Salvar do Glove, e o compartilhamento da tela (ScreenCast).
+//! Navegadores e outros apps pedem ao xdg-desktop-portal, que repassa para cá
+//! (glove-portals.conf).
 
+mod dialog;
+mod screencast;
 mod settings;
 
 use std::collections::HashMap;
@@ -57,7 +60,7 @@ fn extensions(o: &HashMap<String, OwnedValue>) -> Vec<String> {
 }
 
 /// Abre a janela do Glove e espera a escolha.
-fn choose(mode: &str, title: &str, name: Option<String>, dir: Option<PathBuf>, types: &[String]) -> Option<PathBuf> {
+async fn choose(mode: &str, title: &str, name: Option<String>, dir: Option<PathBuf>, types: &[String]) -> Option<PathBuf> {
     let mut cmd = std::process::Command::new(sibling("glove-chooser"));
     cmd.arg(mode).arg("--title").arg(title);
     if let Some(n) = name {
@@ -69,12 +72,7 @@ fn choose(mode: &str, title: &str, name: Option<String>, dir: Option<PathBuf>, t
     if !types.is_empty() {
         cmd.arg("--types").arg(types.join(","));
     }
-    let out = cmd.stderr(std::process::Stdio::inherit()).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!s.is_empty()).then(|| PathBuf::from(s))
+    dialog::Dialog::open(cmd)?.answer().await.map(PathBuf::from)
 }
 
 /// Resposta do portal: 0 = escolheu, 1 = cancelou.
@@ -95,26 +93,26 @@ fn reply(paths: Option<Vec<PathBuf>>) -> (u32, HashMap<String, OwnedValue>) {
 #[zbus::interface(name = "org.freedesktop.impl.portal.FileChooser")]
 impl FileChooser {
     #[zbus(name = "OpenFile")]
-    fn open_file(&self, _handle: ObjectPath<'_>, _app_id: &str, _parent: &str, title: &str, options: HashMap<String, OwnedValue>) -> (u32, HashMap<String, OwnedValue>) {
+    async fn open_file(&self, _handle: ObjectPath<'_>, _app_id: &str, _parent: &str, title: &str, options: HashMap<String, OwnedValue>) -> (u32, HashMap<String, OwnedValue>) {
         let mode = if boolean(&options, "directory") { "folder" } else { "open" };
         let dir = bytes_path(&options, "current_folder");
-        reply(choose(mode, title, None, dir, &extensions(&options)).map(|p| vec![p]))
+        reply(choose(mode, title, None, dir, &extensions(&options)).await.map(|p| vec![p]))
     }
 
     #[zbus(name = "SaveFile")]
-    fn save_file(&self, _handle: ObjectPath<'_>, _app_id: &str, _parent: &str, title: &str, options: HashMap<String, OwnedValue>) -> (u32, HashMap<String, OwnedValue>) {
+    async fn save_file(&self, _handle: ObjectPath<'_>, _app_id: &str, _parent: &str, title: &str, options: HashMap<String, OwnedValue>) -> (u32, HashMap<String, OwnedValue>) {
         let name = string(&options, "current_name");
         // Sem pasta pedida: Downloads (onde os navegadores costumam salvar).
         let dir = bytes_path(&options, "current_folder").or_else(|| bytes_path(&options, "current_file").and_then(|f| f.parent().map(Path::to_path_buf))).or_else(downloads);
-        reply(choose("save", title, name, dir, &[]).map(|p| vec![p]))
+        reply(choose("save", title, name, dir, &[]).await.map(|p| vec![p]))
     }
 
     /// Vários arquivos de uma vez: escolhe a pasta e devolve pasta/nome de cada um.
     #[zbus(name = "SaveFiles")]
-    fn save_files(&self, _handle: ObjectPath<'_>, _app_id: &str, _parent: &str, title: &str, options: HashMap<String, OwnedValue>) -> (u32, HashMap<String, OwnedValue>) {
+    async fn save_files(&self, _handle: ObjectPath<'_>, _app_id: &str, _parent: &str, title: &str, options: HashMap<String, OwnedValue>) -> (u32, HashMap<String, OwnedValue>) {
         let names: Vec<Vec<u8>> = options.get("files").and_then(|v| <Vec<Vec<u8>>>::try_from(v.try_clone().ok()?).ok()).unwrap_or_default();
         let dir = bytes_path(&options, "current_folder").or_else(downloads);
-        reply(choose("folder", title, None, dir, &[]).map(|d| {
+        reply(choose("folder", title, None, dir, &[]).await.map(|d| {
             use std::os::unix::ffi::OsStringExt;
             names.into_iter().map(|n| d.join(std::ffi::OsString::from_vec(n.into_iter().take_while(|b| *b != 0).collect()))).collect()
         }))
@@ -199,13 +197,16 @@ fn main() -> zbus::Result<()> {
     // Os dois serviços, cada um na sua conexão: o D-Bus pode iniciar este programa por
     // qualquer um deles, e o outro nome pode já estar com outro programa (o Nautilus
     // atende o FileManager1 noutros desktops). O que não der, fica de fora.
+    let sessions = screencast::Sessions::default();
     let chooser = zbus::blocking::connection::Builder::session()?
         .name("org.freedesktop.impl.portal.desktop.glove")
         .and_then(|b| b.serve_at("/org/freedesktop/portal/desktop", FileChooser))
         .and_then(|b| b.serve_at(settings::PATH, settings::Settings))
+        .and_then(|b| b.serve_at(settings::PATH, screencast::ScreenCast { sessions: sessions.clone() }))
         .and_then(|b| b.build());
     if let Ok(c) = &chooser {
         settings::watch(c.clone());
+        screencast::watch(c.clone(), sessions);
     }
     let manager = zbus::blocking::connection::Builder::session()?
         .name("org.freedesktop.FileManager1")

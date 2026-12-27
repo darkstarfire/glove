@@ -1685,6 +1685,7 @@ dependencies = [
 name = "glove-portal"
 version = "0.15.264"
 dependencies = [
+ "async-channel",
  "glove-apptheme",
  "glove-config",
  "glove-paint",
