@@ -140,43 +140,59 @@ pub fn known_game(app: &str) -> bool {
 
 /// The process was started as a game: Steam gives every game it runs (native or under
 /// Proton) its number in `SteamAppId` / `SteamGameId`, and umu (Heroic, Lutris) in `GAMEID`.
-/// Read once per process (the environment of a process does not change).
 fn launched_as_game(pid: u32) -> bool {
+    game_id(pid).is_some()
+}
+
+/// The number of the game that started process `pid` (see `launched_as_game`). Read once per
+/// process (the environment of a process does not change).
+pub fn game_id(pid: u32) -> Option<String> {
     use std::cell::RefCell;
     use std::collections::HashMap;
     thread_local! {
-        static SEEN: RefCell<HashMap<u32, bool>> = RefCell::new(HashMap::new());
+        static SEEN: RefCell<HashMap<u32, Option<String>>> = RefCell::new(HashMap::new());
     }
     SEEN.with(|s| {
         let mut s = s.borrow_mut();
         if let Some(v) = s.get(&pid) {
-            return *v;
+            return v.clone();
         }
-        let v = std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| game_env(&env));
+        let v = std::fs::read(format!("/proc/{pid}/environ")).ok().and_then(|env| game_env(&env));
         if s.len() > 256 {
             s.clear();
         }
-        s.insert(pid, v);
+        s.insert(pid, v.clone());
         v
     })
 }
 
-fn game_env(env: &[u8]) -> bool {
-    env.split(|b| *b == 0).any(|kv| {
-        let Some(i) = kv.iter().position(|b| *b == b'=') else { return false };
+/// The game's number in an environment (`SteamAppId` first: `GAMEID` of umu is "umu-<n>").
+fn game_env(env: &[u8]) -> Option<String> {
+    let mut found = None;
+    for kv in env.split(|b| *b == 0) {
+        let Some(i) = kv.iter().position(|b| *b == b'=') else { continue };
         let (k, v) = (&kv[..i], &kv[i + 1..]);
-        matches!(k, b"SteamAppId" | b"SteamGameId" | b"GAMEID") && !v.is_empty() && v != b"0"
-    })
+        if !matches!(k, b"SteamAppId" | b"SteamGameId" | b"GAMEID") || v.is_empty() || v == b"0" {
+            continue;
+        }
+        let v = String::from_utf8_lossy(v).into_owned();
+        if k == b"SteamAppId" {
+            return Some(v);
+        }
+        found.get_or_insert(v);
+    }
+    found
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn games_by_their_environment() {
-        assert!(super::game_env(b"HOME=/h\0SteamAppId=730\0"));
-        assert!(super::game_env(b"GAMEID=umu-1234\0"));
-        assert!(!super::game_env(b"SteamAppId=0\0HOME=/h\0"));
-        assert!(!super::game_env(b"HOME=/h\0PATH=/bin\0"));
+        assert_eq!(super::game_env(b"HOME=/h\0SteamAppId=730\0").as_deref(), Some("730"));
+        assert_eq!(super::game_env(b"GAMEID=umu-1234\0SteamGameId=99\0").as_deref(), Some("umu-1234"));
+        assert_eq!(super::game_env(b"GAMEID=umu-1\0SteamAppId=730\0").as_deref(), Some("730"));
+        assert!(super::game_env(b"SteamAppId=0\0HOME=/h\0").is_none());
+        assert!(super::game_env(b"HOME=/h\0PATH=/bin\0").is_none());
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 mod reap;
 mod xfoco;
+mod winicon;
 mod partidas;
 mod registro;
 mod prof;

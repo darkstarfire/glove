@@ -42,13 +42,29 @@ impl Glove {
     /// only "java", started by /opt/…/SpringToolsForEclipse). "window" when nothing is found.
     pub fn window_icon_name(&self, w: &Window) -> String {
         let app_id = crate::shell::window_info(w).1;
+        // A name that has a picture: the Glove's own drawings, or one the theme has (a .desktop
+        // may name an icon the theme does not have, and the next source has the real one).
+        let usable = |n: &str| n != "window" && (!matches!(glove_paint::icons::Icon::from_name(n), glove_paint::icons::Icon::System(_)) || glove_paint::icons::has_system_icon(n));
         let by_id = glove_config::app_icon_name(&self.config.dock_apps, &app_id);
-        if by_id != "window" {
+        if usable(&by_id) {
             return by_id;
         }
-        self.window_pid(w)
-            .and_then(|pid| program_chain(pid).iter().find_map(|exe| glove_config::desktop_icon_for_exe(exe)))
-            .unwrap_or(by_id)
+        let pid = self.window_pid(w);
+        if let Some(icon) = pid.and_then(|pid| program_chain(pid).iter().find_map(|exe| glove_config::desktop_icon_for_exe(exe))).filter(|i| usable(i)) {
+            return icon;
+        }
+        // The app_id is often the icon's name itself ("firefox", "org.gnome.Calculator"), or
+        // its last part.
+        let lower = app_id.to_lowercase();
+        let last = lower.rsplit('.').next().unwrap_or(&lower).to_string();
+        for n in [app_id.clone(), lower, last] {
+            if !n.is_empty() && !n.contains('/') && glove_paint::icons::has_system_icon(&n) {
+                return n;
+            }
+        }
+        // A Steam game, or an X11 program that brings its own picture (winicon.rs).
+        let x11 = w.x11_surface().and_then(|x| Some((self.xdisplay?, x.window_id())));
+        crate::winicon::icon(&app_id, pid, x11).unwrap_or(by_id)
     }
 
     /// A janela não tem moldura de ninguém e o Glove dá a sombra e os cantos: os alertas e
