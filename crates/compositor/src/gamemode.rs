@@ -37,7 +37,13 @@ impl Glove {
     /// mouse held, every key), or because it already was one and is still the same window
     /// in front (a game lets the mouse go in its menus: the mode does not flip with it).
     pub fn is_game(&self, w: &smithay::desktop::Window) -> bool {
-        if known_game(&crate::shell::window_info(w).1) {
+        let app = crate::shell::window_info(w).1;
+        if known_game(&app) {
+            return true;
+        }
+        // A native game started by Steam (Counter-Strike 2, Dota 2) or by a launcher that runs
+        // the games through umu (Heroic, Lutris): its name is its own, but its process says it.
+        if !app.to_ascii_lowercase().starts_with("steam") && self.window_pid(w).is_some_and(launched_as_game) {
             return true;
         }
         if self.game_mode.as_ref().is_some_and(|g| g.window.as_ref() == Some(w)) {
@@ -132,8 +138,47 @@ pub fn known_game(app: &str) -> bool {
     a.starts_with("steam_app_") || (a.ends_with(".exe") && a != "explorer.exe" && !a.starts_with("steam"))
 }
 
+/// The process was started as a game: Steam gives every game it runs (native or under
+/// Proton) its number in `SteamAppId` / `SteamGameId`, and umu (Heroic, Lutris) in `GAMEID`.
+/// Read once per process (the environment of a process does not change).
+fn launched_as_game(pid: u32) -> bool {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    thread_local! {
+        static SEEN: RefCell<HashMap<u32, bool>> = RefCell::new(HashMap::new());
+    }
+    SEEN.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some(v) = s.get(&pid) {
+            return *v;
+        }
+        let v = std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| game_env(&env));
+        if s.len() > 256 {
+            s.clear();
+        }
+        s.insert(pid, v);
+        v
+    })
+}
+
+fn game_env(env: &[u8]) -> bool {
+    env.split(|b| *b == 0).any(|kv| {
+        let Some(i) = kv.iter().position(|b| *b == b'=') else { return false };
+        let (k, v) = (&kv[..i], &kv[i + 1..]);
+        matches!(k, b"SteamAppId" | b"SteamGameId" | b"GAMEID") && !v.is_empty() && v != b"0"
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn games_by_their_environment() {
+        assert!(super::game_env(b"HOME=/h\0SteamAppId=730\0"));
+        assert!(super::game_env(b"GAMEID=umu-1234\0"));
+        assert!(!super::game_env(b"SteamAppId=0\0HOME=/h\0"));
+        assert!(!super::game_env(b"HOME=/h\0PATH=/bin\0"));
+    }
+
     #[test]
     fn steam_and_wine_games_by_name() {
         assert!(super::known_game("steam_app_1332010"));
