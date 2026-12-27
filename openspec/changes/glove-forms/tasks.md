@@ -37,6 +37,8 @@
       até haver um próprio.
 
 ## 5. Etapa 4: o desenhador (`gforms`)
+> **27/12/2026:** o desenhador passa para a proposta `glove-forms-studio` (o motor de regras, os três modos e o
+> desenhador no nível do Android Studio). O que está aqui é a 0.1.
 - [ ] 5.1 O desenhador:
       - a paleta;
       - arrastar, redimensionar e as guias;
