@@ -1,5 +1,11 @@
 # Proposta: Evoluir as ferramentas de linha de comando do Glove
 
+> **Não seguir (27/12/2026).** Decidido junto com o congelamento do Glove Init (ver 02-glove-init):
+> trocar peças da base do Debian por versões do Glove é imitar o que o Debian já faz bem, com custo
+> permanente e sem ganho que o usuário sinta. Se a independência do systemd e do Debian virar
+> objetivo do produto, o caminho é outra base (Devuan, ou o Gentoo para uma distribuição própria),
+> numa proposta nova.
+
 ## Por quê
 
 O Glove pode reduzir dependências e desenvolver ferramentas de sistema próprias em Rust, mas precisa manter compatibilidade com scripts, convenções Unix e ferramentas Linux existentes.
