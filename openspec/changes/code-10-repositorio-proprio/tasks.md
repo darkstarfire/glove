@@ -23,7 +23,7 @@
 - [ ] 4.1 O CI do repositório novo: compilar, os testes, o `.deb` no apt do Glove, e o AppImage ou o Flatpak.
 
 ## 5. O Glove recebe o gcode de fora
-- [ ] 5.1 O `glove` sem o `crates/code`, e o gcode pelo pacote ou pelo submódulo, com o mesmo comando, ícone e
+- [ ] 5.1 O `glove` sem o `crates/code`, e o gcode pelo pacote `.deb` do apt, com o mesmo comando, ícone e
       Ajuda. Verificar na sessão oculta e publicar a versão do Glove OS.
 
 ## 6. Rodar fora do Glove

@@ -11,6 +11,14 @@ aprovada" para separar um app. As razões são duas:
    depois. O formato e o carregador ficam no glove-ui, e o desenhador já nasce no repositório do
    gcode.
 
+## Decisões do usuário (27/12/2026)
+
+- **O nome do repositório:** `glove-code` (`github.com/fabioaacarneiro/glove-code`). O comando continua `gcode`,
+  e o app continua "Glove Code".
+- **No Glove OS:** o gcode vem como pacote `.deb`, que o CI do gcode publica no mesmo apt do Glove. As versões
+  dos dois ficam independentes de verdade, e o gcode sai do binário multicall `glove-apps`.
+- **Quem cria o repositório:** o Claude, com o `gh`, na conta do usuário.
+
 ## What Changes
 
 1. **Levantamento:** tudo o que o gcode usa do Glove, e o que ele faz quando roda fora dele:
@@ -54,7 +62,6 @@ aprovada" para separar um app. As razões são duas:
 ## Impact
 
 - Um repositório novo no GitHub do usuário.
-- `glove`: sai o `crates/code`, e o pacote e o CI recebem o gcode de fora (pelo `.deb` ou pelo
-  submódulo, como o usuário escolher).
+- `glove`: sai o `crates/code`, e o pacote e o CI recebem o gcode de fora (pelo `.deb`).
 - `glove-ui`: recebe o `glove-term`.
 - `ROADMAP-GLOVE-OS.md` §3: a regra passa a registrar a exceção aprovada do gcode.
