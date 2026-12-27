@@ -187,6 +187,7 @@ stage() {
     mkdir -p "$dest$prefix/lib/glove" "$dest$prefix/lib/systemd/system"
     install -m 755 data/glove-login-greetd "$dest$prefix/lib/glove/glove-login-greetd"
     install -m 755 data/glove-nvidia-early "$dest$prefix/lib/glove/glove-nvidia-early"
+    install -m 755 data/glove-nvidia-uncompress "$dest$prefix/lib/glove/glove-nvidia-uncompress"
     # Custom keyboards: the user of the session gets the configuration interface, and only it
     # (the typing ones stay closed). Before 73-seat-late.rules, which gives the access.
     install -m 755 target/release/glove-hid-id "$dest$prefix/lib/glove/glove-hid-id"
@@ -198,6 +199,8 @@ stage() {
     chmod 644 "$dest$prefix/lib/systemd/system/glove-login.service"
     sed "s|@PREFIX@|$prefix|" data/glove-nvidia-early.service > "$dest$prefix/lib/systemd/system/glove-nvidia-early.service"
     chmod 644 "$dest$prefix/lib/systemd/system/glove-nvidia-early.service"
+    sed "s|@PREFIX@|$prefix|" data/glove-nvidia-uncompress.service > "$dest$prefix/lib/systemd/system/glove-nvidia-uncompress.service"
+    chmod 644 "$dest$prefix/lib/systemd/system/glove-nvidia-uncompress.service"
     # Chromebook battery the firmware does not recognise: glove-battery reads it from
     # the EC as root (the service only runs on Chromebooks) and a sleep hook checks it
     # while suspended.
