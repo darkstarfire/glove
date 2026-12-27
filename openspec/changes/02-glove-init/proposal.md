@@ -143,7 +143,7 @@ O que se mede:
 
 ## Depende de
 
-- `canais-de-atualizacao`: o canal Testes (o ramo `testing` e o suite `glove-testing` no apt).
+- `canais-de-atualizacao`: o canal Testes (o ramo `testing` e o suite `glove-testing` no apt), proposta em `openspec/changes/canais-de-atualizacao`.
 - A consolidação da §8 do roteiro, na parte dos privilégios: o polkit no lugar do `sudo -S`. O
   glove-seat responde ao polkit, e o `sudo -S` deixaria a sessão sem a volta.
 
