@@ -2,11 +2,11 @@
 
 Endereços conferidos em 27/12/2026 (todos responderam 200).
 
-## Os modelos que inspiram (a tela descrita num arquivo, os ids e o desenhador à parte)
+## Os modelos que inspiram (a tela descrita num arquivo, os ids e o Glove Forms à parte)
 - FXML do JavaFX (a tela em XML, os ids, os eventos pelo nome):
   https://openjfx.io/javadoc/21/javafx.fxml/javafx/fxml/doc-files/introduction_to_fxml.html
 - CSS do JavaFX (o estilo à parte, as classes, os estados): https://openjfx.io/javadoc/21/javafx.graphics/javafx/scene/doc-files/cssref.html
-- Scene Builder (o desenhador como app à parte que só grava o FXML): https://gluonhq.com/products/scene-builder/
+- Scene Builder (o Glove Forms como app à parte que só grava o FXML): https://gluonhq.com/products/scene-builder/
 - Layouts do Android em XML (ids, atributos, o editor com Código/Dividido/Desenho):
   https://developer.android.com/develop/ui/views/layout/declaring-layout
 - Temas e estilos do Android (as variáveis do tema, os estilos herdados): https://developer.android.com/develop/ui/views/theming/themes

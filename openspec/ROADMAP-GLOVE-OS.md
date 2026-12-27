@@ -30,7 +30,9 @@ O README público descreve, entre outros pontos, o Glove OS atualmente baseado e
 
 **Não mover os aplicativos para outro repositório como parte deste plano.** Eles permanecem em `glove` até que exista uma razão concreta, proposta e aprovada para separá-los.
 
-**Exceção aprovada (27/12/2026): o Glove Code** vai para um repositório próprio (feito em 27/12/2026: github.com/fabioaacarneiro/glove-code, com as propostas do editor em `openspec/` lá): ele passa a ser um produto para qualquer Linux com Wayland, e a tela em XML, o front com backend em qualquer linguagem e o Desenhador de Telas vão nascer nele.
+**Exceção aprovada (27/12/2026): o Glove Code** vai para um repositório próprio (feito em 27/12/2026: github.com/fabioaacarneiro/glove-code, com as propostas do editor em `openspec/` lá): ele passa a ser um produto para qualquer Linux com Wayland, e os modos Código e Dividido da tela em XML vão nascer nele.
+
+**Exceção aprovada (27/12/2026): o Glove Forms** (`gforms`, antes "glove-telas"): o desenhador de telas em XML e o front com backend em qualquer linguagem. Vai para um repositório próprio, `glove-forms`, com a mesma mecânica do Glove Code; o formato e o carregador ficam no glove-ui. A proposta está em `openspec/changes/glove-forms`.
 
 **Não fundir `glove` e `glove-ui`.** A separação atual deve ser preservada.
 

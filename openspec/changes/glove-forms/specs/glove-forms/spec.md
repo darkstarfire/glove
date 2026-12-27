@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A tela em XML
-O glove-ui SHALL carregar telas descritas em `.gxml` (contêineres, componentes, ids, atributos e estilos) e SHALL
+O glove-ui SHALL carregar telas descritas em `.gform` (contêineres, componentes, ids, atributos e estilos) e SHALL
 desenhá-las com os mesmos widgets e a mesma aparência de uma tela escrita à mão.
 
 #### Scenario: Um botão pelo id
@@ -17,7 +17,7 @@ SHALL seguir o tema do Glove escolhido pelo usuário.
 - **THEN** o fundo do botão fica `#e44` enquanto o mouse está em cima
 
 ### Requirement: Backend em qualquer linguagem
-O `glove-tela` SHALL desenhar uma tela `.gxml` e SHALL trocar eventos e dados com um backend em outro processo por
+O `gforms run` SHALL desenhar uma tela `.gform` e SHALL trocar eventos e dados com um backend em outro processo por
 JSON-RPC, sem esperar o backend no quadro.
 
 #### Scenario: Backend em Python
@@ -28,12 +28,13 @@ JSON-RPC, sem esperar o backend no quadro.
 - **WHEN** o backend demora 2 s para responder a um evento
 - **THEN** a tela continua respondendo ao mouse e ao teclado nesse tempo
 
-### Requirement: Desenhador de Telas
-O gcode SHALL abrir o `.gxml` nos modos Código, Dividido e Desenho, e o mesmo desenhador SHALL abrir numa janela
-própria. O desenhador MUST NOT mudar nada no arquivo além do que o usuário mudou.
+### Requirement: Glove Forms
+O `gforms` SHALL abrir o desenhador de um `.gform` (também pelo ícone e pelo clique duplo no Finder), e o
+`gforms run` SHALL rodar a tela com um backend. O gcode SHALL abrir o `.gform` nos modos Código e Dividido, com um
+botão que o abre no Glove Forms. O desenhador MUST NOT mudar nada no arquivo além do que o usuário mudou.
 
 #### Scenario: Abrir e salvar sem mudar
-- **WHEN** o usuário abre no modo Desenho um `.gxml` escrito à mão, com comentários, e salva sem mexer
+- **WHEN** o usuário abre no `gforms` um `.gform` escrito à mão, com comentários, e salva sem mexer
 - **THEN** o arquivo fica idêntico ao original
 
 #### Scenario: Da prévia ao código
