@@ -39,8 +39,14 @@ fn run(cmd: &str, args: &[&str]) -> String {
     std::process::Command::new(cmd).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
 }
 
+/// Whether an app is installed (its .desktop in one of the folders of the menus).
+pub(crate) fn app_installed(id: &str) -> bool {
+    let data = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    data.split(':').filter(|d| !d.is_empty()).any(|d| PathBuf::from(d).join("applications").join(id).is_file())
+}
+
 /// Apps instalados que abrem `mime` (pelo MimeType dos .desktop).
-fn apps_for(mime: &str) -> Vec<(String, String)> {
+pub(crate) fn apps_for(mime: &str) -> Vec<(String, String)> {
     let mut dirs = vec![std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share/applications")).unwrap_or_default()];
     let data = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     dirs.extend(data.split(':').filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("applications")));

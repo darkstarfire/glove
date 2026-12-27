@@ -379,12 +379,12 @@ impl Instalador {
                         });
                         ui.label_ex(&tr!("Tudo o que está em {} será apagado; o resto do disco fica.", parts[self.particao].0), 12.5, true, rgba(190, 30, 30, 255));
                     } else if parts.is_empty() {
-                        ui.small(tr!("Para instalar numa partição: UEFI, uma partição EFI no disco e uma partição de 20 GB ou mais."));
+                        ui.small_wrapped(tr!("Para instalar numa partição: UEFI, uma partição EFI no disco e uma partição de 20 GB ou mais."));
                     }
                     ui.space(6.0);
                     if !livre {
-                        ui.small(tr!("Para instalar ao lado é preciso iniciar por UEFI, ter uma partição EFI e 20 GB livres."));
-                        ui.small(tr!("Libere espaço antes no outro sistema (ou com o Discos)."));
+                        ui.small_wrapped(tr!("Para instalar ao lado é preciso iniciar por UEFI, ter uma partição EFI e 20 GB livres."));
+                        ui.small_wrapped(tr!("Libere espaço antes no outro sistema (ou com o Discos)."));
                     }
                     if self.modo == 0 {
                         ui.space(6.0);
