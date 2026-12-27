@@ -15,15 +15,15 @@ sp update >/dev/null
 # - Bibliotecas do Glove e o que elas puxam: libinput, Mesa (gbm, EGL), xkbcommon, udev.
 # - A fonte do Glove (o gerador dos ícones a usa).
 # - Para a libseat: meson, ninja e python3. Para baixar: certificados (o perl os instala).
-# - O cmake (o tree-sitter com WebAssembly gera os cabeçalhos do wasmtime com ele) e o que
-#   ele puxa.
-sp install gcc binutils flex kernel-headers pkg-config cmake libmpc mpfr gmp isl zlib make guile gc \
+# - Sem o cmake: era só para o Glove Code (o wasmtime), que tem repositório próprio desde a
+#   0.15.254 (e o cmake do slackpkg parou de achar a libsasl2).
+sp install gcc binutils flex kernel-headers pkg-config libmpc mpfr gmp isl zlib make guile gc \
     libinput libevdev mtdev libwacom eudev libgudev glib2 pcre libffi \
     mesa libglvnd libdrm libpciaccess wayland expat libxkbcommon dejavu-fonts-ttf \
     meson ninja python3 ca-certificates openssl perl \
-    libarchive libuv rhash jsoncpp curl nghttp2 brotli zstd lz4 xz bzip2 libxml2 acl attr >/dev/null
+    curl nghttp2 brotli zstd lz4 xz bzip2 libxml2 acl attr >/dev/null
 update-ca-certificates --fresh >/dev/null 2>&1
-command -v gcc >/dev/null && command -v ar >/dev/null && command -v meson >/dev/null && cmake --version >/dev/null || { echo "ERRO: o slackpkg não instalou o compilador"; exit 1; }
+command -v gcc >/dev/null && command -v ar >/dev/null && command -v meson >/dev/null || { echo "ERRO: o slackpkg não instalou o compilador"; exit 1; }
 
 # A libseat não vem no Slackware 15.0 (é o seatd, do SlackBuilds.org, que o pacote do
 # Glove pede). Aqui só para compilar: a do computador de quem instala é a do seatd dele.
