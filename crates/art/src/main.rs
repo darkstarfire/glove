@@ -90,10 +90,10 @@ desktop-image: "background.png"
 desktop-image-scale-method: "crop"
 desktop-color: "@FUNDO@"
 terminal-font: "DejaVu Sans Regular {{16}}"
-terminal-left: "10%"
-terminal-top: "10%"
-terminal-width: "80%"
-terminal-height: "80%"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
 terminal-border: "0"
 
 + image {
@@ -116,9 +116,9 @@ terminal-border: "0"
     icon_width = {{48}}
     icon_height = {{48}}
     item_icon_space = {{18}}
-    item_height = {{64}}
+    item_height = {{52}}
     item_padding = {{6}}
-    item_spacing = {{10}}
+    item_spacing = @ESPACO@
     selected_item_pixmap_style = "select_*.png"
     scrollbar = false
 }
@@ -146,8 +146,10 @@ pub const GRUB_ICONS: &[(&str, &str)] = &[("glove", "glove"), ("debian", "disk")
 pub const GRUB_LOGOS: &[u32] = &[60, 72, 96, 120, 144, 168, 192, 240];
 
 /// As nove partes do realce (select_nw … select_c), de um retângulo arredondado de raio R.
+/// O GRUB desenha as bordas por fora da linha escolhida: o raio é pequeno, e o grub-theme
+/// deixa entre as linhas pelo menos o dobro dele (com 14, o realce cobria a linha vizinha).
 pub const GRUB_SELECT: &[(&str, u32, u32, u32, u32)] = {
-    const R: u32 = 14;
+    const R: u32 = 6;
     &[("nw", 0, 0, R, R), ("n", R, 0, 1, R), ("ne", R + 1, 0, R, R), ("w", 0, R, R, 1), ("c", R, R, 1, 1), ("e", R + 1, R, R, 1), ("sw", 0, R + 1, R, R), ("s", R, R + 1, 1, R), ("se", R + 1, R + 1, R, R)]
 };
 
@@ -204,7 +206,7 @@ fn grub(dir: &Path, tema: &str) -> Result<(), String> {
     // numa tela 4K, onde os cantos ficariam pequenos).
     for (k, out) in [(1u32, dir.to_path_buf()), (2, dir.join("2x"))] {
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-        let r = 14.0 * k as f32;
+        let r = 6.0 * k as f32;
         let side = 2.0 * r + 1.0;
         let mut c = Canvas::new(side, side, 1.0).ok_or("canvas")?;
         if theme.modern {
@@ -224,14 +226,14 @@ fn grub(dir: &Path, tema: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Uma medida do realce (GRUB_SELECT, feita para o raio de 14) na escala k: o raio cresce, a
+/// Uma medida do realce (GRUB_SELECT, feita para o raio de 6) na escala k: o raio cresce, a
 /// faixa do meio continua com 1 pixel.
 fn sel(v: u32, k: u32) -> u32 {
     match v {
         0 => 0,
         1 => 1,
-        14 => 14 * k,
-        15 => 14 * k + 1,
+        6 => 6 * k,
+        7 => 6 * k + 1,
         _ => v,
     }
 }

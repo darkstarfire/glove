@@ -75,7 +75,8 @@ if [ -n "$got" ] && [ "$asked" = "$want" ]; then
     mode=$got
 fi
 # Nothing changed since the last time (the theme, the mode asked for and the one used).
-key="$name $want $mode"
+# (v2: the radius of the highlight, the background of the boot text and its color.)
+key="v2 $name $want $mode"
 if [ "$(cat "$dst/estado" 2>/dev/null)" = "$key" ]; then
     exit 0
 fi
@@ -85,10 +86,14 @@ tmp=$(mktemp -d /boot/grub/.glove-theme.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 cp -r "$src"/. "$tmp"/
 rm -rf "$tmp/2x"
-# The corners of the highlight drawn for the scale (from 1.5 on, the doubled ones).
+# The corners of the highlight drawn for the scale (from 1.5 on, the doubled ones). GRUB
+# draws them outside the chosen line, so the lines are at least two radii apart.
+radius=6
 if awk -v k="$scale" 'BEGIN { exit !(k >= 1.5) }' && [ -d "$src/2x" ]; then
     cp "$src"/2x/select_*.png "$tmp"/
+    radius=12
 fi
+gap=$(awk -v k="$scale" -v r="$radius" 'BEGIN { g = int(10 * k + 0.5); if (g < 2 * r + 2) g = 2 * r + 2; print g }')
 # The sizes of theme.txt ({{n}}: pixels on a 1080-line screen) times the scale.
 awk -v k="$scale" '{
     while (match($0, /\{\{[0-9]+\}\}/)) {
@@ -113,7 +118,15 @@ if [ -n "$best" ]; then
 else
     best=96
 fi
-sed "s/@LUVA@/$best/g; s/@MEIO@/$((best / 2))/g" "$tmp/theme.txt.n" > "$tmp/theme.txt"
+sed "s/@LUVA@/$best/g; s/@MEIO@/$((best / 2))/g; s/@ESPACO@/$gap/g" "$tmp/theme.txt.n" > "$tmp/theme.txt"
+# The color of the text GRUB writes when it starts the system ("Loading Linux…", which its
+# Debian script always prints): the one of the background, so that it does not show over
+# it (06_glove reads it). GRUB only has 16 named colors: white on the light one, black on
+# the dark and the classic ones.
+case "$name" in
+    glove-modern) echo white > "$tmp/texto" ;;
+    *) echo black > "$tmp/texto" ;;
+esac
 rm -f "$tmp/theme.txt.n"
 echo "$want" > "$tmp/gfxmode"
 echo "$key" > "$tmp/estado"
@@ -138,7 +151,9 @@ rm -rf "$dst.old"
 chmod -R u=rwX,go=rX "$dst"
 # The first time, the menu needs GRUB_THEME (glove-os.cfg sets it when the theme exists);
 # a new screen mode or font size also goes into grub.cfg.
-if [ "$had" = 0 ] || ! grep -q "gfxmode=$want," /boot/grub/grub.cfg 2>/dev/null || ! grep -q "dejavu-sans-$s20.pf2" /boot/grub/grub.cfg 2>/dev/null; then
+# The text color and the background of 06_glove and glove-os.cfg go in it too.
+if [ "$had" = 0 ] || ! grep -q "gfxmode=$want," /boot/grub/grub.cfg 2>/dev/null || ! grep -q "dejavu-sans-$s20.pf2" /boot/grub/grub.cfg 2>/dev/null \
+    || ! grep -q "themes/glove-os/background.png" /boot/grub/grub.cfg 2>/dev/null || ! grep -q "color_normal=$(cat "$dst/texto")/" /boot/grub/grub.cfg 2>/dev/null; then
     refresh
 fi
 exit 0
