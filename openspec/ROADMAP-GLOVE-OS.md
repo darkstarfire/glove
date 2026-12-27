@@ -34,6 +34,14 @@ O README público descreve, entre outros pontos, o Glove OS atualmente baseado e
 
 **Exceção aprovada (27/12/2026): o Glove Forms** (`gforms`, antes "glove-telas"): o desenhador de telas em XML e o front com backend em qualquer linguagem. Vai para um repositório próprio, `glove-forms`, com a mesma mecânica do Glove Code; o formato e o carregador ficam no glove-ui. A proposta está em `openspec/changes/glove-forms`.
 
+**Decisão (27/12/2026): os apps do Glove viram projetos separados, feitos com o gcode.** Depois que o RAD (Glove Forms) estiver pronto, cada app nativo vira um projeto próprio, criado pelo Novo Projeto do gcode (App do Glove / App com Glove Forms): Arquivos, Preferências, Visualizador, Terminal etc.
+- **Como cada projeto se monta:** um repositório próprio, como o glove-code, com o glove-ui como dependência, as telas em `.gform` onde couber, e o `.deb` pelo CI. A versão de cada app entra no Glove OS como a do gcode.
+- **Por que:**
+  - fica organizado;
+  - qualquer pessoa, com ou sem IA, baixa o projeto, abre no gcode e mexe só no que precisa;
+  - é a validação da própria ferramenta: o gcode é a ferramenta que desenvolve os apps nativos do Glove, e o que faltar nele para isso aparece cedo.
+- **Ordem:** só depois do RAD; um app por vez. O multicall `glove-apps` sai aos poucos, sem quebrar os atalhos, as associações nem a atualização.
+
 **Não fundir `glove` e `glove-ui`.** A separação atual deve ser preservada.
 
 ### 3.1 Estado verificado (Fase 0, 12/12/2026, Glove OS 0.15.103)
