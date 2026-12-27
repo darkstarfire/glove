@@ -10,6 +10,8 @@
 //!   glove-art boot <pasta>       arte da partida do Glove OS BSD: logo.png (a luva, fundo
 //!                                 transparente, para o carregador) e splash.png (a luva sobre
 //!                                 preto, enquanto o sistema sobe e ao desligar)
+//!   glove-art grub <pasta>       tema do menu do GRUB: theme.txt, a luva no alto, os ícones de
+//!                                 cada tipo de sistema (icons/) e o realce da escolha (select_*)
 //!   glove-art preview <arquivo>   folha de amostra do tema de ícones (PNG): todos os ícones
 //!                                 a 128 px com o nome freedesktop embaixo (preview do glove-icons)
 
@@ -73,6 +75,110 @@ fn boot(dir: &Path) -> Result<(), String> {
     c.fill_cell(0.0, 0.0, s, s, rgba(0, 0, 0, 255));
     glove_paint::icons::logo_for(&mut c, &theme, 0.0, 0.0, s);
     save(&c, dir, "splash.png")
+}
+
+/// O texto do tema do GRUB. As fontes (DejaVu Sans, a mesma da interface do Glove) são
+/// geradas na instalação pelo grub-mkfont, nos tamanhos citados aqui; o fundo são as ondas
+/// do Glove (background.png).
+pub const GRUB_THEME: &str = r##"# Glove OS: o menu do GRUB (gerado por glove-art grub; instalado em /boot/grub/themes/glove-os
+# pelo pacote glove-os).
+title-text: ""
+desktop-image: "background.png"
+desktop-image-scale-method: "crop"
+desktop-color: "#1b2a3a"
+terminal-font: "DejaVu Sans Regular 16"
+terminal-left: "10%"
+terminal-top: "10%"
+terminal-width: "80%"
+terminal-height: "80%"
+terminal-border: "0"
+
++ image {
+    top = 9%
+    left = 50%-48
+    width = 96
+    height = 96
+    file = "logo.png"
+}
+
++ boot_menu {
+    left = 30%
+    top = 30%
+    width = 40%
+    height = 52%
+    item_font = "DejaVu Sans Regular 20"
+    item_color = "#ffffff"
+    selected_item_font = "DejaVu Sans Bold 20"
+    selected_item_color = "#ffffff"
+    icon_width = 48
+    icon_height = 48
+    item_icon_space = 18
+    item_height = 64
+    item_padding = 6
+    item_spacing = 10
+    selected_item_pixmap_style = "select_*.png"
+    scrollbar = false
+}
+
++ label {
+    id = "__timeout__"
+    top = 88%
+    left = 0
+    width = 100%
+    height = 24
+    align = "center"
+    color = "#e8eef5"
+    font = "DejaVu Sans Regular 16"
+    text = "%d s"
+}
+"##;
+
+/// Os ícones por tipo de entrada do menu: o GRUB usa o da primeira classe da entrada que
+/// tiver um. As do Glove OS começam por "glove" (o GRUB_DISTRIBUTOR "Glove OS"); outro
+/// sistema achado pelo os-prober (Windows, outro Linux) fica com o disco, sem imitar o
+/// logo de ninguém; a configuração do UEFI, com a engrenagem; o memtest, com o chip.
+pub const GRUB_ICONS: &[(&str, &str)] = &[("glove", "glove"), ("debian", "disk"), ("gnu-linux", "disk"), ("os", "disk"), ("windows", "disk"), ("efi", "settings"), ("memtest", "info")];
+
+/// As nove partes do realce (select_nw … select_c), de um retângulo arredondado de raio R.
+pub const GRUB_SELECT: &[(&str, u32, u32, u32, u32)] = {
+    const R: u32 = 14;
+    &[("nw", 0, 0, R, R), ("n", R, 0, 1, R), ("ne", R + 1, 0, R, R), ("w", 0, R, R, 1), ("c", R, R, 1, 1), ("e", R + 1, R, R, 1), ("sw", 0, R + 1, R, R), ("s", R, R + 1, 1, R), ("se", R + 1, R + 1, R, R)]
+};
+
+fn grub(dir: &Path) -> Result<(), String> {
+    use glove_paint::icons::{self, Icon};
+    std::fs::create_dir_all(dir.join("icons")).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("theme.txt"), GRUB_THEME).map_err(|e| e.to_string())?;
+    let theme = Theme::new(Variant::from_config("light"));
+    let fonts = glove_paint::Fonts::load_system().ok_or("nenhuma fonte do sistema")?;
+    let mut c = Canvas::new(96.0, 96.0, 2.0).ok_or("canvas")?;
+    icons::logo_for(&mut c, &theme, 0.0, 0.0, 96.0);
+    save_compact(&c, dir, "logo.png")?;
+    // O fundo: as ondas do Glove sem a luva nem o nome (o papel de parede do Glove OS
+    // já os tem, e o menu ficava por cima deles).
+    let bg = glove_paint::wallpaper::render(&theme, 1920.0, 1080.0, 1.0).ok_or("fundo")?;
+    save_compact(&bg, dir, "background.png")?;
+    for (class, kind) in GRUB_ICONS {
+        let mut c = Canvas::new(48.0, 48.0, 2.0).ok_or("canvas")?;
+        match *kind {
+            "glove" => icons::logo_for(&mut c, &theme, 0.0, 0.0, 48.0),
+            "disk" => icons::draw(&mut c, &fonts, Icon::Disk, 0.0, 0.0, 48.0, None),
+            "settings" => icons::draw(&mut c, &fonts, Icon::Settings, 0.0, 0.0, 48.0, None),
+            _ => icons::draw(&mut c, &fonts, Icon::Info, 0.0, 0.0, 48.0, None),
+        }
+        save_compact(&c, &dir.join("icons"), &format!("{class}.png"))?;
+    }
+    // O realce: vidro branco translúcido com a borda um pouco mais clara.
+    let r = 14.0;
+    let side = 2.0 * r + 1.0;
+    let mut c = Canvas::new(side, side, 1.0).ok_or("canvas")?;
+    c.fill(glove_paint::draw::rrect(0.0, 0.0, side, side, r), &glove_paint::draw::solid(rgba(255, 255, 255, 70)));
+    c.fill(glove_paint::draw::rrect(1.0, 1.0, side - 2.0, side - 2.0, r - 1.0), &glove_paint::draw::solid(rgba(255, 255, 255, 40)));
+    for (name, x, y, w, h) in GRUB_SELECT {
+        let part = c.pm.clone_rect(glove_paint::tiny_skia::IntRect::from_xywh(*x as i32, *y as i32, *w, *h).ok_or("rect")?).ok_or("corte")?;
+        part.save_png(dir.join(format!("select_{name}.png"))).map_err(|e| format!("select_{name}: {e}"))?;
+    }
+    Ok(())
 }
 
 fn plymouth(dir: &Path, tema: &str) -> Result<(), String> {
@@ -371,6 +477,10 @@ fn main() {
             Some(d) => firefox(Path::new(d)).map(|_| println!("tema do Firefox em {d}")),
             None => Err("usage: glove-art firefox <folder>".into()),
         },
+        Some("grub") => match args.get(1) {
+            Some(d) => grub(Path::new(d)).map(|_| println!("tema do GRUB em {d}")),
+            None => Err("usage: glove-art grub <folder>".into()),
+        },
         Some("preview") => match args.get(1) {
             Some(f) => previa(Path::new(f)).map(|n| println!("{n} ícones em {f}")),
             None => Err("usage: glove-art preview <file.png>".into()),
@@ -386,6 +496,29 @@ fn main() {
 #[cfg(test)]
 mod tests {
     const TEMAS: [(&str, &str); 3] = [("glove", "light"), ("glove-modern", "modern"), ("glove-modern-dark", "modern-dark")];
+
+    #[test]
+    fn gera_o_tema_do_grub() {
+        let dir = std::env::temp_dir().join(format!("glove-art-grub-{}", std::process::id()));
+        super::grub(&dir).unwrap();
+        let txt = std::fs::read_to_string(dir.join("theme.txt")).unwrap();
+        assert!(txt.contains("selected_item_pixmap_style = \"select_*.png\""));
+        assert_eq!(image_size(&dir.join("background.png")), (1920, 1080));
+        for (class, _) in super::GRUB_ICONS {
+            assert!(dir.join("icons").join(format!("{class}.png")).is_file(), "{class}");
+        }
+        for (name, _, _, w, h) in super::GRUB_SELECT {
+            let img = image_size(&dir.join(format!("select_{name}.png")));
+            assert_eq!(img, (*w, *h), "{name}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn image_size(p: &std::path::Path) -> (u32, u32) {
+        let d = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(p).unwrap()));
+        let r = d.read_info().unwrap();
+        (r.info().width, r.info().height)
+    }
 
     #[test]
     fn gera_os_temas() {

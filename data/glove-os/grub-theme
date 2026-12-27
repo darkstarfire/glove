@@ -1,0 +1,52 @@
+#!/bin/sh
+# Glove OS: the GRUB menu theme (made by glove-art grub, shipped in
+# /usr/share/glove-os/grub-theme) installed in /boot/grub/themes/glove-os, where GRUB can
+# always read it, with the fonts made here by grub-mkfont (DejaVu Sans, the font of the
+# Glove interface). The menu is rebuilt only
+# when something changed. "grub-theme remove" takes it away.
+# Without grub-mkfont or the font, nothing is installed and the menu stays
+# as it was (the wallpaper with white text, from glove-os.cfg).
+set -e
+src=/usr/share/glove-os/grub-theme
+dst=/boot/grub/themes/glove-os
+font=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+bold=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+refresh() {
+    command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1 || true
+}
+if [ "${1:-}" = remove ]; then
+    if [ -d "$dst" ]; then
+        rm -rf "$dst"
+        rmdir /boot/grub/themes 2>/dev/null || true
+        refresh
+    fi
+    exit 0
+fi
+[ -d /boot/grub ] && [ -f "$src/theme.txt" ] || exit 0
+for f in "$font" "$bold"; do
+    [ -f "$f" ] || { echo "glove-os: the GRUB theme needs $f; the menu stays as it was" >&2; exit 0; }
+done
+command -v grub-mkfont >/dev/null 2>&1 || { echo "glove-os: no grub-mkfont; the GRUB menu stays as it was" >&2; exit 0; }
+tmp=$(mktemp -d /boot/grub/.glove-theme.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+cp -r "$src"/. "$tmp"/
+for s in 16 20; do
+    grub-mkfont -s $s -o "$tmp/dejavu-sans-$s.pf2" "$font"
+done
+grub-mkfont -s 20 -o "$tmp/dejavu-sans-bold-20.pf2" "$bold"
+# The same as what is in place: nothing to do.
+if [ -d "$dst" ] && diff -r "$tmp" "$dst" >/dev/null 2>&1; then
+    exit 0
+fi
+had=0
+[ -d "$dst" ] && had=1
+mkdir -p /boot/grub/themes
+rm -rf "$dst.old"
+[ "$had" = 1 ] && mv "$dst" "$dst.old"
+mv "$tmp" "$dst"
+trap - EXIT
+rm -rf "$dst.old"
+chmod -R u=rwX,go=rX "$dst"
+# The first time, the menu needs GRUB_THEME (glove-os.cfg sets it when the theme exists).
+[ "$had" = 1 ] || refresh
+exit 0
