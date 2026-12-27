@@ -2,6 +2,12 @@
 # Glove session: what the login screen (GDM, LightDM, greetd) runs when "Glove" is
 # chosen. Prepares the environment of a Wayland session and starts the compositor on the display.
 
+# Booted by the Glove Init (the Testes channel): no logind to make the runtime folder known
+# (the Glove Init creates /run/user/UID at boot).
+if [ -z "$XDG_RUNTIME_DIR" ] && [ -e /run/glove/init ] && [ -d "/run/user/$(id -u)" ]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+
 # No session bus (some login screens do not open one): run inside one.
 if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null; then
     exec dbus-run-session -- "$(readlink -f "$0")" "$@"
@@ -59,7 +65,16 @@ move_stored "$state_dir/sessao.log" "$log"
 [ -f "$log" ] && mv -f "$log" "$log.previous"
 
 # The user services (portals, etc.) learn about this Wayland session.
-if command -v systemctl >/dev/null; then
+if [ -e /run/glove/init ] && [ -x /usr/lib/glove/glove-init ]; then
+    # Glove Init: no systemd --user; its own supervisor starts the user's services (PipeWire,
+    # WirePlumber…) and stops them when the session ends. 15 s after the compositor is still
+    # up, the boot is confirmed (the GRUB gets its 3 tries back).
+    /usr/lib/glove/glove-init user >/dev/null 2>&1 &
+    (
+        sleep 15
+        pgrep -u "$(id -u)" -x glove >/dev/null && /usr/lib/glove/glove-init ctl confirm
+    ) >/dev/null 2>&1 &
+elif command -v systemctl >/dev/null; then
     systemctl --user import-environment XDG_CURRENT_DESKTOP XDG_SESSION_TYPE 2>/dev/null
 fi
 

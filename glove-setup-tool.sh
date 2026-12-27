@@ -203,6 +203,15 @@ stage() {
     mkdir -p "$dest$prefix/lib/systemd/system-sleep"
     sed "s|@PREFIX@|$prefix|" data/glove-battery.sleep > "$dest$prefix/lib/systemd/system-sleep/glove-battery"
     chmod 755 "$dest$prefix/lib/systemd/system-sleep/glove-battery"
+    # Glove Init (only the Testes channel has it): PID 1, the supervisor, glove-seat and the
+    # glove-svc command, one program. Nothing changes until it is turned on in Preferences.
+    if [ -x target/release/glove-init ]; then
+        install -m 755 target/release/glove-init "$dest$prefix/lib/glove/glove-init"
+        ln -sf ../lib/glove/glove-init "$bin/glove-svc"
+        mkdir -p "$dest$prefix/lib/glove/canal-testes.d" "$dest/usr/share/polkit-1/rules.d"
+        install -m 755 data/init/canal-testes-glove-init "$dest$prefix/lib/glove/canal-testes.d/glove-init"
+        install -m 644 data/init/49-glove-init.rules "$dest/usr/share/polkit-1/rules.d/49-glove-init.rules"
+    fi
     # Session entry (every login screen reads /usr/share/wayland-sessions).
     mkdir -p "$dest/usr/share/wayland-sessions"
     sed "s|^Exec=.*|Exec=$prefix/bin/glove-session|" data/glove.desktop > "$dest/usr/share/wayland-sessions/glove.desktop"
@@ -265,6 +274,13 @@ if command -v systemctl >/dev/null 2>&1; then
   rm -f /etc/systemd/system/multi-user.target.wants/glove-bateria.service
   systemctl enable glove-battery.service 2>/dev/null || true
   systemctl start glove-battery.service 2>/dev/null || true
+fi
+# The Glove Init turned on but no longer installed (back from the Testes channel without
+# turning it off): the boot goes back to the previous init now, not after 3 failed boots.
+if [ -e /etc/grub.d/01_glove_init ] && [ ! -x /usr/lib/glove/glove-init ]; then
+  rm -f /etc/grub.d/01_glove_init /etc/default/grub.d/glove-init.cfg
+  command -v grub-editenv >/dev/null 2>&1 && grub-editenv /boot/grub/grubenv set glove_init=off glove_init_tries=0 2>/dev/null || true
+  command -v update-grub >/dev/null 2>&1 && update-grub 2>/dev/null || true
 fi
 # Up to 0.15.1 the note of the login manager that was there before had a Portuguese name.
 if [ -f /etc/glove/login/gerenciador-anterior ]; then

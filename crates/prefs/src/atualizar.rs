@@ -191,10 +191,13 @@ pub fn canal_de(fonte_testes: bool, instalada: &str) -> Canal {
 pub fn script_canal_testes(repo: &str) -> String {
     [
         "set -e".to_string(),
+        // The testing repository must exist before its source goes in: without it, apt update
+        // stops on it and blocks every update (the stable ones too).
+        format!("curl -fsI {repo}/testing/dists/glove-testing/InRelease >/dev/null || {{ echo \"{}\" >&2; exit 1; }}", tr!("o canal Testes ainda não tem versões publicadas; nada foi mudado")),
         format!("[ -f {KEYRING} ] || curl -fsSL {repo}/glove-os-repositorio.gpg -o {KEYRING}"),
         format!("printf 'Types: deb\\nURIs: {repo}/testing\\nSuites: glove-testing\\nComponents: main\\nSigned-By: {KEYRING}\\n' > {SOURCES_TESTES}.novo"),
         format!("mv {SOURCES_TESTES}.novo {SOURCES_TESTES}"),
-        "apt-get update -qq".to_string(),
+        format!("apt-get update -qq || {{ rm -f {SOURCES_TESTES}; apt-get update -qq; exit 1; }}"),
     ]
     .join("\n")
 }

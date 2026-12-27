@@ -372,6 +372,11 @@ impl Glove {
                 data.state.sleep_event(ev);
             }
         });
+        // Booted by the Glove Init: there is no logind to ask (the sleep the Glove asks for
+        // still locks first; see sleep_as).
+        if std::path::Path::new("/run/glove/init").exists() {
+            return;
+        }
         std::thread::spawn(move || {
             let run = || -> zbus::Result<()> {
                 let conn = zbus::blocking::Connection::system()?;

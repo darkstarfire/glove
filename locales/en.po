@@ -12212,3 +12212,6 @@ msgstr "Go back to the Stable channel?"
 
 msgid "o repositório do Glove não tem uma versão estável"
 msgstr "the Glove repository has no stable version"
+
+msgid "o canal Testes ainda não tem versões publicadas; nada foi mudado"
+msgstr "the Testes channel has no published versions yet; nothing was changed"
