@@ -13,6 +13,7 @@ const AJUDA: &str = "uso: glove-svc COMANDO
   suspend|hibernate      suspende ou hiberna
   confirm                a sessão chegou à área de trabalho (as tentativas voltam a 3)
   estado                 o Glove Init está ativado? quantas tentativas restam?
+  config [CHAVE VALOR]   mostra ou muda o /etc/glove/init.toml (ex.: config mostrar_log true)
   plano [--user]         o que seria iniciado neste computador (sem iniciar nada)
   ativar|desativar       (root) liga ou desliga o Glove Init a partir do próximo boot
 Com o systemd (o Glove Init desligado), poweroff, reboot, suspend e hibernate vão ao systemctl.";
@@ -36,6 +37,35 @@ pub fn main(args: &[String]) -> i32 {
             println!("{modo}; {rodando}");
             0
         }
+        "config" => match (args.get(1), args.get(2)) {
+            (None, _) => {
+                print!("{}", std::fs::read_to_string(crate::config::ARQUIVO).unwrap_or_else(|_| crate::config::MODELO.to_string()));
+                0
+            }
+            (Some(k), Some(v)) => {
+                let texto = crate::config::mudar(&std::fs::read_to_string(crate::config::ARQUIVO).unwrap_or_default(), k, v);
+                if toml::from_str::<crate::config::Config>(&texto).is_err() {
+                    eprintln!("glove-svc: {k} = {v} não é uma opção válida");
+                    return 2;
+                }
+                let _ = std::fs::create_dir_all("/etc/glove");
+                if let Err(e) = std::fs::write(crate::config::ARQUIVO, &texto) {
+                    eprintln!("glove-svc: {}: {e}", crate::config::ARQUIVO);
+                    return 1;
+                }
+                match grub::sincronizar_log(crate::config::de(&texto).mostrar_log) {
+                    Ok(()) => 0,
+                    Err(e) => {
+                        eprintln!("glove-svc: {e}");
+                        1
+                    }
+                }
+            }
+            _ => {
+                eprintln!("glove-svc config [CHAVE VALOR]");
+                2
+            }
+        },
         "plano" => crate::svc::plano(args.get(1).is_some_and(|a| a == "--user")),
         "pode-ativar" => match grub::pode_ativar() {
             Ok(()) => 0,
@@ -65,7 +95,7 @@ pub fn main(args: &[String]) -> i32 {
                 eprintln!("glove-svc log NOME");
                 return 2;
             };
-            for d in ["/var/log/glove/services", "/run/glove/log"] {
+            for d in ["/var/log/glove/services", "/var/log/glove", "/run/glove/log"] {
                 if let Ok(t) = std::fs::read_to_string(format!("{d}/{n}.log")) {
                     print!("{t}");
                     return 0;

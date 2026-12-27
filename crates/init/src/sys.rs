@@ -101,6 +101,13 @@ pub fn console(msg: &str) {
     }
 }
 
+/// Uma linha só no console (as mensagens do boot que a pessoa escolheu ver).
+pub fn console_linha(msg: &str) {
+    if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open("/dev/console") {
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
 /// O instante de agora, em milissegundos desde o boot (o relógio que não volta).
 pub fn now_ms() -> u64 {
     let mut ts: libc::timespec = unsafe { std::mem::zeroed() };

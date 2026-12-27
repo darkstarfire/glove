@@ -59,6 +59,10 @@ if [ "${{glove_init}}" = "on" ]; then
   save_env glove_init glove_init_tries
   if [ "${{glove_init}}" = "on" ]; then
     set glove_init_arg="init=/usr/lib/glove/glove-init panic=10"
+    # mostrar_log no /etc/glove/init.toml: as mensagens no lugar da tela do Glove.
+    if [ "${{glove_init_log}}" = "1" ]; then
+      set glove_init_arg="${{glove_init_arg}} loglevel=6 plymouth.enable=0"
+    fi
   fi
 fi"#
     )
@@ -131,7 +135,8 @@ pub fn ativar() -> Result<(), String> {
         let _ = desativar();
         return Err("o grub.cfg novo não tem o Glove Init; nada foi mudado".into());
     }
-    editenv(&["glove_init=on", &format!("glove_init_tries={TENTATIVAS}")])
+    editenv(&["glove_init=on", &format!("glove_init_tries={TENTATIVAS}")])?;
+    sincronizar_log(crate::config::ler().mostrar_log)
 }
 
 /// Desativa: o boot volta a ser sempre pelo init anterior.
@@ -151,6 +156,15 @@ pub fn confirmar() -> Result<(), String> {
         return Ok(());
     }
     editenv(&[&format!("glove_init_tries={TENTATIVAS}")])
+}
+
+/// O `mostrar_log` do init.toml no grubenv (o GRUB o lê antes de o kernel ligar).
+pub fn sincronizar_log(mostrar: bool) -> Result<(), String> {
+    let atual = std::fs::read_to_string(GRUBENV).unwrap_or_default().lines().any(|l| l == "glove_init_log=1");
+    if atual == mostrar {
+        return Ok(());
+    }
+    editenv(&[if mostrar { "glove_init_log=1" } else { "glove_init_log=0" }])
 }
 
 /// O modo de emergência: o próximo boot é pelo init anterior.

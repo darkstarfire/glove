@@ -12272,3 +12272,15 @@ msgstr "Glove Init"
 
 msgid "o canal Testes ainda não tem versões publicadas; nada foi mudado"
 msgstr "the Testes channel has no published versions yet; nothing was changed"
+
+msgid "Mudar o que aparece na tela durante o boot."
+msgstr "Change what shows on the screen during boot."
+
+msgid "Vale a partir do próximo boot."
+msgstr "Takes effect from the next boot."
+
+msgid "Mostrar as mensagens do boot (no lugar da tela do Glove)"
+msgstr "Show the boot messages (in place of the Glove screen)"
+
+msgid "Salvando…"
+msgstr "Saving…"

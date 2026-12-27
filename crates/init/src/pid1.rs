@@ -144,6 +144,19 @@ pub fn finalizar(fim: Fim) -> ! {
     esperar_todos(3000);
     unsafe { libc::kill(-1, libc::SIGKILL) };
     esperar_todos(1000);
+    // O glove-init foi atualizado enquanto rodava: o executável antigo, apagado e ainda aberto,
+    // impede a raiz de ficar só para leitura (o disco ficaria com o journal pendente). O novo
+    // assume só esta etapa final.
+    if std::fs::read_link("/proc/self/exe").is_ok_and(|p| p.to_string_lossy().ends_with(" (deleted)")) {
+        use std::os::unix::process::CommandExt;
+        let e = Command::new(SUPERVISOR).arg(if fim == Fim::Reiniciar { "fim-reiniciar" } else { "fim-desligar" }).exec();
+        sys::console(&format!("não deu para trocar pelo glove-init novo no fim ({e})"));
+    }
+    fim_discos(fim)
+}
+
+/// A parte final, também pelo glove-init novo depois de um exec (`fim-desligar`).
+pub fn fim_discos(fim: Fim) -> ! {
     unsafe { libc::sync() };
     desmontar();
     unsafe {
@@ -197,7 +210,9 @@ fn desmontar() {
             unsafe { libc::mount(std::ptr::null(), c.as_ptr(), std::ptr::null(), libc::MS_REMOUNT | libc::MS_RDONLY, std::ptr::null()) };
         }
     }
-    unsafe { libc::mount(std::ptr::null(), c"/".as_ptr(), std::ptr::null(), libc::MS_REMOUNT | libc::MS_RDONLY, std::ptr::null()) };
+    if unsafe { libc::mount(std::ptr::null(), c"/".as_ptr(), std::ptr::null(), libc::MS_REMOUNT | libc::MS_RDONLY, std::ptr::null()) } != 0 {
+        sys::console(&format!("a raiz não ficou só para leitura: {}", std::io::Error::last_os_error()));
+    }
 }
 
 /// Os sistemas de arquivos do kernel (e a raiz, que só vai para leitura): nada a gravar neles.

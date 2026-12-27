@@ -108,6 +108,13 @@ pub enum Op {
     /// O Glove Init (só no canal Testes): ligar ou desligar a partir do próximo boot.
     InitAtivar,
     InitDesativar,
+    /// As mensagens do boot no lugar da tela do Glove (o mostrar_log do /etc/glove/init.toml).
+    InitLog(bool),
+}
+
+/// O `mostrar_log` do /etc/glove/init.toml.
+pub fn init_mostra_log() -> bool {
+    std::fs::read_to_string("/etc/glove/init.toml").unwrap_or_default().lines().any(|l| l.split('#').next().unwrap_or("").replace(' ', "") == "mostrar_log=true")
 }
 
 /// O programa do Glove Init (só os pacotes do canal Testes o trazem).
@@ -252,6 +259,7 @@ impl Atualizacao {
             Op::CanalVoltar => sh(a::script_canal_voltar_agora()),
             Op::InitAtivar => vec![GLOVE_INIT.to_string(), "ctl".into(), "ativar".into()],
             Op::InitDesativar => vec![GLOVE_INIT.to_string(), "ctl".into(), "desativar".into()],
+            Op::InitLog(sim) => vec![GLOVE_INIT.to_string(), "ctl".into(), "config".into(), "mostrar_log".into(), sim.to_string()],
         })
     }
 
@@ -271,6 +279,7 @@ impl Atualizacao {
             Op::CanalVoltar => tr!("Voltar agora à última versão estável do Glove."),
             Op::InitAtivar => tr!("Ligar o Glove Init a partir do próximo boot."),
             Op::InitDesativar => tr!("Desligar o Glove Init."),
+            Op::InitLog(_) => tr!("Mudar o que aparece na tela durante o boot."),
         };
         match crate::admin::sudo_state() {
             crate::admin::Sudo::Free => self.start(op, args, None),
@@ -291,6 +300,7 @@ impl Atualizacao {
             Op::CanalTestes | Op::CanalEsperar => tr!("Trocando de canal…").into(),
             Op::CanalVoltar => tr!("Preparando…").into(),
             Op::InitAtivar | Op::InitDesativar => tr!("Atualizando o menu do GRUB…").into(),
+            Op::InitLog(_) => tr!("Salvando…").into(),
             Op::Aplicar if !Self::com_andamento(op) => tr!("Baixando e instalando…").into(),
             Op::Aplicar => tr!("Preparando…").into(),
         };
@@ -410,6 +420,7 @@ impl Atualizacao {
             (Op::Repositorio, Ok(())) => self.msg = Some(tr!("Repositório do Glove adicionado.").into()),
             (Op::InitAtivar, Ok(())) => self.msg = Some(tr!("O Glove Init liga no próximo boot. Se ele não chegar à área de trabalho em 3 tentativas, o computador volta sozinho ao init anterior.").into()),
             (Op::InitDesativar, Ok(())) => self.msg = Some(tr!("Glove Init desligado: o próximo boot é pelo systemd.").into()),
+            (Op::InitLog(_), Ok(())) => self.msg = Some(tr!("Vale a partir do próximo boot.").into()),
             (Op::CanalTestes, Ok(())) => self.msg = Some(tr!("Canal Testes. As versões de teste aparecem em Buscar Atualizações.").into()),
             (Op::CanalEsperar, Ok(())) => self.msg = Some(tr!("Canal Estável. A próxima versão estável chega como uma atualização normal.").into()),
             (Op::CanalVoltar, Ok(())) => {
@@ -502,6 +513,14 @@ impl Atualizacao {
                     ui.set_active(true);
                 });
                 ui.small(&texto);
+                if on {
+                    let mut log = init_mostra_log();
+                    ui.set_active(!busy);
+                    if ui.checkbox(&mut log, tr!("Mostrar as mensagens do boot (no lugar da tela do Glove)")) {
+                        self.como_admin(Op::InitLog(log));
+                    }
+                    ui.set_active(true);
+                }
             }
         }
         if a::copia_local_sobrando() {

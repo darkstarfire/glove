@@ -79,6 +79,8 @@ pub struct Supervisor {
     logs: PathBuf,
     ambiente_base: BTreeMap<String, String>,
     parando: bool,
+    mostrar_log: bool,
+    prontos_notify: std::sync::Arc<std::sync::Mutex<Vec<i32>>>,
 }
 
 pub fn run() -> i32 {
@@ -91,7 +93,9 @@ pub fn run() -> i32 {
     if std::env::var_os("GLOVE_INIT_TESTE").is_none() {
         println!("glove-svc: o estágio early");
         early();
+        log_no_disco();
         crate::grub::conferir_contagem();
+        let _ = crate::grub::sincronizar_log(crate::config::ler().mostrar_log);
     }
     let mut s = Supervisor::novo(false);
     s.carregar_sistema();
@@ -112,7 +116,7 @@ pub fn run_user() -> i32 {
 
 /// O que o supervisor iniciaria neste computador, sem iniciar nada (`glove-svc plano`).
 pub fn plano(usuario: bool) -> i32 {
-    let mut s = Supervisor { usuario, servicos: Vec::new(), ordem: Vec::new(), notify: None, logs: PathBuf::from("/tmp"), ambiente_base: BTreeMap::new(), parando: false };
+    let mut s = Supervisor { usuario, servicos: Vec::new(), ordem: Vec::new(), notify: None, logs: PathBuf::from("/tmp"), ambiente_base: BTreeMap::new(), parando: false, mostrar_log: false, prontos_notify: Default::default() };
     if usuario {
         s.carregar_usuario();
     } else {
@@ -143,6 +147,23 @@ fn rodar(args: &[&str]) -> bool {
     ok
 }
 
+/// Com a raiz gravável, o log do supervisor passa a ir para /var/log/glove/glove-svc.log (o
+/// do boot anterior fica em .1), com o que já foi escrito em /run.
+fn log_no_disco() {
+    let p = "/var/log/glove/glove-svc.log";
+    let _ = std::fs::create_dir_all("/var/log/glove");
+    let _ = std::fs::rename(p, format!("{p}.1"));
+    let antes = std::fs::read("/run/glove/log/glove-svc.log").unwrap_or_default();
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        let _ = f.write_all(&antes);
+        let fd = f.as_raw_fd();
+        unsafe {
+            libc::dup2(fd, 1);
+            libc::dup2(fd, 2);
+        }
+    }
+}
+
 fn early() {
     rodar(&["/bin/mount", "-o", "remount,rw", "/"]);
     for d in ["/run/dbus", "/run/glove/log", "/var/log/glove/services", "/run/user", "/run/lock"] {
@@ -159,6 +180,9 @@ fn early() {
     rodar(&["/bin/mount", "-a", "-t", "nonfs,nfs4,smbfs,cifs,ncp,ncpfs,coda,ocfs2,gfs,gfs2,ceph", "-O", "no_netdev"]);
     rodar(&["/sbin/swapon", "-a"]);
     rodar(&["/usr/bin/systemd-tmpfiles", "--create", "--remove", "--boot"]);
+    // O tmpfiles cria o /run/nologin ("o sistema está iniciando") e, no systemd, o
+    // systemd-user-sessions o apaga; aqui a tela de login já pode receber gente.
+    let _ = std::fs::remove_file("/run/nologin");
     rodar(&["/usr/lib/systemd/systemd-sysctl"]);
     if let Ok(h) = std::fs::read_to_string("/etc/hostname") {
         let h = h.trim();
@@ -185,6 +209,18 @@ fn pastas_de_usuario() {
             }
         }
     }
+}
+
+/// Os consoles seriais da linha do kernel (`console=ttyS0,115200` → ttyS0).
+pub fn consoles_seriais(cmdline: &str) -> Vec<String> {
+    let mut v: Vec<String> = cmdline
+        .split_whitespace()
+        .filter_map(|w| w.strip_prefix("console="))
+        .map(|c| c.split(',').next().unwrap_or("").to_string())
+        .filter(|t| t.starts_with("ttyS") || t.starts_with("ttyAMA") || t.starts_with("hvc"))
+        .collect();
+    v.dedup();
+    v
 }
 
 pub fn is_greeter(nome: &str) -> bool {
@@ -249,8 +285,15 @@ fn proprias() -> Vec<Unidade> {
     add("dbus", "description = \"O barramento do sistema (D-Bus)\"\nexec = [\"/usr/bin/dbus-daemon\", \"--system\", \"--nofork\", \"--nopidfile\"]\nrestart = \"always\"\nready = \"path:/run/dbus/system_bus_socket\"\n");
     add("glove-seat", &format!("description = \"O assento do Glove (o protocolo do seatd)\"\nexec = [\"{LIB}\", \"seat\"]\nrestart = \"always\"\nready = \"path:/run/seatd.sock\"\n"));
     add("glove-login", "description = \"A tela de login do Glove (greetd)\"\nexec = [\"/usr/lib/glove/glove-login-greetd\"]\nrestart = \"always\"\nafter = [\"dbus\", \"glove-seat\"]\ncondition = [\"/usr/lib/glove/glove-login-greetd\"]\n");
-    for t in ["tty2", "tty3"] {
+    for n in 2..2 + crate::config::ler().terminais.min(10) {
+        let t = format!("tty{n}");
         add(&format!("getty-{t}"), &format!("description = \"O terminal de texto {t}\"\nexec = [\"/sbin/agetty\", \"--noclear\", \"{t}\", \"linux\"]\nrestart = \"always\"\n"));
+    }
+    // O console serial do kernel (console=ttyS0, como em VMs e servidores) ganha um terminal,
+    // como o systemd faz.
+    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    for t in consoles_seriais(&cmdline) {
+        add(&format!("getty-{t}"), &format!("description = \"O terminal do console serial {t}\"\nexec = [\"/sbin/agetty\", \"-L\", \"115200\", \"{t}\", \"vt220\"]\nrestart = \"always\"\n"));
     }
     for d in ["/usr/lib/glove/services", "/etc/glove/services"] {
         let Ok(rd) = std::fs::read_dir(d) else { continue };
@@ -298,9 +341,12 @@ impl Supervisor {
             if let Ok(c) = std::ffi::CString::new(notify_path.clone()) {
                 unsafe { libc::chmod(c.as_ptr(), 0o666) };
             }
+            let um: libc::c_int = 1;
+            unsafe { libc::setsockopt(n.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PASSCRED, &um as *const _ as *const libc::c_void, 4) };
             ambiente_base.insert("NOTIFY_SOCKET".into(), notify_path);
         }
-        Supervisor { usuario, servicos: Vec::new(), ordem: Vec::new(), notify, logs, ambiente_base, parando: false }
+        let mostrar_log = !usuario && crate::config::ler().mostrar_log;
+        Supervisor { usuario, servicos: Vec::new(), ordem: Vec::new(), notify, logs, ambiente_base, parando: false, mostrar_log, prontos_notify: Default::default() }
     }
 
     fn adicionar(&mut self, u: Unidade) {
@@ -396,35 +442,133 @@ impl Supervisor {
         }
     }
 
+    /// Inicia tudo em paralelo: cada serviço sobe assim que as dependências dele ficaram
+    /// prontas (ou falharam: quem depende não fica esperando para sempre). A tela de login
+    /// depende só do D-Bus e do glove-seat, e aparece cedo.
     fn iniciar_todos(&mut self) {
+        let cfg = if self.usuario { crate::config::Config::default() } else { crate::config::ler() };
         let nomes: Vec<String> = self.servicos.iter().map(|s| s.u.nome.clone()).collect();
-        for n in nomes {
-            if self.servicos.iter().any(|s| s.u.nome != n && s.estado == Estado::Rodando && s.u.conflita.contains(&n)) {
+        let mut pendentes: Vec<String> = Vec::new();
+        for n in &nomes {
+            let i = self.idx(n).unwrap();
+            if cfg.pular.contains(n) {
+                self.servicos[i].estado = Estado::Condicao;
                 continue;
             }
-            if n == "glove-login" {
-                // A tela de início (Plymouth) sai antes: ela segura a placa de vídeo.
-                if Path::new("/usr/bin/plymouth").exists() {
+            if let Estado::NaoSuportado(m) = &self.servicos[i].estado {
+                self.console(n, &format!("não suportado ({m})"), false);
+                continue;
+            }
+            if !units::condicoes_ok(&self.servicos[i].u) {
+                self.servicos[i].estado = Estado::Condicao;
+                continue;
+            }
+            pendentes.push(n.clone());
+        }
+        let no_conjunto = |d: &String| pendentes.contains(d);
+        let deps: BTreeMap<String, Vec<String>> = pendentes
+            .iter()
+            .map(|n| {
+                let u = &self.servicos[self.idx(n).unwrap()].u;
+                let mut d: Vec<String> = u.depois.iter().chain(u.precisa.iter()).filter(|d| no_conjunto(d) && *d != n).cloned().collect();
+                // Como no systemd: quem é do D-Bus vem depois do barramento.
+                if matches!(u.tipo(), Tipo::Dbus(_)) && n != "dbus" && no_conjunto(&"dbus".to_string()) {
+                    d.push("dbus".into());
+                }
+                (n.clone(), d)
+            })
+            .collect();
+        let mut prontos: Vec<String> = Vec::new();
+        let mut rodando: Vec<(String, u64, std::thread::JoinHandle<Result<Option<i32>, String>>)> = Vec::new();
+        let ctx = self.ctx();
+        loop {
+            let podem: Vec<String> = pendentes.iter().filter(|n| deps[*n].iter().all(|d| prontos.contains(d))).cloned().collect();
+            for n in podem {
+                pendentes.retain(|x| x != &n);
+                if self.servicos.iter().any(|s| s.u.nome != n && s.estado == Estado::Rodando && s.u.conflita.contains(&n)) {
+                    prontos.push(n);
+                    continue;
+                }
+                if n == "glove-login" && Path::new("/usr/bin/plymouth").exists() {
+                    // A tela de início (Plymouth) sai antes: ela segura a placa de vídeo.
                     rodar(&["/usr/bin/plymouth", "quit", "--retain-splash"]);
                 }
+                let u = self.servicos[self.idx(&n).unwrap()].u.clone();
+                let c = ctx.clone();
+                rodando.push((n, sys::now_ms(), std::thread::spawn(move || c.iniciar_unidade(&u))));
             }
-            self.iniciar(&n);
+            if rodando.is_empty() {
+                if !pendentes.is_empty() {
+                    // Não deve acontecer (os ciclos já foram recusados): sobe o resto em ordem.
+                    let n = pendentes.remove(0);
+                    prontos.push(n);
+                    continue;
+                }
+                break;
+            }
+            ctx.ler_notify();
+            let mut k = 0;
+            while k < rodando.len() {
+                if !rodando[k].2.is_finished() {
+                    k += 1;
+                    continue;
+                }
+                let (n, t0, h) = rodando.remove(k);
+                let r = h.join().unwrap_or_else(|_| Err("o início falhou".into()));
+                let i = self.idx(&n).unwrap();
+                let tipo = self.servicos[i].u.tipo();
+                let permanece = self.servicos[i].u.permanece;
+                let s = &mut self.servicos[i];
+                match r {
+                    Ok(pid) => {
+                        s.pid = pid;
+                        s.estado = if pid.is_some() || tipo == Tipo::Bifurca || (tipo == Tipo::UmaVez && permanece) { Estado::Rodando } else { Estado::Feito };
+                    }
+                    Err(e) => s.estado = Estado::Falhou(e),
+                }
+                if !self.ordem.contains(&n) {
+                    self.ordem.push(n.clone());
+                }
+                let ok = !matches!(self.servicos[i].estado, Estado::Falhou(_));
+                let txt = format!("{} ({} ms)", self.servicos[i].estado.texto(), sys::now_ms() - t0);
+                self.console(&n, &txt, ok);
+                prontos.push(n);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let resumo: Vec<String> = self.servicos.iter().map(|s| format!("{} {}", s.u.nome, s.estado.texto())).collect();
-        println!("glove-svc: o boot terminou ({} ms): {}", sys::now_ms(), resumo.join("; "));
+        println!("glove-svc: o boot terminou ({} ms desde o kernel): {}", sys::now_ms(), resumo.join("; "));
+        if !self.usuario && cfg.mostrar_log {
+            sys::console_linha(&format!("o boot terminou em {:.1} s", sys::now_ms() as f64 / 1000.0));
+        }
+    }
+
+    /// Uma linha no log e, com `mostrar_log`, no console (a pessoa vê o boot).
+    fn console(&self, nome: &str, txt: &str, ok: bool) {
+        println!("glove-svc: {nome}: {txt}");
+        if !self.usuario && self.mostrar_log {
+            sys::console_linha(&format!("[{}] {nome}: {txt}", if ok { " ok " } else { "ERRO" }));
+        }
+    }
+
+    fn ctx(&self) -> Ctx {
+        Ctx {
+            usuario: self.usuario,
+            logs: self.logs.clone(),
+            ambiente_base: self.ambiente_base.clone(),
+            notify: self.notify.as_ref().and_then(|n| n.try_clone().ok()).map(std::sync::Arc::new),
+            prontos_notify: self.prontos_notify.clone(),
+        }
     }
 
     fn idx(&self, nome: &str) -> Option<usize> {
         self.servicos.iter().position(|s| s.u.nome == nome)
     }
 
-    /// Inicia um serviço e espera ficar pronto (com prazo).
+    /// Inicia um serviço (depois do boot: pelo controle e ao reiniciar um que caiu).
     fn iniciar(&mut self, nome: &str) {
         let Some(i) = self.idx(nome) else { return };
         if matches!(self.servicos[i].estado, Estado::NaoSuportado(_) | Estado::Rodando) {
-            if let Estado::NaoSuportado(m) = &self.servicos[i].estado {
-                println!("glove-svc: {nome}: não suportado ({m})");
-            }
             return;
         }
         let u = self.servicos[i].u.clone();
@@ -433,24 +577,51 @@ impl Supervisor {
             return;
         }
         let t0 = sys::now_ms();
-        let r = self.iniciar_unidade(&u);
-        if !self.ordem.contains(&u.nome) {
-            self.ordem.push(u.nome.clone());
+        let ctx = self.ctx();
+        let h = std::thread::spawn(move || ctx.iniciar_unidade(&u));
+        let c2 = self.ctx();
+        while !h.is_finished() {
+            c2.ler_notify();
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        let r = h.join().unwrap_or_else(|_| Err("o início falhou".into()));
+        if !self.ordem.contains(&nome.to_string()) {
+            self.ordem.push(nome.to_string());
+        }
+        let u = &self.servicos[i].u;
+        let (tipo, permanece) = (u.tipo(), u.permanece);
         let s = &mut self.servicos[i];
         match r {
             Ok(pid) => {
                 s.pid = pid;
-                s.estado = if pid.is_some() || u.tipo() == Tipo::Bifurca || (u.tipo() == Tipo::UmaVez && u.permanece) { Estado::Rodando } else { Estado::Feito };
+                s.estado = if pid.is_some() || tipo == Tipo::Bifurca || (tipo == Tipo::UmaVez && permanece) { Estado::Rodando } else { Estado::Feito };
             }
-            Err(e) => {
-                println!("glove-svc: {nome}: {e}");
-                s.estado = Estado::Falhou(e);
-            }
+            Err(e) => s.estado = Estado::Falhou(e),
         }
         println!("glove-svc: {nome}: {} ({} ms)", self.servicos[i].estado.texto(), sys::now_ms() - t0);
     }
 
+    fn ambiente(&self, u: &Unidade) -> BTreeMap<String, String> {
+        self.ctx().ambiente(u)
+    }
+
+    fn ate_o_fim(&self, u: &Unidade, c: &Comando, amb: &BTreeMap<String, String>, prazo_ms: u64) -> Result<(), String> {
+        self.ctx().ate_o_fim(u, c, amb, prazo_ms)
+    }
+}
+
+/// O que o início de um serviço precisa (vai para a thread de cada um).
+#[derive(Clone)]
+struct Ctx {
+    usuario: bool,
+    logs: PathBuf,
+    ambiente_base: BTreeMap<String, String>,
+    notify: Option<std::sync::Arc<UnixDatagram>>,
+    /// Os PIDs que já mandaram READY=1.
+    prontos_notify: std::sync::Arc<std::sync::Mutex<Vec<i32>>>,
+}
+
+impl Ctx {
     fn ambiente(&self, u: &Unidade) -> BTreeMap<String, String> {
         let mut a = self.ambiente_base.clone();
         for (f, opcional) in &u.arquivos_ambiente {
@@ -531,7 +702,7 @@ impl Supervisor {
         }
     }
 
-    fn iniciar_unidade(&mut self, u: &Unidade) -> Result<Option<i32>, String> {
+    fn iniciar_unidade(&self, u: &Unidade) -> Result<Option<i32>, String> {
         let amb = self.ambiente(u);
         let dono = u.usuario.as_deref().and_then(conta);
         for (base, ds) in [("/run", &u.diretorios_run), ("/var/lib", &u.diretorios_estado)] {
@@ -568,17 +739,27 @@ impl Supervisor {
                 Tipo::Simples => principal = Some(pid),
                 Tipo::Notify => {
                     principal = Some(pid);
-                    self.esperar(pid, prazo.min(30_000), |s| s.notify_pronto())?;
+                    let pr = self.prontos_notify.clone();
+                    let sem_socket = self.notify.is_none();
+                    esperar(pid, prazo.min(30_000), move || sem_socket || pr.lock().unwrap().contains(&pid))?;
                 }
                 Tipo::Dbus(ref nome) => {
                     principal = Some(pid);
                     let nome = nome.clone();
-                    self.esperar(pid, prazo.min(20_000), move |_| nome_no_dbus(&nome))?;
+                    let mut ultimo = 0;
+                    esperar(pid, prazo.min(20_000), move || {
+                        let agora = sys::now_ms();
+                        if agora - ultimo < 100 {
+                            return false;
+                        }
+                        ultimo = agora;
+                        nome_no_dbus(&nome)
+                    })?;
                 }
                 Tipo::Caminho(ref p) => {
                     principal = Some(pid);
                     let p = p.clone();
-                    self.esperar(pid, prazo.min(20_000), move |_| Path::new(&p).exists())?;
+                    esperar(pid, prazo.min(20_000), move || Path::new(&p).exists())?;
                 }
                 Tipo::UmaVez => unreachable!(),
             }
@@ -589,39 +770,71 @@ impl Supervisor {
         Ok(principal)
     }
 
-    /// Espera o serviço ficar pronto; se ele morre antes, a falha.
-    fn esperar(&mut self, pid: i32, prazo: u64, mut pronto: impl FnMut(&mut Supervisor) -> bool) -> Result<(), String> {
-        let ate = sys::now_ms() + prazo;
+    /// As mensagens do NOTIFY_SOCKET (com o PID de quem mandou, pelo SO_PASSCRED).
+    fn ler_notify(&self) {
+        let Some(n) = &self.notify else { return };
         loop {
-            if pronto(self) {
-                return Ok(());
+            let mut buf = [0u8; 4096];
+            let mut cbuf = [0u8; 64];
+            let mut iov = libc::iovec { iov_base: buf.as_mut_ptr() as *mut libc::c_void, iov_len: buf.len() };
+            let mut h: libc::msghdr = unsafe { std::mem::zeroed() };
+            h.msg_iov = &mut iov;
+            h.msg_iovlen = 1;
+            h.msg_control = cbuf.as_mut_ptr() as *mut libc::c_void;
+            h.msg_controllen = cbuf.len();
+            let k = unsafe { libc::recvmsg(n.as_raw_fd(), &mut h, libc::MSG_DONTWAIT) };
+            if k <= 0 {
+                return;
             }
-            let mut st = 0;
-            if unsafe { libc::waitpid(pid, &mut st, libc::WNOHANG) } == pid {
-                return Err(format!("terminou antes de ficar pronto ({})", status_texto(st)));
+            let t = String::from_utf8_lossy(&buf[..k as usize]).to_string();
+            let mut pid = None;
+            unsafe {
+                let c = libc::CMSG_FIRSTHDR(&h);
+                if !c.is_null() && (*c).cmsg_level == libc::SOL_SOCKET && (*c).cmsg_type == libc::SCM_CREDENTIALS {
+                    let cred: libc::ucred = std::ptr::read_unaligned(libc::CMSG_DATA(c) as *const libc::ucred);
+                    pid = Some(cred.pid);
+                }
             }
-            if sys::now_ms() >= ate {
-                // Fica rodando: muitos serviços funcionam mesmo sem avisar a tempo.
-                println!("glove-svc: pid {pid}: não ficou pronto no prazo; seguindo");
-                return Ok(());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-    }
-
-    fn notify_pronto(&mut self) -> bool {
-        let Some(n) = &self.notify else { return true };
-        let mut buf = [0u8; 4096];
-        let mut pronto = false;
-        while let Ok(k) = n.recv(&mut buf) {
-            let t = String::from_utf8_lossy(&buf[..k]);
+            let mainpid = t.lines().find_map(|l| l.strip_prefix("MAINPID=")).and_then(|v| v.parse::<i32>().ok());
             if t.lines().any(|l| l == "READY=1") {
-                pronto = true;
+                let mut p = self.prontos_notify.lock().unwrap();
+                p.extend(pid.into_iter().chain(mainpid));
+                // Um filho do serviço que avisa (o pai é o PID que o supervisor conhece).
+                if let Some(pp) = pid.and_then(pai) {
+                    p.push(pp);
+                }
             }
         }
-        pronto
     }
+}
 
+/// O processo pai (do /proc), para o aviso que vem de um filho do serviço.
+fn pai(pid: i32) -> Option<i32> {
+    let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    s.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Espera o serviço ficar pronto; se ele morre antes, a falha.
+fn esperar(pid: i32, prazo: u64, mut pronto: impl FnMut() -> bool) -> Result<(), String> {
+    let ate = sys::now_ms() + prazo;
+    loop {
+        if pronto() {
+            return Ok(());
+        }
+        let mut st = 0;
+        if unsafe { libc::waitpid(pid, &mut st, libc::WNOHANG) } == pid {
+            return Err(format!("terminou antes de ficar pronto ({})", status_texto(st)));
+        }
+        if sys::now_ms() >= ate {
+            // Fica rodando: muitos serviços funcionam mesmo sem avisar a tempo.
+            println!("glove-svc: pid {pid}: não ficou pronto no prazo; seguindo");
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+impl Supervisor {
     // -----------------------------------------------------------------------------------------
     // O laço
 
@@ -647,7 +860,8 @@ impl Supervisor {
                 }
             }
             if self.notify.is_some() {
-                self.notify_pronto(); // as mensagens depois do READY (STATUS=, WATCHDOG=1)
+                self.ctx().ler_notify(); // as mensagens depois do READY (STATUS=, WATCHDOG=1)
+                self.prontos_notify.lock().unwrap().clear();
             }
             let agora = sys::now_ms();
             let vencidos: Vec<String> = self.servicos.iter().filter(|s| s.reiniciar_em.is_some_and(|t| t <= agora)).map(|s| s.u.nome.clone()).collect();
@@ -922,6 +1136,12 @@ mod tests {
             assert!(!fora(n), "{n}");
         }
         assert!(fora_usuario("gpg-agent-ssh") && fora_usuario("dbus") && !fora_usuario("pipewire") && !fora_usuario("wireplumber"));
+    }
+
+    #[test]
+    fn os_consoles_seriais() {
+        assert_eq!(consoles_seriais("BOOT_IMAGE=/vmlinuz ro console=tty0 console=ttyS0,115200 quiet"), ["ttyS0"]);
+        assert!(consoles_seriais("ro quiet splash").is_empty());
     }
 
     #[test]

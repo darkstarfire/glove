@@ -130,6 +130,8 @@ struct Cliente {
 }
 
 struct Assento {
+    acl_uid: Option<u32>,
+    acl_feitos: Vec<String>,
     clientes: BTreeMap<u64, Cliente>,
     ativo: Option<u64>,
     proximo: Option<u64>,
@@ -153,7 +155,7 @@ pub fn run() -> i32 {
     }
     let _ = l.set_nonblocking(true);
     let _ = std::fs::remove_file(crate::svc::SEAT_ATIVO);
-    let mut a = Assento { clientes: BTreeMap::new(), ativo: None, proximo: None, vt_atual: -1, vt: std::env::var("SEATD_VTBOUND").map_or(true, |v| v == "1") };
+    let mut a = Assento { acl_uid: None, acl_feitos: Vec::new(), clientes: BTreeMap::new(), ativo: None, proximo: None, vt_atual: -1, vt: std::env::var("SEATD_VTBOUND").map_or(true, |v| v == "1") };
     a.atualizar_vt();
     println!("glove-seat: pronto em {sock} (terminal {})", a.vt_atual);
     let mut prox_id = 1u64;
@@ -161,7 +163,12 @@ pub fn run() -> i32 {
         let ids: Vec<u64> = a.clientes.keys().copied().collect();
         let mut fds = vec![sys::pollfd(sfd), sys::pollfd(l.as_raw_fd())];
         fds.extend(ids.iter().map(|i| sys::pollfd(a.clientes[i].s.as_raw_fd())));
-        sys::poll(&mut fds, -1);
+        sys::poll(&mut fds, 5000);
+        // Um aparelho plugado com a sessão ativa (uma câmera USB) também ganha o acesso.
+        if a.acl_uid.is_some() {
+            let uid = a.acl_uid;
+            acls(uid, &mut a.acl_feitos);
+        }
         while let Some(info) = sys::read_signal(sfd) {
             match info.ssi_signo as i32 {
                 libc::SIGUSR1 => a.vt_liberar(),
@@ -351,14 +358,22 @@ impl Assento {
         unsafe { libc::close(fd) };
     }
 
-    fn anotar_ativo(&self) {
-        match self.ativo.and_then(|i| self.clientes.get(&i)) {
-            Some(c) => {
-                let _ = std::fs::write(crate::svc::SEAT_ATIVO, format!("{}\n", c.uid));
+    fn anotar_ativo(&mut self) {
+        let uid = self.ativo.and_then(|i| self.clientes.get(&i)).map(|c| c.uid);
+        match uid {
+            Some(u) => {
+                let _ = std::fs::write(crate::svc::SEAT_ATIVO, format!("{u}\n"));
             }
             None => {
                 let _ = std::fs::remove_file(crate::svc::SEAT_ATIVO);
             }
+        }
+        // Os aparelhos da pessoa à frente do computador (o "uaccess" do udev: a placa de
+        // vídeo para os apps, o som, a câmera), como o logind faz: só ela, só enquanto ativa.
+        if uid != self.acl_uid {
+            self.acl_uid = uid.filter(|u| *u != 0);
+            self.acl_feitos.clear();
+            acls(self.acl_uid, &mut self.acl_feitos);
         }
     }
 
@@ -650,6 +665,63 @@ impl Assento {
     }
 }
 
+/// Os nós de /dev marcados "uaccess" pelo udev (/run/udev/tags/uaccess/c226:128…).
+fn uaccess() -> Vec<String> {
+    let Ok(rd) = std::fs::read_dir("/run/udev/tags/uaccess") else { return Vec::new() };
+    rd.flatten()
+        .filter_map(|e| {
+            let n = e.file_name().to_string_lossy().to_string();
+            let (tipo, num) = (n.get(..1)?, n.get(1..)?);
+            let classe = if tipo == "c" { "char" } else if tipo == "b" { "block" } else { return None };
+            let ev = std::fs::read_to_string(format!("/sys/dev/{classe}/{num}/uevent")).ok()?;
+            ev.lines().find_map(|l| l.strip_prefix("DEVNAME=")).map(|d| format!("/dev/{d}"))
+        })
+        .collect()
+}
+
+/// A ACL de um arquivo (o atributo system.posix_acl_access): o dono, o grupo e os outros
+/// como no modo, mais `uid` com leitura e escrita. None: só o modo (a ACL sai).
+pub fn acl_bytes(modo: u32, uid: Option<u32>) -> Option<Vec<u8>> {
+    let uid = uid?;
+    let mut v = 2u32.to_le_bytes().to_vec();
+    let mut e = |tag: u16, perm: u16, id: u32| {
+        v.extend_from_slice(&tag.to_le_bytes());
+        v.extend_from_slice(&perm.to_le_bytes());
+        v.extend_from_slice(&id.to_le_bytes());
+    };
+    let g = ((modo >> 3) & 7) as u16;
+    e(0x01, ((modo >> 6) & 7) as u16, u32::MAX);
+    e(0x02, 6, uid);
+    e(0x04, g, u32::MAX);
+    e(0x10, g | 6, u32::MAX);
+    e(0x20, (modo & 7) as u16, u32::MAX);
+    Some(v)
+}
+
+fn acls(uid: Option<u32>, feitos: &mut Vec<String>) {
+    use std::os::unix::fs::MetadataExt;
+    if cfg!(test) {
+        return; // os testes não mexem nos aparelhos do computador
+    }
+    let nomes: Vec<String> = uaccess().into_iter().filter(|p| uid.is_none() || !feitos.contains(p)).collect();
+    for p in &nomes {
+        let Ok(m) = std::fs::metadata(p) else { continue };
+        let Ok(c) = std::ffi::CString::new(p.as_str()) else { continue };
+        match acl_bytes(m.mode(), uid) {
+            Some(b) => unsafe {
+                libc::setxattr(c.as_ptr(), c"system.posix_acl_access".as_ptr(), b.as_ptr() as *const libc::c_void, b.len(), 0);
+            },
+            None => unsafe {
+                libc::removexattr(c.as_ptr(), c"system.posix_acl_access".as_ptr());
+            },
+        }
+        feitos.push(p.clone());
+    }
+    if uid.is_none() {
+        feitos.clear();
+    }
+}
+
 fn fechar_dev(c: &mut Cliente, k: usize) {
     c.devs[k].refs -= 1;
     if c.devs[k].refs > 0 {
@@ -679,6 +751,16 @@ mod tests {
     }
 
     #[test]
+    fn a_acl() {
+        let b = acl_bytes(0o660, Some(1000)).unwrap();
+        assert_eq!(b.len(), 4 + 5 * 8);
+        assert_eq!(&b[..4], &[2, 0, 0, 0]);
+        // ACL_USER 1000 rw, depois do dono.
+        assert_eq!(&b[12..20], &[2, 0, 6, 0, 0xe8, 3, 0, 0]);
+        assert!(acl_bytes(0o660, None).is_none());
+    }
+
+    #[test]
     fn os_dispositivos_aceitos() {
         assert_eq!(tipo_do_caminho("/dev/dri/card1"), Some(TipoDev::Drm));
         assert_eq!(tipo_do_caminho("/dev/input/event3"), Some(TipoDev::Evdev));
@@ -693,7 +775,7 @@ mod tests {
     #[test]
     fn o_protocolo_de_ponta_a_ponta() {
         let (a, b) = UnixStream::pair().unwrap();
-        let mut s = Assento { clientes: BTreeMap::new(), ativo: None, proximo: None, vt_atual: -1, vt: false };
+        let mut s = Assento { acl_uid: None, acl_feitos: Vec::new(), clientes: BTreeMap::new(), ativo: None, proximo: None, vt_atual: -1, vt: false };
         s.clientes.insert(1, Cliente { s: a, uid: 0, buf: Vec::new(), no_assento: false, sessao: -1, estado: EstadoCli::Novo, devs: Vec::new() });
         s.tratar(1, CLIENT_OPEN_SEAT, &[]).unwrap();
         s.tratar(1, CLIENT_PING, &[]).unwrap();
