@@ -41,6 +41,10 @@ impl Drop for Bench {
 impl Bench {
     /// `dialog` = the shell script in the place of `glove-chooser`.
     fn new(test: &str, dialog: &str) -> Option<Self> {
+        // One at a time: a program started by one test while another writes its own would hold
+        // that file open, and the system refuses to run it ("text file busy").
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("glove-portal-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

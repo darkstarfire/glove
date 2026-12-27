@@ -13,6 +13,11 @@ glove-paint = { path = "../../ui/crates/paint" }
 glove-ui = { path = "../../ui/crates/ui" }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
+# The picture of a shared screen. Not on FreeBSD: there the portal shares nothing.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.191"
+pipewire = { version = "0.10", features = ["v0_3_34"] }
+
 [[bin]]
 name = "glove-portal"
 path = "src/main.rs"

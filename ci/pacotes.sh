@@ -7,7 +7,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
     build-essential pkg-config cmake libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev \
-    libxkbcommon-dev libegl-dev libgles-dev fontconfig fonts-dejavu-core \
+    libxkbcommon-dev libegl-dev libgles-dev libpipewire-0.3-dev libclang-dev fontconfig fonts-dejavu-core \
     ca-certificates curl git dpkg-dev zip gtk-update-icon-cache
 # Rust pelo rustup (o do Debian é mais velho que o mínimo das dependências).
 if ! command -v cargo >/dev/null 2>&1; then

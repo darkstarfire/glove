@@ -39,8 +39,10 @@ if [ "${1:-}" = --inside ]; then
     fi
     pipewire >"$PORTAL_LOGS/pipewire.log" 2>&1 & pids+=($!)
     for _ in $(seq 1 50); do [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && break; sleep 0.1; done
-    # Video only: the sound devices stay with the session outside.
+    # The sound devices and the cameras stay with the session outside (see the conf below).
+    # The apps wait for it: a screen shared before it is up is not found by who asked.
     wireplumber -p video-only >"$PORTAL_LOGS/wireplumber.log" 2>&1 & pids+=($!)
+    for _ in $(seq 1 100); do wpctl status 2>/dev/null | grep -q WirePlumber && break; sleep 0.1; done
     dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY 2>/dev/null
     /usr/libexec/xdg-desktop-portal -v >"$PORTAL_LOGS/portal.log" 2>&1 & pids+=($!)
     gdbus wait --session --timeout 15 org.freedesktop.portal.Desktop || {
@@ -65,7 +67,7 @@ fi
 for b in glove glove-portal glove-chooser; do
     [ -x "$bin/$b" ] || { echo "missing $bin/$b (cargo build -p glove -p glove-portal)" >&2; exit 2; }
 done
-for c in dbus-run-session gdbus pipewire wireplumber ${hidden:+Xvfb}; do
+for c in dbus-run-session gdbus pipewire wireplumber wpctl ${hidden:+Xvfb}; do
     command -v "$c" >/dev/null || { echo "missing $c" >&2; exit 2; }
 done
 
@@ -93,6 +95,11 @@ trap finish EXIT
 mkdir -p "$T"/{run/dbus-1/services,logs,home/.config/glove,portals}
 chmod 700 "$T/run"
 echo 'welcome_done = true' >"$T/home/.config/glove/config.toml"
+
+# No cameras: an app that does not find its screen would get the picture of one instead.
+mkdir -p "$T/home/.config/wireplumber/wireplumber.conf.d"
+echo 'wireplumber.profiles = { video-only = { hardware.video-capture = disabled } }' \
+    >"$T/home/.config/wireplumber/wireplumber.conf.d/no-cameras.conf"
 
 # The portals as a real session has them. The interfaces are the ones Glove declares.
 interfaces=$(sed -n 's/.*\[portal\]\\nDBusName=[^\\]*\\nInterfaces=\([^\\]*\)\\n.*/\1/p' "$root/crates/compositor/src/state.rs")

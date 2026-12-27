@@ -13,14 +13,17 @@ use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use zbus::object_server::SignalEmitter;
-use zbus::zvariant::{ObjectPath, OwnedValue};
-use zbus::ObjectServer;
+use zbus::zvariant::{ObjectPath, OwnedValue, Value};
+use zbus::{Connection, ObjectServer};
 
+use crate::cast::Cast;
 use crate::dialog::{Closer, Dialog};
+use crate::screen::Place;
 
-/// The kinds of source (`AvailableSourceTypes`): only whole monitors for now.
+/// The kinds of source (`AvailableSourceTypes`): only whole monitors for now, and
+/// none where there is no PipeWire.
 const MONITOR: u32 = 1;
-const SOURCES: u32 = MONITOR;
+const SOURCES: u32 = if cfg!(target_os = "linux") { MONITOR } else { 0 };
 /// The ways of the mouse (`AvailableCursorModes`): left out, or drawn in the picture.
 const CURSOR_HIDDEN: u32 = 1;
 const CURSOR_EMBEDDED: u32 = 2;
@@ -72,12 +75,20 @@ fn source(line: &str) -> Option<Source> {
     }
 }
 
+/// The `streams` of the answer to `Start`: one, of a monitor.
+fn streams(node: u32, p: &Place) -> Option<OwnedValue> {
+    let about: HashMap<&str, Value> = HashMap::from([("position", Value::from(p.at)), ("size", Value::from(p.size)), ("source_type", Value::from(MONITOR))]);
+    OwnedValue::try_from(Value::from(vec![(node, about)])).ok()
+}
+
 struct Entry {
     /// Who made the session (the bus name of xdg-desktop-portal).
     owner: String,
     wanted: Option<Wanted>,
     /// The dialog of `Start`, while it is open.
     dialog: Option<Closer>,
+    /// The picture the app sees. It goes away with the session.
+    cast: Option<Cast>,
 }
 
 /// The sessions of now, by object path.
@@ -112,6 +123,11 @@ impl Sessions {
     /// The dialog is gone. `false` = the session ended meanwhile.
     fn dialog_closed(&self, path: &str) -> bool {
         self.lock().get_mut(path).map(|e| e.dialog = None).is_some()
+    }
+
+    /// Keeps the picture with its session. `false` = the session ended meanwhile.
+    fn casting(&self, path: &str, cast: Cast) -> bool {
+        self.lock().get_mut(path).map(|e| e.cast = Some(cast)).is_some()
     }
 
     fn of(&self, owner: &str) -> Vec<String> {
@@ -175,9 +191,9 @@ impl ScreenCast {
         if !server.at(&session_handle, Session { path: path.clone(), sessions: self.sessions.clone() }).await.unwrap_or(false) {
             return empty(FAILED);
         }
-        self.sessions.lock().insert(path.clone(), Entry { owner, wanted: None, dialog: None });
+        self.sessions.lock().insert(path.clone(), Entry { owner, wanted: None, dialog: None, cast: None });
         let mut r = HashMap::new();
-        if let Ok(v) = OwnedValue::try_from(zbus::zvariant::Value::from(path)) {
+        if let Ok(v) = OwnedValue::try_from(Value::from(path)) {
             r.insert("session_id".to_string(), v);
         }
         (DONE, r)
@@ -201,10 +217,12 @@ impl ScreenCast {
         app_id: &str,
         _parent_window: &str,
         _options: Options,
+        #[zbus(connection)] conn: &Connection,
         #[zbus(object_server)] server: &ObjectServer,
     ) -> Answer {
         let path = session_handle.as_str();
-        let Some(wanted) = self.sessions.lock().get(path).and_then(|e| e.wanted) else { return empty(FAILED) };
+        // One picture for each session: a second Start is refused.
+        let Some(wanted) = self.sessions.lock().get(path).filter(|e| e.cast.is_none()).and_then(|e| e.wanted) else { return empty(FAILED) };
         let mut cmd = Command::new(crate::sibling("glove-chooser"));
         cmd.arg("share");
         if let Some(name) = app_name(app_id) {
@@ -222,10 +240,20 @@ impl ScreenCast {
             return empty(FAILED);
         }
         let Some(answer) = answer else { return empty(CANCELLED) };
-        let Some(source) = source(&answer) else { return empty(FAILED) };
-        // The stream itself comes with the PipeWire producer: until then nothing is shared.
-        eprintln!("glove-portal: {source:?} (mouse: {}) escolhido, mas ainda não há transmissão", wanted.cursor);
-        empty(FAILED)
+        let Some(Source::Monitor(name)) = source(&answer) else { return empty(FAILED) };
+        let ended = {
+            let (conn, sessions, path) = (conn.clone(), self.sessions.clone(), session_handle.to_owned());
+            move || zbus::block_on(lost(&conn, &sessions, path))
+        };
+        let (cast, node) = Cast::start(name, wanted.cursor, ended);
+        let Ok((node, place)) = node.recv().await else { return empty(FAILED) };
+        if !self.sessions.casting(path, cast) {
+            return empty(FAILED);
+        }
+        match streams(node, &place) {
+            Some(s) => (DONE, HashMap::from([("streams".to_string(), s)])),
+            None => empty(FAILED),
+        }
     }
 
     #[zbus(property, name = "AvailableSourceTypes")]
@@ -242,6 +270,17 @@ impl ScreenCast {
     fn version(&self) -> u32 {
         5
     }
+}
+
+/// The picture ended on its own (PipeWire stopped): so does the session, and the app is told.
+async fn lost(conn: &Connection, sessions: &Sessions, path: ObjectPath<'static>) {
+    if !sessions.end(&path) {
+        return;
+    }
+    if let Ok(emitter) = SignalEmitter::new(conn, &path) {
+        let _ = Session::closed(&emitter).await;
+    }
+    let _ = conn.object_server().remove::<Session, _>(&path).await;
 }
 
 /// The name an app shows to the person, from its `.desktop`. Without one, its id; `None`
@@ -301,6 +340,15 @@ mod tests {
         assert_eq!(source("monitor\teDP-1"), Some(Source::Monitor("eDP-1".into())));
         assert_eq!(source("monitor\t"), None);
         assert_eq!(source("eDP-1"), None);
+    }
+
+    #[test]
+    fn the_answer_has_the_type_of_the_portal() {
+        #[cfg(target_os = "linux")]
+        let place = Place { pixels: (1920, 1080), at: (1280, 0), size: (1536, 864) };
+        #[cfg(not(target_os = "linux"))]
+        let place = Place { at: (1280, 0), size: (1536, 864) };
+        assert_eq!(streams(42, &place).unwrap().value_signature().to_string(), "a(ua{sv})");
     }
 
     #[test]

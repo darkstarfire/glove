@@ -1414,6 +1414,10 @@ impl Glove {
             self.dirty = true;
         }
         self.pointer_pos = pos;
+        // Who sees this screen elsewhere sees the arrow move.
+        if self.sharing() {
+            self.dirty = true;
+        }
         self.video_hud_motion(pos);
         // Escolhendo a área da captura: o mouse só desenha o retângulo.
         if self.region.is_some() {

@@ -1888,8 +1888,9 @@ pub fn render_frame(data: &mut CalloopData) {
     state.dirty = false;
     let t0 = std::time::Instant::now();
     state.prepare_chrome();
-    // The arrow itself is the host desktop's here, but the screen recordings draw it.
-    if state.gravacao.is_some() {
+    // The arrow itself is the host desktop's here, but the screen recordings draw it, and so
+    // does a shared screen.
+    if state.gravacao.is_some() || state.sharing() {
         state.prepare_cursor();
     }
     if crate::prof::on() {
@@ -1975,6 +1976,8 @@ pub(crate) fn frame_output(state: &Glove, w: &smithay::desktop::Window) -> Optio
 
 /// After a frame of an extra screen (not a mirror): the windows on it hear "draw the next one".
 pub fn frames_on(state: &mut Glove, output: &smithay::output::Output) {
+    #[cfg(target_os = "linux")]
+    crate::screencast::drawn(state, output);
     let time = state.start_time.elapsed();
     for w in state.space.elements().filter(|w| frame_output(state, w).is_some_and(|o| o == *output)) {
         w.send_frame(output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
@@ -2005,6 +2008,8 @@ pub fn after_frame(state: &mut Glove, renderer: &mut GlesRenderer, output: &smit
     }
     // Gravação em andamento: manda a tela deste quadro para o ffmpeg.
     crate::gravar::quadro(state, renderer);
+    #[cfg(target_os = "linux")]
+    crate::screencast::drawn(state, output);
     if let Some(path) = state.screenshot_request.take() {
         let crop = state.screenshot_crop.take();
         match screenshot(state, renderer, &path, crop) {

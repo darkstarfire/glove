@@ -145,6 +145,9 @@ pub struct Glove {
     pub region_gravar: bool,
     /// Gravação de tela em andamento (ver gravar.rs).
     pub gravacao: Option<crate::gravar::Gravacao>,
+    /// The screens shared by the portal (see screencast.rs).
+    #[cfg(target_os = "linux")]
+    pub casts: Vec<crate::screencast::Cast>,
     /// The camera bubble of the screen recording (see camera.rs).
     pub camera: crate::camera::Bolha,
     /// O ffmpeg está subindo (a gravação ainda não começou).
@@ -317,6 +320,12 @@ pub struct Glove {
 }
 
 impl Glove {
+    /// Sharing the screen is only there with PipeWire (see screencast.rs).
+    #[cfg(not(target_os = "linux"))]
+    pub fn sharing(&self) -> bool {
+        false
+    }
+
     pub fn new(event_loop: &mut EventLoop<'static, CalloopData>, display: Display<Self>) -> Self {
         let dh = display.handle();
 
@@ -433,6 +442,8 @@ impl Glove {
             gravacao_inicio: None,
             gravacao_tique: false,
             gravacao: None,
+            #[cfg(target_os = "linux")]
+            casts: Vec::new(),
             gravacao_iniciando: false,
             freeze: None,
             screenshot_crop: None,

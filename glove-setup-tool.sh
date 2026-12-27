@@ -94,19 +94,19 @@ install_deps() {
     msg "$(t "Instalando o que falta para compilar ($d)" "Installing what’s missing to build ($d)")"
     case $d in
         debian) root apt-get install -y build-essential pkg-config cmake libudev-dev libinput-dev libseat-dev \
-                    libgbm-dev libdrm-dev libxkbcommon-dev libegl-dev libgles-dev fontconfig fonts-dejavu-core ;;
+                    libgbm-dev libdrm-dev libxkbcommon-dev libegl-dev libgles-dev libpipewire-0.3-dev libclang-dev fontconfig fonts-dejavu-core ;;
         fedora) root dnf install -y gcc pkgconf-pkg-config cmake systemd-devel libinput-devel libseat-devel \
-                    mesa-libgbm-devel libdrm-devel libxkbcommon-devel mesa-libEGL-devel fontconfig dejavu-sans-fonts ;;
+                    mesa-libgbm-devel libdrm-devel libxkbcommon-devel mesa-libEGL-devel pipewire-devel clang-devel fontconfig dejavu-sans-fonts ;;
         arch)   root pacman -S --needed --noconfirm base-devel pkgconf cmake systemd-libs libinput seatd mesa libdrm \
-                    libxkbcommon fontconfig ttf-dejavu ;;
+                    libxkbcommon libpipewire clang fontconfig ttf-dejavu ;;
         suse)   root zypper install -y gcc pkg-config cmake systemd-devel libinput-devel libseat-devel libgbm-devel \
-                    libdrm-devel libxkbcommon-devel Mesa-libEGL-devel fontconfig dejavu-fonts ;;
+                    libdrm-devel libxkbcommon-devel Mesa-libEGL-devel pipewire-devel clang-devel fontconfig dejavu-fonts ;;
         void)   root xbps-install -Sy base-devel pkg-config cmake eudev-libudev-devel libinput-devel libseat-devel \
-                    mesa-devel libdrm-devel libxkbcommon-devel fontconfig dejavu-fonts-ttf ;;
+                    mesa-devel libdrm-devel libxkbcommon-devel pipewire-devel clang-devel fontconfig dejavu-fonts-ttf ;;
         alpine) root apk add build-base pkgconf cmake eudev-dev libinput-dev seatd-dev mesa-dev libdrm-dev \
-                    libxkbcommon-dev fontconfig font-dejavu ;;
+                    libxkbcommon-dev pipewire-dev clang-dev fontconfig font-dejavu ;;
         slackware) echo "$(t "Slackware: a instalação completa já traz quase tudo; falta só o seatd (libseat), pelo SlackBuilds.org." "Slackware: a full installation already has almost everything; only seatd (libseat) is missing, from SlackBuilds.org.")" ;;
-        *) echo "$(t "Instale: compilador C, pkg-config, cmake e os pacotes de desenvolvimento de udev, libinput, libseat, gbm, libdrm, xkbcommon e EGL." "Install: a C compiler, pkg-config, cmake and the development packages for udev, libinput, libseat, gbm, libdrm, xkbcommon and EGL.")" ;;
+        *) echo "$(t "Instale: compilador C, pkg-config, cmake e os pacotes de desenvolvimento de udev, libinput, libseat, gbm, libdrm, xkbcommon, EGL, PipeWire e libclang." "Install: a C compiler, pkg-config, cmake and the development packages for udev, libinput, libseat, gbm, libdrm, xkbcommon, EGL, PipeWire and libclang.")" ;;
     esac
     if ! has cargo; then
         echo
@@ -552,11 +552,11 @@ uninstall_glove() {
 # --- packages -----------------------------------------------------------------------
 
 # Packages Glove needs to run and the ones that improve it (per distribution).
-deps_deb="glove-code (>= 1.0.0), glove-forms (>= 0.1.0), libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, fontconfig, fonts-dejavu-core, greetd, libpoppler-glib8t64 | libpoppler-glib8"
+deps_deb="glove-code (>= 1.0.0), glove-forms (>= 0.1.0), libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, libpipewire-0.3-0t64 | libpipewire-0.3-0, fontconfig, fonts-dejavu-core, greetd, libpoppler-glib8t64 | libpoppler-glib8"
 rec_deb="xdg-user-dirs, polkitd, udisks2, wimtools, exfatprogs, ntfs-3g, btrfs-progs, xfsprogs, f2fs-tools, nilfs-tools, udftools, libblockdev-tools, xwayland, mpv, libmpv2, ffmpeg, poppler-utils, dict-freedict-eng-por, dict-freedict-por-eng, pipewire-bin, wireplumber, xdg-utils, desktop-file-utils, dbus-bin, libfuse2t64 | libfuse2, glove-mide-icons, jangada"
 deps_rpm="mesa-libEGL mesa-libGLES mesa-dri-drivers fontconfig dejavu-sans-fonts dejavu-sans-mono-fonts greetd"
 rec_rpm="xorg-x11-server-Xwayland mpv mpv-libs ffmpeg poppler-utils poppler-glib pipewire-utils wireplumber xdg-utils desktop-file-utils jangada"
-deps_arch="mesa libinput libxkbcommon seatd systemd-libs libdrm fontconfig ttf-dejavu greetd"
+deps_arch="mesa libinput libxkbcommon seatd systemd-libs libdrm libpipewire fontconfig ttf-dejavu greetd"
 opt_arch="xorg-xwayland:X11_apps mpv:Video ffmpeg:animated_wallpaper poppler:PDF_in_the_Viewer poppler-glib:PDF_in_the_Viewer pipewire:sound wireplumber:volume xdg-utils:Open_With desktop-file-utils:Open_With jangada:the_browser"
 
 package_deb() {
@@ -925,7 +925,7 @@ url="$url"
 license=('GPL-3.0-or-later')
 depends=($(echo "$deps_arch" | sed "s/[^ ]*/'&'/g"))
 optdepends=($(echo "$opt_arch" | tr ' ' '\n' | sed "s/_/ /g; s/^/'/; s/\$/'/; s/:/: /" | tr '\n' ' '))
-makedepends=('cargo' 'pkgconf' 'cmake')
+makedepends=('cargo' 'pkgconf' 'cmake' 'clang')
 install=glove.install
 source=("git+$url.git#tag=v$version")
 sha256sums=('SKIP')

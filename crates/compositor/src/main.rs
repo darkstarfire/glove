@@ -53,6 +53,8 @@ mod shot_thumb;
 mod search;
 mod region;
 mod gravar;
+#[cfg(target_os = "linux")]
+mod screencast;
 mod nv12;
 mod saver;
 mod startup;
@@ -366,6 +368,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match menus::listen(&event_loop.handle(), &path) {
             Ok(()) => state.menu_socket = Some(path),
             Err(e) => tracing::warn!("socket de menus: {e}"),
+        }
+    }
+
+    // The screen for the portal that shares it (not at the login).
+    #[cfg(target_os = "linux")]
+    if !greeter {
+        if let Some(path) = screencast::socket_path(&state.socket_name) {
+            if let Err(e) = screencast::listen(&event_loop.handle(), &path) {
+                tracing::warn!("socket de compartilhar a tela: {e}");
+            }
         }
     }
 
