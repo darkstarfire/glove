@@ -21,7 +21,7 @@ out_dir="$root_dir/pacotes"
 jangada_version=2.3.5
 # Glove Code (the editor, its own repository: github.com/fabioaacarneiro/glove-code): the .deb of
 # its release goes into the apt repository beside Glove, which depends on it.
-glove_code_version=1.0.0
+glove_code_version=1.1.0
 # Slackware 15.0: o GTK 4 e o compilador dele são velhos para o WebKitGTK atual; nele a
 # Jangada fica na 1.15 (a do motor do Chromium).
 jangada_version_slack15=1.15.1
