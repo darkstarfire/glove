@@ -24,7 +24,7 @@ jangada_version=2.3.5
 glove_code_version=1.2.1
 # Glove Forms (the designer of the screens, gforms; its own repository:
 # github.com/fabioaacarneiro/glove-forms): the same, its .deb beside Glove, which depends on it.
-glove_forms_version=0.1.1
+glove_forms_version=0.1.2
 # Slackware 15.0: o GTK 4 e o compilador dele são velhos para o WebKitGTK atual; nele a
 # Jangada fica na 1.15 (a do motor do Chromium).
 jangada_version_slack15=1.15.1
