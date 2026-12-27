@@ -3,10 +3,16 @@
       leitura de 100 componentes e o teste da fidelidade (abrir e salvar sem mudar).
 
 ## 2. Etapa 1: formato e carregador (glove-ui)
-- [ ] 2.1 O parser do `.gform`, com a posição de cada nó, os contêineres, os componentes, os ids e os atributos.
-- [ ] 2.2 O carregador, o estado pelo id, a fila de eventos, a API em Rust, as variáveis do tema e os atributos de
+- [x] 2.1 O parser do `.gform`, com a posição de cada nó, os contêineres, os componentes, os ids e os atributos.
+- [x] 2.2 O carregador, o estado pelo id, a fila de eventos, a API em Rust, as variáveis do tema e os atributos de
       estilo.
 - [ ] 2.3 Verificar as metas (o quadro, a leitura, os temas claro, escuro e Aqua). Ajuda e a versão do kit.
+      - Feito no glove-ui 0.2.202 (27/12/2026):
+        - a leitura de 100 componentes em menos de 1 ms (teste);
+        - o cadastro de exemplo conferido na sessão oculta, no Aqua e no Moderno Escuro, sem estilo;
+        - os eventos pelo id;
+        - a seção no GUIA/GUIDE.
+      - Falta a comparação do quadro com a tela à mão na auditoria de CPU (1.1).
 
 ## 3. Etapa 2: gcode e estilos
 - [ ] 3.1 O `.gcss`: seletores, estados e a tabela resolvida ao carregar e ao trocar de tema.
