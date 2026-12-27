@@ -1,9 +1,0 @@
-<component name="libraryTable">
-  <library name="greeter">
-    <CLASSES>
-      <root url="jar://$PROJECT_DIR$/lib/greeter.jar!/" />
-    </CLASSES>
-    <JAVADOC />
-    <SOURCES />
-  </library>
-</component>

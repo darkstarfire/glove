@@ -16,6 +16,9 @@ out_dir="$root_dir/pacotes"
 # glove-mide-icons from this fixed commit. Its own version: bump both when updating.
 # The browser (Jangada, its own repository): the version the Glove OS ships.
 jangada_version=2.3.5
+# Glove Code (the editor, its own repository: github.com/fabioaacarneiro/glove-code): the .deb of
+# its release goes into the apt repository beside Glove, which depends on it.
+glove_code_version=1.0.0
 # Slackware 15.0: o GTK 4 e o compilador dele são velhos para o WebKitGTK atual; nele a
 # Jangada fica na 1.15 (a do motor do Chromium).
 jangada_version_slack15=1.15.1
@@ -380,6 +383,21 @@ install_glove() {
     if [ -z "$sysroot" ]; then
         root sh -c "$post_install_sh"
     fi
+    # O Glove Code (o editor, repositório próprio): no Debian, o pacote da release dele.
+    if [ -z "$sysroot" ] && ! has gcode; then
+        if [ "$(distro)" = debian ]; then
+            f="$out_dir/glove-code_${glove_code_version}_amd64.deb"
+            mkdir -p "$out_dir"
+            if curl -fsSL --max-time 300 "https://github.com/fabioaacarneiro/glove-code/releases/download/v$glove_code_version/glove-code_${glove_code_version}_amd64.deb" -o "$f.parte" && mv "$f.parte" "$f"; then
+                root apt-get install -y "$f" || echo "$(t "Aviso: o Glove Code não foi instalado." "Warning: Glove Code was not installed.")" >&2
+            else
+                rm -f "$f.parte"
+                echo "$(t "Aviso: não deu para baixar o Glove Code." "Warning: could not download Glove Code.")" >&2
+            fi
+        else
+            echo "$(t "O Glove Code (o editor) fica num repositório próprio: https://github.com/fabioaacarneiro/glove-code" "Glove Code (the editor) has its own repository: https://github.com/fabioaacarneiro/glove-code")"
+        fi
+    fi
     # O navegador do Glove (Jangada): o pacote da versão fixada, pelo gerenciador de pacotes.
     if [ -z "$sysroot" ]; then
         if has jangada; then
@@ -494,7 +512,7 @@ uninstall_glove() {
 # --- packages -----------------------------------------------------------------------
 
 # Packages Glove needs to run and the ones that improve it (per distribution).
-deps_deb="libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, fontconfig, fonts-dejavu-core, greetd, libpoppler-glib8t64 | libpoppler-glib8"
+deps_deb="glove-code (>= 1.0.0), libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, fontconfig, fonts-dejavu-core, greetd, libpoppler-glib8t64 | libpoppler-glib8"
 rec_deb="xdg-user-dirs, polkitd, udisks2, wimtools, exfatprogs, ntfs-3g, btrfs-progs, xfsprogs, f2fs-tools, nilfs-tools, udftools, libblockdev-tools, xwayland, mpv, libmpv2, ffmpeg, poppler-utils, dict-freedict-eng-por, dict-freedict-por-eng, pipewire-bin, wireplumber, xdg-utils, desktop-file-utils, dbus-bin, libfuse2t64 | libfuse2, glove-mide-icons, jangada"
 deps_rpm="mesa-libEGL mesa-libGLES mesa-dri-drivers fontconfig dejavu-sans-fonts dejavu-sans-mono-fonts greetd"
 rec_rpm="xorg-x11-server-Xwayland mpv mpv-libs ffmpeg poppler-utils poppler-glib pipewire-utils wireplumber xdg-utils desktop-file-utils jangada"

@@ -240,3 +240,7 @@ The default shortcuts, as in VS Code. Settings ▸ Shortcuts (Ctrl+,) lists ever
 - Atalhos: every command with its shortcuts, searchable by name or by shortcut. Mudar records the next keys pressed (Esc gives up); if the shortcut belonged to another command, it now belongs to this one. Tirar leaves the command without a shortcut, and Padrão goes back to the default. Everything goes to keymap.json.
 - Importar: brings from VS Code or Zed the settings, the options of each language ("[python]" in VS Code) and the shortcuts (VS Code's keybindings.json, for the commands Glove Code has, and Zed's keymap.json); opens settings.json and keymap.json.
 - Everything is in ~/.config/glove/code/settings.json, in the format of Zed (the keys Glove Code does not use are kept). The shortcuts are in ~/.config/glove/code/keymap.json, in the format of the keymap.json of Zed: the name of the Zed action or the one of the Glove Code command; an empty action removes the shortcut. Both count as soon as they are saved in Glove Code itself.
+
+## Outside Glove OS
+
+Glove Code has its own repository and package (github.com/fabioaacarneiro/glove-code): on Glove OS it comes with the system and updates with it; on Debian and Ubuntu, the .deb on its page installs the same editor, with the gcode command and the icon in the menu.

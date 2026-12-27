@@ -240,3 +240,7 @@ Os atalhos de fábrica, como no VS Code. Configurações ▸ Atalhos (Ctrl+,) li
 - Atalhos: todos os comandos com os seus atalhos, e a busca pelo nome ou pelo atalho. Mudar grava as próximas teclas apertadas (Esc desiste); se o atalho era de outro comando, passa a ser deste. Tirar deixa o comando sem atalho, e Padrão volta ao de fábrica. Tudo vai para o keymap.json.
 - Importar: traz do VS Code ou do Zed as configurações, as opções de cada linguagem ("[python]" no VS Code) e os atalhos (o keybindings.json do VS Code, para os comandos que o Glove Code tem, e o keymap.json do Zed); abre o settings.json e o keymap.json.
 - Tudo fica em ~/.config/glove/code/settings.json, no formato do Zed (as chaves que o Glove Code não usa são mantidas). Os atalhos ficam em ~/.config/glove/code/keymap.json, no formato do keymap.json do Zed: o nome da ação do Zed ou o do comando do Glove Code; uma ação vazia tira o atalho. Os dois valem assim que são salvos no próprio Glove Code.
+
+## Fora do Glove OS
+
+O Glove Code tem repositório e pacote próprios (github.com/fabioaacarneiro/glove-code): no Glove OS ele vem com o sistema e se atualiza junto; no Debian e no Ubuntu, o .deb da página dele instala o mesmo editor, com o comando gcode e o ícone no menu.

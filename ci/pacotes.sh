@@ -26,6 +26,11 @@ if ! curl -fsSL --max-time 120 "${GLOVE_REPO:-https://fabioaacarneiro.github.io/
     rm -f "pacotes/glove-mide-icons_${mv}_all.deb"
     ./glove-setup-tool.sh mide-icons
 fi
+# O Glove Code (o editor, repositório próprio): o pacote da release dele, que entra no
+# repositório apt ao lado do Glove (o pacote glove depende dele).
+gv=$(sed -n 's/^glove_code_version=//p' glove-setup-tool.sh | head -1)
+curl -fsSL --retry 3 --max-time 300 "https://github.com/fabioaacarneiro/glove-code/releases/download/v$gv/glove-code_${gv}_amd64.deb" -o "pacotes/glove-code_${gv}_amd64.deb"
+dpkg-deb -I "pacotes/glove-code_${gv}_amd64.deb" >/dev/null
 # O navegador (a Jangada, repositório próprio): o pacote pronto da release dela. Sem ele
 # (a release ainda não saiu), compila do código daquela versão.
 jv=$(sed -n 's/^jangada_version=//p' glove-setup-tool.sh | head -1)

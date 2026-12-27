@@ -15,5 +15,5 @@ A presença destas propostas não significa que estejam aprovadas para implement
 
 ## Glove Code (`gcode`)
 
-O editor de código e a IDE do Glove OS têm roteiro próprio em `openspec/ROADMAP-GLOVE-CODE.md`: as changes
-`code-01-core-editor` a `code-07-git`, feitas em ordem.
+O editor de código e a IDE do Glove OS (Glove Code) moram desde 27/12/2026 num repositório próprio,
+github.com/fabioaacarneiro/glove-code, com o roteiro e as changes `code-*` em `openspec/` lá.

@@ -1,3 +1,0 @@
-{ "server": "html", "language_id": "html", "file": "index.html", "checks": [
-  { "complete": "c1", "has": "div" }
-] }

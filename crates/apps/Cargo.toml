@@ -37,7 +37,6 @@ glove-dictionary = { path = "../dictionary" }
 glove-disks = { path = "../disks" }
 glove-auth = { path = "../auth" }
 glove-edit = { path = "../editor" }
-glove-code = { path = "../code" }
 glove-files = { path = "../files" }
 glove-find = { path = "../find" }
 glove-fonts = { path = "../fonts" }
@@ -51,7 +50,7 @@ glove-prefs = { path = "../prefs" }
 glove-console = { path = "../console" }
 glove-logout = { path = "../logout" }
 glove-shot = { path = "../shot" }
-glove-term = { path = "../term" }
+glove-term = { path = "../../ui/crates/term" }
 glove-netutil = { path = "../netutil" }
 glove-video = { path = "../video" }
 glove-view = { path = "../viewer" }
