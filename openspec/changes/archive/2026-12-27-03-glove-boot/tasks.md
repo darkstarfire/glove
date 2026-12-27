@@ -10,4 +10,4 @@
   foi escolhido.
 - [x] 5. Testado na VM (27/12/2026): o menu com o tema (a captura no relato da teste.7), o
   `grub-script-check` do `grub.cfg` e a reinstalação sem mudança, que não refaz o menu.
-- [ ] 6. O usuário confere no PC dele, pelo canal Testes, antes do Estável.
+- [x] 6. O usuário conferiu no PC (GTX 1080) da teste.9 à teste.13: o menu proporcional no modo que o firmware dá (800x600 pela HDMI, 1280x1024 pela DisplayPort), a passagem limpa e o realce no lugar. No Estável na 0.15.261.
