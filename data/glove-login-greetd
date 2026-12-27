@@ -11,6 +11,13 @@
 # greetd. This comes before everything else, so that it also holds with your own greetd
 # configuration. Booted by the Glove Init, it has already been done (the init waits for the
 # card's /dev/dri node before starting this), so it is skipped.
+# The boot splash (Plymouth) quits first, without leaving its image (no --retain-splash): the
+# NVIDIA driver taking over the screen under a splash still drawn there gave a black screen
+# with stray pixels. The login screen no longer waits for systemd's plymouth-quit (which
+# comes after the network), so it is done here, at most 5 s.
+if command -v plymouth >/dev/null 2>&1 && plymouth --ping 2>/dev/null; then
+    timeout 5 plymouth quit 2>/dev/null
+fi
 if [ ! -e /run/glove/init ]; then
     for dev in /sys/bus/pci/devices/*; do
         if [ "$(cat $dev/vendor 2>/dev/null)" = 0x10de ] && case "$(cat $dev/class 2>/dev/null)" in 0x03*) true;; *) false;; esac; then
@@ -66,6 +73,10 @@ END
 if [ -s /etc/glove/autologin ]; then
     auto=$(head -n1 /etc/glove/autologin | tr -cd 'a-z0-9_-')
     if [ -n "$auto" ] && id "$auto" >/dev/null 2>&1; then
+        # The login is refused while the system is still starting (/run/nologin, removed by
+        # systemd-user-sessions, which this service no longer waits for): at most 15 s.
+        i=0
+        while [ -e /run/nologin ] && [ $i -lt 150 ]; do sleep 0.1; i=$((i+1)); done
         cat >> /run/glove/greetd.toml <<END
 
 [initial_session]

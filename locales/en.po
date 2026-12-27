@@ -12284,3 +12284,5 @@ msgstr "Show the boot messages (in place of the Glove screen)"
 
 msgid "Salvando…"
 msgstr "Saving…"
+msgid "o canal Testes ainda não tem versões publicadas; nada foi mudado"
+msgstr "the Testes channel has no published versions yet; nothing was changed"
