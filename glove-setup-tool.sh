@@ -1220,11 +1220,17 @@ build_iso() {
         printf '#!/bin/sh\n# The Glove repository was offline when this ISO was built.\nrm -f /etc/apt/sources.list.d/glove-os.sources\n' > config/hooks/normal/0050-sem-repositorio.hook.chroot
         chmod +x config/hooks/normal/0050-sem-repositorio.hook.chroot
     fi
-    rm -f config/packages.chroot/glove_*.deb config/packages.chroot/glove-os_*.deb config/packages.chroot/glove-mide-icons_*.deb config/packages.chroot/jangada_*.deb config/packages.chroot/glove-web_*.deb
+    rm -f config/packages.chroot/glove_*.deb config/packages.chroot/glove-os_*.deb config/packages.chroot/glove-mide-icons_*.deb config/packages.chroot/jangada_*.deb config/packages.chroot/glove-web_*.deb config/packages.chroot/glove-code_*.deb
     cp "$out_dir/glove_${version}_amd64.deb" "$out_dir/glove-os_${version}_all.deb" "$out_dir/glove-mide-icons_${mide_icons_version}_all.deb" config/packages.chroot/
     # The browser (glove-os depends on it): the Jangada package of the pinned version.
     (cd "$root_dir" && package_jangada)
     cp "$out_dir/jangada_${jangada_version}_amd64.deb" config/packages.chroot/
+    # Glove Code (glove depends on it): the package of its release, already in pacotes/ in CI.
+    gc="$out_dir/glove-code_${glove_code_version}_amd64.deb"
+    if [ ! -f "$gc" ]; then
+        curl -fsSL --retry 3 --max-time 300 "https://github.com/fabioaacarneiro/glove-code/releases/download/v$glove_code_version/glove-code_${glove_code_version}_amd64.deb" -o "$gc.parte" && mv "$gc.parte" "$gc" || die "$(t "não deu para baixar o Glove Code" "could not download Glove Code")"
+    fi
+    cp "$gc" config/packages.chroot/
     # Boot menu (BIOS and UEFI): the Glove OS wallpaper as the background image, and
     # the menu placed below the glove (live-build copies config/bootloaders over its own).
     mkdir -p config/includes.binary config/bootloaders
