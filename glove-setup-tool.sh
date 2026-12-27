@@ -10,6 +10,9 @@ root_dir=$(pwd)
 # call from another folder or a copy without the execute bit all work this way.
 self="$root_dir/$(basename "$0")"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+# A test version (0.16.0-teste.3, the Testes channel) is 0.16.0~teste.3 in the package: the
+# tilde puts it below 0.16.0 and above every 0.15 (canais-de-atualizacao).
+version=$(echo "$version" | sed 's/-teste\./~teste./')
 arch=$(uname -m)
 out_dir="$root_dir/pacotes"
 # The modern icon theme (mide-icons, the Mide project's fork of WhiteSur), packaged as

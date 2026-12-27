@@ -12142,3 +12142,73 @@ msgstr "{} ({}), through \"agent_servers\" in settings.json."
 msgid "{} hoje é de \"{}\": passa a ser deste."
 msgstr "{} belongs to \"{}\" now: it becomes this one's."
 
+
+# Os canais de atualização (canais-de-atualizacao).
+msgid "As versões de teste trazem as novidades do Glove antes, mas podem ter defeitos. Você pode voltar ao canal Estável quando quiser."
+msgstr "Test versions bring what is new in Glove first, but they may have bugs. You can go back to the Stable channel whenever you like."
+
+msgid "Canal Estável. A próxima versão estável chega como uma atualização normal."
+msgstr "Stable channel. The next stable version arrives as a normal update."
+
+msgid "Canal Testes. As versões de teste aparecem em Buscar Atualizações."
+msgstr "Testing channel. The test versions show up in Check for Updates."
+
+msgid "Canal de Atualização"
+msgstr "Update Channel"
+
+msgid "Canal:"
+msgstr "Channel:"
+
+msgid "De volta à versão estável. Encerre a sessão e entre de novo para usá-la."
+msgstr "Back on the stable version. Log out and back in to use it."
+
+msgid "Esperando a versão estável {} (a instalada é de teste)."
+msgstr "Waiting for the stable version {} (the installed one is a test version)."
+
+msgid "Esperar a próxima versão estável (recomendado)"
+msgstr "Wait for the next stable version (recommended)"
+
+msgid "Estável"
+msgstr "Stable"
+
+msgid "Glove OS {} (Testes)"
+msgstr "Glove OS {} (Testing)"
+
+msgid "Instala a última versão estável, mesmo sendo mais antiga. Antes, o que só existe no canal Testes é desligado (o Glove Init volta ao init anterior). Depois, é preciso encerrar a sessão."
+msgstr "Installs the latest stable version, even if it is older. First, what exists only in the Testing channel is turned off (Glove Init goes back to the previous init). Afterwards, you need to log out."
+
+msgid "Nada muda agora. Quando sair a versão estável que passa a de teste, o computador a recebe como uma atualização normal."
+msgstr "Nothing changes now. When the stable version that passes the test one comes out, the computer gets it as a normal update."
+
+msgid "Receber as versões de teste do Glove."
+msgstr "Receive the test versions of Glove."
+
+msgid "Receber as versões de teste?"
+msgstr "Receive test versions?"
+
+msgid "Testes"
+msgstr "Testing"
+
+msgid "Trocando de canal…"
+msgstr "Changing the channel…"
+
+msgid "Usar o Canal Testes"
+msgstr "Use the Testing Channel"
+
+msgid "Voltar agora à última versão estável"
+msgstr "Go back now to the latest stable version"
+
+msgid "Voltar agora à última versão estável do Glove."
+msgstr "Go back now to the latest stable version of Glove."
+
+msgid "Voltar ao Estável"
+msgstr "Back to Stable"
+
+msgid "Voltar ao canal Estável do Glove."
+msgstr "Go back to the Stable channel of Glove."
+
+msgid "Voltar ao canal Estável?"
+msgstr "Go back to the Stable channel?"
+
+msgid "o repositório do Glove não tem uma versão estável"
+msgstr "the Glove repository has no stable version"

@@ -9,7 +9,8 @@ name: ISO do Glove OS
 
 on:
   push:
-    tags: ["v*"]
+    # As tags de teste (v0.16.0-teste.1) são do canal Testes (testes.yml): sem ISO.
+    tags: ["v*", "!v*-teste.*"]
   workflow_dispatch:
 
 permissions:

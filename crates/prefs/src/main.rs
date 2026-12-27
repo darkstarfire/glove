@@ -3250,6 +3250,17 @@ impl App for Prefs {
             self.keyboards.flash_window(ui);
             return;
         }
+        if ui.window_id() == outros::CANAL_WIN {
+            if self.atualizacao.janela_canal(ui) {
+                ui.close = true;
+                ui.redraw_all_windows();
+            }
+            return;
+        }
+        if std::mem::take(&mut self.atualizacao.abrir_janela_canal) {
+            let alto = if self.atualizacao.pedido_canal.as_ref().is_some_and(|p| p.testes) { 170 } else { 250 };
+            ui.open_dialog_window(outros::CANAL_WIN, WindowOptions { title: tr!("Canal de Atualização").into(), app_id: "glove.Preferences".into(), size: (480, alto), fixed: true, min_size: None });
+        }
         if self.keyboards.take_flash() {
             ui.open_window(FIRMWARE_WIN, WindowOptions { title: tr!("Gravar Firmware").into(), app_id: "glove.Preferences".into(), size: (740, 640), fixed: true, min_size: None });
         }
@@ -3285,7 +3296,7 @@ impl App for Prefs {
             || (self.pane == Pane::Contas && self.contas.sheet_open())
             || (self.pane == Pane::Mesa && self.desk_file.is_some())
             || (self.pane == Pane::Seguranca && self.fw_ask.is_some())
-            || (self.pane == Pane::Atualizacao && self.atualizacao.prompt.is_some())
+            || (self.pane == Pane::Atualizacao && (self.atualizacao.prompt.is_some() || self.atualizacao.pedido_canal.is_some()))
             || (self.pane == Pane::Inicializacao && self.inicializacao.prompt.is_some())
             || (matches!(self.pane, Pane::Aparencia | Pane::Telas) && self.tema_sistema.prompt.is_some())
             || (self.pane == Pane::Internacional && self.internacional.prompt.is_some());
@@ -3462,6 +3473,9 @@ impl App for Prefs {
     }
 
     fn window_closed(&mut self, id: u32) {
+        if id == outros::CANAL_WIN {
+            self.atualizacao.pedido_canal = None;
+        }
         if id == KEYBOARD_WIN {
             self.keyboards.closed();
         } else if id == FIRMWARE_WIN {

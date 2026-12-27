@@ -100,6 +100,22 @@ pub enum Op {
     Aplicar,
     /// Acrescentar o repositório do Glove (fora do Glove OS).
     Repositorio,
+    /// Os canais (canais-de-atualizacao): passar ao Testes, voltar ao Estável esperando a
+    /// próxima versão estável, ou voltar agora (a última estável, mesmo mais velha).
+    CanalTestes,
+    CanalEsperar,
+    CanalVoltar,
+}
+
+/// A janela da troca de canal (própria, presa às Preferências).
+pub const CANAL_WIN: u32 = 4;
+
+/// O pedido de troca de canal, enquanto a janela dele está aberta.
+pub struct PedidoCanal {
+    /// Para o Testes (senão, de volta ao Estável).
+    pub testes: bool,
+    /// Na volta: 0 esperar a próxima estável, 1 voltar agora.
+    pub como: usize,
 }
 
 pub use glove_ui::admin::apt_progress;
@@ -159,6 +175,10 @@ pub struct Atualizacao {
     sel: Option<usize>,
     /// When the installed version was last asked.
     inst_lido: Option<std::time::Instant>,
+    /// The channel (read with the installed version) and the request in its window.
+    canal: Option<crate::atualizar::Canal>,
+    pub pedido_canal: Option<PedidoCanal>,
+    pub abrir_janela_canal: bool,
 }
 
 impl Atualizacao {
@@ -205,6 +225,9 @@ impl Atualizacao {
                 },
             },
             Op::Repositorio => crate::atualizar::comando_repositorio(),
+            Op::CanalTestes => sh(a::script_canal_testes(&a::repo_url())),
+            Op::CanalEsperar => sh(a::script_canal_esperar()),
+            Op::CanalVoltar => sh(a::script_canal_voltar_agora()),
         })
     }
 
@@ -219,6 +242,9 @@ impl Atualizacao {
         let what = match op {
             Op::Aplicar => tr!("Instalar as atualizações."),
             Op::Repositorio => tr!("Adicionar o repositório do Glove."),
+            Op::CanalTestes => tr!("Receber as versões de teste do Glove."),
+            Op::CanalEsperar => tr!("Voltar ao canal Estável do Glove."),
+            Op::CanalVoltar => tr!("Voltar agora à última versão estável do Glove."),
         };
         match crate::admin::sudo_state() {
             crate::admin::Sudo::Free => self.start(op, args, None),
@@ -229,17 +255,76 @@ impl Atualizacao {
 
     /// O comando informa o andamento (a barra)? Só o apt; os outros mostram o giratório.
     fn com_andamento(op: Op) -> bool {
-        op == Op::Aplicar && upgrade_all().is_none()
+        (op == Op::Aplicar && upgrade_all().is_none()) || op == Op::CanalVoltar
     }
 
     fn start(&mut self, op: Op, args: Vec<String>, password: Option<String>) {
         self.progress = 0.0;
         self.fase = match op {
             Op::Repositorio => tr!("Adicionando o repositório…").into(),
+            Op::CanalTestes | Op::CanalEsperar => tr!("Trocando de canal…").into(),
+            Op::CanalVoltar => tr!("Preparando…").into(),
             Op::Aplicar if !Self::com_andamento(op) => tr!("Baixando e instalando…").into(),
             Op::Aplicar => tr!("Preparando…").into(),
         };
         self.job = Some((op, crate::admin::run_stream(args, password)));
+    }
+
+    /// The window of the channel change (CANAL_WIN). True when it is done (close it).
+    pub fn janela_canal(&mut self, ui: &mut Ui) -> bool {
+        use glove_ui::{paint::draw::{rgba, solid}, Rect};
+        let Some(p) = self.pedido_canal.as_mut() else { return true };
+        let (w, h) = (ui.c.w, ui.c.h);
+        ui.c.fill_rect(0.0, 0.0, w, h, &solid(ui.theme.body_b));
+        if !ui.theme.modern {
+            ui.c.pinstripes(0.0, 0.0, w, h, ui.theme.body_a, ui.theme.body_b);
+        }
+        let ink = rgba(20, 20, 20, 255);
+        let testes = p.testes;
+        ui.area(Rect::new(20.0, 14.0, w - 40.0, h - 64.0), |ui| {
+            if testes {
+                ui.fonts.draw(ui.c, tr!("Receber as versões de teste?"), 20.0, 30.0, 13.0, true, ink);
+                ui.space(28.0);
+                ui.paragraph(tr!("As versões de teste trazem as novidades do Glove antes, mas podem ter defeitos. Você pode voltar ao canal Estável quando quiser."));
+            } else {
+                ui.fonts.draw(ui.c, tr!("Voltar ao canal Estável?"), 20.0, 30.0, 13.0, true, ink);
+                ui.space(28.0);
+                ui.radio_group(&mut p.como, &[tr!("Esperar a próxima versão estável (recomendado)"), tr!("Voltar agora à última versão estável")]);
+                ui.space(4.0);
+                let t = if p.como == 0 {
+                    tr!("Nada muda agora. Quando sair a versão estável que passa a de teste, o computador a recebe como uma atualização normal.")
+                } else {
+                    tr!("Instala a última versão estável, mesmo sendo mais antiga. Antes, o que só existe no canal Testes é desligado (o Glove Init volta ao init anterior). Depois, é preciso encerrar a sessão.")
+                };
+                ui.paragraph(t);
+            }
+        });
+        let ok_label = if testes { tr!("Usar o Canal Testes") } else { tr!("Voltar ao Estável") };
+        let bw = (ui.fonts.measure(ok_label, 13.0, false) + 32.0).max(70.0).ceil();
+        let cw = (ui.fonts.measure(tr!("Cancelar"), 13.0, false) + 32.0).max(70.0).ceil();
+        let (mut cancel, mut ok) = (false, false);
+        ui.area(Rect::new(w - 20.0 - bw - cw - 8.0, h - 42.0, bw + cw + 8.0, 30.0), |ui| {
+            ui.horizontal(|ui| {
+                cancel = ui.button(tr!("Cancelar"));
+                ok = ui.default_button(ok_label);
+            });
+        });
+        if cancel || ui.keys().iter().any(|k| k.key == glove_ui::ui::Key::Escape) {
+            self.pedido_canal = None;
+            return true;
+        }
+        if ok {
+            let op = match (testes, p.como) {
+                (true, _) => Op::CanalTestes,
+                (false, 0) => Op::CanalEsperar,
+                (false, _) => Op::CanalVoltar,
+            };
+            self.pedido_canal = None;
+            self.canal = None;
+            self.como_admin(op);
+            return true;
+        }
+        false
     }
 
     pub fn prompt_sheet(&mut self, ui: &mut Ui) {
@@ -280,6 +365,12 @@ impl Atualizacao {
             }
             (_, Err(e)) => self.msg = Some(tr!("Não deu certo: {}", e)),
             (Op::Repositorio, Ok(())) => self.msg = Some(tr!("Repositório do Glove adicionado.").into()),
+            (Op::CanalTestes, Ok(())) => self.msg = Some(tr!("Canal Testes. As versões de teste aparecem em Buscar Atualizações.").into()),
+            (Op::CanalEsperar, Ok(())) => self.msg = Some(tr!("Canal Estável. A próxima versão estável chega como uma atualização normal.").into()),
+            (Op::CanalVoltar, Ok(())) => {
+                self.atualizado = true;
+                self.msg = Some(tr!("De volta à versão estável. Encerre a sessão e entre de novo para usá-la.").into());
+            }
             (Op::Aplicar, Ok(())) => {
                 let glove_mudou = self.glove_nova().is_some() || self.list.as_ref().is_some_and(|l| l.iter().any(|p| is_glove_package(p.split_whitespace().next().unwrap_or(""))));
                 self.atualizado |= glove_mudou;
@@ -322,10 +413,37 @@ impl Atualizacao {
         // the Terminal, say), and the old number made the installed version look new.
         if self.job.is_none() && self.inst_lido.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
             self.inst = None;
+            self.canal = None;
             self.inst_lido = Some(std::time::Instant::now());
         }
         let (inst, configurado) = self.inst.get_or_insert_with(|| (a::instalada(), a::configurado())).clone();
-        ui.label_ex(&format!("Glove OS {inst}"), 13.0, true, glove_ui::paint::draw::rgba(20, 20, 24, 255));
+        let canal = self.canal.get_or_insert_with(a::canal).clone();
+        let titulo = match &canal {
+            a::Canal::Testes => tr!("Glove OS {} (Testes)", inst),
+            _ => format!("Glove OS {inst}"),
+        };
+        ui.label_ex(&titulo, 13.0, true, glove_ui::paint::draw::rgba(20, 20, 24, 255));
+        // The channel (only the apt has the Testes, and only with the Glove repository).
+        if a::pacote() == a::Pacote::Apt && configurado {
+            ui.space(6.0);
+            let busy = self.job.is_some() || self.pedido_canal.is_some();
+            let mut escolha = usize::from(canal == a::Canal::Testes);
+            ui.horizontal(|ui| {
+                ui.label(tr!("Canal:"));
+                ui.set_active(!busy);
+                if ui.popup(&mut escolha, &[tr!("Estável").to_string(), tr!("Testes").to_string()], 140.0) {
+                    let testes = escolha == 1;
+                    if testes != (canal == a::Canal::Testes) {
+                        self.pedido_canal = Some(PedidoCanal { testes, como: 0 });
+                        self.abrir_janela_canal = true;
+                    }
+                }
+                ui.set_active(true);
+            });
+            if let a::Canal::Esperando(v) = &canal {
+                ui.small(&tr!("Esperando a versão estável {} (a instalada é de teste).", v));
+            }
+        }
         if a::copia_local_sobrando() {
             ui.space(4.0);
             ui.paragraph(tr!("Atenção: há uma cópia antiga do Glove instalada pelo código em /usr/local, e a sessão a usa no lugar do pacote. Para removê-la, na pasta do código: ./glove-setup-tool.sh desinstalar (remove só a cópia de /usr/local) e reinicie o computador."));

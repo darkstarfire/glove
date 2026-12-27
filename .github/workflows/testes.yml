@@ -1,0 +1,122 @@
+# O canal Testes (openspec/changes/canais-de-atualizacao): cada tag de teste do ramo
+# testing (v0.16.0-teste.1…) compila o glove e o glove-os no Debian trixie, publica o
+# repositório apt de teste em testing/ do site (o resto do site fica como está no ar,
+# conferido por ci/conferir-canais.sh) e uma release de pré-lançamento com os .deb. Não
+# monta ISO, não gera os pacotes das outras distribuições e não mexe na release estável.
+name: Canal Testes
+
+on:
+  push:
+    tags: ["v*-teste.*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pacotes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Conferir a versão com a tag
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::Cargo.toml diz $v, mas a tag é $GITHUB_REF_NAME"; exit 1; }
+          case "$GITHUB_REF_NAME" in *-teste.[0-9]*) ;; *) echo "::error::a tag de teste é vX.Y.Z-teste.N"; exit 1 ;; esac
+
+      - name: Compilar e empacotar (Debian trixie)
+        run: docker run --rm -v "$PWD:/src" -w /src debian:trixie sh ci/pacotes.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacotes
+          path: pacotes/*.deb
+          retention-days: 7
+
+  repositorio:
+    needs: [pacotes]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy1.outputs.page_url || steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pacotes
+          path: pacotes
+
+      - name: Montar o repositório de teste
+        env:
+          KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          set -e
+          [ -n "$KEY" ] || { echo "::error::Sem o segredo APT_SIGNING_KEY."; exit 1; }
+          sudo apt-get install -y --no-install-recommends apt-utils gnupg jq >/dev/null
+          export GNUPGHOME="$(mktemp -d)"
+          echo "$KEY" | gpg --batch --import
+          v=$(echo "${GITHUB_REF_NAME#v}" | sed 's/-teste\./~teste./')
+          sh ci/repositorio-testes.sh "$v" pacotes site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Esperar o artefato ficar visível
+        run: sleep 30
+
+      - name: Publicar no GitHub Pages
+        id: deploy1
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Esperar antes de tentar de novo
+        if: steps.deploy1.outcome == 'failure'
+        run: sleep 90
+
+      - name: Publicar no GitHub Pages (de novo)
+        id: deploy
+        if: steps.deploy1.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+  release:
+    needs: [pacotes, repositorio]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pacotes
+          path: pacotes
+
+      - name: A release de pré-lançamento
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          msg=$(git log -1 --format=%B | grep -v '^Co-Authored-By:' || true)
+          printf '%s\n\n**Versão de teste (canal Testes).** Para receber as versões de teste: Preferências ▸ Atualização de Software ▸ Canal ▸ Testes.\n' "$msg" > notas.md
+          ls pacotes/glove_*.deb pacotes/glove-os_*.deb
+          gh release create "$GITHUB_REF_NAME" pacotes/glove_*.deb pacotes/glove-os_*.deb --title "Glove $GITHUB_REF_NAME (teste)" --notes-file notas.md --prerelease --latest=false --verify-tag
+          # Conferência: a "mais recente" do GitHub continua a estável.
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)
+          case "$latest" in *-teste.*) echo "::error::a release mais recente virou a de teste ($latest)"; exit 1 ;; esac
+          echo "A mais recente continua: $latest"

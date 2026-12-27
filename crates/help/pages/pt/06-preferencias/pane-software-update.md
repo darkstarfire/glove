@@ -4,6 +4,20 @@ Mostra o que há para atualizar no computador, o Glove e os pacotes do sistema, 
 
 No alto do painel aparece a versão do Glove instalada, como “Glove OS” seguido do número.
 
+## O canal: Estável ou Testes
+
+Logo abaixo da versão fica o Canal. No Glove OS, no Debian e no Ubuntu, ele escolhe quais versões do Glove o computador recebe.
+
+- Estável: as versões para todo mundo. É o normal.
+- Testes: as versões novas antes de todo mundo, como “Glove OS 0.16.0~teste.3”. Elas podem ter defeitos. O título do painel mostra “(Testes)”.
+
+Trocar o canal abre uma janela para confirmar e pede a senha de administrador. Uma versão estável nova não passa por cima de uma de teste: no Testes, as correções do Estável chegam na versão de teste seguinte.
+
+Para voltar ao Estável, a janela oferece duas escolhas:
+
+- “Esperar a próxima versão estável” (a recomendada): nada muda agora. Enquanto isso, o painel mostra “Esperando a versão estável…”. Quando ela sai, chega como uma atualização normal.
+- “Voltar agora à última versão estável”: instala a última versão estável, mesmo sendo mais antiga. Antes, desliga o que só existe no Testes (o Glove Init volta ao init anterior). Depois, encerre a sessão e entre de novo.
+
 ## Os avisos
 
 Dois minutos depois de entrar na sessão, e depois a cada hora, o Glove confere sozinho se há uma versão nova dele ou atualizações do sistema. Quando há, aparece um aviso (o balão e a central de Avisos na barra de menus), uma vez por versão do Glove e uma vez por pacote do sistema. “Ver” abre este painel.

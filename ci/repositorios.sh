@@ -90,6 +90,11 @@ else
     manter arch
 fi
 
+# --- o canal Testes (canais-de-atualizacao) ---------------------------------------------
+# O repositório de teste (testing/, com o seu dists e o seu pool) é publicado pelas tags
+# de teste (ci/repositorio-testes.sh): aqui fica o que está no ar.
+manter testing
+
 # --- pkg (Glove OS BSD) ------------------------------------------------------------------
 # Feito e publicado pelo fluxo da ISO do Glove OS BSD (ci/repositorio-bsd.sh), que termina
 # depois deste: aqui fica o que já está no ar.
@@ -132,6 +137,7 @@ atualiza junto; no Slackware 15.0, na
 <a href="https://github.com/fabioaacarneiro/jangada/releases/tag/v1.15.1">1.15.1</a>.</p>
 EOF2
 cp bsd/keys/glove-pkg.pub "$r/"
+sh ci/conferir-canais.sh "$r" stable
 # A lista do site inteiro: o fluxo do Glove OS BSD publica o site de novo com o repositório
 # pkg dele, a partir desta lista.
 (cd "$r" && find . -type f ! -name arquivos-site.txt | sed 's|^\./||' | sort > arquivos-site.txt)

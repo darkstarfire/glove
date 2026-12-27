@@ -110,9 +110,15 @@ pub fn versao_pacman(saida: &str) -> Option<String> {
     Some(v.rsplit_once('-').map_or(v, |(v, _)| v).to_string())
 }
 
-/// Só números e pontos: a versão vem da rede e vai para um comando de administrador.
+/// Números e pontos, e no canal Testes o `~teste.N` do fim: a versão vem da rede e vai para
+/// um comando de administrador.
 pub fn versao_valida(v: &str) -> bool {
-    !v.is_empty() && v.len() <= 24 && v.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    let (base, teste) = match v.split_once("~teste.") {
+        Some((b, n)) => (b, Some(n)),
+        None => (v, None),
+    };
+    let numeros = |t: &str| !t.is_empty() && t.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    !v.is_empty() && v.len() <= 32 && numeros(base) && teste.is_none_or(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// A versão nova publicada e o que ela traz.
@@ -123,17 +129,98 @@ pub struct Nova {
     pub data: String,
 }
 
-/// Lê o `novidades.json` do repositório.
+/// Lê o `novidades.json` do canal (canais-de-atualizacao): no Testes, o dele e o do Estável,
+/// e fica a maior das duas versões (uma estável que passou a de teste também é novidade).
 pub fn buscar() -> Result<Nova, String> {
+    let estavel = buscar_em("novidades.json");
+    if canal() != Canal::Testes {
+        return estavel;
+    }
+    match (buscar_em("testing/novidades.json"), estavel) {
+        (Ok(t), Ok(e)) => Ok(if mais_nova(&e.versao, &t.versao) { e } else { t }),
+        (Ok(t), Err(_)) => Ok(t),
+        (Err(_), e) => e,
+    }
+}
+
+fn buscar_em(arquivo: &str) -> Result<Nova, String> {
     let repo = repo_url();
     // O GitHub Pages guarda as páginas por até 10 minutos: um número que muda a cada
     // consulta faz ele mandar a versão de agora (logo depois de sair uma versão nova).
     let fresh = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let o = Command::new("curl").args(["-fsSL", "--max-time", "20", "-H", "Cache-Control: no-cache", &format!("{repo}/novidades.json?t={fresh}")]).output().map_err(|e| format!("curl: {e}"))?;
+    let o = Command::new("curl").args(["-fsSL", "--max-time", "20", "-H", "Cache-Control: no-cache", &format!("{repo}/{arquivo}?t={fresh}")]).output().map_err(|e| format!("curl: {e}"))?;
     if !o.status.success() {
         return Err(tr!("Não deu para consultar o repositório do Glove (sem internet, ou o repositório ainda não foi publicado).").into());
     }
     parse(&String::from_utf8_lossy(&o.stdout)).ok_or_else(|| tr!("A resposta do repositório veio num formato inesperado.").into())
+}
+
+/// The update channel (canais-de-atualizacao): Testes while its apt source is there. There
+/// is no other state kept, so the two can never disagree.
+pub const SOURCES_TESTES: &str = "/etc/apt/sources.list.d/glove-os-testing.sources";
+/// Where the parts that exist only in the Testes channel say how to turn themselves off
+/// (one executable each, run with `desligar` before going back to the Estável now).
+pub const DESLIGAR_TESTES: &str = "/usr/lib/glove/canal-testes.d";
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Canal {
+    Estavel,
+    Testes,
+    /// Back in the Estável, with a test version still installed: waiting for the stable
+    /// version that passes it (the base number, before the `~`).
+    Esperando(String),
+}
+
+/// The channel of this computer (only the apt has the Testes channel).
+pub fn canal() -> Canal {
+    // Tests in the hidden session: GLOVE_TEST_CANAL=testes shows the Testes channel.
+    let fonte = std::path::Path::new(SOURCES_TESTES).exists() || std::env::var("GLOVE_TEST_CANAL").is_ok_and(|v| v == "testes");
+    canal_de(fonte, &instalada())
+}
+
+pub fn canal_de(fonte_testes: bool, instalada: &str) -> Canal {
+    match (fonte_testes, instalada.split_once('~')) {
+        (true, _) => Canal::Testes,
+        (false, Some((base, _))) => Canal::Esperando(base.to_string()),
+        (false, None) => Canal::Estavel,
+    }
+}
+
+/// The commands of the channel, run as administrator. The Testes repository lives whole in
+/// `testing/` of the site (its own `dists` and `pool`), beside the Estável one.
+pub fn script_canal_testes(repo: &str) -> String {
+    [
+        "set -e".to_string(),
+        format!("[ -f {KEYRING} ] || curl -fsSL {repo}/glove-os-repositorio.gpg -o {KEYRING}"),
+        format!("printf 'Types: deb\\nURIs: {repo}/testing\\nSuites: glove-testing\\nComponents: main\\nSigned-By: {KEYRING}\\n' > {SOURCES_TESTES}.novo"),
+        format!("mv {SOURCES_TESTES}.novo {SOURCES_TESTES}"),
+        "apt-get update -qq".to_string(),
+    ]
+    .join("\n")
+}
+
+/// Back to the Estável, waiting for the next stable version: only the source goes.
+pub fn script_canal_esperar() -> String {
+    format!("set -e\nrm -f {SOURCES_TESTES}\napt-get update -qq")
+}
+
+/// Back to the Estável now: first what exists only in the Testes is turned off (the Glove Init
+/// goes back to the previous init), then the last stable glove and glove-os are installed,
+/// even when older.
+pub fn script_canal_voltar_agora() -> String {
+    [
+        "set -e".to_string(),
+        format!("for f in {DESLIGAR_TESTES}/*; do if [ -x \"$f\" ]; then \"$f\" desligar; fi; done"),
+        format!("rm -f {SOURCES_TESTES}"),
+        "apt-get update -qq".to_string(),
+        "estavel() { apt-cache madison \"$1\" | awk -F'|' '{ gsub(/ /, \"\", $2); if ($2 !~ /~/) { print $2; exit } }'; }".to_string(),
+        "g=$(estavel glove); o=$(estavel glove-os)".to_string(),
+        format!("[ -n \"$g\" ] || {{ echo \"{}\" >&2; exit 1; }}", tr!("o repositório do Glove não tem uma versão estável")),
+        "set -- glove=\"$g\"".to_string(),
+        "if [ -n \"$o\" ] && dpkg -s glove-os >/dev/null 2>&1; then set -- \"$@\" glove-os=\"$o\"; fi".to_string(),
+        "DEBIAN_FRONTEND=noninteractive apt-get -o APT::Status-Fd=1 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -y --allow-downgrades install \"$@\"".to_string(),
+    ]
+    .join("\n")
 }
 
 pub fn parse(json: &str) -> Option<Nova> {
@@ -157,10 +244,60 @@ pub fn instalada() -> String {
     v.filter(|v| !v.is_empty()).unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
 }
 
-/// `a` é mais nova que `b`? (números separados por ponto: 0.12.50 > 0.12.9)
+/// `a` é mais nova que `b`? Pela regra do Debian (a do `dpkg --compare-versions`): o til
+/// vem antes de tudo, até do fim, então `0.16.0~teste.3` é mais velha que `0.16.0` e mais
+/// nova que toda `0.15.X`. Sem época nem revisão (o Glove não usa).
 pub fn mais_nova(a: &str, b: &str) -> bool {
-    let n = |v: &str| v.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
-    n(a) > n(b)
+    compara_debian(a, b) == std::cmp::Ordering::Greater
+}
+
+/// A comparação de versões do Debian (deb-version(7)): pedaços alternados de não-dígitos
+/// (pela ordem em que o til vem antes do fim, e as letras antes dos outros símbolos) e de
+/// dígitos (pelo valor).
+pub fn compara_debian(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    fn peso(c: Option<u8>) -> i32 {
+        match c {
+            Some(b'~') => -1,
+            None => 0,
+            Some(c) if c.is_ascii_alphabetic() => c as i32,
+            Some(c) => c as i32 + 256,
+        }
+    }
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() || j < b.len() {
+        // Os não-dígitos.
+        loop {
+            let ca = a.get(i).copied().filter(|c| !c.is_ascii_digit());
+            let cb = b.get(j).copied().filter(|c| !c.is_ascii_digit());
+            if ca.is_none() && cb.is_none() {
+                break;
+            }
+            let (pa, pb) = (peso(ca), peso(cb));
+            if pa != pb {
+                return pa.cmp(&pb);
+            }
+            i += 1;
+            j += 1;
+        }
+        // Os dígitos, pelo valor (sem os zeros da frente).
+        let num = |v: &[u8], k: &mut usize| {
+            let ini = *k;
+            while *k < v.len() && v[*k].is_ascii_digit() {
+                *k += 1;
+            }
+            let d = &v[ini..*k];
+            let z = d.iter().take_while(|c| **c == b'0').count();
+            d[z..].to_vec()
+        };
+        let (na, nb) = (num(a, &mut i), num(b, &mut j));
+        let o = na.len().cmp(&nb.len()).then_with(|| na.cmp(&nb));
+        if o != Ordering::Equal {
+            return o;
+        }
+    }
+    Ordering::Equal
 }
 
 /// O repositório do Glove está configurado neste sistema? (No Slackware não há
@@ -398,6 +535,77 @@ mod tests {
         let n = parse(r#"{"versao":"0.12.50","data":"2026-11-15","notas":"Discos novo\n- formatar"}"#).unwrap();
         assert_eq!((n.versao.as_str(), n.notas.lines().count()), ("0.12.50", 2));
         assert_eq!(parse("{}"), None);
+    }
+
+    /// The pairs of the update channels (canais-de-atualizacao, task 1.1), with the answer of
+    /// `dpkg --compare-versions` (checked against it when dpkg is there).
+    const PARES: &[(&str, &str, i8)] = &[
+        ("0.16.0~teste.3", "0.16.0", -1),
+        ("0.16.0~teste.3", "0.15.256", 1),
+        ("0.16.0~teste.10", "0.16.0~teste.9", 1),
+        ("0.16.0~teste.1", "0.16.0~teste.1", 0),
+        ("0.16.0", "0.16.0~teste.99", 1),
+        ("0.16.1", "0.16.0", 1),
+        ("0.16.0~teste.1", "0.15.999", 1),
+        ("0.17.0~teste.1", "0.16.0", 1),
+        ("0.17.0~teste.1", "0.16.5", 1),
+        ("0.15.9", "0.15.10", -1),
+        ("0.15.100", "0.15.99", 1),
+        ("0.15.254", "0.15.254", 0),
+        ("1.0", "1.0.0", -1),
+        ("1.0.0", "1.0", 1),
+        ("0.16", "0.16~teste.1", 1),
+        ("0.16~teste.1", "0.16~teste", 1),
+        ("0.16~teste", "0.16~", 1),
+        ("0.16~", "0.16", -1),
+        ("0.16.0~teste.2", "0.16.0~teste.10", -1),
+        ("0.16.0~rc1", "0.16.0~teste.1", -1),
+        ("0.16.0a", "0.16.0", 1),
+        ("0.16.0+1", "0.16.0", 1),
+        ("0.16.0+1", "0.16.0a", 1),
+        ("0.16.00", "0.16.0", 0),
+        ("0.016.0", "0.16.0", 0),
+        ("2.3.5", "2.3.10", -1),
+        ("10.0", "9.99", 1),
+        ("0.15.254~teste.1", "0.15.253", 1),
+        ("0.15.254~teste.1", "0.15.254", -1),
+        ("0.0.1", "0.0.0~teste.9", 1),
+    ];
+
+    #[test]
+    fn o_canal() {
+        assert_eq!(canal_de(true, "0.16.0~teste.3"), Canal::Testes);
+        assert_eq!(canal_de(true, "0.15.254"), Canal::Testes);
+        assert_eq!(canal_de(false, "0.15.254"), Canal::Estavel);
+        assert_eq!(canal_de(false, "0.16.0~teste.3"), Canal::Esperando("0.16.0".into()));
+        let t = script_canal_testes("https://x");
+        assert!(t.contains("URIs: https://x/testing\\nSuites: glove-testing") && t.contains(SOURCES_TESTES));
+        let v = script_canal_voltar_agora();
+        assert!(v.find("desligar").unwrap() < v.find("--allow-downgrades").unwrap());
+        assert!(v.contains("rm -f /etc/apt/sources.list.d/glove-os-testing.sources"));
+        // The scripts are valid shell.
+        for sc in [t, v, script_canal_esperar()] {
+            assert!(std::process::Command::new("sh").args(["-n", "-c", &sc]).status().unwrap().success(), "{sc}");
+        }
+    }
+
+    #[test]
+    fn versoes_pela_regra_do_debian() {
+        assert_eq!(PARES.len(), 30);
+        let tem_dpkg = std::process::Command::new("dpkg").arg("--version").output().is_ok_and(|o| o.status.success());
+        for (a, b, quer) in PARES {
+            let o = compara_debian(a, b) as i8;
+            assert_eq!(o, *quer, "{a} x {b}");
+            if tem_dpkg {
+                let op = match quer { 1 => "gt", -1 => "lt", _ => "eq" };
+                let ok = std::process::Command::new("dpkg").args(["--compare-versions", a, op, b]).status().unwrap().success();
+                assert!(ok, "dpkg não concorda: {a} {op} {b}");
+            }
+        }
+        assert!(versao_valida("0.16.0~teste.3"));
+        for v in ["0.16.0~teste.", "0.16.0~teste.3;rm", "0.16.0~rc1", "~teste.1"] {
+            assert!(!versao_valida(v), "{v:?}");
+        }
     }
 
     #[test]
