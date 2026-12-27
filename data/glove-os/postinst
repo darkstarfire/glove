@@ -14,6 +14,8 @@ case "$1" in
         command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
         # The boot screen of the system (Plymouth) with the Glove theme, if Plymouth is installed.
         /usr/share/glove-os/boot-screen || true
+        # The GRUB menu with the Glove theme (the glove, an icon for each system).
+        /usr/share/glove-os/grub-theme || true
         # Up to 0.15.1 the GRUB background pointed to /usr/share/glove/papeis, which is now
         # /usr/share/glove/wallpapers: the menu is written again with the new path.
         # The NVIDIA driver already installed: the image the system starts from takes the

@@ -29,6 +29,13 @@ case "$1" in
         restore /etc/issue
         restore /etc/issue.net
         boot_screen
+        # The Glove GRUB theme goes away (glove-os.cfg, removed with the package, stops
+        # pointing to it).
+        if [ -d /boot/grub/themes/glove-os ]; then
+            rm -rf /boot/grub/themes/glove-os
+            rmdir /boot/grub/themes 2>/dev/null || true
+            command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1 || true
+        fi
         ;;
 esac
 exit 0

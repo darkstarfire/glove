@@ -1,7 +1,17 @@
 #!/bin/sh
-# Glove: white menu text, readable over the Glove OS wallpaper that is the GRUB
-# background (GRUB_BACKGROUND). Put in /etc/grub.d by "glove-setup-tool.sh grub"
-# and by the glove-os package; "glove-setup-tool.sh grub remove" deletes it.
+# Glove: the colors of the GRUB text. Put in /etc/grub.d by "glove-setup-tool.sh grub" and by
+# the glove-os package; "glove-setup-tool.sh grub remove" deletes it.
+# With the Glove theme (/boot/grub/themes/glove-os, from grub-theme), the menu has its own
+# colors, and the text GRUB writes while it starts the system ("Loading Linux…") takes the
+# color of the background, so it does not show over it. Without the theme: white text over
+# the Glove OS wallpaper (GRUB_BACKGROUND).
+t=/boot/grub/themes/glove-os/texto
+if [ -f /boot/grub/themes/glove-os/theme.txt ] && [ -f "$t" ]; then
+    c=$(cat "$t")
+    case "$c" in white|black) ;; *) c=black ;; esac
+    echo "set color_normal=$c/black"
+    exit 0
+fi
 cat <<'END'
 set color_normal=white/black
 set menu_color_normal=white/black

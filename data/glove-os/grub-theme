@@ -1,0 +1,176 @@
+#!/bin/sh
+# Glove OS: the GRUB menu theme (made by glove-art grub, shipped in
+# /usr/share/glove-os/grub-themes/<name>) installed in /boot/grub/themes/glove-os, where GRUB can
+# always read it, with the fonts made here by grub-mkfont (DejaVu Sans, the font of the
+# Glove interface). The menu is rebuilt only
+# when something changed. "grub-theme remove" takes it away.
+#   grub-theme [glove|glove-modern|glove-modern-dark]
+# Without a name it follows the boot screen (the Plymouth theme the Appearance picks):
+# glove-modern and glove-modern-dark have their own flat menus, anything else the classic.
+# Without grub-mkfont or the font, nothing is installed and the menu stays
+# as it was (the wallpaper with white text, from glove-os.cfg).
+set -e
+themes=/usr/share/glove-os/grub-themes
+dst=/boot/grub/themes/glove-os
+font=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+bold=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+refresh() {
+    command -v update-grub >/dev/null 2>&1 && update-grub >/dev/null 2>&1 || true
+}
+if [ "${1:-}" = remove ]; then
+    if [ -d "$dst" ]; then
+        rm -rf "$dst"
+        rmdir /boot/grub/themes 2>/dev/null || true
+        refresh
+    fi
+    exit 0
+fi
+name=${1:-}
+if [ -z "$name" ]; then
+    name=$(plymouth-set-default-theme 2>/dev/null || true)
+fi
+case "$name" in
+    glove-modern|glove-modern-dark) ;;
+    *) name=glove ;;
+esac
+src=$themes/$name
+[ -d /boot/grub ] && [ -f "$src/theme.txt" ] || exit 0
+for f in "$font" "$bold"; do
+    [ -f "$f" ] || { echo "glove-os: the GRUB theme needs $f; the menu stays as it was" >&2; exit 0; }
+done
+command -v grub-mkfont >/dev/null 2>&1 || { echo "glove-os: no grub-mkfont; the GRUB menu stays as it was" >&2; exit 0; }
+# The screen. GRUB is asked for the native mode of the largest connected monitor (a 4K
+# monitor showing 1920x1080 stretches it, blurry), and the theme is made for the mode GRUB
+# really got: the firmware of a graphics card may not have that mode (the GTX 1080's gave
+# 800x600), and GRUB then falls to another one. GRUB cannot tell the theme its mode, but
+# the kernel gets the screen GRUB used (boot_params, UEFI framebuffer): when the last boot
+# asked for this same mode and got another, the theme follows what it got. The service
+# glove-grub-theme runs this on every boot, so the second boot already fits.
+# Without a monitor seen (a VM without DRM, a server), 1920x1080.
+# GLOVE_GRUB_MODE=WxH chooses the mode asked for, GLOVE_GRUB_REAL=WxH the one got (tests).
+monitor() {
+    for d in /sys/class/drm/card*-*; do
+        [ "$(cat "$d/status" 2>/dev/null)" = connected ] || continue
+        m=$(head -n 1 "$d/modes" 2>/dev/null)
+        case "$m" in [0-9]*x[0-9]*) ;; *) continue ;; esac
+        if [ -z "$want" ] || [ "${m#*x}" -gt "${want#*x}" ]; then
+            want=$m
+        fi
+    done
+}
+want=${GLOVE_GRUB_MODE:-}
+if [ -z "$want" ]; then
+    monitor
+    # At boot (the glove-grub-theme service) the graphics driver may not have read the
+    # monitor yet: wait for it up to 10 s. On the GTX 1080 by DisplayPort, the theme came out
+    # for 1920x1080 because the connector had no modes yet.
+    n=0
+    while [ -z "$want" ] && [ "$n" -lt 20 ] && [ -d /sys/class/drm ]; do
+        sleep 0.5
+        n=$((n + 1))
+        monitor
+    done
+fi
+# Without a monitor seen (a VM without DRM, a server): the one asked for last time, or 1920x1080.
+[ -n "$want" ] || want=$(cat "$dst/gfxmode" 2>/dev/null || true)
+[ -n "$want" ] || want=1920x1080
+# The mode of this boot's GRUB: screen_info in boot_params (0x0f: 0x70 is the UEFI
+# framebuffer; 0x12 and 0x14: width and height).
+got=${GLOVE_GRUB_REAL:-}
+if [ -z "$got" ] && [ -r /sys/kernel/boot_params/data ]; then
+    kind=$(od -An -tu1 -j15 -N1 /sys/kernel/boot_params/data 2>/dev/null | tr -d ' ')
+    if [ "$kind" = 112 ]; then
+        got=$(od -An -tu2 -j18 -N4 /sys/kernel/boot_params/data 2>/dev/null | awk '$1 > 0 && $2 > 0 { print $1 "x" $2 }')
+    fi
+fi
+# The theme is made for the mode GRUB really used, when it is known: GRUB asks for the list
+# of modes (glove-os.cfg) and takes the first one the firmware has, the same one each boot.
+# (Before, only when the last boot had asked for this same mode; a wrong mode asked for
+# once, the theme stopped following what GRUB got.)
+mode=$want
+if [ -n "$got" ]; then
+    mode=$got
+fi
+# Nothing changed since the last time (the theme, the mode asked for and the one used).
+# (v2: the radius of the highlight, the background of the boot text and its color.)
+key="v2 $name $want $mode"
+if [ "$(cat "$dst/estado" 2>/dev/null)" = "$key" ]; then
+    exit 0
+fi
+# The size: 1 on a 1080-line screen, 2 on a 4K one (between 0.6 and 2.5).
+scale=$(awk -v l="${mode#*x}" 'BEGIN { k = l / 1080; if (k < 0.6) k = 0.6; if (k > 2.5) k = 2.5; printf "%.2f", k }')
+tmp=$(mktemp -d /boot/grub/.glove-theme.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+cp -r "$src"/. "$tmp"/
+rm -rf "$tmp/2x"
+# The corners of the highlight drawn for the scale (from 1.5 on, the doubled ones). GRUB
+# draws them outside the chosen line, so the lines are at least two radii apart.
+radius=6
+if awk -v k="$scale" 'BEGIN { exit !(k >= 1.5) }' && [ -d "$src/2x" ]; then
+    cp "$src"/2x/select_*.png "$tmp"/
+    radius=12
+fi
+gap=$(awk -v k="$scale" -v r="$radius" 'BEGIN { g = int(10 * k + 0.5); if (g < 2 * r + 2) g = 2 * r + 2; print g }')
+# The sizes of theme.txt ({{n}}: pixels on a 1080-line screen) times the scale.
+awk -v k="$scale" '{
+    while (match($0, /\{\{[0-9]+\}\}/)) {
+        n = substr($0, RSTART + 2, RLENGTH - 4)
+        $0 = substr($0, 1, RSTART - 1) int(n * k + 0.5) substr($0, RSTART + RLENGTH)
+    }
+    print
+}' "$src/theme.txt" > "$tmp/theme.txt.n"
+# The glove on top: GRUB draws an image at the size of its file, so the one nearest to the
+# scale (96 px on a 1080-line screen) becomes logo.png.
+glove=$(awk -v k="$scale" 'BEGIN { print int(96 * k + 0.5) }')
+best=
+for f in "$src"/luvas/*.png; do
+    px=$(basename "$f" .png)
+    if [ -z "$best" ] || [ $(( px > glove ? px - glove : glove - px )) -lt $(( best > glove ? best - glove : glove - best )) ]; then
+        best=$px
+    fi
+done
+rm -rf "$tmp/luvas"
+if [ -n "$best" ]; then
+    cp "$src/luvas/$best.png" "$tmp/logo.png"
+else
+    best=96
+fi
+sed "s/@LUVA@/$best/g; s/@MEIO@/$((best / 2))/g; s/@ESPACO@/$gap/g" "$tmp/theme.txt.n" > "$tmp/theme.txt"
+# The color of the text GRUB writes when it starts the system ("Loading Linux…", which its
+# Debian script always prints): the one of the background, so that it does not show over
+# it (06_glove reads it). GRUB only has 16 named colors: white on the light one, black on
+# the dark and the classic ones.
+case "$name" in
+    glove-modern) echo white > "$tmp/texto" ;;
+    *) echo black > "$tmp/texto" ;;
+esac
+rm -f "$tmp/theme.txt.n"
+echo "$want" > "$tmp/gfxmode"
+echo "$key" > "$tmp/estado"
+px() { awk -v n="$1" -v k="$scale" 'BEGIN { print int(n * k + 0.5) }'; }
+s16=$(px 16)
+s20=$(px 20)
+grub-mkfont -s "$s16" -o "$tmp/dejavu-sans-$s16.pf2" "$font"
+grub-mkfont -s "$s20" -o "$tmp/dejavu-sans-$s20.pf2" "$font"
+grub-mkfont -s "$s20" -o "$tmp/dejavu-sans-bold-$s20.pf2" "$bold"
+# The same as what is in place: nothing to do.
+if [ -d "$dst" ] && diff -r "$tmp" "$dst" >/dev/null 2>&1; then
+    exit 0
+fi
+had=0
+[ -d "$dst" ] && had=1
+mkdir -p /boot/grub/themes
+rm -rf "$dst.old"
+[ "$had" = 1 ] && mv "$dst" "$dst.old"
+mv "$tmp" "$dst"
+trap - EXIT
+rm -rf "$dst.old"
+chmod -R u=rwX,go=rX "$dst"
+# The first time, the menu needs GRUB_THEME (glove-os.cfg sets it when the theme exists);
+# a new screen mode or font size also goes into grub.cfg.
+# The text color and the background of 06_glove and glove-os.cfg go in it too.
+if [ "$had" = 0 ] || ! grep -q "gfxmode=$want," /boot/grub/grub.cfg 2>/dev/null || ! grep -q "dejavu-sans-$s20.pf2" /boot/grub/grub.cfg 2>/dev/null \
+    || ! grep -q "themes/glove-os/background.png" /boot/grub/grub.cfg 2>/dev/null || ! grep -q "color_normal=$(cat "$dst/texto")/" /boot/grub/grub.cfg 2>/dev/null; then
+    refresh
+fi
+exit 0

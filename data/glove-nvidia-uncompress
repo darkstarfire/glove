@@ -1,0 +1,24 @@
+#!/bin/sh
+# Glove OS: the NVIDIA driver modules kept uncompressed (glove-nvidia-uncompress.service).
+# DKMS compresses them with xz like the kernel's own, and nvidia.ko is large (about 140 MB):
+# the kernel decompresses it with one CPU core at every boot, about 3 s on a GTX 1080, with
+# the login screen waiting. Here, after the boot, the .ko.xz of the NVIDIA modules become
+# .ko and depmod runs; the next boot loads them straight. DKMS finds either form, so
+# rebuilding or removing the driver goes on as before. A new kernel or driver brings
+# compressed modules again, and they are uncompressed after the first boot with them.
+dir=${GLOVE_MODULES_DIR:-/lib/modules/$(uname -r)}
+done=
+for f in "$dir"/updates/dkms/nvidia*.ko.xz "$dir"/updates/dkms/nvidia*.ko.zst "$dir"/updates/dkms/nvidia*.ko.gz; do
+    [ -f "$f" ] || continue
+    out=${f%.*}
+    case "$f" in
+        *.xz) xz -dc "$f" > "$out.tmp" ;;
+        *.zst) zstd -qdc "$f" > "$out.tmp" ;;
+        *.gz) gzip -dc "$f" > "$out.tmp" ;;
+    esac || { rm -f "$out.tmp"; echo "glove-nvidia-uncompress: could not uncompress $f" >&2; continue; }
+    chmod 644 "$out.tmp" && mv -f "$out.tmp" "$out" && rm -f "$f" && done=1
+done
+if [ -n "$done" ] && [ -z "$GLOVE_MODULES_DIR" ]; then
+    depmod -a "$(uname -r)"
+fi
+exit 0

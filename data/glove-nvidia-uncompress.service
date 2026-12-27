@@ -1,0 +1,13 @@
+# Glove OS: the NVIDIA driver modules kept uncompressed, so the next boot loads them without
+# decompressing (about 3 s with the login screen waiting). Runs after the boot, off its
+# path; does nothing when there is nothing compressed. Pulled in by glove-login.service.
+[Unit]
+Description=Glove: the NVIDIA driver kept uncompressed for a faster boot
+After=glove-login.service glove-nvidia-early.service
+ConditionPathIsDirectory=/sys/module/nvidia
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=@PREFIX@/lib/glove/glove-nvidia-uncompress

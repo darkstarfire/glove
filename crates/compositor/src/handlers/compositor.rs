@@ -81,6 +81,7 @@ impl CompositorHandler for Glove {
         // A window taking its picture away: its last one goes on, fading (before the
         // textures go).
         self.close_anim_on_unmap(surface);
+        crate::syncobj::release_on_detach(surface);
         on_commit_buffer_handler::<Self>(surface);
         crate::fundo::commit(surface);
         if !is_sync_subsurface(surface) {
