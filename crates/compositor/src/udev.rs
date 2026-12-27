@@ -69,6 +69,8 @@ struct Head {
     direct: crate::scanout::Direct,
     /// The app shown straight from its buffer in the last frame (logged when it changes).
     direct_app: Option<String>,
+    /// O último motivo dito de uma tela cheia composta (scanout::why_composed).
+    direct_why: Option<String>,
     /// Variable refresh: whether the screen can switch it without a modeset, and whether
     /// it is on now (only for a fullscreen game or video, see `vrr`).
     vrr: smithay::backend::drm::VrrSupport,
@@ -579,7 +581,7 @@ impl Drm {
             smithay::backend::drm::VrrSupport::RequiresModeset => tracing::info!("{}: taxa variável só refazendo o modo da tela (a tela piscaria): não usada", c.name),
             smithay::backend::drm::VrrSupport::NotSupported => tracing::info!("{}: sem taxa de atualização variável", c.name),
         }
-        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, cursor_plane: scanout_flags(&self.drm).0, direct: scanout_flags(&self.drm).1, direct_app: None, vrr, vrr_on: false, refusals: 0, last_refusal: None, rebuilt: None, idle: None })
+        Some(Head { compositor, connector: c.handle, crtc: p.crtc, name: c.name.clone(), mode: p.mode, output, global, pending: None, needs_frame: true, cursor_plane: scanout_flags(&self.drm).0, direct: scanout_flags(&self.drm).1, direct_app: None, direct_why: None, vrr, vrr_on: false, refusals: 0, last_refusal: None, rebuilt: None, idle: None })
     }
 
     /// The part of a screen that talks to the GPU: a surface on `crtc` (its first frame
@@ -1236,6 +1238,9 @@ pub fn render_drm(data: &mut CalloopData) {
                     Err(why) => Err(why),
                 };
                 if let Some(line) = crate::scanout::transition(&head.name, head.direct_app.as_deref(), &shown) {
+                    tracing::info!("{line}");
+                }
+                if let Some(line) = crate::scanout::why_composed(&head.name, &mut head.direct_why, &shown) {
                     tracing::info!("{line}");
                 }
                 let direct = shown.is_ok();

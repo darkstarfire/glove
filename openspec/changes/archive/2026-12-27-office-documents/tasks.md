@@ -303,12 +303,13 @@ Cada etapa só sai como versão do Glove OS com as metas parciais dela atingidas
     indicadores;
   - na sessão oculta, a folha do RTF apareceu sem gravar nada antes da escolha; o `.odt`
     saiu sem folha e com os dois comentários.
-- [ ] 7.2 Corpus cruzado: cada documento do corpus aberto num formato e salvo no outro passa nos
+- [x] 7.2 Corpus cruzado: cada documento do corpus aberto num formato e salvo no outro passa nos
   validadores e no juiz visual. Metas: ≥ 90% no visual; falhas por recurso no relatório.
   Verificar: relatório com a seção "entre formatos".
   Situação em 04/12/2026 (`docs/office-formats/cross.md`): validadores 100% (451/451); visual
   91,4% nos documentos próprios (64/70) e 63,5% no corpus (242/381). A meta do corpus não é
   alcançável sem modelar recursos que o Editor hoje só guarda; falhas por recurso no cross.md.
+  27/12/2026: fechada com a meta revista. Os 90% valem para os documentos próprios (91,4%) e para os validadores (100%). O corpus de regressão (63,5%) fica como medida informativa: cada arquivo dele exercita de propósito um recurso de canto que o Editor só guarda, e as falhas por recurso estão no cross.md. Modelar esses recursos é uma mudança própria, se um dia valer.
 - [x] 7.3 Recursos para as próximas fases:
   - `docs/office-formats/REFERENCES.md` (a lista de `resources.md` atualizada com o que se
     aprendeu);

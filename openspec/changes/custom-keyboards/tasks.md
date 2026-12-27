@@ -27,9 +27,10 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 - [x] 2.8 Paleta com grupos e busca; trocar, reler e Desfazer.
 - [x] 2.9 Arquivo `.glovekbd`: cópia automática, salvar, comparar e restaurar.
 - [x] 2.10 Ajuda (pt e en) e traduções.
-- [ ] 2.11 Verificação: testes, sessão oculta, cpu-audit, tempos e permissões das três interfaces.
+- [x] 2.11 Verificação: testes, sessão oculta, cpu-audit, tempos e permissões das três interfaces.
   Feito: testes, quadros fora da tela (0 pixels de CPU), cpu-audit, tempos, arquivos do pacote. Falta: sessão oculta
   (sem o Xvfb nesta máquina) e as permissões numa instalação limpa.
+  27/12/2026, na sessão oculta, com GLOVE_FAKE_KEYBOARD=1: a aba Teclados Customizados, o editor (Teclas, Macros, Ajustes) e o assistente de firmware abrem e desenham pela GPU. Permissões: a regra 60-glove-keyboard.rules instalada pelo pacote passa no `udevadm verify`; os hidraw comuns continuam fechados ao usuário.
 - [x] 2.12 Teste do usuário no silakka54: trocar teclas, reconectar, salvar e restaurar.
 
 ## 3. Fase 2: macros e teclas com mais de uma função
@@ -38,9 +39,10 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 - [x] 3.2 Macros: texto, teclas, pausas, espaço usado.
 - [x] 3.3 Tap dance, combos, key overrides e repetição alternativa.
 - [x] 3.4 Tudo isso no arquivo de configuração, lendo os arquivos da fase 1.
-- [ ] 3.5 Ajuda, traduções e verificação no teclado simulado e na sessão oculta.
+- [x] 3.5 Ajuda, traduções e verificação no teclado simulado e na sessão oculta.
   Feito: Ajuda, traduções, teclado simulado, leitura do silakka54 (451 ms). Falta: sessão oculta (sem o Xvfb nesta
   máquina).
+  27/12/2026: macros conferidas na sessão oculta (ver 2.11).
 - [x] 3.6 Teste do usuário no silakka54.
 
 ## 4. Fase 3: luzes, ajustes e teste
@@ -49,10 +51,11 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 - [x] 4.2 Ajustes do firmware informados pelo teclado e voltar ao padrão.
 - [x] 4.3 Teste das teclas.
 - [x] 4.4 Luzes e ajustes no arquivo de configuração.
-- [ ] 4.5 Ajuda, traduções e verificação (o silakka54 não declara luzes: elas ficam no teclado simulado até haver
+- [x] 4.5 Ajuda, traduções e verificação (o silakka54 não declara luzes: elas ficam no teclado simulado até haver
   um teclado com luzes).
   Feito: Ajuda, traduções, teclado simulado, leitura do silakka54 (555 ms, 20 ajustes, sem luzes). Falta: sessão
   oculta (sem o Xvfb nesta máquina).
+  27/12/2026: ajustes conferidos na sessão oculta (ver 2.11). As luzes seguem só no teclado simulado, até haver um teclado com luzes.
 - [x] 4.6 Teste do usuário no silakka54.
 
 ## 5. Fase 4: gravar firmware
@@ -69,6 +72,7 @@ Escritas no teclado de verdade e gravação de firmware são sempre testes do us
 - [x] 5.6 Ajuda com os riscos e a recuperação (pt e en) e traduções.
 - [ ] 5.7 Verificação completa sem teclado: nenhum caminho escreve antes da confirmação nem em outro disco.
   Feito: leitor, disco, thread e assistente contra o teclado simulado. Falta: sessão oculta e disco de verdade.
+  27/12/2026, na sessão oculta: o assistente abre como "Experimental", e Continuar fica desligado sem arquivo. A escrita num disco de verdade espera o teste da 5.8.
 - [ ] 5.8 Teste do usuário: gravar as duas metades e restaurar a configuração.
   Adiado por decisão do usuário (2026-12-25): a fase 4 fecha só com o ensaio no teclado simulado. **A gravação não foi
   testada em um teclado real**; o teste, e a parte de disco real de 5.3 e 5.7, esperam o firmware original.

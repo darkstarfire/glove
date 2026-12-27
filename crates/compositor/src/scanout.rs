@@ -65,10 +65,10 @@ impl Glove {
             return Err("efeitos de tela do Acesso Universal".to_string());
         }
         let Some(w) = self.focused_window().filter(crate::shell::is_fullscreen) else {
-            return Err("sem janela em tela cheia".to_string());
+            return Err(NO_FULLSCREEN.to_string());
         };
         if crate::render::frame_output(self, &w).as_ref() != Some(output) {
-            return Err("sem janela em tela cheia".to_string());
+            return Err(NO_FULLSCREEN.to_string());
         }
         let app = crate::shell::window_info(&w).1;
         let syncobj = w.wl_surface().is_some_and(|s| uses_syncobj(&s));
@@ -105,6 +105,27 @@ pub fn transition(name: &str, was: Option<&str>, now: &Result<String, String>) -
         (None, Err(_)) => None,
     }
 }
+
+/// Uma janela em tela cheia que continua composta: o motivo vai para o log uma vez a cada
+/// mudança (sem isso, um jogo que nunca ia direto à tela não deixava pista nenhuma).
+/// `last`: o último motivo dito; volta a None quando não há tela cheia ou ela vai direto.
+pub fn why_composed(name: &str, last: &mut Option<String>, now: &Result<String, String>) -> Option<String> {
+    match now {
+        Err(why) if why != NO_FULLSCREEN && why != "desligado" => {
+            if last.as_deref() == Some(why.as_str()) {
+                return None;
+            }
+            *last = Some(why.clone());
+            Some(format!("{name}: tela cheia composta ({why})"))
+        }
+        _ => {
+            *last = None;
+            None
+        }
+    }
+}
+
+const NO_FULLSCREEN: &str = "sem janela em tela cheia";
 
 #[cfg(test)]
 mod tests {
@@ -148,5 +169,11 @@ mod tests {
         assert_eq!(transition("HDMI-A-1", Some("jogo"), &ok), None);
         assert_eq!(transition("HDMI-A-1", Some("jogo"), &no).as_deref(), Some("HDMI-A-1: composta (o Glove por cima)"));
         assert_eq!(transition("HDMI-A-1", None, &no), None);
+        let mut last = None;
+        let buf: Result<String, String> = Err("o buffer não serve para a tela".into());
+        assert_eq!(why_composed("HDMI-A-1", &mut last, &buf).as_deref(), Some("HDMI-A-1: tela cheia composta (o buffer não serve para a tela)"));
+        assert_eq!(why_composed("HDMI-A-1", &mut last, &buf), None);
+        assert_eq!(why_composed("HDMI-A-1", &mut last, &Err(NO_FULLSCREEN.into())), None);
+        assert!(last.is_none());
     }
 }
