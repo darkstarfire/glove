@@ -303,7 +303,7 @@ impl Glove {
         if self.config.energy.require_password {
             self.lock_screen();
         }
-        let _ = std::process::Command::new("systemctl").arg("suspend").spawn();
+        logind_suspend();
     }
 
     // -----------------------------------------------------------------------
@@ -559,4 +559,24 @@ mod tests {
         // Usuário que não existe: o PAM tem de recusar (e nunca aceitar).
         assert!(super::pam_check("glove-usuario-que-nao-existe", "x".into()).is_err());
     }
+}
+
+/// Pede uma ação de energia ao logind pelo D-Bus (`org.freedesktop.login1.Manager`):
+/// `Suspend`, `Reboot` ou `PowerOff`. Funciona com systemd e com elogind (Slackware não
+/// tem `systemctl`). Devolve o erro para quem chamou decidir o que fazer.
+pub fn logind_power(method: &str) -> Result<(), String> {
+    let run = || -> zbus::Result<()> {
+        let conn = zbus::blocking::Connection::system()?;
+        let logind = zbus::blocking::Proxy::new(&conn, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")?;
+        logind.call::<_, _, ()>(method, &(false,))
+    };
+    run().map_err(|e| e.to_string())
+}
+
+/// Repouso numa thread, para o compositor não esperar a resposta do sistema.
+fn logind_suspend() {
+    std::thread::spawn(|| match logind_power("Suspend") {
+        Ok(()) => tracing::info!("repouso: pedido ao logind"),
+        Err(e) => tracing::warn!("repouso: o logind não suspendeu ({e})"),
+    });
 }

@@ -169,10 +169,9 @@ impl Glove {
         }
         if !e.acted {
             e.acted = true;
-            let cmd = if kind == EndKind::Restart { "reboot" } else { "poweroff" };
-            let ok = std::process::Command::new("systemctl").arg(cmd).status().map(|s| s.success()).unwrap_or(false);
-            if !ok {
-                tracing::warn!("systemctl {cmd} falhou");
+            let cmd = if kind == EndKind::Restart { "Reboot" } else { "PowerOff" };
+            if let Err(e) = crate::lock::logind_power(cmd) {
+                tracing::warn!("logind {cmd} falhou: {e}");
                 self.ending = None;
                 self.dirty = true;
                 self.spawn(&format!("glove-sair falhou {}", kind.word()));
