@@ -48,8 +48,7 @@ command -v grub-mkfont >/dev/null 2>&1 || { echo "glove-os: no grub-mkfont; the 
 # glove-grub-theme runs this on every boot, so the second boot already fits.
 # Without a monitor seen (a VM without DRM, a server), 1920x1080.
 # GLOVE_GRUB_MODE=WxH chooses the mode asked for, GLOVE_GRUB_REAL=WxH the one got (tests).
-want=${GLOVE_GRUB_MODE:-}
-if [ -z "$want" ]; then
+monitor() {
     for d in /sys/class/drm/card*-*; do
         [ "$(cat "$d/status" 2>/dev/null)" = connected ] || continue
         m=$(head -n 1 "$d/modes" 2>/dev/null)
@@ -58,7 +57,22 @@ if [ -z "$want" ]; then
             want=$m
         fi
     done
+}
+want=${GLOVE_GRUB_MODE:-}
+if [ -z "$want" ]; then
+    monitor
+    # At boot (the glove-grub-theme service) the graphics driver may not have read the
+    # monitor yet: wait for it up to 10 s. On the GTX 1080 by DisplayPort, the theme came out
+    # for 1920x1080 because the connector had no modes yet.
+    n=0
+    while [ -z "$want" ] && [ "$n" -lt 20 ] && [ -d /sys/class/drm ]; do
+        sleep 0.5
+        n=$((n + 1))
+        monitor
+    done
 fi
+# Without a monitor seen (a VM without DRM, a server): the one asked for last time, or 1920x1080.
+[ -n "$want" ] || want=$(cat "$dst/gfxmode" 2>/dev/null || true)
 [ -n "$want" ] || want=1920x1080
 # The mode of this boot's GRUB: screen_info in boot_params (0x0f: 0x70 is the UEFI
 # framebuffer; 0x12 and 0x14: width and height).
@@ -69,9 +83,12 @@ if [ -z "$got" ] && [ -r /sys/kernel/boot_params/data ]; then
         got=$(od -An -tu2 -j18 -N4 /sys/kernel/boot_params/data 2>/dev/null | awk '$1 > 0 && $2 > 0 { print $1 "x" $2 }')
     fi
 fi
-asked=$(cat "$dst/gfxmode" 2>/dev/null || true)
+# The theme is made for the mode GRUB really used, when it is known: GRUB asks for the list
+# of modes (glove-os.cfg) and takes the first one the firmware has, the same one each boot.
+# (Before, only when the last boot had asked for this same mode; a wrong mode asked for
+# once, the theme stopped following what GRUB got.)
 mode=$want
-if [ -n "$got" ] && [ "$asked" = "$want" ]; then
+if [ -n "$got" ]; then
     mode=$got
 fi
 # Nothing changed since the last time (the theme, the mode asked for and the one used).
