@@ -282,6 +282,11 @@ if [ -e /etc/grub.d/01_glove_init ] && [ ! -x /usr/lib/glove/glove-init ]; then
   command -v grub-editenv >/dev/null 2>&1 && grub-editenv /boot/grub/grubenv set glove_init=off glove_init_tries=0 2>/dev/null || true
   command -v update-grub >/dev/null 2>&1 && update-grub 2>/dev/null || true
 fi
+# The Glove Init turned on and updated: the GRUB menu part written by the previous version
+# is replaced (this one keeps Plymouth off when booting by it).
+if [ -e /etc/grub.d/01_glove_init ] && [ -x /usr/lib/glove/glove-init ]; then
+  /usr/lib/glove/glove-init ctl atualizar-menu || true
+fi
 # Up to 0.15.1 the note of the login manager that was there before had a Portuguese name.
 if [ -f /etc/glove/login/gerenciador-anterior ]; then
   [ -f /etc/glove/login/previous-manager ] || mv /etc/glove/login/gerenciador-anterior /etc/glove/login/previous-manager

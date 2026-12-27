@@ -166,6 +166,9 @@ fn log_no_disco() {
 
 fn early() {
     rodar(&["/bin/mount", "-o", "remount,rw", "/"]);
+    // Antes de qualquer driver de vídeo: um Plymouth que ainda esteja de pé (o GRUB do Glove
+    // Init já o desliga, com plymouth.enable=0) sai, e o terminal 1 volta ao texto.
+    encerrar_plymouth();
     for d in ["/run/dbus", "/run/glove/log", "/var/log/glove/services", "/run/user", "/run/lock"] {
         let _ = std::fs::create_dir_all(d);
     }
@@ -174,7 +177,11 @@ fn early() {
         rodar(&["/usr/lib/systemd/systemd-udevd", "--daemon"]);
         rodar(&["/usr/bin/udevadm", "trigger", "--type=subsystems", "--action=add"]);
         rodar(&["/usr/bin/udevadm", "trigger", "--type=devices", "--action=add"]);
+        // A placa de vídeo, em paralelo com o resto do boot; a tela de login espera por ela.
+        *VIDEO.lock().unwrap() = Some(std::thread::spawn(preparar_video));
         rodar(&["/usr/bin/udevadm", "settle", "--timeout=30"]);
+    } else {
+        *VIDEO.lock().unwrap() = Some(std::thread::spawn(preparar_video));
     }
     rodar(&["/usr/lib/systemd/systemd-modules-load"]);
     rodar(&["/bin/mount", "-a", "-t", "nonfs,nfs4,smbfs,cifs,ncp,ncpfs,coda,ocfs2,gfs,gfs2,ceph", "-O", "no_netdev"]);
@@ -192,6 +199,139 @@ fn early() {
     }
     rodar(&["/sbin/ip", "link", "set", "lo", "up"]);
     pastas_de_usuario();
+}
+
+/// A preparação da placa de vídeo (preparar_video), esperada antes da tela de login.
+static VIDEO: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
+
+const VT_ACTIVATE: libc::c_ulong = 0x5606;
+const VT_SETMODE: libc::c_ulong = 0x5602;
+const KDSETMODE: libc::c_ulong = 0x4B3A;
+
+#[repr(C)]
+struct VtMode {
+    mode: libc::c_char,
+    waitv: libc::c_char,
+    relsig: libc::c_short,
+    acqsig: libc::c_short,
+    frsig: libc::c_short,
+}
+
+/// Os PIDs de um programa pelo nome (o /proc/PID/comm).
+fn pids_de(nome: &str) -> Vec<i32> {
+    let Ok(rd) = std::fs::read_dir("/proc") else { return Vec::new() };
+    rd.flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok())
+        .filter(|p| std::fs::read_to_string(format!("/proc/{p}/comm")).is_ok_and(|c| c.trim() == nome))
+        .collect()
+}
+
+/// O Plymouth fora do caminho. Com o Glove Init ele não é usado: o GRUB passa
+/// plymouth.enable=0 e o initramfs não o inicia. Se ainda assim houver um (um grub.cfg antigo,
+/// a linha do kernel editada à mão), ele recebe o "quit" (sem --retain-splash: a imagem dele
+/// ficava na tela por baixo do driver da NVIDIA, a tela preta com pixels soltos) com 3 s de
+/// prazo e, se não sair, é encerrado à força; o terminal 1 volta ao modo texto.
+fn encerrar_plymouth() {
+    let pids = pids_de("plymouthd");
+    if pids.is_empty() {
+        return;
+    }
+    println!("glove-svc: o Plymouth estava de pé; encerrando");
+    if let Ok(mut c) = Command::new("/usr/bin/plymouth").arg("quit").stdin(Stdio::null()).spawn() {
+        let fim = sys::now_ms() + 3000;
+        while sys::now_ms() < fim && c.try_wait().ok().flatten().is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    let fim = sys::now_ms() + 500;
+    while sys::now_ms() < fim && pids.iter().any(|p| unsafe { libc::kill(*p, 0) } == 0) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    for p in &pids {
+        if unsafe { libc::kill(*p, 0) } == 0 {
+            println!("glove-svc: o Plymouth não saiu em 3 s; encerrado à força");
+            unsafe { libc::kill(*p, libc::SIGKILL) };
+        }
+    }
+    let _ = std::fs::remove_file("/run/plymouth/pid");
+    if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty1") {
+        let m = VtMode { mode: 0, waitv: 0, relsig: 0, acqsig: 0, frsig: 0 };
+        unsafe {
+            libc::ioctl(f.as_raw_fd(), VT_SETMODE, &m);
+            libc::ioctl(f.as_raw_fd(), KDSETMODE, 0);
+        }
+    }
+}
+
+/// As placas de vídeo da NVIDIA (/sys/bus/pci/devices, fabricante 0x10de, classe 0x03…).
+fn placas_nvidia() -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir("/sys/bus/pci/devices") else { return Vec::new() };
+    rd.flatten()
+        .map(|e| e.path())
+        .filter(|d| {
+            let ler = |f: &str| std::fs::read_to_string(d.join(f)).unwrap_or_default();
+            ler("vendor").trim() == "0x10de" && ler("class").trim().starts_with("0x03")
+        })
+        .collect()
+}
+
+/// O cardN de uma placa, quando o driver já a entregou (/sys/…/drm/cardN e /dev/dri/cardN).
+fn card_da_placa(placa: &Path) -> Option<String> {
+    std::fs::read_dir(placa.join("drm")).ok()?.flatten().find_map(|e| {
+        let n = e.file_name().to_string_lossy().to_string();
+        (n.starts_with("card") && Path::new("/dev/dri").join(&n).exists()).then_some(n)
+    })
+}
+
+/// A placa de vídeo pronta antes da tela de login. Com uma NVIDIA, o driver inteiro (com a
+/// parte da tela, o nvidia-drm, modeset=1 e fbdev=1 pelo glove-nvidia.conf) carrega aqui, e
+/// a tela de login só começa quando o /dev/dri/cardN dela existe: o nvidia-drm assume o
+/// console de texto ao carregar, e se isso acontecesse no meio da troca do greetd para o
+/// terminal 7, a troca se perdia (a tela preta). Sem espera fixa: o que se espera é o
+/// aparelho, com 15 s de limite.
+fn preparar_video() {
+    let t0 = sys::now_ms();
+    let placas = placas_nvidia();
+    if placas.is_empty() {
+        return;
+    }
+    if !Path::new("/sys/module/nvidia_drm").exists() {
+        let ok = ["nvidia-drm", "nvidia-current-drm"].iter().any(|m| Command::new("/sbin/modprobe").args(["-q", m]).stdin(Stdio::null()).status().is_ok_and(|s| s.success()));
+        if !ok {
+            println!("glove-svc: vídeo: há uma placa da NVIDIA, mas o driver dela (nvidia-drm) não carregou; a tela de login usa o que houver (o nouveau ou a imagem do UEFI). Veja: dmesg | grep -i nvidia");
+            sys::console("o driver da NVIDIA não carregou (veja dmesg | grep -i nvidia)");
+            return;
+        }
+    }
+    let fim = t0 + 15_000;
+    loop {
+        if let Some(c) = placas.iter().find_map(|p| card_da_placa(p)) {
+            if Path::new("/usr/bin/udevadm").exists() {
+                // As permissões e as marcas (uaccess, seat) do udev no aparelho novo.
+                let _ = Command::new("/usr/bin/udevadm").args(["settle", "--timeout=5"]).stdin(Stdio::null()).status();
+            }
+            println!("glove-svc: vídeo: NVIDIA pronta em /dev/dri/{c} ({} ms)", sys::now_ms() - t0);
+            return;
+        }
+        if sys::now_ms() >= fim {
+            println!("glove-svc: vídeo: o driver da NVIDIA carregou, mas a placa não apareceu em /dev/dri em 15 s");
+            sys::console("a placa da NVIDIA não apareceu em /dev/dri em 15 s");
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// A tela de login não veio: o terminal 2 (com o login de texto) vai para a frente, com um
+/// aviso no console. Os logs ficam em /var/log/glove.
+fn ir_para_o_texto(motivo: &str) {
+    println!("glove-svc: {motivo}; indo para o terminal 2");
+    sys::console(&format!("{motivo}. Entre pelo terminal (Ctrl+Alt+F2); os registros estão em /var/log/glove. Para voltar ao boot de antes: sudo glove-svc desativar"));
+    if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty0") {
+        unsafe { libc::ioctl(f.as_raw_fd(), VT_ACTIVATE, 2 as libc::c_int) };
+    }
 }
 
 /// O /run/user/UID de quem pode entrar (o pam_systemd faz isso com o logind; sem ele, já no
@@ -489,9 +629,24 @@ impl Supervisor {
                     prontos.push(n);
                     continue;
                 }
-                if n == "glove-login" && Path::new("/usr/bin/plymouth").exists() {
-                    // A tela de início (Plymouth) sai antes: ela segura a placa de vídeo.
-                    rodar(&["/usr/bin/plymouth", "quit", "--retain-splash"]);
+                if n == "glove-login" && !self.usuario {
+                    // A placa de vídeo pronta antes (preparar_video).
+                    let h = VIDEO.lock().unwrap().take();
+                    if let Some(h) = h {
+                        let _ = h.join();
+                    }
+                    // E se em 30 s ninguém abrir o assento (a tela de login não apareceu), o
+                    // terminal de texto: nunca uma tela preta sem saída.
+                    std::thread::spawn(|| {
+                        let fim = sys::now_ms() + 30_000;
+                        while sys::now_ms() < fim {
+                            if Path::new(SEAT_ATIVO).exists() {
+                                return;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                        }
+                        ir_para_o_texto("a tela de login não abriu em 30 s");
+                    });
                 }
                 let u = self.servicos[self.idx(&n).unwrap()].u.clone();
                 let c = ctx.clone();
@@ -913,6 +1068,9 @@ impl Supervisor {
             if s.quedas.len() > 5 {
                 println!("glove-svc: {}: caiu demais num minuto; desistindo", s.u.nome);
                 s.estado = Estado::Falhou("caiu demais num minuto".into());
+                if s.u.nome == "glove-login" && !self.usuario {
+                    ir_para_o_texto("a tela de login caiu 5 vezes em um minuto");
+                }
             } else {
                 s.estado = Estado::Parado;
                 s.reiniciar_em = Some(agora + s.u.reiniciar_ms.max(500));

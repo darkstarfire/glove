@@ -66,6 +66,18 @@ pub fn main(args: &[String]) -> i32 {
                 2
             }
         },
+        // O postinst do pacote: o trecho do menu de uma versão anterior trocado pelo atual.
+        "atualizar-menu" => match grub::atualizar_menu() {
+            Ok(true) => {
+                println!("o menu do GRUB foi atualizado para esta versão do Glove Init");
+                0
+            }
+            Ok(false) => 0,
+            Err(e) => {
+                eprintln!("glove-svc: {e}");
+                1
+            }
+        },
         "plano" => crate::svc::plano(args.get(1).is_some_and(|a| a == "--user")),
         "pode-ativar" => match grub::pode_ativar() {
             Ok(()) => 0,

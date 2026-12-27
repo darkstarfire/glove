@@ -58,10 +58,12 @@ if [ "${{glove_init}}" = "on" ]; then
   fi
   save_env glove_init glove_init_tries
   if [ "${{glove_init}}" = "on" ]; then
-    set glove_init_arg="init=/usr/lib/glove/glove-init panic=10"
-    # mostrar_log no /etc/glove/init.toml: as mensagens no lugar da tela do Glove.
+    # Sem o Plymouth: com o Glove Init ele não sobe nem no initramfs (ele disputava a placa
+    # de vídeo e o terminal com o driver da NVIDIA e a tela de login).
+    set glove_init_arg="init=/usr/lib/glove/glove-init panic=10 plymouth.enable=0"
+    # mostrar_log no /etc/glove/init.toml: as mensagens do kernel e dos serviços na tela.
     if [ "${{glove_init_log}}" = "1" ]; then
-      set glove_init_arg="${{glove_init_arg}} loglevel=6 plymouth.enable=0"
+      set glove_init_arg="${{glove_init_arg}} loglevel=6"
     fi
   fi
 fi"#
@@ -137,6 +139,24 @@ pub fn ativar() -> Result<(), String> {
     }
     editenv(&["glove_init=on", &format!("glove_init_tries={TENTATIVAS}")])?;
     sincronizar_log(crate::config::ler().mostrar_log)
+}
+
+/// Depois de uma atualização: o trecho do menu instalado por uma versão anterior é trocado pelo
+/// desta (o update-grub só roda se mudou). Nada a fazer se o Glove Init não está ativado.
+pub fn atualizar_menu() -> Result<bool, String> {
+    if !Path::new(MENU).exists() {
+        return Ok(false);
+    }
+    let novo = menu_texto();
+    let cfg_ok = std::fs::read_to_string(CFG).is_ok_and(|t| t == CFG_TEXTO);
+    if std::fs::read_to_string(MENU).is_ok_and(|t| t == novo) && cfg_ok {
+        return Ok(false);
+    }
+    std::fs::write(CFG, CFG_TEXTO).map_err(|e| format!("{CFG}: {e}"))?;
+    std::fs::write(MENU, &novo).map_err(|e| format!("{MENU}: {e}"))?;
+    unsafe { libc::chmod(c"/etc/grub.d/01_glove_init".as_ptr(), 0o755) };
+    update_grub()?;
+    Ok(true)
 }
 
 /// Desativa: o boot volta a ser sempre pelo init anterior.

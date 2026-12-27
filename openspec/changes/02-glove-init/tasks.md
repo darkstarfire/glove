@@ -80,6 +80,12 @@ Os defeitos que a VM achou, já corrigidos:
 - O executável apagado deixava o journal pendente.
 - Os apps caíam para a CPU, por falta das ACLs do logind.
 - Não havia terminal no console serial.
+- Na GTX 1080 (teste.3), com o log desligado, a tela ficava preta com pixels soltos. O Plymouth
+  saía com --retain-splash, a imagem dele (no framebuffer do UEFI) ficava na tela, e o nvidia-drm
+  carregava por cima dela já com a tela de login começando. Na teste.4: o Plymouth não é usado
+  com o Glove Init (plymouth.enable=0 sempre); a NVIDIA carrega no early e a tela de login espera
+  o /dev/dri/cardN; se a tela de login não abre em 30 s, ou cai 5 vezes, o terminal 2 vai para a
+  frente com um aviso.
 
 Ainda não feito:
 - O `org.freedesktop.login1` mínimo (5.2). O compositor não pede mais o logind com o Glove Init.
