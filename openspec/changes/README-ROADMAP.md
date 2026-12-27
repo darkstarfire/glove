@@ -8,6 +8,7 @@ As changes abaixo são propostas futuras independentes. A ordem sugerida está n
 4. `04-glove-device` — não seguir (arquivada em 27/12/2026).
 5. `05-glove-packages` — não seguir (arquivada em 27/12/2026).
 6. `06-glove-coreutils` — não seguir (arquivada em 27/12/2026).
+7. `glove-ui-android` — proposta de 27/12/2026, para depois do nearby-devices e da globalização: o glove-ui e o Glove Forms no Android, e o APK pelo gcode.
 
 ## Regra de execução
 
