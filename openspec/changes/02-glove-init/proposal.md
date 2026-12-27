@@ -1,5 +1,24 @@
 # Proposta: o Glove Init
 
+> **Congelada em 27/12/2026.** O Glove Init funciona e ficou no canal Testes (ramo `testing`,
+> v0.16.0-teste.4), mas não recebe funções novas, e o Glove continua ligando pelo systemd.
+>
+> Por quê, com o que foi medido:
+> - Na GTX 1080 do mantenedor, a tela de login aparece nos mesmos ~9 s desde o kernel pelos
+>   dois inits. O que segura o boot é o kernel e o driver da NVIDIA.
+> - Na VM, o Glove Init ganhou 2 s e 45 MB.
+> - Completar o Glove Init em cima do Debian é imitar o systemd: o login1, os timers, o
+>   journald, o relógio, o apt reiniciando serviços, os "static nodes" (o `loop`). E isso
+>   para sempre, a cada versão do Debian, sem ganho que se sinta.
+>
+> O que foi aproveitado: o canal Testes; o script da tela de login (a NVIDIA e a troca de
+> terminal valendo também com o greetd.toml próprio); o Plymouth saindo sem deixar a imagem;
+> o boot pelo systemd sem esperar a rede e com a NVIDIA carregando em paralelo (0.15.257).
+>
+> Se a independência do systemd virar objetivo do produto, o caminho é outra base (o Devuan,
+> com apt e .deb; ou o Gentoo, se o Glove virar uma distribuição própria), numa proposta
+> nova, e não este init imitando o systemd no Debian.
+
 ## Por quê
 
 Hoje quem liga o Glove OS é o systemd, do Debian:

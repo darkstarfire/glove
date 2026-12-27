@@ -5,7 +5,11 @@
 #   sudo systemctl enable --force gdm
 [Unit]
 Description=Glove login screen (greetd)
-After=systemd-user-sessions.service plymouth-quit-wait.service
+# Not after systemd-user-sessions (which waits for the network, about 1 s): the login screen
+# shows as soon as the system is up; glove-login-greetd quits the boot splash itself, and an
+# automatic login waits there for /run/nologin to go away.
+After=plymouth-start.service glove-nvidia-early.service systemd-logind.service dbus.service
+Wants=glove-nvidia-early.service
 After=getty@tty7.service
 Conflicts=getty@tty7.service
 

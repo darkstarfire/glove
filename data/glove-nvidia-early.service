@@ -1,0 +1,13 @@
+# Glove OS: the NVIDIA driver's core (not its screen part) loaded early, in parallel with the
+# boot, so the login screen does not wait for it. Pulled in by glove-login.service; does
+# nothing without an NVIDIA card.
+[Unit]
+Description=Glove: the NVIDIA driver loaded early
+DefaultDependencies=no
+After=systemd-udev-trigger.service systemd-modules-load.service
+Before=glove-login.service
+
+[Service]
+Type=oneshot
+ExecStart=@PREFIX@/lib/glove/glove-nvidia-early
+TimeoutStartSec=30s

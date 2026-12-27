@@ -1,0 +1,15 @@
+#!/bin/sh
+# Glove OS: the NVIDIA driver's core loaded early in the boot, in parallel with the rest
+# (glove-nvidia-early.service). Debian's nvidia module does not load by itself for the video
+# card (its aliases do not cover it), so it used to load only when the login screen started,
+# with the login screen waiting for it (about 2 s on a GTX 1080). Only the core (nvidia and
+# nvidia-modeset): it does not touch the screen. The screen part, nvidia-drm, which takes
+# over the console, is still loaded by glove-login-greetd, after the boot splash has quit and
+# before greetd switches to its terminal.
+for dev in /sys/bus/pci/devices/*; do
+    if [ "$(cat "$dev/vendor" 2>/dev/null)" = 0x10de ] && case "$(cat "$dev/class" 2>/dev/null)" in 0x03*) true;; *) false;; esac; then
+        modprobe -q nvidia-modeset 2>/dev/null || modprobe -q nvidia-current-modeset 2>/dev/null || echo "glove-nvidia-early: the NVIDIA driver did not load (is it installed?)" >&2
+        break
+    fi
+done
+exit 0
