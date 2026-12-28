@@ -162,7 +162,9 @@ pub fn montar_args(cfg: &EncoderConfig, req: &RecordingRequest, saida: &Path) ->
         1 => push_all(&mut a, &["-map", "1:a"]),
         _ => push_all(
             &mut a,
-            &["-filter_complex", "[1:a][2:a]amix=inputs=2:duration=longest[a]", "-map", "[a]"],
+            // Without `normalize=0`, amix halves each input: the voice of the microphone
+            // came out 6 dB under what it is, too low beside the sound of the system.
+            &["-filter_complex", "[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[a]", "-map", "[a]"],
         ),
     }
 
