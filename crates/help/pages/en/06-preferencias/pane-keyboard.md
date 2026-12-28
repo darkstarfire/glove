@@ -8,6 +8,7 @@ This pane adjusts key repeat and the keyboard layout, changes keyboard shortcuts
 - Delay Until Repeat: from “Long” to “Short”, how long to hold the key until it starts repeating. The default is 300 milliseconds.
 - Type here to test: a field to type in and feel the two settings.
 - Keyboard layout: the layout in use. Applies to all apps right away. The default is “Portuguese (Brazil, ABNT2)”. The list also has English (US), English (US, international), Portuguese (Portugal), Spanish (Latin America), Spanish (Spain), English (UK), French, German and Italian, plus the ones you add.
+- The / ? key of Brazilian ThinkPads: it sits in the place of the right Ctrl and works by itself with the “Portuguese (Brazil, ABNT2)” layout, with nothing to set. On an external keyboard, the right Ctrl is still Ctrl.
 - Turn Num Lock on when the session starts: it comes off.
 - Show a notice on the screen when the layout changes and when Caps Lock, Num Lock or Scroll Lock is switched; while Caps Lock is on, its sign stays in the menu bar: it comes on. The login screen notice is in Preferences ▸ System Screens.
 - Add Layout…: opens the “Add Keyboard” window.

@@ -2,7 +2,7 @@
 
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent, GestureEndEvent, GesturePinchUpdateEvent, GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState,
+        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Device, Event, GestureBeginEvent, GestureEndEvent, GesturePinchUpdateEvent, GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState,
         KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
     input::{
@@ -522,7 +522,12 @@ impl Glove {
 
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         match event {
-            InputEvent::Keyboard { event, .. } => self.on_key(event.key_code().raw(), event.state(), event.time_msec()),
+            InputEvent::Keyboard { event, .. } => {
+                let (k, state) = (&self.config.keyboard, event.state());
+                let slash_down = || self.seat.get_keyboard().is_some_and(|kb| kb.pressed_keys().iter().any(|c| c.raw() == crate::thinkpad::SLASH));
+                let code = crate::thinkpad::key(event.key_code().raw(), state == KeyState::Pressed, || event.device().name(), &k.layout, &k.variant, slash_down);
+                self.on_key(code, state, event.time_msec());
+            }
             InputEvent::PointerMotionAbsolute { event, .. } => {
                 let Some(output) = self.primary() else { return };
                 let Some(geo) = self.space.output_geometry(output) else { return };
