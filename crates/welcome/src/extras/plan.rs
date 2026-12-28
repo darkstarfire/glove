@@ -23,6 +23,8 @@ pub enum Part {
     Rust,
     /// The npm of the person (Node.js chosen).
     Node,
+    /// Go from go.dev.
+    Go,
     /// NVIDIA's driver (System Information ▸ Graphics).
     SaveDriver,
     NvidiaRepo,
@@ -42,6 +44,7 @@ impl Part {
             Part::GameMode => "gamemode",
             Part::Rust => "rust",
             Part::Node => "node",
+            Part::Go => "go",
             Part::SaveDriver => "save-driver",
             Part::NvidiaRepo => "nvidia-repo",
             Part::CheckDriver => "check-driver",
@@ -51,7 +54,7 @@ impl Part {
     }
 
     pub fn from_key(k: &str) -> Option<Part> {
-        [Part::Sources, Part::Update, Part::Install, Part::After, Part::System, Part::GameMode, Part::Rust, Part::Node, Part::SaveDriver, Part::NvidiaRepo, Part::CheckDriver, Part::BackToDebian, Part::BackToStable].into_iter().find(|p| p.key() == k)
+        [Part::Sources, Part::Update, Part::Install, Part::After, Part::System, Part::GameMode, Part::Rust, Part::Node, Part::Go, Part::SaveDriver, Part::NvidiaRepo, Part::CheckDriver, Part::BackToDebian, Part::BackToStable].into_iter().find(|p| p.key() == k)
     }
 
     pub fn label(self) -> &'static str {
@@ -64,6 +67,7 @@ impl Part {
             Part::GameMode => tr!("Deixar o GameMode mudar o processador"),
             Part::Rust => tr!("Preparar o Rust na sua conta"),
             Part::Node => tr!("Preparar o npm na sua conta (sem sudo)"),
+            Part::Go => tr!("Instalar o Go do go.dev"),
             Part::SaveDriver => tr!("Guardar o driver de agora (para poder voltar)"),
             Part::NvidiaRepo => tr!("Ligar o repositório da NVIDIA"),
             Part::CheckDriver => tr!("Conferir o driver novo e preparar a partida"),
@@ -84,8 +88,7 @@ pub struct Plan {
     pub sources: Vec<(PathBuf, String)>,
     /// Commands of the person, one after the other.
     pub user: Vec<Vec<String>>,
-    /// The npm of the person: its global packages in ~/.local (no sudo) and a recent npm
-    /// there (the one of Debian, 9.2, breaks its cache while creating a Next.js app).
+    /// The npm of the person: its global packages in ~/.local (no sudo).
     pub node: Vec<Vec<String>>,
 }
 
@@ -167,6 +170,13 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
         } else {
             "apt-get update".to_string()
         };
+        let update = match super::official::repos_function(chosen).filter(|_| super::official::applies(sys.family)) {
+            Some(f) => {
+                s.push_str(&f);
+                format!("official_repos && {update}")
+            }
+            None => update,
+        };
         s.push_str(&check(Part::Update, &update));
     }
     if !plan.packages.is_empty() {
@@ -182,6 +192,11 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
         let part = if bsd { Part::System } else { Part::After };
         plan.parts.push(part);
         s.push_str(&check(part, &after.join(" && ")));
+    }
+    if chosen.contains(&Id::Go) && super::official::applies(sys.family) {
+        plan.parts.push(Part::Go);
+        s.push_str(super::official::GO_FUNCTION);
+        s.push_str(&check(Part::Go, "go_official"));
     }
     if !bsd && chosen.contains(&Id::GameMode) {
         plan.parts.push(Part::GameMode);
@@ -209,8 +224,8 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
 }
 
 /// The npm of the person, without sudo: `npm install -g` goes to ~/.local (its bin is in the
-/// PATH of the session), and a recent npm is put there.
-pub const NPM_SETUP: [&str; 3] = ["sh", "-c", "npm config set prefix \"$HOME/.local\" && npm install -g npm@11"];
+/// PATH of the session). The npm itself is current: it comes with the Node.js of NodeSource.
+pub const NPM_SETUP: [&str; 3] = ["sh", "-c", "npm config set prefix \"$HOME/.local\""];
 
 /// A line of the script: (part, "start" | "ok" | "fail").
 pub fn marker(line: &str) -> Option<(Part, &str)> {
@@ -254,7 +269,9 @@ mod tests {
         }
         let all = build(&ids, &s);
         syntax_ok(&all.script, "all");
-        assert_eq!(all.parts, vec![Part::Sources, Part::Update, Part::Install, Part::After, Part::GameMode, Part::Rust, Part::Node]);
+        assert_eq!(all.parts, vec![Part::Sources, Part::Update, Part::Install, Part::After, Part::Go, Part::GameMode, Part::Rust, Part::Node]);
+        assert!(all.script.contains("if official_repos && ") && all.script.contains("temurin-25-jdk") && all.script.contains("go_official"));
+        assert!(!all.script.contains(" npm ") && !all.script.contains("golang-go") && !all.script.contains("default-jdk"));
         assert_eq!(all.node, vec![NPM_SETUP.iter().map(|s| s.to_string()).collect::<Vec<_>>()]);
         // The NVIDIA driver with the control of the screen on (Glove needs it).
         assert!(all.script.contains("options nvidia-drm modeset=1") && all.script.contains("update-initramfs -u"));
