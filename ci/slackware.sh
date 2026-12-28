@@ -13,13 +13,14 @@ yes | sp update gpg >/dev/null
 sp update >/dev/null
 # - Compilar: gcc, binutils (o ar precisa do flex), make (precisa do guile e do gc).
 # - Bibliotecas do Glove e o que elas puxam: libinput, Mesa (gbm, EGL), xkbcommon, udev.
+# - O PipeWire (compartilhar a tela) e o llvm (a libclang, que lê os cabeçalhos dele).
 # - A fonte do Glove (o gerador dos ícones a usa).
 # - Para a libseat: meson, ninja e python3. Para baixar: certificados (o perl os instala).
 # - Sem o cmake: era só para o Glove Code (o wasmtime), que tem repositório próprio desde a
 #   0.15.254 (e o cmake do slackpkg parou de achar a libsasl2).
 sp install gcc binutils flex kernel-headers pkg-config libmpc mpfr gmp isl zlib make guile gc \
     libinput libevdev mtdev libwacom eudev libgudev glib2 pcre libffi \
-    mesa libglvnd libdrm libpciaccess wayland expat libxkbcommon dejavu-fonts-ttf \
+    mesa libglvnd libdrm libpciaccess wayland expat libxkbcommon pipewire llvm dejavu-fonts-ttf \
     meson ninja python3 ca-certificates openssl perl \
     curl nghttp2 brotli zstd lz4 xz bzip2 libxml2 acl attr >/dev/null
 update-ca-certificates --fresh >/dev/null 2>&1

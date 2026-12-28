@@ -96,7 +96,8 @@ Legenda: **G** = componente Glove; **L** = componente Linux reutilizado; **G→L
 | Segredos | L: Secret Service (gnome-keyring) | `glove-keychain` é cliente | — |
 | Notificações | **G** | `org.freedesktop.Notifications` no compositor (`avisos.rs`) | — |
 | Bandeja | **G** | `org.kde.StatusNotifierWatcher` no compositor (`bandeja.rs`) | — |
-| Portais | L: xdg-desktop-portal | G: `glove-portal` (FileChooser, Settings, FileManager1); o compositor monta `~/.local/share/glove/portals` e para os portais do usuário | — |
+| Portais | L: xdg-desktop-portal | G: `glove-portal` (FileChooser, Settings, ScreenCast, FileManager1); o compositor monta `~/.local/share/glove/portals` e para os portais do usuário | — |
+| Compartilhar a tela | L: xdg-desktop-portal + PipeWire | G: `glove-chooser` pergunta o monitor; o compositor (`screencast.rs`) entrega os quadros ao `glove-portal` por um socket local, em memória compartilhada, e ele os publica num nó do PipeWire (`cast.rs`) | só monitor inteiro, em BGRx, até 30 FPS e só quando a tela muda; sem janela, tela virtual nem controle remoto (`RemoteDesktop`); no FreeBSD não há |
 | Autostart XDG | **G** | o compositor executa `~/.config/autostart` e `/etc/xdg/autostart` | papel que o systemd-xdg-autostart-generator faria |
 | Barramento da sessão | L: D-Bus | `dbus-run-session` quando não há barramento | pode existir ao lado do barramento do systemd do usuário |
 | Logs | **G** (arquivo) | `tracing` em stderr → `~/.local/state/glove/session.log` | fora do journald |
@@ -115,7 +116,7 @@ Legenda: **G** = componente Glove; **L** = componente Linux reutilizado; **G→L
   pointer-gestures, viewporter, xdg-activation, dmabuf, data-device, xwayland-shell). Nenhum protocolo próprio.
 - D-Bus exportado: `org.freedesktop.Notifications`, `org.kde.StatusNotifierWatcher`,
   `org.freedesktop.PolicyKit1.AuthenticationAgent`, `org.freedesktop.impl.portal.desktop.glove`
-  (FileChooser, Settings), `org.freedesktop.FileManager1`.
+  (FileChooser, Settings, ScreenCast), `org.freedesktop.FileManager1`.
 - D-Bus consumido: login1 (Manager e Session), PolicyKit1, UDisks2, Secret Service, Notifications,
   AccountsService.
 - Sessão: `XDG_CURRENT_DESKTOP=Glove`, `wayland-sessions/glove.desktop`, IPC do greetd.

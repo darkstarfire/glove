@@ -19,7 +19,7 @@ if [ -n "${GLOVE_USE_PACKAGES:-}" ]; then
 else
     apt-get install -y --no-install-recommends \
         build-essential pkg-config cmake libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev \
-        libxkbcommon-dev libegl-dev libgles-dev fontconfig fonts-dejavu-core \
+        libxkbcommon-dev libegl-dev libgles-dev libpipewire-0.3-dev libclang-dev fontconfig fonts-dejavu-core \
         ca-certificates curl git sudo dpkg-dev debian-archive-keyring gpgv xz-utils zstd \
         debootstrap cpio file rsync xorriso squashfs-tools mtools dosfstools
     # Rust from rustup (the Debian one may be older than the crates need).
