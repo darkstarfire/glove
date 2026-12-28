@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod backports;
 pub mod hardware;
 pub mod nvidia;
+pub mod official;
 pub mod plan;
 pub mod run;
 pub mod sources;

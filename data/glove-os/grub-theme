@@ -6,7 +6,8 @@
 # when something changed. "grub-theme remove" takes it away.
 #   grub-theme [glove|glove-modern|glove-modern-dark]
 # Without a name it follows the boot screen (the Plymouth theme the Appearance picks):
-# glove-modern and glove-modern-dark have their own flat menus, anything else the classic.
+# glove-modern and glove-modern-dark have their own flat menus, the classic "glove" the
+# classic one, anything else (no Plymouth, another theme) the Modern one, the default.
 # Without grub-mkfont or the font, nothing is installed and the menu stays
 # as it was (the wallpaper with white text, from glove-os.cfg).
 set -e
@@ -30,8 +31,8 @@ if [ -z "$name" ]; then
     name=$(plymouth-set-default-theme 2>/dev/null || true)
 fi
 case "$name" in
-    glove-modern|glove-modern-dark) ;;
-    *) name=glove ;;
+    glove|glove-modern|glove-modern-dark) ;;
+    *) name=glove-modern ;;
 esac
 src=$themes/$name
 [ -d /boot/grub ] && [ -f "$src/theme.txt" ] || exit 0

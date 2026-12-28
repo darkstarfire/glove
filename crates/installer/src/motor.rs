@@ -145,6 +145,15 @@ fn particoes(e: &Escolhas) -> (String, Option<String>, Vec<Acao>) {
     }
 }
 
+/// The GRUB menu theme of an appearance (the classic ones share "glove").
+fn grub_theme(tema: &str) -> &'static str {
+    match tema {
+        "modern" => "glove-modern",
+        "modern-dark" => "glove-modern-dark",
+        _ => "glove",
+    }
+}
+
 /// The installation plan of this system: ZFS on the BSD base, ext4 and GRUB on Linux.
 pub fn plano(e: &Escolhas) -> Vec<Passo> {
     if cfg!(target_os = "freebsd") {
@@ -236,6 +245,10 @@ pub fn plano_linux(e: &Escolhas) -> Vec<Passo> {
     } else {
         boot.push(chroot(&["grub-install", "--target=i386-pc", "--recheck", &e.disco.path]));
     }
+    // The GRUB menu in the appearance: --system-theme above ran before grub-install made
+    // /boot/grub, so the theme was skipped and the menu stayed the old one (and the
+    // service that refits it on every boot only runs when it is there).
+    boot.push(chroot_opcional(&["/usr/share/glove-os/grub-theme", grub_theme(&e.tema)]));
     boot.push(chroot(&["update-grub"]));
     boot.push(opcional(&["sync"]));
     boot.push(opcional(&["umount", "-R", ALVO]));
@@ -558,6 +571,10 @@ mod tests {
         let order: Vec<String> = p.iter().flat_map(|x| x.acoes.iter()).map(|a| match a { Acao::Escrever { caminho, .. } => caminho.clone(), Acao::Rodar { args, .. } => args.join(" "), _ => String::new() }).collect();
         let w = order.iter().position(|x| x.ends_with("/etc/glove/login/config.toml")).unwrap();
         let t = order.iter().position(|x| x.contains("--system-theme modern modern")).unwrap();
+        let g = order.iter().position(|x| x.contains("grub-theme glove-modern")).unwrap();
+        let i = order.iter().position(|x| x.contains("grub-install")).unwrap();
+        let u = order.iter().rposition(|x| x.contains("update-grub")).unwrap();
+        assert!(i < g && g < u, "the GRUB theme after grub-install, before update-grub");
         assert!(w < t);
     }
 

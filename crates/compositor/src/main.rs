@@ -15,6 +15,7 @@ mod gamemode;
 mod scanout;
 mod syncobj;
 mod tearing;
+mod thinkpad;
 mod vrr;
 mod inhibit;
 mod pilha;

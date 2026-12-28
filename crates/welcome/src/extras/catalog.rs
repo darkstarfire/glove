@@ -194,10 +194,10 @@ impl Id {
             (Id::Build, _) => tr!("build-essential, make, cmake, ninja, meson, pkg-config, gdb, Git, Git LFS e o cliente SSH."),
             (Id::GloveRust, _) => tr!("Rust estável pelo rustup (com rustfmt, clippy e rust-analyzer) e as bibliotecas para compilar o Glove. Uns 2 GB."),
             (Id::Python, _) => tr!("Python 3 com pip, venv e pipx."),
-            (Id::Node, _) => tr!("Node.js com npm."),
+            (Id::Node, _) => tr!("O Node.js LTS da NodeSource, com o npm atual (npm install -g sem sudo)."),
             (Id::Php, _) => tr!("PHP de linha de comando com Composer."),
-            (Id::Java, _) => tr!("O JDK padrão do sistema com Maven."),
-            (Id::Go, _) => tr!("O compilador Go."),
+            (Id::Java, _) => tr!("O Java LTS da Eclipse Adoptium (Temurin 25) com Maven."),
+            (Id::Go, _) => tr!("A versão atual do Go, do go.dev."),
             (Id::Ruby, _) => tr!("Ruby completo, com gems e a documentação."),
         }
     }
@@ -291,10 +291,12 @@ impl Id {
                 "libwebkitgtk-6.0-dev",
             ],
             Id::Python => vec!["python3", "python3-pip", "python3-venv", "pipx"],
-            Id::Node => vec!["nodejs", "npm"],
+            // From NodeSource (super::official): its nodejs brings npm.
+            Id::Node => vec!["nodejs"],
             Id::Php => vec!["php-cli", "composer"],
-            Id::Java => vec!["default-jdk", "maven"],
-            Id::Go => vec!["golang-go"],
+            Id::Java => vec![super::official::JAVA_PACKAGE, "maven"],
+            // The tarball of go.dev (super::official::GO_FUNCTION) comes with curl.
+            Id::Go => vec!["curl", "ca-certificates"],
             Id::Ruby => vec!["ruby-full"],
         }
     }
@@ -396,6 +398,12 @@ impl Id {
             // Installed is not enough: without the group, the system refuses all it asks.
             Id::GameMode => sys.installed.contains("gamemode") && sys.gamemode_ready,
             Id::GloveRust => rust_ready && self.packages(sys).iter().all(|p| sys.installed.contains(*p)),
+            // With the npm of the person too (plan::NPM_SETUP): before it, Node.js comes
+            // unchecked, and checking it sets the npm up.
+            Id::Node if super::official::applies(sys.family) => {
+                std::path::Path::new(super::official::NODESOURCE_SOURCES).exists() && npm_ready(&super::home()) && sys.installed.contains("nodejs")
+            }
+            Id::Go if super::official::applies(sys.family) => std::path::Path::new(super::official::GO_ROOT).join("bin/go").is_file(),
             // On the BSD base, also the compiler and the headers of the base system.
             Id::Build if sys.family == Family::FreeBsd => std::path::Path::new("/usr/include/stdio.h").exists() && self.packages(sys).iter().all(|p| sys.installed.contains(*p)),
             _ => {
@@ -404,6 +412,11 @@ impl Id {
             }
         }
     }
+}
+
+/// The npm of the person installs in ~/.local (plan::NPM_SETUP).
+pub fn npm_ready(home: &std::path::Path) -> bool {
+    std::fs::read_to_string(home.join(".npmrc")).is_ok_and(|t| t.lines().any(|l| l.trim_start().starts_with("prefix")))
 }
 
 /// The Rust of the person is there (`~/.rustup/toolchains` with something in it).
@@ -486,9 +499,9 @@ pub mod tests {
     #[test]
     fn installed_and_requirements() {
         let mut s = sys(Family::Debian, &[], "");
-        assert!(!Id::Go.installed(&s, false));
-        s.installed.insert("golang-go".into());
-        assert!(Id::Go.installed(&s, false));
+        assert!(!Id::Ruby.installed(&s, false));
+        s.installed.insert("ruby-full".into());
+        assert!(Id::Ruby.installed(&s, false));
         for p in Id::GloveRust.packages(&s) {
             s.installed.insert(p.into());
         }

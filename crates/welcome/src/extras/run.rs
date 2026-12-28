@@ -82,6 +82,16 @@ fn real(plan: &Plan, password: Option<String>, tx: &Sender<Event>) -> Result<(),
         }
         let _ = tx.send(Event::Ok(Part::Rust));
     }
+    if !plan.node.is_empty() {
+        let _ = tx.send(Event::Start(Part::Node));
+        for cmd in &plan.node {
+            if let Err(e) = run_user(cmd, tx) {
+                let _ = tx.send(Event::Fail(Part::Node));
+                return Err(e);
+            }
+        }
+        let _ = tx.send(Event::Ok(Part::Node));
+    }
     Ok(())
 }
 

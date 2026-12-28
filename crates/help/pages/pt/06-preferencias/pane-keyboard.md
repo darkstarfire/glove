@@ -8,6 +8,7 @@ Este painel ajusta a repetição das teclas e o layout do teclado, troca os atal
 - Atraso até repetir: de “Longo” a “Curto”, quanto tempo segurar a tecla até ela começar a repetir. O padrão é 300 milésimos de segundo.
 - Teste aqui: um campo para digitar e sentir os dois ajustes.
 - Layout do teclado: o layout em uso. Vale na hora para todos os apps. O padrão é “Português (Brasil, ABNT2)”. A lista traz também Inglês (EUA), Inglês (EUA, internacional), Português (Portugal), Espanhol (América Latina), Espanhol (Espanha), Inglês (Reino Unido), Francês, Alemão e Italiano, mais os que você acrescentar.
+- Tecla / ? dos ThinkPads brasileiros: ela fica no lugar do Ctrl direito e funciona sozinha com o layout “Português (Brasil, ABNT2)”, sem ajuste nenhum. Num teclado externo, o Ctrl direito continua sendo Ctrl.
 - Ligar o Num Lock ao iniciar a sessão: vem desligado.
 - Avisar na tela ao trocar de layout e ao ligar ou desligar Caps Lock, Num Lock e Scroll Lock; com o Caps Lock ligado, o sinal dele fica na barra de menus: vem ligado. O aviso da tela de login fica em Preferências ▸ Telas do Sistema.
 - Adicionar Layout…: abre a janela “Adicionar Teclado”.
