@@ -1,0 +1,50 @@
+## 1. A medição e as provas (antes de qualquer tela)
+
+- [ ] 1.1 O fprintd simulado num D-Bus próprio, com roteiro (certo, errado, sujo, rápido, repetido, ocupado, desligado).
+- [ ] 1.2 `pamtester` num contêiner Debian 13: a pilha com `pam_glove` e `pam_fprintd`, com e sem digital, fprintd parado, SSH,
+  `sudo -S`.
+- [ ] 1.3 Prova no greetd do Debian 13: a opção `service`; cancelar durante a espera do dedo; quanto demora.
+- [ ] 1.4 A lista de todos os pedidos gráficos de senha do Glove, com o destino de cada um (digital ou exceção).
+- [ ] 1.5 Atualizar o design com o que 1.2 e 1.3 mostrarem.
+
+## 2. O leitor do L14 (com o usuário; não trava os outros grupos)
+
+- [ ] 2.1 Decisão do usuário: instalar o `libfprint-goodix55b4` e, se o sensor pedir, preparar a chave (Windows Hello deixa de
+  funcionar; pode exigir regravar o firmware, com risco para o sensor).
+- [ ] 2.2 Com o driver: `fprintd-enroll` e `fprintd-verify` pelo Terminal, antes das telas.
+
+## 3. Segurança: a senha, o cadastro e o teste (uma versão)
+
+- [ ] 3.1 O cliente do fprintd no kit; testes com o simulado.
+- [ ] 3.2 O desenho da digital no kit, pela GPU; medir o preparo.
+- [ ] 3.3 A senha em Segurança (criar e mudar); o botão de Contas leva para lá.
+- [ ] 3.4 A seção Impressão Digital: as mãos, os dedos, remover; sem leitor, sem driver, sem o serviço.
+- [ ] 3.5 O cadastro: senha, dedo, leituras, avisos, "Adicionar outro dedo".
+- [ ] 3.6 A janela de teste.
+- [ ] 3.7 Sessão oculta; Ajuda pt e en; traduções; as metas desta etapa.
+
+## 4. Bloqueio e login (uma versão)
+
+- [ ] 4.1 `pam_glove.so`, com testes; os arquivos do PAM nos pacotes, na instalação direta e na ISO; tirar tudo ao desinstalar.
+- [ ] 4.2 O bloqueio: a digital, "Usar a senha", começar a digitar, a volta do repouso.
+- [ ] 4.3 O login: a pergunta do módulo, o desenho, "Usar a senha", as rodadas; nos visuais clássico e moderno.
+- [ ] 4.4 O aviso do chaveiro depois do login por digital.
+- [ ] 4.5 A senha entra com o fprintd parado, sem leitor e sem driver; sessão oculta; Ajuda; as metas desta etapa.
+
+## 5. As janelas de senha (uma versão)
+
+- [ ] 5.1 glove-auth: a janelinha da digital nos pedidos do polkit; leitor ocupado; três erros.
+- [ ] 5.2 `admin`: a credencial e o `pkexec`; a ação do polkit com a lista fechada de operações.
+- [ ] 5.3 Cada uso da lista de 1.4 revisto e testado (ambiente, pasta, vários comandos com um pedido só).
+- [ ] 5.4 `/security-review` da ação do polkit e do módulo do PAM.
+- [ ] 5.5 Sessão oculta; Ajuda; as metas desta etapa.
+
+## 6. O terminal (uma versão)
+
+- [ ] 6.1 O `sudo` com a digital no terminal da sessão local; `sudo -S` e SSH como antes.
+- [ ] 6.2 A janelinha ao lado do terminal, se ficar confiável; senão, só o texto, e a spec diz isso.
+
+## 7. Fim
+
+- [ ] 7.1 O roteiro de 20 + 20 toques no L14, com o usuário.
+- [ ] 7.2 O relatório das metas; arquivar.
