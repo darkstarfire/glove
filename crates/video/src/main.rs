@@ -169,6 +169,10 @@ struct State {
     sub_delay: f64,
     audio_delay: f64,
     mute: bool,
+    /// The sound of the player muted by the system (PipeWire keeps a mute for the
+    /// "Movie" role, and every video played silent while the player's own button said
+    /// it had sound).
+    ao_mute: bool,
     /// Volume do mpv (0 a 1), quando muda por ele (teclas na janela da imagem).
     volume: Option<f32>,
     /// Em tela cheia.
@@ -208,6 +212,7 @@ fn apply_event(s: &mut State, line: &str) {
         Some("sub-delay") => s.sub_delay = num.unwrap_or(0.0),
         Some("audio-delay") => s.audio_delay = num.unwrap_or(0.0),
         Some("mute") => s.mute = data.as_bool().unwrap_or(false),
+        Some("ao-mute") => s.ao_mute = data.as_bool().unwrap_or(false),
         Some("volume") => s.volume = num.map(|v| (v / 100.0).clamp(0.0, 1.0) as f32),
         Some("fullscreen") => s.fullscreen = data.as_bool().unwrap_or(false),
         Some("dwidth") => s.vsize.0 = data.as_i64().unwrap_or(0),
@@ -459,7 +464,7 @@ struct Player {
     sock: UnixStream,
 }
 
-const OBSERVED: [&str; 17] = ["time-pos", "duration", "pause", "media-title", "eof-reached", "track-list", "speed", "loop-file", "sub-visibility", "sub-delay", "audio-delay", "mute", "volume", "fullscreen", "path", "dwidth", "dheight"];
+const OBSERVED: [&str; 18] = ["ao-mute", "time-pos", "duration", "pause", "media-title", "eof-reached", "track-list", "speed", "loop-file", "sub-visibility", "sub-delay", "audio-delay", "mute", "volume", "fullscreen", "path", "dwidth", "dheight"];
 
 impl Player {
     /// O mpv já aberto; sem `target`, vazio (espera um `loadfile`). Com `host` (a janela
@@ -595,6 +600,15 @@ struct Video {
     /// Onde fica o convite do vídeo vazio (clicar nele não arrasta a janela).
     empty_panel: Option<Rect>,    /// Onde o botão foi apertado na imagem (arrastar dali move a janela).
     press_at: Option<(f32, f32)>,
+    /// The system's mute was already taken off once (a stale one, from before).
+    ao_cleared: bool,
+}
+
+impl State {
+    /// No sound: muted in the player or by the system.
+    fn silent(&self) -> bool {
+        self.mute || self.ao_mute
+    }
 }
 
 impl Video {
@@ -714,7 +728,7 @@ impl Video {
         };
         let before = {
             let s = self.state.lock().unwrap();
-            (speed, looping, s.mute, s.sub_visible)
+            (speed, looping, s.silent(), s.sub_visible)
         };
         self.act_do(a, ui, speed, looping);
         self.flash_for(a, before);
@@ -784,7 +798,12 @@ impl Video {
                 self.settings.volume = v;
                 self.cmd(json!(["set_property", "volume", (v * 100.0).round()]));
             }
-            "mute" => self.cmd(json!(["cycle", "mute"])),
+            "mute" => {
+                // Both mutes, the player's and the system's: the button says what is heard.
+                let on = !self.state.lock().unwrap().silent();
+                self.cmd(json!(["set_property", "mute", on]));
+                self.cmd(json!(["set_property", "ao-mute", on]));
+            }
             "full" if self.embedded => ui.set_fullscreen(!ui.is_fullscreen()),
             "full" => self.cmd(json!(["cycle", "fullscreen"])),
             "unfull" if self.embedded => ui.set_fullscreen(false),
@@ -850,7 +869,7 @@ impl Video {
         let (ox, oy, w) = (r.x, r.y, r.w);
         let (pos, dur, paused, speed, looping, mute) = {
             let s = self.state.lock().unwrap();
-            (s.pos, s.dur, s.paused, s.speed, s.looping, s.mute)
+            (s.pos, s.dur, s.paused, s.speed, s.looping, s.silent())
         };
         let light = rgba(232, 232, 236, 255);
         let dim = rgba(170, 170, 178, 255);
@@ -1415,6 +1434,15 @@ impl App for Video {
             self.url_open = true;
             ui.open_dialog_window(URL_WIN, WindowOptions { title: tr!("Abrir Endereço").into(), app_id: "glove.Video".into(), size: (460, 110), fixed: true, min_size: None });
         }
+        // A mute the system kept from before (nobody asked for it in this player): off,
+        // once. Muting it later, by the button or the system, stays.
+        if !self.ao_cleared {
+            let (ao, mute) = { let s = self.state.lock().unwrap(); (s.ao_mute, s.mute) };
+            if ao && !mute {
+                self.ao_cleared = true;
+                self.cmd(json!(["set_property", "ao-mute", false]));
+            }
+        }
         // O mpv sobe no primeiro quadro, com a janela já aberta (a imagem vai dentro dela).
         if let Some(first) = self.pending.take() {
             self.host = if self.embedded { ui.wayland() } else { None };
@@ -1618,7 +1646,7 @@ impl App for Video {
                     MenuItem::Separator,
                     MenuItem::new("vol-up", tr!("Aumentar Volume"), "Up"),
                     MenuItem::new("vol-down", tr!("Diminuir Volume"), "Down"),
-                    MenuItem::new("mute", tr!("Sem Som"), "M").checked(s.mute).enabled(open),
+                    MenuItem::new("mute", tr!("Sem Som"), "M").checked(s.silent()).enabled(open),
                 ],
             ),
             Menu::new(
@@ -1713,6 +1741,7 @@ pub fn main() {
         fitted: None,
         empty_panel: None,
         press_at: None,
+        ao_cleared: false,
     };
     // Sem moldura do Glove: a barra de título é do Vídeo, por cima da imagem (com o mpv de
     // fora, a janela é o painel que fica sobre a dele).
