@@ -11,14 +11,15 @@ GNOME e o KDE precisam de portais e da libei para isso. No Glove, é código del
 
 ## What Changes
 
-Uma mudança, em quatro etapas publicáveis, na ordem:
+Uma mudança, em seis etapas publicáveis, na ordem:
 
 1. **Aparelhos por perto e pareamento** (a base das outras):
    - cada Glove se anuncia na rede local (mDNS e DNS-SD, `_glove._tcp`) com o nome do computador e
      o ícone, e vê os outros;
    - Preferências ▸ **Aparelhos por Perto**: a lista, com "Parear…";
-   - o pareamento é feito uma vez, com o mesmo código de 6 dígitos nas duas telas. Depois, cada
-     aparelho guarda a chave do outro e reconhece só ele;
+   - o pareamento é feito uma vez, com o mesmo código de 6 dígitos nas duas telas, ou lendo um
+     QR Code. O QR leva a impressão digital da chave, e não só o IP, para outro aparelho da rede
+     não se passar pelo Glove. Depois, cada aparelho guarda a chave do outro e reconhece só ele;
    - um interruptor geral "Deixar os outros me acharem", com três escolhas: Ninguém, Só os
      pareados e Todos na rede.
 2. **Enviar arquivos** (como o AirDrop):
@@ -39,11 +40,50 @@ Uma mudança, em quatro etapas publicáveis, na ordem:
    - arrastar um arquivo de uma tela para a outra usa a etapa 2;
    - se a rede cair ou o outro lado não responder em 1 s, a seta volta sozinha para este lado.
      Ctrl+Alt+Esc também traz a seta de volta na hora. O teclado nunca fica preso no outro.
+5. **Monitor virtual: o celular, o tablet ou outro PC como uma tela a mais.** A ideia veio da
+   análise de um app em Python de um amigo do mantenedor, revista em 27/12/2026.
+   - O compositor cria uma saída virtual que vale como um monitor real: resolução, taxa,
+     escala, rotação e posição (à esquerda, à direita ou espelhada).
+     - A base existe: a saída de teste `fakeout` do compositor.
+   - Cada quadro é desenhado na GPU e vai direto para o codificador de vídeo da placa, sem cópia
+     para a CPU: NVENC na NVIDIA, VA-API na AMD e na Intel. Codificar na CPU não é aceito, pela
+     regra de pintura na GPU.
+   - O outro lado não instala nada:
+     - o QR Code abre uma página no navegador, e o vídeo chega por WebRTC;
+     - o toque e o mouse de lá voltam como ponteiro naquela tela;
+     - outro Glove usa o mesmo caminho, sem navegador.
+   - Preferências ▸ Monitores: criar, ajustar e encerrar a tela virtual, e os aparelhos de
+     confiança.
+   - O ícone de monitor que já existe na barra reúne as ações rápidas: o estado, mostrar o QR de
+     novo, pausar e encerrar, e o atalho para as Preferências.
+   - Quando o aparelho desconecta, as janelas daquela tela voltam para a principal. Um jogo em
+     tela cheia nunca vai para a tela virtual sem o usuário pedir.
+6. **Ver e controlar a tela de outro Glove, sob demanda.**
+   - Durante o controle da etapa 4, o Glove controlado pergunta ao controlador se ele quer
+     receber a tela.
+     - Recusar ou ignorar deixa só o teclado e o mouse, sem vídeo.
+     - Aceitar transmite a tela real do controlado pelo codificador da etapa 5. A tela é
+       capturada direto, sem criar um monitor espelhado, que gastaria mais e mexeria no layout
+       das janelas.
+   - O controlador pode devolver a tela a qualquer momento e seguir só no teclado e no mouse.
+   - Só entre aparelhos Glove, ou com um agente do Glove do outro lado.
+
+**Confiança por nível.** A lista de pareados é uma só para tudo, mas não vale igual:
+- um aparelho de confiança reconecta sozinho como monitor virtual;
+- ver a tela ou controlar outro Glove pede confirmação no lado controlado a cada sessão, mesmo
+  entre pareados. Um aviso fixo fica na barra enquanto a sessão durar;
+- "Esquecer" corta tudo na hora.
+
+**Projeto próprio.** Pela regra de 27/12/2026, o `glove-nearby` nasce como projeto próprio,
+criado pelo Novo Projeto do gcode, com repositório e `.deb`, e não como mais um binário do
+`glove-apps`. O motor (rede, mDNS, sessão, vídeo) fica separado da interface.
 
 ## Fora do escopo
 
-- **Acesso remoto pela internet** (ver a tela do outro de longe). Isso é outra mudança: o
-  compartilhamento de tela.
+- **Acesso remoto pela internet:** ver ou controlar outro Glove fora da rede local. As etapas 5
+  e 6 cobrem a rede local; a internet pede NAT, um servidor de encontro e outra análise de
+  segurança.
+- Jogos pela tela virtual: a latência do Wi-Fi não serve para isso.
 - Aparelhos que não são Glove para o teclado e o mouse (Windows, Mac, outros Linux). O protocolo
   fica documentado para um cliente futuro.
 - iPhone e Android além do LocalSend: sem app próprio.
@@ -63,13 +103,26 @@ Uma mudança, em quatro etapas publicáveis, na ordem:
   `netem` de 20 ms e 1% de perda, nenhuma tecla fica presa: todo "apertou" tem o seu "soltou".
 - **Segurança:** todo o tráfego é cifrado (TLS 1.3 pelo QUIC). Um `tcpdump` da sessão de teste não
   mostra nenhuma tecla nem nenhum nome de arquivo em claro.
+- **Monitor virtual:**
+  - um celular Android e um iPad, pelo navegador e sem app, mostram a tela a mais em 1920x1080 a
+    60 quadros por segundo;
+  - a latência do quadro, do compositor até a tela do aparelho, fica abaixo de 60 ms no
+    percentil 95 em Wi-Fi de 5 GHz;
+  - o uso de CPU do Glove com a tela virtual ligada sobe menos de 5% de um núcleo, porque a
+    codificação é na GPU. Medido no PC (NVENC) e no L14 (VA-API);
+  - desconectar o aparelho devolve as janelas à tela principal em menos de 1 s.
+- **Tela de outro Glove:**
+  - sem o aceite no lado controlado, nenhum quadro sai: o `tcpdump` não mostra fluxo de vídeo;
+  - devolver a tela encerra o vídeo em menos de 1 s, e o teclado e o mouse continuam.
 - **Leveza:** com o recurso ligado e parado, o compositor não acorda mais que uma vez por segundo
   por causa dele. A rede roda numa thread à parte e nunca segura o quadro.
 
 ## Impact
 
-- Um serviço novo, `glove-nearby`, que é um binário do `glove-apps`, com o anúncio, o pareamento
-  e as transferências. Ele roda na sessão do usuário, sem root.
+- Um serviço novo, `glove-nearby`, em projeto próprio feito no gcode (repositório e `.deb`), com
+  o anúncio, o pareamento, as transferências e o vídeo. Ele roda na sessão do usuário, sem root.
+- Compositor: a saída virtual, a captura das saídas na GPU e a entrega dos quadros ao
+  codificador (NVENC ou VA-API).
 - Compositor: o envio da entrada para o outro lado e a injeção da entrada recebida, a borda
   virtual e a área de transferência compartilhada, conversando com o `glove-nearby` por um socket
   local.

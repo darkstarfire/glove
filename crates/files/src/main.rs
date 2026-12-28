@@ -610,6 +610,12 @@ fn open_file(e: &Entry) {
         let _ = launch(Command::new(sibling("glove-files")).arg("--open").arg(&e.path));
         return;
     }
+    // A screen of Glove Forms (its own package): the designer. Its type is XML or plain text
+    // for xdg-mime, whose default app (the browser, the text editor) would take it.
+    if ext == "gform" && info::app_installed("glove-forms.desktop") {
+        let _ = launch(Command::new("gforms").arg(&e.path));
+        return;
+    }
     // The default app of this file's type (Get Info ▸ Open With ▸ Use for all), read from
     // the lists themselves: `xdg-mime query default` and `xdg-open` can pick another app.
     let mime = out(&["query", "filetype", &e.path.to_string_lossy()]);
@@ -627,7 +633,15 @@ fn open_file(e: &Entry) {
             _ if ext == "pdf" => Command::new(sibling("glove-view")),
             _ if ["ttf", "otf", "ttc"].contains(&ext.as_str()) => Command::new(sibling("glove-fonts")),
             _ if ["mp4", "mkv", "webm", "mov", "avi", "m4v", "mpg", "mpeg", "ogv"].contains(&ext.as_str()) => Command::new(sibling("glove-video")),
-            _ => Command::new("xdg-open"),
+            _ => {
+                // An app that says it opens exactly this type (its .desktop) before xdg-open,
+                // which falls back to the parent type (an .gform is XML: the browser).
+                if let Some((id, _)) = info::apps_for(&mime).into_iter().next() {
+                    let _ = launch(Command::new("sh").arg("-c").arg(glove_config::arquivos::open_with_command(&id, std::slice::from_ref(&e.path))));
+                    return;
+                }
+                Command::new("xdg-open")
+            }
         }
     };
     let _ = launch(cmd.arg(&e.path));
