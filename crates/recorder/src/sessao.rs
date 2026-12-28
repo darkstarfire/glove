@@ -157,15 +157,17 @@ pub fn montar_args(cfg: &EncoderConfig, req: &RecordingRequest, saida: &Path) ->
     }
 
     push_all(&mut a, &["-map", "0:v"]);
-    match fontes {
-        0 => {}
-        1 => push_all(&mut a, &["-map", "1:a"]),
-        _ => push_all(
+    let mic = format!("{MIC_CHAIN}[m]");
+    match (req.audio_sistema && fontes > 0, req.microfone && fontes > 0) {
+        (true, true) => push_all(
             &mut a,
             // Without `normalize=0`, amix halves each input: the voice of the microphone
             // came out 6 dB under what it is, too low beside the sound of the system.
-            &["-filter_complex", "[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[a]", "-map", "[a]"],
+            &["-filter_complex", &format!("[2:a]{mic};[1:a][m]amix=inputs=2:duration=longest:normalize=0[a]"), "-map", "[a]"],
         ),
+        (false, true) => push_all(&mut a, &["-filter_complex", &format!("[1:a]{mic};[m]anull[a]"), "-map", "[a]"]),
+        (true, false) => push_all(&mut a, &["-map", "1:a"]),
+        (false, false) => {}
     }
 
     // The output at the chosen rate: without it FFmpeg takes the raw input's default
@@ -195,6 +197,15 @@ pub fn montar_args(cfg: &EncoderConfig, req: &RecordingRequest, saida: &Path) ->
     a.push(saida.display().to_string());
     a
 }
+
+/// What the voice of the microphone goes through, as a call in the browser does: many
+/// microphones give a weak signal (a headset on a USB adapter came at -47 dB, with the
+/// card's gain at its top), and the voice drowned under the hiss. Low rumble off, the
+/// steady hiss taken out, then the level brought up to that of speech (up to 26 dB,
+/// never the silence between words), with a limiter so a shout does not clip.
+pub const MIC_CHAIN: &str = "aformat=channel_layouts=mono,highpass=f=90,afftdn=nf=-45:nr=20,\
+    dynaudnorm=f=200:g=11:p=0.7:m=20:t=0.002,alimiter=limit=0.9:level=disabled,\
+    aformat=channel_layouts=stereo";
 
 fn push_all(a: &mut Vec<String>, itens: &[&str]) {
     a.extend(itens.iter().map(|s| s.to_string()));
@@ -764,6 +775,20 @@ mod testes {
         assert!(a.contains(&"-filter_complex".to_string()));
         assert!(a.windows(2).any(|w| w == ["-c:a", "aac"]));
         assert!(a.contains(&"pipe:0".to_string()));
+    }
+
+    #[test]
+    fn a_voz_do_microfone_passa_pelo_ganho() {
+        let mut r = pedido(PathBuf::from("/tmp"));
+        r.audio_sistema = false;
+        r.microfone = true;
+        let a = montar_args(&cfg(Some("aac")), &r, Path::new("/tmp/x.mp4"));
+        let f = a.iter().position(|x| x == "-filter_complex").map(|i| a[i + 1].clone()).unwrap();
+        assert!(f.starts_with("[1:a]") && f.contains("dynaudnorm"), "{f}");
+        r.audio_sistema = true;
+        let a = montar_args(&cfg(Some("aac")), &r, Path::new("/tmp/x.mp4"));
+        let f = a.iter().position(|x| x == "-filter_complex").map(|i| a[i + 1].clone()).unwrap();
+        assert!(f.starts_with("[2:a]") && f.contains("[1:a][m]amix"), "{f}");
     }
 
     #[test]
