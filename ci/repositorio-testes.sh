@@ -2,8 +2,10 @@
 # O canal Testes (canais-de-atualizacao): monta o repositório apt de teste em testing/ do
 # site (o suite glove-testing, com o seu dists e o seu pool) e traz o resto do site inteiro
 # como está no ar (o Estável, o dnf, o pacman, o pkg e as páginas), pela lista
-# arquivos-site.txt. Só o glove e o glove-os entram no Testes: o resto (o glove-code, a
-# Jangada, os ícones) vem do Estável, que quem está no Testes também tem.
+# arquivos-site.txt. Entram no Testes o glove, o glove-os, o glove-code e o glove-forms
+# desta versão (sem eles, uma correção do Glove Code ou do Glove Forms só chegava a quem
+# está no Testes depois de ir ao Estável). O resto (a Jangada, os ícones) vem do Estável,
+# que quem está no Testes também tem.
 #
 #   ci/repositorio-testes.sh VERSÃO PASTA_DOS_DEB SITE
 set -e
@@ -25,6 +27,9 @@ t="$r/testing"
 rm -rf "$t"
 mkdir -p "$t/pool/main" "$t/dists/glove-testing/main/binary-amd64"
 cp "$debs"/glove_*.deb "$debs"/glove-os_*.deb "$t/pool/main/"
+for d in "$debs"/glove-code_*.deb "$debs"/glove-forms_*.deb; do
+    [ -f "$d" ] && cp "$d" "$t/pool/main/"
+done
 (cd "$t" && apt-ftparchive packages pool > dists/glove-testing/main/binary-amd64/Packages)
 gzip -9kn "$t/dists/glove-testing/main/binary-amd64/Packages"
 (cd "$t/dists/glove-testing" && apt-ftparchive \
