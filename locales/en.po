@@ -12290,6 +12290,15 @@ msgstr "the Testes channel has no published versions yet; nothing was changed"
 msgid "Tudo o que aparecer no monitor escolhido será visto, até você parar."
 msgstr "Everything shown on the chosen monitor will be seen, until you stop."
 
+msgid "Uma tela a mais, à direita dos monitores. O aplicativo verá só o que estiver nela."
+msgstr "One more screen, to the right of the monitors. The app will only see what is on it."
+
+msgid "Nova tela virtual ({} × {})"
+msgstr "New virtual screen ({} × {})"
+
+msgid "Tela virtual"
+msgstr "Virtual screen"
+
 msgid "Compartilhar a tela com “{}”?"
 msgstr "Share the screen with “{}”?"
 

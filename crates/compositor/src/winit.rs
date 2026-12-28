@@ -57,7 +57,14 @@ pub fn init(
     event_loop.handle().insert_source(winit, move |event, _, data| match event {
         WinitEvent::Resized { size, scale_factor } => {
             if let Backend::Winit(w) = &data.backend {
+                if data.state.virtual_head.is_some() {
+                    data.state.snapshot_outputs();
+                }
                 w.output.change_current_state(Some(Mode { size, refresh: 60_000 }), None, Some(Scale::Fractional(forcada.unwrap_or(scale_factor))), None);
+                if data.state.virtual_head.is_some() {
+                    data.state.place_virtual();
+                    data.state.rescue_windows();
+                }
                 data.state.write_outputs_info_nested(&w.output);
             }
             data.state.update_client_scales();

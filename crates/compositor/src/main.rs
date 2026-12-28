@@ -64,6 +64,9 @@ mod switcher;
 mod telas;
 mod udev;
 mod videohud;
+// Only the ScreenCast portal (Linux) asks for one.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod virtual_head;
 mod winit;
 
 use std::time::Duration;
@@ -424,6 +427,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 data.state.loop_signal.stop();
             }
         }
+        virtual_head::settle(data);
         data.state.space.refresh();
         data.state.popups.cleanup();
         data.state.end_popup_grab();

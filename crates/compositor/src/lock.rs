@@ -329,8 +329,8 @@ impl Glove {
             }
             return;
         }
-        let any = self.space.outputs().next().is_some();
-        let external = self.space.outputs().any(|o| !["eDP", "LVDS", "DSI"].iter().any(|p| o.name().starts_with(p)));
+        let any = self.space.outputs().any(|o| o.name() != crate::virtual_head::NAME);
+        let external = crate::virtual_head::external_monitor(self.space.outputs().map(|o| o.name()));
         // With an external monitor (or before the screens are set up): only the built-in one.
         if external || !any {
             self.reconfigure_outputs = true;

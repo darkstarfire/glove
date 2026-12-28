@@ -97,6 +97,7 @@ recurso: [docs/USO.md](docs/USO.md).
 - Arrastar e soltar entre apps, área de transferência de texto e de arquivos
 - Janela Abrir/Salvar do Glove também para outros apps (portal FileChooser: Firefox, Chromium…)
 - Compartilhar um monitor com os apps que pedem pelo portal ScreenCast (Linux, com o PipeWire): o Glove pergunta qual antes
+- Tela estendida: um app (para usar um tablet como monitor, por exemplo) pede pelo mesmo portal uma tela virtual, à direita dos monitores; quando ele termina, ela some e as janelas voltam
 - **AppImage** com dois cliques: abre ou instala arrastando o ícone para Aplicativos
 - Quem instala o Firefox no Glove OS ganha o **tema do Glove** (metal escovado, os três botões da janela)
 - Temas **Claro** (padrão, Tiger), **Listras**, **Metal** e **Grafite**, e a aparência **Moderno Claro**

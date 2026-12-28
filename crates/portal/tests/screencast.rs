@@ -131,7 +131,7 @@ fn what_it_announces_and_refusing() {
     let c = b.connect();
     let p = screencast(&c);
     assert_eq!(p.get_property::<u32>("version").unwrap(), 5);
-    assert_eq!(p.get_property::<u32>("AvailableSourceTypes").unwrap(), 1);
+    assert_eq!(p.get_property::<u32>("AvailableSourceTypes").unwrap(), 5);
     assert_eq!(p.get_property::<u32>("AvailableCursorModes").unwrap(), 3);
     // Out of order, or on a session that is not there: refused, without a dialog.
     assert_eq!(select(&c, "/s/none", 1), 2);
@@ -139,12 +139,17 @@ fn what_it_announces_and_refusing() {
     assert_eq!(create(&c, "/s/1"), 0);
     assert_eq!(create(&c, "/s/1"), 2, "a mesma sessão duas vezes");
     assert_eq!(start(&c, "/r/1", "/s/1"), 2, "sem SelectSources");
-    assert_eq!(select(&c, "/s/1", 4), 2, "VIRTUAL ainda não é oferecido");
+    assert_eq!(select(&c, "/s/1", 2), 2, "uma janela não é oferecida");
     assert!(!b.file("args").exists());
     // The person refuses.
     assert_eq!(select(&c, "/s/1", 1), 0);
     assert_eq!(start(&c, "/r/1", "/s/1"), 1);
     assert_eq!(std::fs::read_to_string(b.file("args")).unwrap().trim(), "share");
+    // A virtual monitor: alone, and next to the real ones.
+    assert_eq!((select(&c, "/s/1", 4), start(&c, "/r/1", "/s/1")), (0, 1));
+    assert_eq!(std::fs::read_to_string(b.file("args")).unwrap().trim(), "share --no-monitors --virtual");
+    assert_eq!((select(&c, "/s/1", 5), start(&c, "/r/1", "/s/1")), (0, 1));
+    assert_eq!(std::fs::read_to_string(b.file("args")).unwrap().trim(), "share --virtual");
     assert!(close(&c, "/r/1", REQUEST).is_err(), "o pedido sai depois da resposta");
     // The session ends once, and its object with it.
     close(&c, "/s/1", SESSION).unwrap();
