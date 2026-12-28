@@ -13,7 +13,7 @@ You can only change your own account here: for the others, the pane only shows t
 - Name: your full name. Change the text and click “Save Name”.
 - Short name: the login name of the account. For reference only.
 - Kind: “Administrator” or “Standard”. For reference only.
-- Change Password…: opens “Change this account’s password”, with the fields “Current password:”, “New password:” and “Verify:”. The new password and the confirmation must match. The new password is used to log in, unlock the screen and as administrator.
+- Change Password…: leads to Preferences ▸ Security, where another “Change Password…” button opens “Change this account’s password”, with the fields “Current password:”, “New password:” and “Verify:”. The new password and the confirmation must match. The new password is used to log in, unlock the screen and as administrator.
 
 Changing your own password asks for the current password of the account, not the administrator one. If it does not match, the pane shows “It didn’t work: the current password doesn’t match.”.
 

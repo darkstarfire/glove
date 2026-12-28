@@ -111,7 +111,8 @@ SHALL lead to the password field and never to a refusal. A remote session (SSH) 
 - **THEN** only the password is asked
 
 ### Requirement: Only the system authorizes
-Access SHALL be granted only by PAM in the process that has the power to grant it. No window SHALL authorize by its own
+Access SHALL be granted only by the process that has the power to grant it: greetd, polkit and sudo through PAM, and the
+compositor for its own lock screen, each asking the fingerprint service itself. No window SHALL authorize by its own
 result, and Glove SHALL NOT read or store images or templates of fingerprints.
 
 #### Scenario: A false window

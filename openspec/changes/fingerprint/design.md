@@ -7,19 +7,33 @@ Fontes em `resources.md`.
 O fprintd lê, guarda e compara; o Glove desenha e conduz. O Glove nunca recebe a imagem da digital: o fprintd só avisa o
 andamento. Por isso o desenho é uma figura genérica que se colore, e não a digital da pessoa.
 
-**Regra de segurança:** o que libera algo é sempre o PAM (`pam_fprintd`), rodando no processo que tem o poder de liberar
-(greetd, polkit, sudo). O resultado que uma janela recebe do fprintd só serve para desenhar e para o Teste. Uma janela que
-"diz" que a digital passou não libera nada.
+**Regra de segurança:** quem libera algo é sempre o processo que tem o poder de liberar (greetd, polkit e sudo, pelo PAM; o
+compositor, na tela de bloqueio). Cada um pergunta ele mesmo ao fprintd. O resultado que uma janela recebe do fprintd só serve
+para desenhar e para o Teste. Uma janela que "diz" que a digital passou não libera nada.
 
 ## O cliente do fprintd
 
-Um módulo no kit (`ui/crates/config`), pelo zbus: há leitor?, dedos da conta, cadastrar, remover, conferir. Eventos por
-canal: `Stage(n, total)`, `Retry(motivo)`, `Done`, `Duplicate`, `Full`, `Failed`, `Gone`. O total vem de
-`num-enroll-stages`, com -1 antes do `Claim`. Sempre `Release` ao fechar a janela, também num erro.
+A crate `crates/fingerprint` (no repositório do Glove, sem versão nova do kit), pelo zbus: há leitor?, dedos da conta,
+cadastrar, remover, conferir, e o desenho. Eventos por canal. O total de leituras vem de `num-enroll-stages`, com -1 antes do
+`Claim`; a última leitura chega como o fim, não como mais uma. Cada cadastro ou conferência tem a sua conexão ao D-Bus:
+fechá-la cancela e libera o leitor (é como o fprintd percebe que quem pediu foi embora).
+
+- **A senha para cadastrar e remover** é pedida pelo próprio fprintd (polkit, `auth_self_keep`), na janela do glove-auth. O
+  Glove não confere senha por conta própria.
+- **Leitor sem driver**: o fprintd não o lista. O nome USB ("Goodix FingerPrint Device") diz que ele existe.
+- **Leitores que comparam um dedo por vez**: o fprintd escolhe o dedo e avisa (`VerifyFingerSelected`). A janela diz qual usar,
+  e a cada erro passa ao dedo seguinte.
 
 O fprintd atende um programa por vez: um pedido novo com o leitor ocupado abre direto na senha.
 
 ## A escolha entre digital e senha
+
+**O que as provas mostraram (greetd 0.10.3 e fprintd 1.94.5, os do Debian 13).** A opção `[general] service` existe no greetd.
+Cancelar enquanto o PAM espera o dedo **não** funciona: o greetd segura a trava da sessão até o módulo responder. Por isso o
+`pam_fprintd`, que fica parado até 10 s, não serve no login. No lugar dele, o `pam_glove.so` chama um ajudante do Glove que
+conversa com o fprintd, e enquanto espera repete uma pergunta curta (`glove-auth-method:`) a cada 0,2 s. A resposta `password`
+passa para a senha na hora, sem cancelar nada; um programa que não conhece a pergunta cai na senha. O texto abaixo sobre o
+`pam_fprintd` fica valendo só para o terminal (grupo 6).
 
 O `pam_fprintd` no `common-auth` (o perfil do Debian) não serve: vale para tudo, inclusive SSH e `sudo -S`, e o campo de
 senha só responde depois do tempo do leitor. Em vez disso:
@@ -43,7 +57,7 @@ Os saltos exatos são conferidos pelos testes do grupo 1 (com `done`, os módulo
 | Onde | Serviço do PAM | Como |
 |---|---|---|
 | Login | `glove-login` | `service` na configuração do greetd, sem mexer no `/etc/pam.d/greetd` do pacote. A opção não está no manual do Debian: conferir na versão 13; sem ela, decidir no grupo 1 |
-| Bloqueio | `glove-fingerprint` e `glove` | o compositor já chama o PAM: usa um ou outro, sem precisar da pergunta |
+| Bloqueio | `glove` (só a senha) | o compositor é quem destrava: confere o dedo direto com o fprintd, e a senha pelo PAM, ao mesmo tempo |
 | polkit | `/etc/pam.d/polkit-1` | sobrepõe o de `/usr/lib/pam.d`; o glove-auth responde à pergunta |
 | Terminal | `/etc/pam.d/sudo` | grupo 6 das tarefas, por último |
 
@@ -77,9 +91,10 @@ errado (balança, como a senha errada). O pulso é a placa mexendo na opacidade;
 
 ## Quem julga
 
-- **`fprintd` simulado**: um serviço num D-Bus próprio, com roteiro (certo, errado, sujo, rápido, dedo repetido, desligado,
-  ocupado). Baseado nas simulações do próprio fprintd, para não testar o Glove contra a ideia que o Glove faz dele.
-- **PAM**: `pamtester` num contêiner com os arquivos que o pacote instala, com e sem digital.
+- **O `fprintd` de verdade com o leitor virtual da libfprint**, num D-Bus próprio (`tools/fingerprint-check`): dedo certo,
+  errado, leitura ruim, desistir no meio, desconectar, nos dois tipos de leitor. Melhor que um simulado: não testa o Glove contra
+  a ideia que o Glove faz dele.
+- **PAM**: `pamtester` numa caixa do `bwrap` com os arquivos que o pacote instala, com e sem digital.
 - **Telas**: sessão oculta. O greetd falso já existe nos testes do login.
 - **Leitor de verdade**: o roteiro de 20 + 20 toques, feito pelo usuário no L14.
 

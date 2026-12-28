@@ -98,8 +98,16 @@ fn accounts() -> Vec<Account> {
     out
 }
 
-/// Troca a senha pelo `passwd`, respondendo às perguntas dele num pseudoterminal.
-pub fn change_password(old: &str, new: &str) -> Result<(), String> {
+/// Whether this account has a password (`passwd -S` says "P", or "NP" with none). When it
+/// does not say, it has one: the question asks for it.
+fn has_password() -> bool {
+    let Ok(o) = Command::new("passwd").arg("-S").env("LC_ALL", "C").output() else { return true };
+    String::from_utf8_lossy(&o.stdout).split_whitespace().nth(1) != Some("NP")
+}
+
+/// Troca a senha pelo `passwd`, respondendo às perguntas dele num pseudoterminal. `old`: None
+/// na conta sem senha (ele não pergunta a atual).
+pub fn change_password(old: Option<&str>, new: &str) -> Result<(), String> {
     use std::io::{Read, Write};
     use std::os::fd::FromRawFd;
     unsafe {
@@ -144,7 +152,7 @@ pub fn change_password(old: &str, new: &str) -> Result<(), String> {
             let asks = seen.to_lowercase().matches("password:").count();
             while answered < asks && answered < 3 {
                 // Usuário comum: "Current password", "New password", "Retype new password".
-                let answer = if answered == 0 { old } else { new };
+                let answer = old.filter(|_| answered == 0).unwrap_or(new);
                 let _ = f.write_all(format!("{answer}\n").as_bytes());
                 answered += 1;
             }
@@ -182,6 +190,12 @@ pub struct Contas {
     photos: HashMap<String, Option<Pixmap>>,
     /// Folha da senha: (atual, nova, confirmação).
     pw: Option<[String; 3]>,
+    /// The account of the open question has no password yet (it is being created).
+    pw_new: bool,
+    /// Whether this account has a password (None = not read yet).
+    has_password: Option<bool>,
+    /// "Mudar Senha…" was pressed here: it is in the Security pane.
+    pub to_security: bool,
     /// A janela que pede as senhas (None = ainda não aberta; Some(None) = sem o
     /// glove-auth, a folha) e o aviso para mostrar nela ao abrir de novo.
     pw_win: Option<Option<glove_config::senha::Pedido>>,
@@ -202,6 +216,56 @@ impl Contas {
         }
         self.name = self.current().map(|u| u.real.clone()).unwrap_or_default();
         self.photos.clear();
+    }
+
+    /// The question of the password is open (the Security pane shows it).
+    pub fn password_open(&self) -> bool {
+        self.pw.is_some()
+    }
+
+    /// The password in the Security pane: creating it or changing it. Tells whether the
+    /// account has one.
+    pub fn password_section(&mut self, ui: &mut Ui) -> bool {
+        self.finished();
+        if self.busy {
+            ui.wake_after(Duration::from_millis(200));
+        }
+        let has = *self.has_password.get_or_insert_with(has_password);
+        ui.heading(tr!("Senha"));
+        ui.space(4.0);
+        ui.paragraph(if has { tr!("A senha vale para entrar, desbloquear a tela e como administrador.") } else { tr!("Esta conta não tem senha: qualquer pessoa pode entrar nela.") });
+        ui.space(6.0);
+        ui.set_active(!self.busy);
+        if ui.button(if has { tr!("Mudar Senha…") } else { tr!("Criar Senha…") }) {
+            self.message = None;
+            self.pw_new = !has;
+            self.pw = Some(Default::default());
+        }
+        ui.set_active(true);
+        self.show_message(ui);
+        has
+    }
+
+    /// The end of what was running (the name, the picture, the password).
+    fn finished(&mut self) {
+        let finished = self.done.lock().unwrap().take();
+        if let Some(r) = finished {
+            self.busy = false;
+            self.message = Some(match r {
+                Ok(m) => (true, m),
+                Err(e) => (false, e),
+            });
+            self.has_password = None;
+            self.refresh();
+        }
+    }
+
+    fn show_message(&self, ui: &mut Ui) {
+        if let Some((ok, m)) = self.message.clone() {
+            ui.space(6.0);
+            let t = if ok { m } else { tr!("Não deu certo: {}", m) };
+            ui.small(&t);
+        }
     }
 
     fn current(&self) -> Option<&Account> {
@@ -256,15 +320,7 @@ impl Contas {
 
     /// Lista de contas à esquerda; abas à direita. `inicio`: a aba Itens de Início.
     pub fn ui(&mut self, ui: &mut Ui, inicio: &mut crate::inicio::Inicio) {
-        let finished = self.done.lock().unwrap().take();
-        if let Some(r) = finished {
-            self.busy = false;
-            self.message = Some(match r {
-                Ok(m) => (true, m),
-                Err(e) => (false, e),
-            });
-            self.refresh();
-        }
+        self.finished();
         if self.busy {
             ui.wake_after(Duration::from_millis(200));
         }
@@ -327,11 +383,7 @@ impl Contas {
         });
         self.tab = tab;
         ui.alloc(w, lh);
-        if let Some((ok, m)) = self.message.clone() {
-            ui.space(6.0);
-            let t = if ok { m } else { tr!("Não deu certo: {}", m) };
-            ui.small(&t);
-        }
+        self.show_message(ui);
     }
 
     fn password_tab(&mut self, ui: &mut Ui, u: &Account) {
@@ -374,7 +426,7 @@ impl Contas {
             });
         }
         if pw {
-            self.pw = Some(Default::default());
+            self.to_security = true;
         }
     }
 
@@ -476,13 +528,14 @@ impl Contas {
         use glove_config::senha::{Formulario, Pedido, Valores};
         if self.pw_win.is_none() {
             let err = self.pw_error.take();
+            let campos = [(tr!("Senha atual:"), true), (tr!("Senha nova:"), true), (tr!("Confirmar:"), true)];
             self.pw_win = Some(Pedido::formulario(&Formulario {
-                titulo: tr!("Mudar a senha desta conta"),
+                titulo: if self.pw_new { tr!("Criar a senha desta conta") } else { tr!("Mudar a senha desta conta") },
                 mensagem: tr!("A senha nova vale para entrar, desbloquear a tela e como administrador."),
-                campos: &[(tr!("Senha atual:"), true), (tr!("Senha nova:"), true), (tr!("Confirmar:"), true)],
-                botao: tr!("Mudar Senha"),
+                campos: if self.pw_new { &campos[1..] } else { &campos },
+                botao: if self.pw_new { tr!("Criar Senha") } else { tr!("Mudar Senha") },
                 icone: "",
-                confirmar: Some((1, 2)),
+                confirmar: Some(if self.pw_new { (0, 1) } else { (1, 2) }),
                 erro: err.as_deref(),
             }));
         }
@@ -495,10 +548,12 @@ impl Contas {
                 Valores::Cancelado => self.pw_win = None,
                 Valores::Prontos(v) => {
                     self.pw_win = None;
-                    if let [old, new, ..] = v.as_slice() {
-                        let (old, new) = (old.clone(), new.clone());
-                        self.start(tr!("Senha trocada.").into(), move || change_password(&old, &new));
-                    }
+                    let (old, new) = match v.as_slice() {
+                        [new, _] => (None, new.clone()),
+                        [old, new, ..] => (Some(old.clone()), new.clone()),
+                        _ => return,
+                    };
+                    self.start(tr!("Senha trocada.").into(), move || change_password(old.as_deref(), &new));
                 }
             }
             return;
@@ -513,6 +568,9 @@ impl Contas {
         let mut enter = false;
         let fresh = f.iter().all(String::is_empty);
         for (k, l) in labels.iter().enumerate() {
+            if k == 0 && self.pw_new {
+                continue;
+            }
             let yy = y + 44.0 + k as f32 * 32.0;
             let tw = ui.text_width(l, 13.0, false);
             ui.fonts.draw(ui.c, l, x + 130.0 - tw, yy + 16.0, 13.0, false, rgba(20, 20, 20, 255));
@@ -532,8 +590,8 @@ impl Contas {
             if f[1].is_empty() || f[1] != f[2] {
                 self.message = Some((false, tr!("a senha nova e a confirmação precisam ser iguais.").into()));
             } else {
-                let (old, new) = (f[0].clone(), f[1].clone());
-                self.start(tr!("Senha trocada.").into(), move || change_password(&old, &new));
+                let (old, new) = (Some(f[0].clone()).filter(|_| !self.pw_new), f[1].clone());
+                self.start(tr!("Senha trocada.").into(), move || change_password(old.as_deref(), &new));
                 return;
             }
         }

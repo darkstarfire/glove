@@ -13,7 +13,7 @@ Só dá para mudar a própria conta por aqui: nas outras, o painel só mostra o 
 - Nome: o seu nome completo. Mude o texto e clique em “Salvar Nome”.
 - Nome curto: o nome de entrada da conta. Só para consulta.
 - Tipo: “Administrador” ou “Padrão”. Só para consulta.
-- Mudar Senha…: abre “Mudar a senha desta conta”, com os campos “Senha atual:”, “Senha nova:” e “Confirmar:”. A senha nova e a confirmação precisam ser iguais. A senha nova vale para entrar, desbloquear a tela e como administrador.
+- Mudar Senha…: leva para Preferências ▸ Segurança, onde outro botão “Mudar Senha…” abre “Mudar a senha desta conta”, com os campos “Senha atual:”, “Senha nova:” e “Confirmar:”. A senha nova e a confirmação precisam ser iguais. A senha nova vale para entrar, desbloquear a tela e como administrador.
 
 Mudar a própria senha pede a senha atual da conta, não a de administrador. Se ela não conferir, o painel mostra “Não deu certo: a senha atual não confere.”.
 

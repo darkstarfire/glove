@@ -1,8 +1,27 @@
 # Segurança
 
-Protege o computador quando você se afasta e controla o firewall, que barra as conexões vindas de fora. Abra em Preferências ▸ Segurança.
+Muda a senha, cadastra as impressões digitais, protege o computador quando você se afasta e controla o firewall, que barra as conexões vindas de fora. Abra em Preferências ▸ Segurança.
 
-## Senha e inatividade
+## Senha
+
+“Mudar Senha…” troca a senha desta conta: pede a atual e a nova, duas vezes. A senha vale para entrar, desbloquear a tela e como administrador. Numa conta sem senha, o botão é “Criar Senha…” e não pede a atual.
+
+## Impressão Digital
+
+Aparece quando o computador tem um leitor de impressão digital. O desenho das mãos mostra em verde os dedos cadastrados.
+
+- “Adicionar Dedo…” abre o cadastro. Clique na ponta do dedo que você quer usar, clique em “Continuar” e confirme a senha da conta. Depois encoste e levante o dedo quantas vezes a janela pedir: o desenho da digital vai ganhando cor, e fica verde quando o dedo está cadastrado. Se uma leitura não servir, a janela diz o que fazer.
+- “Adicionar Outro Dedo”, no fim do cadastro, começa outro. Vale a pena ter mais de um, para quando um dedo estiver molhado ou machucado.
+- “Testar Impressão Digital…” abre uma janela que diz se o dedo foi reconhecido. É só um teste: nada é desbloqueado.
+- “Remover” tira o dedo escolhido na lista.
+
+A conta precisa ter uma senha para cadastrar um dedo. As imagens dos dedos não passam pelo Glove: quem guarda e compara as digitais é o serviço do sistema (fprintd), neste computador.
+
+Nesta versão, a digital pode ser cadastrada e testada; entrar, desbloquear a tela e autorizar programas ainda pedem a senha.
+
+Se o serviço não estiver instalado, o botão “Instalar…” o instala. Se o painel disser que falta o driver do leitor, o sistema ainda não sabe usar esse modelo.
+
+## Bloqueio e inatividade
 
 - “Pedir a senha ao sair do repouso ou do protetor de tela” exige a sua senha para voltar a usar o computador. Vem ligado.
 - “Encerrar a sessão depois de um tempo sem uso” sai da sua conta sozinho quando o computador fica parado. Vem desligado; ao ligar, começa em 1 hora.

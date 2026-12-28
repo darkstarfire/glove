@@ -1,8 +1,27 @@
 # Security
 
-Protects the computer when you step away and controls the firewall, which blocks connections coming from outside. Open it in Preferences ▸ Security.
+Changes the password, enrolls fingerprints, protects the computer when you step away and controls the firewall, which blocks connections coming from outside. Open it in Preferences ▸ Security.
 
-## Password and inactivity
+## Password
+
+“Change Password…” changes the password of this account: it asks for the current one and for the new one, twice. The password is used to log in, unlock the screen and as administrator. In an account without a password, the button is “Create Password…” and does not ask for the current one.
+
+## Fingerprint
+
+Shows when the computer has a fingerprint reader. The drawing of the hands shows the enrolled fingers in green.
+
+- “Add Finger…” opens the enrollment. Click the tip of the finger you want to use, click “Continue” and confirm the password of the account. Then touch and lift the finger as many times as the window asks: the drawing of the fingerprint takes color, and turns green when the finger is enrolled. If a reading is not good, the window says what to do.
+- “Add Another Finger”, at the end of the enrollment, starts another one. It is worth having more than one, for when a finger is wet or hurt.
+- “Test Fingerprint…” opens a window that says whether the finger was recognized. It is only a test: nothing is unlocked.
+- “Remove” takes out the finger chosen in the list.
+
+The account needs a password to enroll a finger. The images of the fingers do not go through Glove: the system service (fprintd) keeps and compares the fingerprints, on this computer.
+
+In this version, a fingerprint can be enrolled and tested; logging in, unlocking the screen and authorizing programs still ask for the password.
+
+If the service is not installed, the “Install…” button installs it. If the pane says that the driver of the reader is missing, the system does not know how to use that model yet.
+
+## Lock and inactivity
 
 - “Require password to wake from sleep or screen saver” requires your password to use the computer again. It comes on.
 - “Log out after a period of inactivity” logs out of your account by itself when the computer sits idle. It comes off; when turned on, it starts at 1 hour.
