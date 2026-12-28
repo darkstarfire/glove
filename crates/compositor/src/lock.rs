@@ -485,7 +485,7 @@ impl Glove {
                         std::thread::spawn(move || match glove_config::power_command(&verb).output() {
                             Ok(o) if o.status.success() => {}
                             Ok(o) => tracing::warn!("repouso: o sistema não suspendeu ({})", String::from_utf8_lossy(&o.stderr).trim()),
-                            Err(e) => tracing::warn!("repouso: sem o systemctl ({e})"),
+                            Err(e) => tracing::warn!("repouso: sem o comando de energia ({e})"),
                         });
                         TimeoutAction::Drop
                     })

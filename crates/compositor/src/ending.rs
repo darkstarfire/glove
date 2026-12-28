@@ -173,7 +173,7 @@ impl Glove {
             let cmd = if kind == EndKind::Restart { "reboot" } else { "poweroff" };
             let ok = glove_config::power_command(cmd).status().map(|s| s.success()).unwrap_or(false);
             if !ok {
-                tracing::warn!("systemctl {cmd} falhou");
+                tracing::warn!("o sistema recusou {cmd}");
                 self.ending = None;
                 self.dirty = true;
                 self.spawn(&format!("glove-logout failed {}", kind.word()));

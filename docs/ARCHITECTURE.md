@@ -80,7 +80,7 @@ Legenda: **G** = componente Glove; **L** = componente Linux reutilizado; **G→L
 | Gerenciador de login | L: greetd | G: `glove-login` (UI) + `glove-login-greetd` | dois caminhos de instalação do greetd (`data/install-login.sh` × `glove-login.service`) |
 | Sessão/assento | L: logind via libseat | Smithay `backend_session_libseat` (`crates/compositor/src/udev.rs`) | — |
 | Tampa e repouso | **G→L** | trava `handle-lid-switch` (block) e `sleep` (delay) no logind; o Glove executa a ação do `HandleLidSwitch*` (`crates/compositor/src/lock.rs`) | duplicação consciente desde 0.15.100 |
-| Desligar/reiniciar/suspender | L: systemd/logind | `systemctl poweroff/reboot/suspend` (compositor, login, power) | não usa o D-Bus do logind para isso |
+| Desligar/reiniciar/suspender | L: systemd/logind | `glove_config::power_command` (compositor, login, instalador, Preferências): `systemctl poweroff/reboot/suspend`, ou o `loginctl` do elogind sem systemd; no FreeBSD, `shutdown`/`acpiconf` | não usa o D-Bus do logind para isso |
 | Dispositivos (descoberta) | L: kernel + udev | Smithay `backend_udev`/libinput; montagens lidas em `/proc/mounts` a cada 1 s | não há serviço de dispositivos Glove |
 | Discos/montagem | L: UDisks2 | D-Bus zbus (`crates/disks/src/udisks.rs`), `udisksctl`, `gio mount` | — |
 | Bateria | **G** (lê sysfs) | `/sys/class/power_supply` (`crates/power/src/lib.rs`); Chromebook: `glove-battery` como root | não usa UPower |
