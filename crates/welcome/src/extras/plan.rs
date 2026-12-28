@@ -21,6 +21,8 @@ pub enum Part {
     /// GameMode allowed to change the processor.
     GameMode,
     Rust,
+    /// The npm of the person (Node.js chosen).
+    Node,
     /// NVIDIA's driver (System Information ▸ Graphics).
     SaveDriver,
     NvidiaRepo,
@@ -39,6 +41,7 @@ impl Part {
             Part::System => "system",
             Part::GameMode => "gamemode",
             Part::Rust => "rust",
+            Part::Node => "node",
             Part::SaveDriver => "save-driver",
             Part::NvidiaRepo => "nvidia-repo",
             Part::CheckDriver => "check-driver",
@@ -48,7 +51,7 @@ impl Part {
     }
 
     pub fn from_key(k: &str) -> Option<Part> {
-        [Part::Sources, Part::Update, Part::Install, Part::After, Part::System, Part::GameMode, Part::Rust, Part::SaveDriver, Part::NvidiaRepo, Part::CheckDriver, Part::BackToDebian, Part::BackToStable].into_iter().find(|p| p.key() == k)
+        [Part::Sources, Part::Update, Part::Install, Part::After, Part::System, Part::GameMode, Part::Rust, Part::Node, Part::SaveDriver, Part::NvidiaRepo, Part::CheckDriver, Part::BackToDebian, Part::BackToStable].into_iter().find(|p| p.key() == k)
     }
 
     pub fn label(self) -> &'static str {
@@ -60,6 +63,7 @@ impl Part {
             Part::System => tr!("Completar o sistema base"),
             Part::GameMode => tr!("Deixar o GameMode mudar o processador"),
             Part::Rust => tr!("Preparar o Rust na sua conta"),
+            Part::Node => tr!("Preparar o npm na sua conta (sem sudo)"),
             Part::SaveDriver => tr!("Guardar o driver de agora (para poder voltar)"),
             Part::NvidiaRepo => tr!("Ligar o repositório da NVIDIA"),
             Part::CheckDriver => tr!("Conferir o driver novo e preparar a partida"),
@@ -80,6 +84,9 @@ pub struct Plan {
     pub sources: Vec<(PathBuf, String)>,
     /// Commands of the person, one after the other.
     pub user: Vec<Vec<String>>,
+    /// The npm of the person: its global packages in ~/.local (no sudo) and a recent npm
+    /// there (the one of Debian, 9.2, breaks its cache while creating a Next.js app).
+    pub node: Vec<Vec<String>>,
 }
 
 impl Plan {
@@ -193,9 +200,17 @@ pub fn build(chosen: &[Id], sys: &SystemInfo) -> Plan {
             vec![w(&["rustup", "default", "stable"]), w(&["rustup", "component", "add", "rustfmt", "clippy", "rust-analyzer"])]
         };
     }
+    if chosen.contains(&Id::Node) {
+        plan.parts.push(Part::Node);
+        plan.node = vec![NPM_SETUP.iter().map(|s| s.to_string()).collect()];
+    }
     plan.script = s;
     plan
 }
+
+/// The npm of the person, without sudo: `npm install -g` goes to ~/.local (its bin is in the
+/// PATH of the session), and a recent npm is put there.
+pub const NPM_SETUP: [&str; 3] = ["sh", "-c", "npm config set prefix \"$HOME/.local\" && npm install -g npm@11"];
 
 /// A line of the script: (part, "start" | "ok" | "fail").
 pub fn marker(line: &str) -> Option<(Part, &str)> {
@@ -239,7 +254,8 @@ mod tests {
         }
         let all = build(&ids, &s);
         syntax_ok(&all.script, "all");
-        assert_eq!(all.parts, vec![Part::Sources, Part::Update, Part::Install, Part::After, Part::GameMode, Part::Rust]);
+        assert_eq!(all.parts, vec![Part::Sources, Part::Update, Part::Install, Part::After, Part::GameMode, Part::Rust, Part::Node]);
+        assert_eq!(all.node, vec![NPM_SETUP.iter().map(|s| s.to_string()).collect::<Vec<_>>()]);
         // The NVIDIA driver with the control of the screen on (Glove needs it).
         assert!(all.script.contains("options nvidia-drm modeset=1") && all.script.contains("update-initramfs -u"));
         assert!(all.script.contains("Components: main contrib non-free non-free-firmware"));
@@ -335,7 +351,7 @@ mod tests {
         let s = sys(Family::FreeBsd, &[(NVIDIA, 0x1b80, 0x030000)], "GenuineIntel");
         let all: Vec<Id> = Id::ALL.iter().copied().filter(|i| i.shown(&s)).collect();
         let p = build(&all, &s);
-        assert_eq!(p.parts, vec![Part::Update, Part::Install, Part::System, Part::Rust]);
+        assert_eq!(p.parts, vec![Part::Update, Part::Install, Part::System, Part::Rust, Part::Node]);
         assert!(p.script.starts_with("#!/bin/sh\n") && !p.script.contains("apt-get") && !p.script.contains("DEBIAN_FRONTEND"));
         assert!(p.script.contains("if pkg update; then") && p.script.contains("pkg install -y nvidia-driver-580 "));
         assert!(p.script.contains("base.txz") && p.script.contains("intel-ucode.bin"));

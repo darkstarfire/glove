@@ -296,14 +296,14 @@ systemctl enable glove-nvidia-guard.service"#,
     );
     s.push_str(&part(Part::CheckDriver, &check));
     parts.dedup();
-    Plan { parts, script: s, packages: Vec::new(), sources: Vec::new(), user: Vec::new() }
+    Plan { parts, script: s, packages: Vec::new(), sources: Vec::new(), user: Vec::new(), node: Vec::new() }
 }
 
 /// Going back to Debian's driver.
 pub fn debian_plan() -> Plan {
     let mut s = String::from("#!/bin/bash\n# Written by Glove (System Information): back to Debian's NVIDIA driver.\nset -u\npart() { printf 'GLOVE-PART %s %s\\n' \"$1\" \"$2\"; }\n");
     s.push_str(&part(Part::BackToDebian, &format!("set -e\n/bin/bash {DIR}/back.sh\nsystemctl disable glove-nvidia-guard.service 2>/dev/null || true")));
-    Plan { parts: vec![Part::BackToDebian], script: s, packages: Vec::new(), sources: Vec::new(), user: Vec::new() }
+    Plan { parts: vec![Part::BackToDebian], script: s, packages: Vec::new(), sources: Vec::new(), user: Vec::new(), node: Vec::new() }
 }
 
 #[cfg(test)]

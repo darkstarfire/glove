@@ -157,7 +157,7 @@ fn part(p: Part, body: &str) -> String {
 }
 
 fn plan(parts: Vec<Part>, script: String) -> Plan {
-    Plan { parts, script, packages: Vec::new(), sources: Vec::new(), user: Vec::new() }
+    Plan { parts, script, packages: Vec::new(), sources: Vec::new(), user: Vec::new(), node: Vec::new() }
 }
 
 /// Turning backports on: Glove's source file, then the list of packages.

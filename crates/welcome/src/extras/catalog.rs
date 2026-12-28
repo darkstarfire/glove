@@ -396,6 +396,9 @@ impl Id {
             // Installed is not enough: without the group, the system refuses all it asks.
             Id::GameMode => sys.installed.contains("gamemode") && sys.gamemode_ready,
             Id::GloveRust => rust_ready && self.packages(sys).iter().all(|p| sys.installed.contains(*p)),
+            // With the npm of the person too (plan::NPM_SETUP): before it, Node.js comes
+            // unchecked, and checking it sets the npm up.
+            Id::Node => npm_ready(&super::home()) && self.packages(sys).iter().all(|p| sys.installed.contains(*p)),
             // On the BSD base, also the compiler and the headers of the base system.
             Id::Build if sys.family == Family::FreeBsd => std::path::Path::new("/usr/include/stdio.h").exists() && self.packages(sys).iter().all(|p| sys.installed.contains(*p)),
             _ => {
@@ -404,6 +407,11 @@ impl Id {
             }
         }
     }
+}
+
+/// The npm of the person is there (plan::NPM_SETUP put it in ~/.local).
+pub fn npm_ready(home: &std::path::Path) -> bool {
+    home.join(".local/bin/npm").is_file()
 }
 
 /// The Rust of the person is there (`~/.rustup/toolchains` with something in it).
