@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 . ci/comum.sh
 dnf install -y --setopt=install_weak_deps=False \
     gcc pkgconf-pkg-config cmake systemd-devel libinput-devel libseat-devel mesa-libgbm-devel \
-    libdrm-devel libxkbcommon-devel mesa-libEGL-devel fontconfig dejavu-sans-fonts dejavu-sans-mono-fonts \
+    libdrm-devel libxkbcommon-devel mesa-libEGL-devel pipewire-devel clang-devel fontconfig dejavu-sans-fonts dejavu-sans-mono-fonts \
     rpm-build curl ca-certificates findutils tar gzip which
 instalar_rust
 ./glove-setup-tool.sh rpm

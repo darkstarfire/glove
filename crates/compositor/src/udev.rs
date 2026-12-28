@@ -157,7 +157,7 @@ pub struct Drm {
     /// Os outros monitores mostram a mesma imagem do principal.
     mirror: bool,
     /// A sessão está ativa (não trocou para outro console).
-    active: bool,
+    pub active: bool,
     /// Teclados, mouses e touchpads (para reaplicar as preferências).
     devices: Vec<libinput::Device>,
     cursor_size: (u32, u32),

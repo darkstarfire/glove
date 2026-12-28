@@ -12286,3 +12286,18 @@ msgid "Salvando…"
 msgstr "Saving…"
 msgid "o canal Testes ainda não tem versões publicadas; nada foi mudado"
 msgstr "the Testes channel has no published versions yet; nothing was changed"
+
+msgid "Tudo o que aparecer no monitor escolhido será visto, até você parar."
+msgstr "Everything shown on the chosen monitor will be seen, until you stop."
+
+msgid "Compartilhar a tela com “{}”?"
+msgstr "Share the screen with “{}”?"
+
+msgid "Compartilhar a tela com um aplicativo?"
+msgstr "Share the screen with an app?"
+
+msgid "Compartilhar a Tela"
+msgstr "Share the Screen"
+
+msgid "Compartilhar"
+msgstr "Share"

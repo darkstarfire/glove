@@ -53,8 +53,8 @@
 - [x] 3.2 A ligação automática e Inferir regras.
       - Inferir regras feito (vizinho mais perto antes, senão o pai); a ligação automática ao soltar da paleta é a do pai.
 - [ ] 3.3 Os avisos com o conserto (sem regra, ciclo, id repetido, texto cortado).
-- [ ] 3.4 O teclado inteiro, copiar e colar entre telas, duplicar, o zoom, arrastar a vista e as réguas.
-      - Feito: setas (Shift: 8), Ctrl+C/X/V entre telas, Ctrl+D, Delete da seleção inteira. Faltam o zoom, arrastar a vista e as réguas.
+- [x] 3.4 O teclado inteiro, copiar e colar entre telas, duplicar, o zoom, arrastar a vista e as réguas.
+      - Feito: setas (Shift: 8), Ctrl+C/X/V entre telas, Ctrl+D, Delete da seleção inteira. 28/12/2026: o zoom (Ctrl+roda, pinça, Ctrl+=/−/0, a caixa no canto, 10% a 800%, em volta do ponteiro), mover a vista (roda, Shift+roda, botão do meio) e as réguas (a seleção e o ponteiro marcados) no Glove Forms 0.3.1; tudo funciona em zoom, inclusive o Testar.
 - [ ] 3.5 O tema e o idioma da prévia (também um idioma da direita para a esquerda).
 - [ ] 3.6 As telas de cadastro e de mestre e detalhe feitas só com o mouse, os 60 quadros ao arrastar com 200
       componentes, a Ajuda "Glove Forms" reescrita, e a versão.
