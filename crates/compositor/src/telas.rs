@@ -71,13 +71,12 @@ const GREETER_MOVE: std::time::Duration = std::time::Duration::from_millis(450);
 impl Glove {
     /// Os monitores extras (mesa estendida): o retângulo e a escala de cada um.
     pub fn extra_areas(&self) -> Vec<(Rectangle<i32, Logical>, f64)> {
-        if self.config.monitor.arrangement == "mirror" {
-            return Vec::new();
-        }
+        // Mirroring, only the virtual one has a picture of its own.
+        let mirror = self.config.monitor.arrangement == "mirror";
         let principal = self.primary().cloned();
         self.space
             .outputs()
-            .filter(|o| Some(*o) != principal.as_ref())
+            .filter(|o| Some(*o) != principal.as_ref() && (!mirror || Some(*o) == self.virtual_output()))
             .filter_map(|o| Some((self.space.output_geometry(o)?, o.current_scale().fractional_scale())))
             .collect()
     }
@@ -427,7 +426,7 @@ impl Glove {
             return self.work_area();
         }
         let mut r = rect;
-        if self.config.monitor.menubar_all && self.config.monitor.arrangement != "mirror" {
+        if self.config.monitor.menubar_all && (self.config.monitor.arrangement != "mirror" || self.virtual_output().and_then(|o| self.space.output_geometry(o)) == Some(rect)) {
             r.loc.y += MENUBAR_H;
             r.size.h -= MENUBAR_H;
         }

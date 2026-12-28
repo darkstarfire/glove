@@ -100,6 +100,7 @@ Mac-like shortcuts for every program (26) have not started yet. Larger changes a
 - Drag and drop between apps, text and file clipboard
 - Glove's Open/Save sheet also for other apps (FileChooser portal: Firefox, Chromium…)
 - Share a monitor with the apps that ask through the ScreenCast portal (Linux, with PipeWire): Glove asks which one first
+- Extended screen: an app (to use a tablet as a monitor, for example) asks the same portal for a virtual screen, to the right of the monitors; when it ends, the screen goes away and its windows come back
 - **AppImage** with a double click: runs it, or installs it by dragging the icon onto Applications
 - Installing Firefox on Glove OS gives it the **Glove theme** (brushed metal, all three window buttons)
 - **Light** (default, Tiger), **Pinstripes**, **Metal** and **Graphite** themes, plus the **Modern

@@ -261,7 +261,7 @@ impl Glove {
         let mirror = self.config.monitor.arrangement == "mirror" || (self.nested && std::env::var_os("GLOVE_FAKE_EXTRA").is_none());
         let outs: Vec<smithay::output::Output> = self.space.outputs().cloned().collect();
         for o in outs.iter().filter(|o| Some(*o) == primary.as_ref()).chain(outs.iter().filter(|o| Some(*o) != primary.as_ref())) {
-            if mirror && Some(o) != primary.as_ref() {
+            if mirror && Some(o) != primary.as_ref() && Some(o) != self.virtual_output() {
                 continue;
             }
             let Some(g) = self.space.output_geometry(o) else { continue };

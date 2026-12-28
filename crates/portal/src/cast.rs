@@ -19,7 +19,7 @@ use spa::support::system::IoFlags;
 use spa::utils::{Choice, ChoiceEnum, ChoiceFlags, Direction, Fraction, Rectangle, SpaTypes};
 use pw::stream::{StreamFlags, StreamState};
 
-use crate::screen::{Place, Screen};
+use crate::screen::{Place, Screen, Source};
 
 /// The most pictures in a second that the compositor makes.
 const FPS: u32 = 30;
@@ -38,17 +38,17 @@ impl Drop for Cast {
 }
 
 impl Cast {
-    /// Puts up a node with the pictures of `monitor`. Its number, and the place of the
+    /// Puts up a node with the pictures of `source`. Its number, and the place of the
     /// monitor, come by the channel, which closes without them if it did not work out.
     /// `ended` is called when it goes away on its own (PipeWire stopped, or the monitor went
     /// away), not when the `Cast` is dropped.
-    pub fn start(monitor: String, cursor: bool, ended: impl FnOnce() + Send + 'static) -> (Self, async_channel::Receiver<(u32, Place)>) {
+    pub fn start(source: Source, cursor: bool, ended: impl FnOnce() + Send + 'static) -> (Self, async_channel::Receiver<(u32, Place)>) {
         let (stop, stopped) = pw::channel::channel();
         let (ready, node) = async_channel::bounded(1);
         std::thread::spawn(move || {
-            let done = match Screen::open(&monitor, cursor) {
+            let done = match Screen::open(&source, cursor) {
                 Ok(screen) => run(screen, stopped, ready).map_err(|e| format!("PipeWire: {e}")),
-                Err(e) => Err(format!("o monitor {monitor}: {e}")),
+                Err(e) => Err(format!("{source:?}: {e}")),
             };
             if let Err(e) = &done {
                 eprintln!("glove-portal: {e}");

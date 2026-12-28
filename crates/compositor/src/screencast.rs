@@ -7,6 +7,7 @@
 //!
 //! ```text
 //! portal → glove:  MONITOR <connector> <mouse: 0|1>
+//!              or  VIRTUAL <width> <height> <mouse: 0|1>    a new monitor (virtual_head.rs)
 //! glove → portal:  READY <width> <height> <x> <y> <logical width> <logical height>
 //!                    (with the file descriptors of the `SLOTS` pictures, `width × height × 4`)
 //! glove → portal:  FRAME <n>    picture `n` is ready, and belongs to the portal
@@ -31,7 +32,7 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{generic::Generic, Interest, LoopHandle, Mode, PostAction};
 use smithay::utils::{Logical, Rectangle, Transform};
 
-use crate::{state::Glove, Backend, CalloopData};
+use crate::{state::Glove, virtual_head, Backend, CalloopData};
 
 const SLOTS: usize = 3;
 const FPS: u32 = 30;
@@ -69,6 +70,13 @@ impl View {
     }
 }
 
+impl View {
+    /// The virtual monitor goes where the real ones leave room: what is shown is the same.
+    fn follows(&self, now: &View, name: &str) -> bool {
+        self == now || (name == virtual_head::NAME && *self == View { area: Rectangle::new(self.area.loc, now.area.size), ..*now })
+    }
+}
+
 /// The resolution of a monitor as it is seen (one on its side has it turned).
 fn pixels(o: &Output) -> Option<(i32, i32)> {
     let size = o.current_transform().transform_size(o.current_mode()?.size);
@@ -103,6 +111,12 @@ pub struct Cast {
     stream: UnixStream,
     buf: Vec<u8>,
     picture: Option<Picture>,
+}
+
+impl Cast {
+    pub fn key(&self) -> u64 {
+        self.key
+    }
 }
 
 impl Drop for Cast {
@@ -208,6 +222,15 @@ fn message(state: &mut Glove, key: u64, line: &str) -> bool {
     let fields: Vec<&str> = line.split('\t').collect();
     match fields[..] {
         ["MONITOR", name, cursor] => start(state, key, name, cursor == "1"),
+        // Without a connection that shows it, it goes away by itself (`virtual_head::settle`).
+        ["VIRTUAL", w, h, cursor] => {
+            let (Ok(w), Ok(h)) = (w.parse(), h.parse()) else { return false };
+            if !virtual_head::add(state, key, w, h) {
+                tracing::warn!("compartilhar a tela: sem a tela virtual de {w}x{h}");
+                return false;
+            }
+            start(state, key, virtual_head::NAME, cursor == "1")
+        }
         ["FREE", n] => {
             let Some(p) = state.casts.iter_mut().find(|c| c.key == key).and_then(|c| c.picture.as_mut()) else { return false };
             let Some(slot) = n.parse().ok().and_then(|n: usize| p.slots.get_mut(n)) else { return false };
@@ -273,10 +296,11 @@ pub fn drawn(state: &mut Glove, output: &Output) {
         let Some(p) = c.picture.as_mut() else { return true };
         // The monitor went away, or changed its place, resolution or scale: the app asked for
         // that one, and has to ask again.
-        let Some((view, shown_by)) = View::of(state, &p.name).filter(|(v, _)| *v == p.view) else {
+        let Some((view, shown_by)) = View::of(state, &p.name).filter(|(v, _)| p.view.follows(v, &p.name)) else {
             tracing::info!("compartilhar a tela: fim (o monitor {} mudou)", p.name);
             return false;
         };
+        p.view = view;
         // Inside another desktop only the window is drawn; the extra monitor of the tests
         // goes by its rhythm.
         if shown_by == *output || (state.nested && !view.main) {
@@ -477,6 +501,15 @@ mod tests {
         assert_eq!(pixels(&o), Some((1366, 768)));
         o.change_current_state(None, Some(Transform::_90), None, None);
         assert_eq!(pixels(&o), Some((768, 1366)));
+    }
+
+    #[test]
+    fn only_the_virtual_monitor_may_move() {
+        let at = |x, w| View { main: false, area: Rectangle::new((x, 0).into(), (w, 864).into()), scale: 1.25, pixels: (1920, 1080) };
+        assert!(at(1280, 1536).follows(&at(1920, 1536), virtual_head::NAME));
+        assert!(!at(1280, 1536).follows(&at(1920, 1920), virtual_head::NAME));
+        assert!(!at(1280, 1536).follows(&at(1920, 1536), "DP-1"));
+        assert!(at(1280, 1536).follows(&at(1280, 1536), "DP-1"));
     }
 
     #[test]

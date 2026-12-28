@@ -32,7 +32,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let val = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     if args.first().is_some_and(|a| a == "share") {
-        return share::main(val("--app").filter(|a| !a.is_empty()));
+        let has = |k: &str| args.iter().any(|a| a == k);
+        return share::main(val("--app").filter(|a| !a.is_empty()), !has("--no-monitors"), has("--virtual"));
     }
     let mode = args.first().map(String::as_str).unwrap_or("open");
     let dir = val("--in").map(PathBuf::from);
