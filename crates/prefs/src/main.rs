@@ -12,6 +12,7 @@ mod atualizar;
 mod bluetooth;
 mod compart;
 mod contas;
+mod digital;
 mod datahora;
 mod inicio;
 mod internacional;
@@ -127,7 +128,7 @@ const PANES: [PaneInfo; 29] = [
     PaneInfo { pane: Pane::Inicializacao, id: "startup-disk", icon: Icon::Pref(PrefKind::StartupDisk), name: "Disco de Inicialização", category: 3, keywords: "boot iniciar sistema operacional uefi reiniciar disco" },
     PaneInfo { pane: Pane::Fala, id: "speech", icon: Icon::Pref(PrefKind::Speech), name: "Fala", category: 3, keywords: "voz ler em voz alta falar sintetizador" },
     PaneInfo { pane: Pane::Terminal, id: "terminal", icon: Icon::Terminal, name: "Terminal", category: 3, keywords: "fonte shell linha de comando" },
-    PaneInfo { pane: Pane::Seguranca, id: "security", icon: Icon::Pref(PrefKind::Security), name: "Segurança", category: 0, keywords: "senha bloquear repouso protetor sair encerrar sessão inatividade firewall ufw proteção" },
+    PaneInfo { pane: Pane::Seguranca, id: "security", icon: Icon::Pref(PrefKind::Security), name: "Segurança", category: 0, keywords: "senha bloquear repouso protetor sair encerrar sessão inatividade firewall ufw proteção impressão digital biometria dedo leitor mudar criar trocar" },
     PaneInfo { pane: Pane::Busca, id: "search", icon: Icon::Search, name: "Busca Rápida", category: 0, keywords: "spotlight buscar procurar categorias privacidade pastas excluir resultados" },
     PaneInfo { pane: Pane::Jogos, id: "games", icon: Icon::Chess, name: "Jogos", category: 3, keywords: "jogos jogar steam proton gamemode mangohud vkcube vulkan games" },
     PaneInfo { pane: Pane::Expose, id: "expose", icon: Icon::Pref(PrefKind::Expose), name: "Exposé e Painel", category: 0, keywords: "exposé expose cantos ativos janelas mesa painel de widgets dashboard f9 f10 f11 f12 mesas virtuais desktops workspaces" },
@@ -389,6 +390,7 @@ struct Prefs {
     fw_job: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     fw_message: Option<String>,
     contas: contas::Contas,
+    digitais: digital::Digitais,
     internacional: internacional::Internacional,
     compart: compart::Compart,
     padrao: padrao::Padrao,
@@ -461,6 +463,9 @@ impl Prefs {
         if p.pane == Pane::Contas {
             p.contas.refresh();
             p.inicio.refresh();
+        }
+        if p.pane == Pane::Seguranca {
+            p.contas.refresh();
         }
         if p.pane == Pane::Rede {
             p.rede.pedir(true);
@@ -558,6 +563,7 @@ impl Prefs {
             tema_sistema: Default::default(),
             fw_message: None,
             contas: contas::Contas::default(),
+            digitais: digital::Digitais::default(),
             internacional: internacional::Internacional::default(),
             compart: compart::Compart::default(),
             padrao: padrao::Padrao::default(),
@@ -610,6 +616,10 @@ impl Prefs {
             if p == Pane::Contas {
                 self.contas.refresh();
                 self.inicio.refresh();
+            }
+            if p == Pane::Seguranca {
+                self.digitais.refresh();
+                self.contas.refresh();
             }
             if p == Pane::Compart {
                 self.compart.refresh();
@@ -2372,6 +2382,14 @@ impl Prefs {
     /// Segurança: senha ao voltar, sair por inatividade e o firewall (ufw).
     fn seguranca(&mut self, ui: &mut Ui) {
         ui.space(8.0);
+        // The password of the account, and its fingers.
+        let has_password = self.contas.password_section(ui);
+        self.digitais.ui(ui, has_password);
+        ui.space(14.0);
+        ui.separator();
+        ui.space(8.0);
+        ui.heading(tr!("Bloqueio"));
+        ui.space(4.0);
         let mut pw = self.config.energy.require_password;
         if ui.checkbox(&mut pw, tr!("Pedir a senha ao sair do repouso ou do protetor de tela")) {
             self.config.energy.require_password = pw;
@@ -3295,7 +3313,7 @@ impl App for Prefs {
             || (matches!(self.pane, Pane::Inicio | Pane::Contas) && self.inicio.sheet_open())
             || (self.pane == Pane::Contas && self.contas.sheet_open())
             || (self.pane == Pane::Mesa && self.desk_file.is_some())
-            || (self.pane == Pane::Seguranca && self.fw_ask.is_some())
+            || (self.pane == Pane::Seguranca && (self.fw_ask.is_some() || self.digitais.sheet_open() || self.contas.password_open()))
             || (self.pane == Pane::Atualizacao && (self.atualizacao.prompt.is_some() || self.atualizacao.pedido_canal.is_some()))
             || (self.pane == Pane::Inicializacao && self.inicializacao.prompt.is_some())
             || (matches!(self.pane, Pane::Aparencia | Pane::Telas) && self.tema_sistema.prompt.is_some())
@@ -3354,6 +3372,10 @@ impl App for Prefs {
             Pane::Inicio => self.inicio.ui(ui),
             Pane::Contas => {
                 self.contas.ui(ui, &mut self.inicio);
+                if std::mem::take(&mut self.contas.to_security) {
+                    self.go(Pane::Seguranca);
+                    ui.redraw = true;
+                }
                 ui.space(8.0);
                 let mut on = self.config.user_menu;
                 if ui.checkbox(&mut on, tr!("Ativar a troca rápida de usuário (nome na barra de menu)")) {
@@ -3412,6 +3434,8 @@ impl App for Prefs {
                     admin::Answer::Cancel => {}
                     admin::Answer::Password(pw) => self.fw_job = Some(admin::run(args, Some(pw))),
                 }
+            } else if self.pane == Pane::Seguranca && self.digitais.sheet_open() {
+                self.digitais.sheet(ui);
             } else if matches!(self.pane, Pane::Aparencia | Pane::Telas) {
                 self.tema_sistema.prompt_sheet(ui);
             } else if self.pane == Pane::Internacional {
@@ -3653,6 +3677,13 @@ pub fn main() {
     if let Some(i) = args.iter().position(|a| a == "--new-monitor") {
         novo_monitor::main(args.get(i + 1).map(String::as_str).unwrap_or(""));
         return;
+    }
+    // The windows of Preferências ▸ Segurança ▸ Impressão Digital.
+    if args.iter().any(|a| a == "--fingerprint-enroll") {
+        return digital::enroll_window();
+    }
+    if args.iter().any(|a| a == "--fingerprint-test") {
+        return digital::test_window();
     }
     let opts = WindowOptions { title: tr!("Preferências").into(), app_id: "glove.Preferences".into(), size: (W, H), fixed: false, min_size: Some((W, 240)) };
     if let Err(e) = run(opts, Prefs::new()) {

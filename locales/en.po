@@ -12239,3 +12239,221 @@ msgstr "Share the Screen"
 
 msgid "Compartilhar"
 msgstr "Share"
+msgid "A senha da conta é pedida antes de começar."
+msgstr "The account password is asked for before starting."
+
+msgid "A senha não foi confirmada."
+msgstr "The password was not confirmed."
+
+msgid "A senha vale para entrar, desbloquear a tela e como administrador."
+msgstr "The password is used to log in, unlock the screen and as administrator."
+
+msgid "A versão atual do Go, do go.dev."
+msgstr "The current version of Go, from go.dev."
+
+msgid "Adicionar Dedo…"
+msgstr "Add Finger…"
+
+msgid "Adicionar Outro Dedo"
+msgstr "Add Another Finger"
+
+msgid "Agora mude um pouco a posição, para o leitor ver as bordas do dedo."
+msgstr "Now move it a little, so the reader sees the edges of the finger."
+
+msgid "Anelar direito"
+msgstr "Right ring finger"
+
+msgid "Anelar esquerdo"
+msgstr "Left ring finger"
+
+msgid "Cadastrar Impressão Digital"
+msgstr "Enroll Fingerprint"
+
+msgid "Cadastre um dedo para usar o leitor. Você pode cadastrar mais de um."
+msgstr "Enroll a finger to use the reader. You can enroll more than one."
+
+msgid "Clique na ponta do dedo. Escolha um que seja fácil de encostar no leitor."
+msgstr "Click the fingertip. Choose one that is easy to rest on the reader."
+
+msgid "Coloque o dedo no centro do leitor."
+msgstr "Place the finger in the center of the reader."
+
+msgid "Confirme a sua senha"
+msgstr "Confirm your password"
+
+msgid "Criar Senha"
+msgstr "Create Password"
+
+msgid "Criar Senha…"
+msgstr "Create Password…"
+
+msgid "Criar a senha desta conta"
+msgstr "Create this account’s password"
+
+msgid "Crie uma senha antes de cadastrar um dedo: ela continua valendo quando o leitor não puder ser usado."
+msgstr "Create a password before enrolling a finger: it still works when the reader cannot be used."
+
+msgid "Dedo cadastrado"
+msgstr "Finger enrolled"
+
+msgid "Digite a senha na janela que abriu para começar o cadastro."
+msgstr "Type the password in the window that opened to start enrolling."
+
+msgid "Encoste o dedo no leitor"
+msgstr "Touch the reader with your finger"
+
+msgid "Esta conta não tem senha: qualquer pessoa pode entrar nela."
+msgstr "This account has no password: anyone can log in to it."
+
+msgid "Este computador tem um leitor, {}, mas o sistema não tem o driver dele. As digitais ficam disponíveis quando o driver for instalado."
+msgstr "This computer has a reader, {}, but the system does not have its driver. Fingerprints become available when the driver is installed."
+
+msgid "Este computador tem um leitor: {}. Falta instalar o serviço de impressão digital do sistema."
+msgstr "This computer has a reader: {}. The fingerprint service of the system is not installed yet."
+
+msgid "Este dedo deixa de ser reconhecido. Para usá-lo de novo, é preciso cadastrar outra vez."
+msgstr "This finger will no longer be recognized. To use it again, you need to enroll it again."
+
+msgid "Este dedo já está cadastrado."
+msgstr "This finger is already enrolled."
+
+msgid "Este dedo não foi reconhecido. Tente de novo."
+msgstr "This finger was not recognized. Try again."
+
+msgid "Impressão Digital"
+msgstr "Fingerprint"
+
+msgid "Impressão digital reconhecida"
+msgstr "Fingerprint recognized"
+
+msgid "Indicador direito"
+msgstr "Right index finger"
+
+msgid "Indicador esquerdo"
+msgstr "Left index finger"
+
+msgid "Instalar o Go do go.dev"
+msgstr "Install Go from go.dev"
+
+msgid "Instalar o serviço de impressão digital."
+msgstr "Install the fingerprint service."
+
+msgid "Levante o dedo e encoste de novo"
+msgstr "Lift your finger and touch again"
+
+msgid "Muito curto. Deslize o dedo inteiro."
+msgstr "Too short. Swipe the whole finger."
+
+msgid "Médio direito"
+msgstr "Right middle finger"
+
+msgid "Médio esquerdo"
+msgstr "Left middle finger"
+
+msgid "Mínimo direito"
+msgstr "Right little finger"
+
+msgid "Mínimo esquerdo"
+msgstr "Left little finger"
+
+msgid "Não deu para ler. Levante o dedo e tente de novo."
+msgstr "Could not read it. Lift your finger and try again."
+
+msgid "Não deu para ler. Tente de novo."
+msgstr "Could not read it. Try again."
+
+msgid "Não foi possível instalar: {}"
+msgstr "Could not install: {}"
+
+msgid "Não há nenhum dedo cadastrado."
+msgstr "There is no finger enrolled."
+
+msgid "O Java LTS da Eclipse Adoptium (Temurin 25) com Maven."
+msgstr "The LTS Java from Eclipse Adoptium (Temurin 25) with Maven."
+
+msgid "O Node.js LTS da NodeSource, com o npm atual (npm install -g sem sudo)."
+msgstr "The LTS Node.js from NodeSource, with the current npm (npm install -g without sudo)."
+
+msgid "O dedo não foi cadastrado"
+msgstr "The finger was not enrolled"
+
+msgid "O leitor de impressão digital falhou."
+msgstr "The fingerprint reader failed."
+
+msgid "O leitor de impressão digital foi desconectado."
+msgstr "The fingerprint reader was disconnected."
+
+msgid "O leitor está em uso por outro programa."
+msgstr "The reader is in use by another program."
+
+msgid "O leitor não conseguiu cadastrar o dedo. Tente de novo."
+msgstr "The reader could not enroll the finger. Try again."
+
+msgid "O leitor não tem espaço para mais dedos."
+msgstr "The reader has no room for more fingers."
+
+msgid "O serviço de impressão digital não está instalado."
+msgstr "The fingerprint service is not installed."
+
+msgid "O serviço de impressão digital não respondeu."
+msgstr "The fingerprint service did not answer."
+
+msgid "O serviço de impressão digital não respondeu: {}"
+msgstr "The fingerprint service did not answer: {}"
+
+msgid "O teste não terminou"
+msgstr "The test did not finish"
+
+msgid "Os dedos cadastrados aparecem em verde."
+msgstr "Enrolled fingers show in green."
+
+msgid "Polegar direito"
+msgstr "Right thumb"
+
+msgid "Polegar esquerdo"
+msgstr "Left thumb"
+
+msgid "Preparar o npm na sua conta (sem sudo)"
+msgstr "Set up npm in your account (without sudo)"
+
+msgid "Qual dedo você quer cadastrar?"
+msgstr "Which finger do you want to enroll?"
+
+msgid "Removendo… Se a senha for pedida, confirme na janela que abriu."
+msgstr "Removing… If the password is asked for, confirm it in the window that opened."
+
+msgid "Remover “{}”?"
+msgstr "Remove “{}”?"
+
+msgid "Repita até o desenho ficar todo colorido."
+msgstr "Repeat until the drawing is fully colored."
+
+msgid "Rápido demais. Deixe o dedo um pouco mais."
+msgstr "Too fast. Leave the finger a little longer."
+
+msgid "Só uma conta de administrador pode instalar programas."
+msgstr "Only an administrator account can install programs."
+
+msgid "Testar Impressão Digital"
+msgstr "Test Fingerprint"
+
+msgid "Testar Impressão Digital…"
+msgstr "Test Fingerprint…"
+
+msgid "Testar de Novo"
+msgstr "Test Again"
+
+msgid "Use este dedo: {}."
+msgstr "Use this finger: {}."
+
+msgid "Use qualquer um dos dedos cadastrados."
+msgstr "Use any of the enrolled fingers."
+
+msgid "{}. Cadastre outro para ter uma opção se este não puder ser lido."
+msgstr "{}. Enroll another one to have an option if this one cannot be read."
+
+msgid "{}: leitura {} de {}"
+msgstr "{}: reading {} of {}"
+
+msgid "É só um teste: nada é desbloqueado."
+msgstr "It is only a test: nothing is unlocked."

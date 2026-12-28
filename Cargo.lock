@@ -1578,6 +1578,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "glove-fingerprint"
+version = "0.15.274"
+dependencies = [
+ "glove-config",
+ "glove-paint",
+ "zbus",
+]
+
+[[package]]
 name = "glove-fonts"
 version = "0.15.274"
 dependencies = [
@@ -1788,6 +1797,7 @@ name = "glove-prefs"
 version = "0.15.274"
 dependencies = [
  "glove-config",
+ "glove-fingerprint",
  "glove-keyboard",
  "glove-paint",
  "glove-power",

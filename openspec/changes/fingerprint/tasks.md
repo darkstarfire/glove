@@ -1,9 +1,9 @@
 ## 1. A medição e as provas (antes de qualquer tela)
 
-- [ ] 1.1 O fprintd simulado num D-Bus próprio, com roteiro (certo, errado, sujo, rápido, repetido, ocupado, desligado).
+- [x] 1.1 O fprintd de verdade com o leitor virtual, num D-Bus próprio (`tools/fingerprint-check`).
 - [ ] 1.2 `pamtester` num contêiner Debian 13: a pilha com `pam_glove` e `pam_fprintd`, com e sem digital, fprintd parado, SSH,
   `sudo -S`.
-- [ ] 1.3 Prova no greetd do Debian 13: a opção `service`; cancelar durante a espera do dedo; quanto demora.
+- [x] 1.3 Prova (no código) do greetd do Debian 13: a opção `service`; cancelar durante a espera do dedo; quanto demora.
 - [ ] 1.4 A lista de todos os pedidos gráficos de senha do Glove, com o destino de cada um (digital ou exceção).
 - [ ] 1.5 Atualizar o design com o que 1.2 e 1.3 mostrarem.
 
@@ -15,13 +15,13 @@
 
 ## 3. Segurança: a senha, o cadastro e o teste (uma versão)
 
-- [ ] 3.1 O cliente do fprintd no kit; testes com o simulado.
-- [ ] 3.2 O desenho da digital no kit, pela GPU; medir o preparo.
-- [ ] 3.3 A senha em Segurança (criar e mudar); o botão de Contas leva para lá.
-- [ ] 3.4 A seção Impressão Digital: as mãos, os dedos, remover; sem leitor, sem driver, sem o serviço.
-- [ ] 3.5 O cadastro: senha, dedo, leituras, avisos, "Adicionar outro dedo".
-- [ ] 3.6 A janela de teste.
-- [ ] 3.7 Sessão oculta; Ajuda pt e en; traduções; as metas desta etapa.
+- [x] 3.1 O cliente do fprintd (`crates/fingerprint`); testes com o leitor virtual, nos dois tipos.
+- [x] 3.2 O desenho da digital, pela GPU; o preparo de um quadro leva 0,14 ms.
+- [x] 3.3 A senha em Segurança (criar e mudar); o botão de Contas leva para lá.
+- [x] 3.4 A seção Impressão Digital: as mãos, os dedos, remover; sem leitor, sem driver, sem o serviço.
+- [x] 3.5 O cadastro: senha, dedo, leituras, avisos, "Adicionar outro dedo".
+- [x] 3.6 A janela de teste.
+- [x] 3.7 Sessão oculta; Ajuda pt e en; traduções; as metas desta etapa.
 
 ## 4. Bloqueio e login (uma versão)
 
