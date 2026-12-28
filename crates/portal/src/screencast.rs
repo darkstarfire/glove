@@ -18,12 +18,13 @@ use zbus::{Connection, ObjectServer};
 
 use crate::cast::Cast;
 use crate::dialog::{Closer, Dialog};
-use crate::screen::Place;
+use crate::screen::{Place, Source};
 
-/// The kinds of source (`AvailableSourceTypes`): only whole monitors for now, and
-/// none where there is no PipeWire.
+/// The kinds of source (`AvailableSourceTypes`): whole monitors, and a new one that only the
+/// app sees; none where there is no PipeWire.
 const MONITOR: u32 = 1;
-const SOURCES: u32 = if cfg!(target_os = "linux") { MONITOR } else { 0 };
+const VIRTUAL: u32 = 4;
+const SOURCES: u32 = if cfg!(target_os = "linux") { MONITOR | VIRTUAL } else { 0 };
 /// The ways of the mouse (`AvailableCursorModes`): left out, or drawn in the picture.
 const CURSOR_HIDDEN: u32 = 1;
 const CURSOR_EMBEDDED: u32 = 2;
@@ -60,24 +61,30 @@ fn wanted(options: &Options) -> Option<Wanted> {
     (types != 0 && (cursor == CURSOR_HIDDEN || cursor == CURSOR_EMBEDDED)).then_some(Wanted { types, cursor: cursor == CURSOR_EMBEDDED })
 }
 
-/// What the person chose in the dialog.
-#[derive(Clone, Debug, PartialEq)]
-enum Source {
-    /// A monitor, by the name of its connector.
-    Monitor(String),
+impl Source {
+    fn kind(&self) -> u32 {
+        match self {
+            Self::Monitor(_) => MONITOR,
+            Self::Virtual(..) => VIRTUAL,
+        }
+    }
 }
 
-/// The line `glove-chooser share` writes: `monitor <TAB> eDP-1`.
+/// The line `glove-chooser share` writes: `monitor <TAB> eDP-1` or `virtual <TAB> 1920x1080`.
 fn source(line: &str) -> Option<Source> {
     match line.split_once('\t')? {
         ("monitor", name) if !name.is_empty() => Some(Source::Monitor(name.into())),
+        ("virtual", size) => {
+            let (w, h) = size.split_once('x')?;
+            Some(Source::Virtual(w.parse().ok()?, h.parse().ok()?))
+        }
         _ => None,
     }
 }
 
-/// The `streams` of the answer to `Start`: one, of a monitor.
-fn streams(node: u32, p: &Place) -> Option<OwnedValue> {
-    let about: HashMap<&str, Value> = HashMap::from([("position", Value::from(p.at)), ("size", Value::from(p.size)), ("source_type", Value::from(MONITOR))]);
+/// The `streams` of the answer to `Start`: one, of this kind of source.
+fn streams(node: u32, kind: u32, p: &Place) -> Option<OwnedValue> {
+    let about: HashMap<&str, Value> = HashMap::from([("position", Value::from(p.at)), ("size", Value::from(p.size)), ("source_type", Value::from(kind))]);
     OwnedValue::try_from(Value::from(vec![(node, about)])).ok()
 }
 
@@ -225,6 +232,12 @@ impl ScreenCast {
         let Some(wanted) = self.sessions.lock().get(path).filter(|e| e.cast.is_none()).and_then(|e| e.wanted) else { return empty(FAILED) };
         let mut cmd = Command::new(crate::sibling("glove-chooser"));
         cmd.arg("share");
+        if wanted.types & MONITOR == 0 {
+            cmd.arg("--no-monitors");
+        }
+        if wanted.types & VIRTUAL != 0 {
+            cmd.arg("--virtual");
+        }
         if let Some(name) = app_name(app_id) {
             cmd.arg("--app").arg(name);
         }
@@ -240,17 +253,19 @@ impl ScreenCast {
             return empty(FAILED);
         }
         let Some(answer) = answer else { return empty(CANCELLED) };
-        let Some(Source::Monitor(name)) = source(&answer) else { return empty(FAILED) };
+        // Only a kind the app asked for.
+        let Some(source) = source(&answer).filter(|s| s.kind() & wanted.types != 0) else { return empty(FAILED) };
+        let kind = source.kind();
         let ended = {
             let (conn, sessions, path) = (conn.clone(), self.sessions.clone(), session_handle.to_owned());
             move || zbus::block_on(lost(&conn, &sessions, path))
         };
-        let (cast, node) = Cast::start(name, wanted.cursor, ended);
+        let (cast, node) = Cast::start(source, wanted.cursor, ended);
         let Ok((node, place)) = node.recv().await else { return empty(FAILED) };
         if !self.sessions.casting(path, cast) {
             return empty(FAILED);
         }
-        match streams(node, &place) {
+        match streams(node, kind, &place) {
             Some(s) => (DONE, HashMap::from([("streams".to_string(), s)])),
             None => empty(FAILED),
         }
@@ -328,10 +343,10 @@ mod tests {
         assert_eq!(wanted(&options(&[])), Some(Wanted { types: MONITOR, cursor: false }));
         assert_eq!(wanted(&options(&[("types", 1), ("cursor_mode", 2)])), Some(Wanted { types: MONITOR, cursor: true }));
         // Of several kinds, the ones there are.
-        assert_eq!(wanted(&options(&[("types", 7)])), Some(Wanted { types: MONITOR, cursor: false }));
-        // Only a window, or a virtual screen; the mouse as metadata.
+        assert_eq!(wanted(&options(&[("types", 7)])), Some(Wanted { types: MONITOR | VIRTUAL, cursor: false }));
+        assert_eq!(wanted(&options(&[("types", 4)])), Some(Wanted { types: VIRTUAL, cursor: false }));
+        // Only a window; the mouse as metadata.
         assert_eq!(wanted(&options(&[("types", 2)])), None);
-        assert_eq!(wanted(&options(&[("types", 4)])), None);
         assert_eq!(wanted(&options(&[("cursor_mode", 4)])), None);
     }
 
@@ -340,6 +355,10 @@ mod tests {
         assert_eq!(source("monitor\teDP-1"), Some(Source::Monitor("eDP-1".into())));
         assert_eq!(source("monitor\t"), None);
         assert_eq!(source("eDP-1"), None);
+        assert_eq!(source("virtual\t1920x1080"), Some(Source::Virtual(1920, 1080)));
+        for bad in ["virtual\t", "virtual\t1920", "virtual\t-1x1080", "virtual\t1920x1080x2"] {
+            assert_eq!(source(bad), None, "{bad}");
+        }
     }
 
     #[test]
@@ -348,7 +367,7 @@ mod tests {
         let place = Place { pixels: (1920, 1080), at: (1280, 0), size: (1536, 864) };
         #[cfg(not(target_os = "linux"))]
         let place = Place { at: (1280, 0), size: (1536, 864) };
-        assert_eq!(streams(42, &place).unwrap().value_signature().to_string(), "a(ua{sv})");
+        assert_eq!(streams(42, VIRTUAL, &place).unwrap().value_signature().to_string(), "a(ua{sv})");
     }
 
     #[test]

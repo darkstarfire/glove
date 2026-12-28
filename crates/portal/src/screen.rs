@@ -13,6 +13,25 @@ const ANSWER: Duration = Duration::from_secs(5);
 /// The most descriptors that come along (it sends 3).
 const MOST: usize = 8;
 
+/// What the person chose to show.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    /// A monitor, by the name of its connector.
+    Monitor(String),
+    /// A new one that only the app sees, with this many pixels.
+    Virtual(u32, u32),
+}
+
+impl Source {
+    /// What the compositor is asked for.
+    fn request(&self, cursor: bool) -> String {
+        match self {
+            Self::Monitor(name) => format!("MONITOR\t{name}\t{}\n", cursor as u8),
+            Self::Virtual(w, h) => format!("VIRTUAL\t{w}\t{h}\t{}\n", cursor as u8),
+        }
+    }
+}
+
 /// A monitor as the app has to know it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
@@ -43,18 +62,18 @@ pub struct Screen {
 }
 
 impl Screen {
-    /// Asks the compositor for a monitor and waits for the answer.
-    pub fn open(monitor: &str, cursor: bool) -> std::io::Result<Self> {
+    /// Asks the compositor for the pictures of `source` and waits for the answer.
+    pub fn open(source: &Source, cursor: bool) -> std::io::Result<Self> {
         let var = |k: &str| std::env::var_os(k).ok_or_else(|| std::io::Error::other(format!("sem {k}")));
         let display = var("WAYLAND_DISPLAY")?;
         let path = PathBuf::from(var("XDG_RUNTIME_DIR")?).join(format!("glove-screencast-{}", display.to_string_lossy()));
-        Self::ask(UnixStream::connect(path)?, monitor, cursor)
+        Self::ask(UnixStream::connect(path)?, source, cursor)
     }
 
-    fn ask(mut stream: UnixStream, monitor: &str, cursor: bool) -> std::io::Result<Self> {
+    fn ask(mut stream: UnixStream, source: &Source, cursor: bool) -> std::io::Result<Self> {
         let bad = |what: &str| std::io::Error::new(ErrorKind::InvalidData, what.to_string());
         stream.set_read_timeout(Some(ANSWER))?;
-        stream.write_all(format!("MONITOR\t{monitor}\t{}\n", cursor as u8).as_bytes())?;
+        stream.write_all(source.request(cursor).as_bytes())?;
         let (text, fds) = receive(&stream)?;
         let end = text.iter().position(|b| *b == b'\n').ok_or_else(|| bad("resposta incompleta"))?;
         let place = std::str::from_utf8(&text[..end]).ok().and_then(place).ok_or_else(|| bad("resposta desconhecida"))?;
@@ -202,6 +221,12 @@ mod tests {
         assert_eq!(place("READY\t0\t1080\t0\t0\t1536\t864"), None);
         assert_eq!(place("READY\t99999\t99999\t0\t0\t1\t1"), None);
         assert_eq!(place("NO"), None);
+    }
+
+    #[test]
+    fn what_is_asked_of_the_compositor() {
+        assert_eq!(Source::Monitor("eDP-1".into()).request(true), "MONITOR\teDP-1\t1\n");
+        assert_eq!(Source::Virtual(1920, 1080).request(false), "VIRTUAL\t1920\t1080\t0\n");
     }
 
     #[test]

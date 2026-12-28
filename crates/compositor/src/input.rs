@@ -347,7 +347,7 @@ impl Glove {
                         self.rescue_windows();
                     }
                     Some("to") => {
-                        if let (Some(w), Some(g)) = (self.focused_window(), self.debug_output.as_ref().and_then(|o| self.space.output_geometry(o))) {
+                        if let (Some(w), Some(g)) = (self.focused_window(), self.debug_output.as_ref().or(self.virtual_output()).and_then(|o| self.space.output_geometry(o))) {
                             let top = crate::shell::deco_top(&w);
                             self.space.map_element(w.clone(), (g.loc.x + 80, g.loc.y + 80 + top), true);
                             self.sync_x11(&w);

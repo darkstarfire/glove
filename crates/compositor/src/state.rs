@@ -299,6 +299,10 @@ pub struct Glove {
     pub outputs_before: Vec<(String, Rectangle<i32, Logical>)>,
     /// Monitor de mentira dos testes (comando `fakeout` do modo de depuração).
     pub debug_output: Option<smithay::output::Output>,
+    /// The virtual monitor of the ScreenCast portal (see virtual_head.rs).
+    pub virtual_head: Option<crate::virtual_head::VirtualHead>,
+    /// It came, went or changed: the list of monitors has to be written again.
+    pub virtual_changed: bool,
     /// Tampa do notebook fechada (com monitor externo, a tela embutida desliga).
     pub lid_closed: bool,
     /// The lid taken over from logind (a "block" lock on handle-lid-switch): Glove decides
@@ -518,6 +522,8 @@ impl Glove {
             primary_output: None,
             outputs_before: Vec::new(),
             debug_output: None,
+            virtual_head: None,
+            virtual_changed: false,
             lid_closed: false,
             lid_hold: None,
             note_places: None,
@@ -839,7 +845,7 @@ impl Glove {
         glove_config::OutputsInfo {
             nested: true,
             explicit_sync: self.syncobj.is_some(),
-            outputs: vec![glove_config::OutputInfo {
+            outputs: std::iter::once(glove_config::OutputInfo {
                 name: output.name(),
                 description: tr!("Janela do Glove").into(),
                 size_mm: (0, 0),
@@ -856,7 +862,9 @@ impl Glove {
                 },
                 vrr: false,
                 ..Default::default()
-            }],
+            })
+            .chain(self.virtual_info())
+            .collect(),
         }
         .save();
     }

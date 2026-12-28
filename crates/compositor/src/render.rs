@@ -1886,6 +1886,7 @@ pub fn render_frame(data: &mut CalloopData) {
     let CalloopData { state, backend, .. } = data;
     let Backend::Winit(WinitBackend { backend, output, damage_tracker }) = backend else { return };
     state.dirty = false;
+    crate::virtual_head::arm(state);
     let t0 = std::time::Instant::now();
     state.prepare_chrome();
     // The arrow itself is the host desktop's here, but the screen recordings draw it, and so

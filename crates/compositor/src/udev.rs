@@ -154,6 +154,8 @@ pub struct Drm {
     pub renderer: GlesRenderer,
     /// Monitores ligados; o primeiro é o principal (barra de menu e Dock).
     heads: Vec<Head>,
+    /// The monitors of the last `configure`, for the list the Preferences read.
+    listed: Vec<Connected>,
     /// Os outros monitores mostram a mesma imagem do principal.
     mirror: bool,
     /// A sessão está ativa (não trocou para outro console).
@@ -480,7 +482,8 @@ impl Drm {
     /// estão ligados só mudam o que for preciso (resolução, escala, posição).
     fn configure(&mut self, state: &mut Glove, dh: &DisplayHandle) {
         let mut list = self.connected();
-        write_outputs_info(&list, &self.heads, state.syncobj.is_some());
+        self.listed = list.clone();
+        self.write_info(state);
         // Tampa fechada com monitor externo: a tela embutida fica de fora.
         if state.lid_closed && list.iter().any(|c| !is_internal(&c.name)) {
             list.retain(|c| !is_internal(&c.name));
@@ -544,13 +547,20 @@ impl Drm {
         }
         self.heads = ordered;
         state.primary_output = self.heads.first().map(|h| h.output.name());
+        state.place_virtual();
         state.rescue_windows();
         state.update_client_scales();
         state.keep_pointer_inside();
         state.dirty = true;
-        write_outputs_info(&list, &self.heads, state.syncobj.is_some());
+        self.listed = list.clone();
+        self.write_info(state);
         let ids: Vec<(String, String)> = list.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
         state.ask_new_monitors(&ids);
+    }
+
+    /// Tells the Preferences which monitors there are, the virtual one too.
+    pub fn write_info(&self, state: &Glove) {
+        write_outputs_info(&self.listed, &self.heads, state.virtual_info(), state.syncobj.is_some());
     }
 
     /// Liga um monitor novo.
@@ -638,7 +648,7 @@ fn output_rect(o: &Output) -> (i32, i32, i32, i32) {
 }
 
 /// Avisa as Preferências sobre os monitores e resoluções disponíveis.
-fn write_outputs_info(list: &[Connected], heads: &[Head], explicit_sync: bool) {
+fn write_outputs_info(list: &[Connected], heads: &[Head], extra: Option<OutputInfo>, explicit_sync: bool) {
     let outputs = list
         .iter()
         .map(|c| {
@@ -670,6 +680,7 @@ fn write_outputs_info(list: &[Connected], heads: &[Head], explicit_sync: bool) {
                 vrr: c.vrr,
             }
         })
+        .chain(extra)
         .collect();
     OutputsInfo { nested: false, outputs, explicit_sync }.save();
 }
@@ -861,7 +872,7 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &Dis
         (w.clamp(32, 512), h.clamp(32, 512))
     };
 
-    let mut backend = Box::new(Drm { session: session.clone(), drm, gbm, renderer, heads: Vec::new(), mirror: false, active: true, devices: Vec::new(), cursor_size, blanked: false, retry: false, idle_frame: None });
+    let mut backend = Box::new(Drm { session: session.clone(), drm, gbm, renderer, heads: Vec::new(), listed: Vec::new(), mirror: false, active: true, devices: Vec::new(), cursor_size, blanked: false, retry: false, idle_frame: None });
     backend.configure(state, dh);
     if backend.heads.is_empty() {
         return Err("nenhum monitor pôde ser ligado".into());
@@ -1150,6 +1161,9 @@ pub fn render_drm(data: &mut CalloopData) {
             }
             drm.blanked = true;
         }
+        if state.dirty {
+            crate::virtual_head::arm(state);
+        }
         state.dirty = false;
         return;
     }
@@ -1162,6 +1176,7 @@ pub fn render_drm(data: &mut CalloopData) {
     if state.dirty || drm.blanked {
         drm.blanked = false;
         state.dirty = false;
+        crate::virtual_head::arm(state);
         let t0 = std::time::Instant::now();
         state.prepare_chrome();
         state.prepare_cursor();
@@ -1351,9 +1366,11 @@ pub fn render_drm(data: &mut CalloopData) {
     // Screens the GPU keeps refusing: set up from scratch (the next try draws on them).
     for &i in rebuild.iter().rev() {
         if let Err((output, global)) = drm.rebuild_head(i) {
+            state.snapshot_outputs();
             state.space.unmap_output(&output);
             data_dh.remove_global::<Glove>(global);
             state.primary_output = drm.heads.first().map(|h| h.output.name());
+            state.place_virtual();
             state.rescue_windows();
             state.keep_pointer_inside();
         }
