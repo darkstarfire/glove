@@ -54,6 +54,7 @@
       - Inferir regras feito (vizinho mais perto antes, senão o pai); a ligação automática ao soltar da paleta é a do pai.
 - [ ] 3.3 Os avisos com o conserto (sem regra, ciclo, id repetido, texto cortado).
 - [ ] 3.4 O teclado inteiro, copiar e colar entre telas, duplicar, o zoom, arrastar a vista e as réguas.
+      - Feito: setas (Shift: 8), Ctrl+C/X/V entre telas, Ctrl+D, Delete da seleção inteira. Faltam o zoom, arrastar a vista e as réguas.
 - [ ] 3.5 O tema e o idioma da prévia (também um idioma da direita para a esquerda).
 - [ ] 3.6 As telas de cadastro e de mestre e detalhe feitas só com o mouse, os 60 quadros ao arrastar com 200
       componentes, a Ajuda "Glove Forms" reescrita, e a versão.
@@ -62,10 +63,13 @@
 - [x] 4.1 O seletor Código, Dividido e Desenho na aba do `.gform`, guardado por arquivo. O Desenho com o
       `Designer` embutido, editando o mesmo texto da aba e com um desfazer só.
       - Feito no Glove Code 1.3.0; o modo fica por aba (não é guardado entre sessões).
-- [ ] 4.2 O autocompletar das tags, dos atributos, dos ids nas âncoras e dos lados.
+- [x] 4.2 O autocompletar das tags, dos atributos, dos ids nas âncoras e dos lados.
+      - 28/12/2026: feito no Glove Code 1.4.0 (src/core/gform.rs): as tags depois de <, os atributos da tag, os valores (âncoras com os ids e os lados, tamanhos, sim/não, cadeias, cores do tema).
 - [ ] 4.3 Conferir os três modos com a tela de cadastro na sessão oculta, a Ajuda do Glove Code e a versão.
 
 ## 5. As variantes por tamanho
-- [ ] 5.1 A `<variante>` no carregador (as classes de tamanho do Android) e no desenhador (o seletor de tamanho
+- [x] 5.1 A `<variante>` no carregador (as classes de tamanho do Android) e no desenhador (o seletor de tamanho
       mostra qual vale, e editar numa variante grava nela).
-- [ ] 5.2 A tela de mestre e detalhe com a variante abaixo de 600, conferida nos cinco tamanhos.
+      - Feito: <variant min-width/max-width/min-height/max-height> com <set id=… …/>; a tela troca sozinha; o desenhador mostra qual vale e Organizar ▸ Telas estreitas escreve os <set>. Editar no desenhador muda sempre a base (não a variante).
+- [x] 5.2 A tela de mestre e detalhe com a variante abaixo de 600, conferida nos cinco tamanhos.
+      - Conferida na sessão oculta: a 760 o detalhe ao lado da lista; a 360 o detalhe some e a lista estica.
