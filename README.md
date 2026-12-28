@@ -96,6 +96,7 @@ recurso: [docs/USO.md](docs/USO.md).
 - **Cursores** no estilo clássico do Mac em todo o sistema (também nos apps GTK, Qt e X11)
 - Arrastar e soltar entre apps, área de transferência de texto e de arquivos
 - Janela Abrir/Salvar do Glove também para outros apps (portal FileChooser: Firefox, Chromium…)
+- Compartilhar um monitor com os apps que pedem pelo portal ScreenCast (Linux, com o PipeWire): o Glove pergunta qual antes
 - **AppImage** com dois cliques: abre ou instala arrastando o ícone para Aplicativos
 - Quem instala o Firefox no Glove OS ganha o **tema do Glove** (metal escovado, os três botões da janela)
 - Temas **Claro** (padrão, Tiger), **Listras**, **Metal** e **Grafite**, e a aparência **Moderno Claro**
@@ -500,7 +501,7 @@ O desbloqueio confere a senha pelo PAM. `data/install-session.sh` instala o serv
 ui/ (glove-ui)     submódulo: glove-ui (o antigo glove-kit), glove-paint, glove-config e glove-i18n
 crates/compositor  o compositor (`glove`; udev.rs = sessão própria, winit.rs = janela, `--greeter` = login)
 crates/apps        `glove-apps`: um executável só para todos os apps (glove-files, glove-prefs… são atalhos para ele; ver docs/MEMORIA.md)
-crates/portal      `glove-portal` (portal FileChooser) e `glove-chooser`
+crates/portal      `glove-portal` (portais FileChooser, Settings e ScreenCast) e `glove-chooser`
 crates/login       tela de login (`glove-login`, pelo greetd; `--fake` para testar)
 crates/welcome  assistente de primeiro uso (`glove-welcome`)
 crates/logout        confirmação de Desligar/Reiniciar/Encerrar Sessão (`glove-logout`)
