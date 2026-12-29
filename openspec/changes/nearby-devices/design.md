@@ -6,31 +6,39 @@ As fontes ficam em `resources.md`. Este é o desenho de cada peça e de como as 
 
 ### Um serviço, `glove-nearby`, e o compositor só para a entrada
 
-- O `glove-nearby` (binário do `glove-apps`, iniciado pela sessão) faz o mDNS, o pareamento, as
+- O `glove-nearby` (projeto próprio, com o seu `.deb`; a sessão só o inicia se houver algum pareado ou a visibilidade for "Todos") faz o mDNS, o pareamento, as
   transferências e a área de transferência. Ele cai e volta sem levar o compositor junto.
 - O compositor faz só o que precisa estar no caminho da entrada: a borda virtual, a captura e a
   injeção. Ele conversa com o `glove-nearby` por um socket Unix no `XDG_RUNTIME_DIR`, e os
   eventos de entrada passam por esse socket sem cópia de dados grandes.
 - **Por quê:** a rede nunca segura o quadro, e um erro na rede não derruba a sessão.
 
-### Descoberta: mDNS e DNS-SD, `_glove._tcp`
+### Descoberta: mDNS e DNS-SD, `_glove._udp`
 
-- O anúncio tem o nome do computador, o modelo do ícone, a versão do protocolo e a impressão
-  digital da chave do aparelho (os 8 primeiros bytes do SHA-256). Não leva o nome do usuário nem
-  o e-mail.
-- Biblioteca mdns-sd, em Rust puro. Ela convive com o Avahi na porta 5353. **Quem julga:**
-  `avahi-browse`, que é independente do código novo.
+- `_udp`, porque o QUIC é UDP (RFC 6763, seção 7). O nome na rede é sorteado a cada início.
+- **Todos na rede:** o anúncio leva o nome do computador, a versão do protocolo e os 8 primeiros bytes do SHA-256 da chave.
+  Não leva o nome da pessoa.
+- **Só os pareados:** o anúncio não tem nome nem chave, para ninguém seguir o aparelho de rede em rede. Leva um sal sorteado e,
+  para cada pareado, `HMAC(segredo do par, sal)` cortado em 6 bytes: só o par sabe conferir.
+- **Ninguém:** sem anúncio, e a porta não aceita conexões.
+- A tela Aparelhos por Perto aberta vale como "Todos" enquanto estiver aberta, menos com "Ninguém" escolhido.
+- Biblioteca mdns-sd, em Rust puro. **Quem julga:** uma consulta DNS escrita à parte (`tools/ask.py`), sem nada do código novo.
 
-### Pareamento: código de 6 dígitos e chaves guardadas
+### Pareamento: 6 dígitos com compromisso
 
-- Cada aparelho tem um par de chaves Ed25519, criado na primeira vez e guardado em
-  `~/.local/share/glove/nearby/`. O certificado TLS é autoassinado com essa chave.
-- **Ao parear:**
-  1. os dois abrem um canal QUIC e trocam os certificados;
-  2. os dois mostram um código de 6 dígitos tirado do hash dos dois certificados, e o usuário
-     confirma nos dois lados que o código é o mesmo, como no Bluetooth;
-  3. depois, cada lado aceita só o certificado guardado do outro (pinning).
-- **Quem julga:** um cliente de teste com outro certificado é recusado pelos dois lados.
+- Cada aparelho tem uma chave Ed25519 em `~/.local/share/glove/nearby/` (0600), e um certificado autoassinado com ela.
+- A primeira versão tirava o código do hash dos dois certificados. Isso é fraco: um intermediário gera certificados até os 6
+  dígitos coincidirem (cerca de um milhão de tentativas, menos de um segundo). Corrigido com a forma da comparação numérica do
+  Bluetooth:
+  1. os dois abrem o canal QUIC e cada um conhece a chave do outro;
+  2. A sorteia `na` e manda só o compromisso, `SHA-256(chaves, na)`;
+  3. B sorteia `nb` e o manda;
+  4. A revela `na`, e B confere o compromisso;
+  5. o código sai de `SHA-256(chave A, chave B, na, nb)`. Ninguém pode mais escolher nada depois de ver o que o outro
+     sorteou: a chance de enganar é de uma em um milhão por tentativa, e cada tentativa pede a pessoa.
+- Só com a confirmação dos dois lados o par é guardado, com um segredo tirado de `na` e `nb`.
+- Depois, só a chave guardada é aceita. Um aparelho com o nome de um pareado e outra chave aparece com o aviso.
+- **Quem julga:** o intermediário falso dos testes, e um cliente com outra chave.
 
 ### Transporte: QUIC (quinn e rustls)
 
@@ -52,25 +60,21 @@ As fontes ficam em `resources.md`. Este é o desenho de cada peça e de como as 
 - Um servidor HTTPS do protocolo do LocalSend (a versão de resources.md) responde aos celulares
   com o app. Os pedidos dele passam pelo mesmo aviso de Aceitar ou Recusar.
 
-### Entrada: a borda virtual
+### Entrada: a borda de cada lado
 
-- Preferências ▸ Monitores guarda de que lado do layout o outro Glove fica (esquerda, direita,
-  em cima ou embaixo) e o alinhamento.
-- **Ao cruzar a borda:**
-  1. o compositor esconde a seta deste lado e mantém a posição;
-  2. ele para de entregar a entrada aos apps daqui e manda pelo socket os movimentos relativos,
-     os botões, a rolagem e as teclas (código evdev, sem o layout);
-  3. o outro Glove injeta os eventos no seu próprio caminho de entrada, como se viessem de um
-     mouse dele, com o layout de teclado dele.
-- **Ao voltar:** a seta sai pela borda do outro lado, e a entrada volta para cá.
+- Um aparelho por lado (em cima, embaixo, à esquerda, à direita), só nas bordas de fora: onde há um monitor ao lado, a seta passa
+  para ele, como hoje.
+- **O empurrão:** a seta encosta e continua andando para fora 40 pontos em até 0,3 s. Os cantos (24 pontos) não contam, nem com um
+  botão apertado, com um jogo prendendo o mouse, ou com a tela bloqueada.
+- **Ao cruzar:** este lado esconde a seta e para de entregar a entrada aos apps; o outro injeta os eventos no seu próprio
+  caminho de entrada, com o layout de teclado dele.
+- **O movimento** vai em datagramas com a soma de tudo o que andou desde que cruzou, e não só o último passo: um pacote perdido é
+  coberto pelo seguinte, sem desvio. As teclas, os botões e a rolagem vão num fluxo confiável.
 - **Segurança da entrada:**
-  - uma pulsação a cada 250 ms. Sem resposta em 1 s, a entrada volta para cá, e o outro lado
-    solta todas as teclas e botões que tinha apertados;
-  - Ctrl+Alt+Esc sempre volta, e nunca vai para o outro lado;
-  - a tela de bloqueio e a de senha do outro lado só aceitam a entrada remota se o usuário tiver
-    ligado essa opção. O padrão é desligado.
-- **Quem julga:** um teste que manda 10 mil eventos com `netem` (atraso e perda) confere que a
-  contagem de "apertou" e "soltou" bate do outro lado.
+  - uma pulsação a cada 250 ms. Sem resposta em 1 s, a entrada volta, e o outro lado solta tudo o que estava apertado;
+  - Super+Esc sempre volta, e nunca vai para o outro lado;
+  - o bloqueio e as janelas de senha do outro lado só aceitam a entrada remota com a opção ligada (padrão: desligada).
+- **Quem julga:** 10 mil eventos com `netem`: "apertou" e "soltou" batem, e a posição final é a mesma.
 
 ### Medida da latência
 
@@ -84,6 +88,6 @@ As fontes ficam em `resources.md`. Este é o desenho de cada peça e de como as 
 - **Firewall e redes de visitante** (isolamento entre aparelhos): as Preferências mostram o
   motivo quando um aparelho não aparece ("a rede não deixa os aparelhos se verem").
 - **Atalhos do sistema no outro lado** (Exposé, trocar de app): eles vão para o outro Glove, menos
-  o Ctrl+Alt+Esc.
+  o Super+Esc.
 - **Jogos em tela cheia** deste lado: a borda não leva a seta embora enquanto um jogo prende o
   mouse.

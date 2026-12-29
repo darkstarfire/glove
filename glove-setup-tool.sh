@@ -25,6 +25,9 @@ glove_code_version=1.5.1
 # Glove Forms (the designer of the screens, gforms; its own repository:
 # github.com/fabioaacarneiro/glove-forms): the same, its .deb beside Glove, which depends on it.
 glove_forms_version=0.3.8
+# Glove Nearby (finds and pairs the computers with Glove on the network; its own repository:
+# github.com/fabioaacarneiro/glove-nearby): the same.
+glove_nearby_version=0.1.0
 # The driver of the Goodix 27c6:55b4 fingerprint readers (its own repository, a fork:
 # github.com/fabioaacarneiro/libfprint-goodix55b4-milan): the .deb of its release goes into the
 # apt repository and, as a file, into the ISO. It takes the place of libfprint-2-2, so only the
@@ -477,6 +480,17 @@ install_glove() {
             echo "$(t "Aviso: não deu para baixar o Glove Forms." "Warning: could not download Glove Forms.")" >&2
         fi
     fi
+    # O Glove Nearby (os aparelhos por perto, repositório próprio): o mesmo, no Debian.
+    if [ -z "$sysroot" ] && ! has glove-nearby && [ "$(distro)" = debian ]; then
+        f="$out_dir/glove-nearby_${glove_nearby_version}_amd64.deb"
+        mkdir -p "$out_dir"
+        if curl -fsSL --max-time 300 "https://github.com/fabioaacarneiro/glove-nearby/releases/download/v$glove_nearby_version/glove-nearby_${glove_nearby_version}_amd64.deb" -o "$f.parte" && mv "$f.parte" "$f"; then
+            root apt-get install -y "$f" || echo "$(t "Aviso: o Glove Nearby não foi instalado." "Warning: Glove Nearby was not installed.")" >&2
+        else
+            rm -f "$f.parte"
+            echo "$(t "Aviso: não deu para baixar o Glove Nearby." "Warning: could not download Glove Nearby.")" >&2
+        fi
+    fi
     # O navegador do Glove (Jangada): o pacote da versão fixada, pelo gerenciador de pacotes.
     if [ -z "$sysroot" ]; then
         if has jangada; then
@@ -591,7 +605,7 @@ uninstall_glove() {
 # --- packages -----------------------------------------------------------------------
 
 # Packages Glove needs to run and the ones that improve it (per distribution).
-deps_deb="glove-code (>= 1.0.0), glove-forms (>= 0.1.0), libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, libpipewire-0.3-0t64 | libpipewire-0.3-0, fontconfig, fonts-dejavu-core, greetd, libpoppler-glib8t64 | libpoppler-glib8"
+deps_deb="glove-code (>= 1.0.0), glove-forms (>= 0.1.0), glove-nearby (>= 0.1.0), libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, libpipewire-0.3-0t64 | libpipewire-0.3-0, fontconfig, fonts-dejavu-core, greetd, libpoppler-glib8t64 | libpoppler-glib8"
 rec_deb="xdg-user-dirs, polkitd, fprintd, udisks2, wimtools, exfatprogs, ntfs-3g, btrfs-progs, xfsprogs, f2fs-tools, nilfs-tools, udftools, libblockdev-tools, xwayland, mpv, libmpv2, ffmpeg, poppler-utils, dict-freedict-eng-por, dict-freedict-por-eng, pipewire-bin, wireplumber, xdg-utils, desktop-file-utils, dbus-bin, libfuse2t64 | libfuse2, glove-mide-icons, jangada"
 deps_rpm="mesa-libEGL mesa-libGLES mesa-dri-drivers fontconfig dejavu-sans-fonts dejavu-sans-mono-fonts greetd"
 rec_rpm="xorg-x11-server-Xwayland mpv mpv-libs ffmpeg poppler-utils poppler-glib pipewire-utils wireplumber xdg-utils desktop-file-utils jangada"
@@ -1320,7 +1334,7 @@ build_iso() {
         printf '#!/bin/sh\n# The Glove repository was offline when this ISO was built.\nrm -f /etc/apt/sources.list.d/glove-os.sources\n' > config/hooks/normal/0050-sem-repositorio.hook.chroot
         chmod +x config/hooks/normal/0050-sem-repositorio.hook.chroot
     fi
-    rm -f config/packages.chroot/glove_*.deb config/packages.chroot/glove-os_*.deb config/packages.chroot/glove-mide-icons_*.deb config/packages.chroot/jangada_*.deb config/packages.chroot/glove-web_*.deb config/packages.chroot/glove-code_*.deb config/packages.chroot/glove-forms_*.deb
+    rm -f config/packages.chroot/glove_*.deb config/packages.chroot/glove-os_*.deb config/packages.chroot/glove-mide-icons_*.deb config/packages.chroot/jangada_*.deb config/packages.chroot/glove-web_*.deb config/packages.chroot/glove-code_*.deb config/packages.chroot/glove-forms_*.deb config/packages.chroot/glove-nearby_*.deb
     cp "$out_dir/glove_${version}_amd64.deb" "$out_dir/glove-os_${version}_all.deb" "$out_dir/glove-mide-icons_${mide_icons_version}_all.deb" config/packages.chroot/
     # The browser (glove-os depends on it): the Jangada package of the pinned version.
     (cd "$root_dir" && package_jangada)
@@ -1337,6 +1351,12 @@ build_iso() {
         curl -fsSL --retry 3 --max-time 300 "https://github.com/fabioaacarneiro/glove-forms/releases/download/v$glove_forms_version/glove-forms_${glove_forms_version}_amd64.deb" -o "$gf.parte" && mv "$gf.parte" "$gf" || die "$(t "não deu para baixar o Glove Forms" "could not download Glove Forms")"
     fi
     cp "$gf" config/packages.chroot/
+    # Glove Nearby (glove depends on it too): the same.
+    gn="$out_dir/glove-nearby_${glove_nearby_version}_amd64.deb"
+    if [ ! -f "$gn" ]; then
+        curl -fsSL --retry 3 --max-time 300 "https://github.com/fabioaacarneiro/glove-nearby/releases/download/v$glove_nearby_version/glove-nearby_${glove_nearby_version}_amd64.deb" -o "$gn.parte" && mv "$gn.parte" "$gn" || die "$(t "não deu para baixar o Glove Nearby" "could not download Glove Nearby")"
+    fi
+    cp "$gn" config/packages.chroot/
     # The driver of the Goodix fingerprint readers goes as a file (in packages.chroot it would be
     # installed): the installer puts it in the computers that have one, also without Internet.
     gd="$out_dir/$(goodix_driver_deb)"

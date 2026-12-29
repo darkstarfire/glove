@@ -5,7 +5,7 @@
 # velha que o mínimo do Glove). Sem o curl (Slackware mínimo), baixa o rustup-init direto.
 instalar_rust() {
     if ! command -v cargo >/dev/null 2>&1; then
-        if command -v curl >/dev/null 2>&1; then
+        if curl --version >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
         else
             wget -q -O /tmp/rustup-init "https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linux-gnu/rustup-init"
@@ -42,7 +42,7 @@ baixar_jangada() {
     jv=$(sed -n 's/^jangada_version=//p' glove-setup-tool.sh | head -1)
     nome=$(echo "$1" | sed "s/{v}/$jv/g")
     url="https://github.com/fabioaacarneiro/jangada/releases/download/v$jv/$nome"
-    if command -v curl >/dev/null 2>&1; then
+    if curl --version >/dev/null 2>&1; then
         curl -fsSL --retry 3 --max-time 900 "$url" -o "pacotes/$nome"
     else
         wget -q -O "pacotes/$nome" "$url"

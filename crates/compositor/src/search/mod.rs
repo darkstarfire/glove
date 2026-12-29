@@ -386,7 +386,7 @@ pub(crate) fn installed_apps(glove_apps: &[glove_config::DockApp]) -> Vec<App> {
 }
 
 /// Painéis das Preferências: (nome, argumento do glove-prefs).
-const PREFS: [(&str, &str); 30] = [
+const PREFS: [(&str, &str); 31] = [
     ("Atualização de Software", "software-update"),
     ("Disco de Inicialização", "startup-disk"),
     ("Fala (voz)", "speech"),
@@ -403,6 +403,7 @@ const PREFS: [(&str, &str); 30] = [
     ("Menu de Entrada (layouts de teclado)", "input-menu"),
     ("Data e Hora (relógio, fuso)", "date-time"),
     ("Rede (Wi-Fi)", "network"),
+    ("Aparelhos por Perto (parear computadores)", "nearby"),
     ("Economizador de Energia", "energy"),
     ("Som (volume)", "sound"),
     ("Aparência", "appearance"),

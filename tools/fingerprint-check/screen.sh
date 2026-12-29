@@ -4,7 +4,7 @@
 # goodix: Preferences with a Goodix reader without its driver, and then without its key (the USB
 # reader, apt-get, the tool of the key and fprintd are pretended: goodix.py). Needs FPRINT_ROOT.
 # app: only the program of $APP, a command line.
-#   KIND=one|storage  NOFINGER=1  THEME=classic  GPU=1 (the GPU path, emulated)
+#   KIND=one|storage  NOFINGER=1  THEME=classic|modern-dark  UILANG=en_US.UTF-8  GPU=1 (the GPU path, emulated)
 #   screen.sh DIR do CMD...  drives it: glove-ctl lines ("move X Y", "click", "type x", "key
 #                            enter"), "wait S", "shot F.png", "scan SCAN right"
 #   screen.sh DIR film SECONDS X Y W H  what changed on that part of the screen, frame by frame
@@ -37,7 +37,7 @@ inside) ;;
 esac
 mode=$1; T=$D; who=ana; [ "$mode" = polkit ] && who=root
 mkdir -p "$T/run" "$T/fb" "$T/home/.config/glove"; chmod 700 "$T/run"
-[ "${THEME:-}" = classic ] && t= || t='theme = "modern"'
+[ "${THEME:-}" = classic ] && t= || t="theme = \"${THEME:-modern}\""
 printf 'welcome_done = true\n%s\n[appearance]\nsystem_theme = true\n' "$t" >"$T/home/.config/glove/config.toml"
 ln -s "$BOX/reader" "$T/reader"
 if [ -z "${NOFINGER:-}" ]; then
@@ -50,7 +50,7 @@ if [ "$mode" = goodix ]; then
 fi
 Xvfb -displayfd 3 -screen 0 1280x800x24 -nolisten tcp -fbdir "$T/fb" 3>"$T/display" >"$T/xvfb.log" 2>&1 & X=$!
 for _ in $(seq 50); do [ -s "$T/display" ] && break; sleep .1; done
-export DISPLAY=:$(cat "$T/display") LP_NUM_THREADS=2 HOME=$T/home XDG_RUNTIME_DIR=$T/run PATH=$root/target/debug:$PATH LANG=pt_BR.UTF-8
+export DISPLAY=:$(cat "$T/display") LP_NUM_THREADS=2 HOME=$T/home XDG_RUNTIME_DIR=$T/run PATH=$root/target/debug:$PATH LANG=${UILANG:-pt_BR.UTF-8}
 export GLOVE_BACKEND=winit GLOVE_DEBUG_CTL=1 GLOVE_CONFIG_DIR=$T/home/.config/glove
 [ -n "${GPU:-}" ] && export GLOVE_GPU_PAINT_SOFTWARE=1
 unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS GLOVE_GREETER; args=

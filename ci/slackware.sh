@@ -22,7 +22,7 @@ sp install gcc binutils flex kernel-headers pkg-config libmpc mpfr gmp isl zlib 
     libinput libevdev mtdev libwacom eudev libgudev glib2 pcre libffi \
     mesa libglvnd libdrm libpciaccess wayland expat libxkbcommon pipewire llvm dejavu-fonts-ttf \
     meson ninja python3 ca-certificates openssl perl \
-    curl nghttp2 brotli zstd lz4 xz bzip2 libxml2 acl attr >/dev/null
+    curl cyrus-sasl openldap libpsl libidn2 libunistring libssh2 nghttp2 brotli zstd lz4 xz bzip2 libxml2 acl attr >/dev/null
 update-ca-certificates --fresh >/dev/null 2>&1
 command -v gcc >/dev/null && command -v ar >/dev/null && command -v meson >/dev/null || { echo "ERRO: o slackpkg não instalou o compilador"; exit 1; }
 

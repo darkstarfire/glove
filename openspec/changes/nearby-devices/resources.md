@@ -12,7 +12,7 @@ Endereços conferidos em 26/12/2026 (todos responderam 200).
 ## Normas
 
 - mDNS (achar os aparelhos na rede local sem servidor): https://www.rfc-editor.org/rfc/rfc6762
-- DNS-SD (anunciar o serviço `_glove._tcp` e os dados dele): https://www.rfc-editor.org/rfc/rfc6763
+- DNS-SD (anunciar o serviço `_glove._udp` e os dados dele): https://www.rfc-editor.org/rfc/rfc6763
 - QUIC (o transporte das transferências e da entrada, com TLS 1.3): https://www.rfc-editor.org/rfc/rfc9000
 - Noise (a alternativa estudada para o canal cifrado do pareamento): https://noiseprotocol.org/noise.html
 
@@ -38,7 +38,7 @@ Endereços conferidos em 26/12/2026 (todos responderam 200).
 
 ## Ferramentas de verificação
 
-- `avahi-browse -rt _glove._tcp` (o anúncio visto por uma ferramenta independente do código novo).
+- `avahi-browse -rt _glove._udp`, onde houver o Avahi, e `tools/ask.py` do glove-nearby (independentes do anúncio).
 - `tc qdisc add dev lo root netem delay 20ms loss 1%` numa rede de teste: latência e perda medidas.
 - Dois Glove na sessão oculta (duas sessões Xvfb com o backend winit, cada uma com o seu HOME), na
   mesma máquina pela interface `lo`, para os testes automáticos; dois computadores reais para a

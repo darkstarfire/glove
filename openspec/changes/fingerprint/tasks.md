@@ -37,15 +37,19 @@
 
 - [x] 5.1 glove-auth: a janelinha da digital nos pedidos do polkit; leitor ocupado; três erros.
 - [x] 5.2 `admin`: a credencial, e a sessão autorizada pelo dedo com o `sudo -A` (no lugar do `pkexec`: ver o design).
-- [ ] 5.3 Cada uso da lista de 1.4 revisto e testado (ambiente, pasta, vários comandos com um pedido só).
+- [x] 5.3 Cada uso da lista de 1.4 revisto e testado (ambiente, pasta, vários comandos com um pedido só).
   Com o leitor de verdade (o usuário, 29/12/2026): a Atualização de Software e a Central de Apps (instalar e remover).
-  Faltam o Arquivos e as boas-vindas.
+  Na sessão oculta (sudo de verdade, apt-get de mentira): o Arquivos instala e exclui, e as boas-vindas rodam dois comandos com
+  um toque só; o ambiente e a pasta chegam como antes.
 - [x] 5.4 `/security-review` do serviço do sudo, da sessão e do módulo do PAM.
-- [ ] 5.5 Sessão oculta; Ajuda; as metas desta etapa.
+- [x] 5.5 Sessão oculta; Ajuda; as metas desta etapa.
+  "Usar a senha": 84 a 93 ms em cinco vezes (meta 0,3 s). Parada, esperando o dedo: nada é pintado, e a janela gasta 2,9% de um
+  núcleo procurando novidades (compilação sem otimização). O desenho pulsa só nos primeiros 24 s.
 
 ## 6. O terminal (uma versão)
 
 - [x] 6.1 O `sudo` com a digital no terminal da sessão local; `sudo -S` e SSH como antes.
+  Com o leitor de verdade (o usuário, 29/12/2026, teste.36): com o dedo e com a senha.
 - [x] 6.2 A janelinha ao lado do terminal, se ficar confiável; senão, só o texto, e a spec diz isso. (Ficou só o texto: ver o design.)
 
 ## 7. O driver do Goodix no Glove OS (uma versão; pedido do usuário em 29/12/2026)
@@ -62,4 +66,13 @@
 - [x] 8.1 O roteiro de 20 + 20 toques no L14, com o usuário.
   Dedo cadastrado, 29/12/2026: 30 de 30 (relato do usuário; numa rodada anterior ele não conseguiu 20 seguidas, sem a conta
   das falhas). Dedos não cadastrados: nenhum aceito em 27, e o cadastrado entrou logo depois.
-- [ ] 8.2 O relatório das metas; arquivar.
+- [ ] 8.2 O relatório das metas; arquivar. (Falta a 7.3.)
+
+  | Meta | Medido (29/12/2026) |
+  |---|---|
+  | "Usar a senha" nas janelas: 0,3 s | 0,084 a 0,093 s (5 vezes, sessão oculta) |
+  | No bloqueio: 0,3 s | 0,047 a 0,059 s (3 vezes) |
+  | No login: 1 s | 0,052 a 0,254 s (3 vezes) |
+  | O desenho pela GPU; nada pintado com a tela parada | 0,14 ms por quadro; parado, só a procura de novidades (2,9% de um núcleo, sem otimização) |
+  | Dedo cadastrado: 18 de 20 | 30 de 30 no L14 (relato do usuário) |
+  | Dedo não cadastrado: nenhum em 20 | nenhum em 27 no L14 (relato do usuário) |
