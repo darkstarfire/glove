@@ -320,6 +320,17 @@ impl Glove {
                     kb(glove_paint::icons::cache_bytes()), kb(sb), kb(mb), kb(rb), kb(gb)
                 );
             }
+            // "fardesk W H SCALE": the desk is used from a monitor like that. "fardesk off": the end.
+            Some("fardesk") => {
+                let mut n = || it.next().and_then(|v| v.parse::<f64>().ok());
+                match (n(), n(), n()) {
+                    (Some(w), Some(h), Some(s)) => tracing::info!("fardesk: {}", self.far_desk_begin(w as i32, h as i32, s)),
+                    _ => self.far_desk_end(),
+                }
+                for w in self.space.elements() {
+                    tracing::info!("fardesk: janela {:?} zoom={}", self.space.element_geometry(w), crate::shell::zoom_restore(w).is_some());
+                }
+            }
             // "fakeout add L A [left]": liga um monitor de mentira à direita do de verdade
             // (ou, com "left", no lugar dele, como principal: o de verdade vai para a direita).
             // "fakeout to": a janela ativa vai para ele. "fakeout remove": ele sai do cabo.

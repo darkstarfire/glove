@@ -21,6 +21,8 @@
 - [ ] 2.3 `mesa-va-drivers` no Glove OS e no instalador.
 - [ ] 2.4 Compositor: o monitor virtual no lugar dos reais, com a resolução e a escala de quem controla; guardar e devolver o lugar
   das janelas; o monitor real apagado ou com o aviso; sem suspender pela tampa.
+  (Feito em `far_desk.rs`, só com o comando de teste `fardesk`: 1080p, 4K e uma tela menor, e as janelas voltam ao lugar, ampliadas
+  ou não. Falta: um computador de verdade, com o monitor apagado, a tampa e um monitor ligado ou tirado no meio.)
 - [ ] 2.5 Os quadros da placa direto para o codificador; só quando algo muda.
 - [ ] 2.6 `glove-nearby`: o vídeo pela ligação dos pareados, com a taxa e a resolução seguindo a rede.
 - [ ] 2.7 Quem controla: descomprimir na placa e mostrar em tela cheia, com a seta certa; sumir ao voltar.

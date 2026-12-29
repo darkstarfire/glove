@@ -509,6 +509,7 @@ impl Drm {
             let mut old = self.heads.remove(i);
             let _ = old.compositor.clear();
             state.space.unmap_output(&old.output);
+            state.far_desk_forget(&old.output);
             dh.remove_global::<Glove>(old.global);
             tracing::info!("monitor {} desligado", old.name);
         }
@@ -1034,6 +1035,7 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &Dis
                     }
                     let old = drm.heads.remove(i);
                     data.state.space.unmap_output(&old.output);
+                    data.state.far_desk_forget(&old.output);
                     dh.remove_global::<Glove>(old.global);
                     tracing::info!("monitor {} saiu", old.name);
                 }
@@ -1200,7 +1202,10 @@ pub fn render_drm(data: &mut CalloopData) {
         head.needs_frame = false;
         // O principal (e os espelhos) mostram a mesa inteira; os extras, a parte deles.
         let t1 = std::time::Instant::now();
-        let mut elements = if i == 0 || mirror {
+        let mut elements = if state.far_desk() {
+            // The desk is in another computer: here it goes dark.
+            Vec::new()
+        } else if i == 0 || mirror {
             state.build_elements(renderer, true)
         } else {
             let geo = state.space.output_geometry(&head.output).unwrap_or_default();
@@ -1368,6 +1373,7 @@ pub fn render_drm(data: &mut CalloopData) {
         if let Err((output, global)) = drm.rebuild_head(i) {
             state.snapshot_outputs();
             state.space.unmap_output(&output);
+            state.far_desk_forget(&output);
             data_dh.remove_global::<Glove>(global);
             state.primary_output = drm.heads.first().map(|h| h.output.name());
             state.place_virtual();

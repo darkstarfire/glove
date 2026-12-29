@@ -305,6 +305,8 @@ pub struct Glove {
     pub virtual_head: Option<crate::virtual_head::VirtualHead>,
     /// It came, went or changed: the list of monitors has to be written again.
     pub virtual_changed: bool,
+    /// The desk is used from another computer (see far_desk.rs).
+    pub far_desk: Option<crate::far_desk::FarDesk>,
     /// Tampa do notebook fechada (com monitor externo, a tela embutida desliga).
     pub lid_closed: bool,
     /// The lid taken over from logind (a "block" lock on handle-lid-switch): Glove decides
@@ -527,6 +529,7 @@ impl Glove {
             debug_output: None,
             virtual_head: None,
             virtual_changed: false,
+            far_desk: None,
             lid_closed: false,
             lid_hold: None,
             note_places: None,
@@ -1242,7 +1245,7 @@ impl Rehome<'_> {
 }
 
 /// Pede ao app a área nova (posição só vale para X11; no Wayland, o tamanho).
-fn configure(w: &Window, rect: Rectangle<i32, Logical>) {
+pub(crate) fn configure(w: &Window, rect: Rectangle<i32, Logical>) {
     if let Some(x) = w.x11_surface() {
         let _ = x.configure(rect);
     } else if let Some(t) = w.toplevel() {
