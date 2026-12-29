@@ -9,8 +9,9 @@
 
 ## 2. O leitor do L14 (com o usuário; não trava os outros grupos)
 
-- [ ] 2.1 Decisão do usuário: instalar o `libfprint-goodix55b4` e, se o sensor pedir, preparar a chave (Windows Hello deixa de
-  funcionar; pode exigir regravar o firmware, com risco para o sensor).
+- [x] 2.1 Decisão do usuário (29/12/2026): instalar o driver da comunidade; o Windows não é mais usado neste computador.
+  Instalador à parte em `tools/goodix-55b4` (`check`, `install`, `pair`, `undo`), provado com um leitor de mentira. Regravar o
+  firmware não está incluído: se o leitor pedir, é outra decisão.
 - [ ] 2.2 Com o driver: `fprintd-enroll` e `fprintd-verify` pelo Terminal, antes das telas.
 
 ## 3. Segurança: a senha, o cadastro e o teste (uma versão)
