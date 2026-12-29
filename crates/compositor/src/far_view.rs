@@ -150,7 +150,10 @@ impl Glove {
             tracing::warn!("a mesa do outro computador: {e}");
         }
         let d = v.drawn.borrow();
-        let el = TextureRenderElement::from_static_texture(d.id.clone()?, renderer.context_id(), (0.0, 0.0), d.out.clone()?, 1, Transform::Normal, None, None, Some(area.size), None, Kind::Unspecified);
+        // Without saying that it is all of the picture, only a part as big as `area` (that is the
+        // monitor divided by its scale) would be taken, and made larger.
+        let all = Rectangle::from_size((v.size.0 as f64, v.size.1 as f64).into());
+        let el = TextureRenderElement::from_static_texture(d.id.clone()?, renderer.context_id(), (0.0, 0.0), d.out.clone()?, 1, Transform::Normal, None, Some(all), Some(area.size), None, Kind::Unspecified);
         Some(GloveElement::Texture(el))
     }
 
