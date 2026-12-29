@@ -1,13 +1,14 @@
 ## ADDED Requirements
 
 ### Requirement: Achar os aparelhos por perto
-Cada Glove SHALL se anunciar na rede local por mDNS/DNS-SD (`_glove._tcp`) com o nome do computador, e SHALL
-mostrar os outros em Preferências ▸ Aparelhos por Perto. O anúncio MUST NOT conter o nome do usuário nem o
+Cada Glove SHALL se anunciar na rede local por mDNS/DNS-SD (`_glove._udp`) e SHALL mostrar os outros em Preferências ▸
+Aparelhos por Perto. Com essa tela aberta, ele SHALL aparecer para todos (menos com "Ninguém"). Com "Só os pareados", o
+anúncio MUST NOT ter o nome nem a chave. O anúncio MUST NOT conter o nome do usuário nem o
 e-mail, e o usuário SHALL escolher quem o acha: Ninguém, Só os pareados ou Todos na rede.
 
 #### Scenario: Dois Glove na mesma rede
-- **WHEN** dois computadores com o Glove estão na mesma rede e com "Todos na rede"
-- **THEN** cada um aparece na lista do outro em menos de 3 s, e `avahi-browse -rt _glove._tcp` mostra os dois
+- **WHEN** a tela Aparelhos por Perto está aberta em dois computadores da mesma rede
+- **THEN** cada um aparece na lista do outro em menos de 3 s, e uma consulta DNS-SD de outro programa mostra os dois
 
 #### Scenario: Escondido
 - **WHEN** o usuário escolhe "Ninguém"
@@ -21,12 +22,16 @@ confirmação nos dois. Depois, cada aparelho SHALL aceitar só a chave guardada
 - **WHEN** o usuário clica em "Parear…" no Glove A, e confirma o código em A e em B
 - **THEN** os dois passam a se mostrar como pareados, e se reconhecem nas próximas vezes sem pedir o código
 
+#### Scenario: Um intermediário
+- **WHEN** um aparelho no meio se passa por B para A e por A para B
+- **THEN** os códigos das duas telas são diferentes, e ele não tem como escolher chaves para igualá-los
+
 #### Scenario: Outro aparelho com o mesmo nome
 - **WHEN** um aparelho com o mesmo nome do B, mas outra chave, tenta falar com A como se fosse o B
 - **THEN** A recusa a conexão e avisa que a chave do B mudou
 
 ### Requirement: Enviar arquivos
-O Finder SHALL ter "Enviar para" com os aparelhos por perto. Quem recebe SHALL ver um aviso com quem envia,
+O Arquivos SHALL ter "Enviar para" com os aparelhos por perto. Quem recebe SHALL ver um aviso com quem envia,
 quantos arquivos e o tamanho, com Aceitar e Recusar, e os arquivos SHALL chegar inteiros em Downloads.
 
 #### Scenario: Aceitar
@@ -50,20 +55,24 @@ imagem e arquivos), e só com os dois desbloqueados.
 - **THEN** o texto colado no B é o mesmo
 
 ### Requirement: Um teclado e um mouse para os dois
-Em Preferências ▸ Monitores, o aparelho pareado SHALL poder ficar ao lado de uma das telas. A seta que passa
-dessa borda SHALL ir para o outro aparelho com o teclado, e voltar pela borda SHALL devolver os dois. A
+Em Preferências ▸ Aparelhos por Perto, cada um dos quatro lados SHALL poder ter um aparelho pareado. A seta que empurra
+essa borda SHALL ir para o outro aparelho com o teclado, e voltar pela borda SHALL devolver os dois. A
 entrada MUST NOT ficar presa no outro lado.
 
 #### Scenario: Passar para o outro
 - **WHEN** B está à direita de A, e o usuário leva a seta para além da borda direita de A
 - **THEN** a seta aparece na borda esquerda de B, e o mouse e o teclado de A passam a mexer em B
 
+#### Scenario: Encostar sem querer
+- **WHEN** a seta só encosta na borda, sem continuar empurrando
+- **THEN** ela fica neste computador
+
 #### Scenario: A rede cai
 - **WHEN** a seta está em B e a conexão cai
 - **THEN** em até 1 s a seta volta para A, e B solta todas as teclas e botões que estavam apertados
 
 #### Scenario: Atalho de volta
-- **WHEN** a seta está em B, e o usuário aperta Ctrl+Alt+Esc
+- **WHEN** a seta está em B, e o usuário aperta Super+Esc
 - **THEN** a seta volta para A na hora
 
 #### Scenario: Jogo prendendo o mouse

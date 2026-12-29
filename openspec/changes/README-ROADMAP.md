@@ -11,6 +11,8 @@ As changes abaixo são propostas futuras independentes. A ordem sugerida está n
 7. `glove-ui-android` — proposta de 27/12/2026, para depois do nearby-devices e da globalização: o glove-ui e o Glove Forms no Android, e o APK pelo gcode.
 8. `glove-forms-studio` — proposta de 27/12/2026, **a próxima a fazer** (é o RAD; vem antes do nearby-devices): o motor de disposição por regras (como o ConstraintLayout), o desenhador no nível do Android Studio e os modos Código, Dividido e Desenho no `gforms` e no gcode.
 9. `fingerprint` — proposta de 28/12/2026: a impressão digital (cadastro em Preferências ▸ Segurança, login, bloqueio e janelas de senha) e a senha da conta em Segurança.
+10. `nearby-devices` — **em andamento** (revista em 29/12/2026): encontrar e parear, um teclado e um mouse pela borda, arquivos e área de transferência.
+11. `nearby-screens` — separada dela em 29/12/2026, para depois: o monitor virtual e a tela de outro Glove.
 
 ## Regra de execução
 
