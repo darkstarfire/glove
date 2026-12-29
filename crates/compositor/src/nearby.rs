@@ -12,6 +12,7 @@
 //! With no computer placed around this one, nothing of this runs.
 
 use std::io::{Read, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -22,6 +23,8 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{generic::Generic, Interest, LoopHandle, Mode as Poll, PostAction};
 use smithay::utils::{Logical, Point, Rectangle};
 
+use crate::clipboard::TEXT_TYPES;
+use crate::desk::{GNOME_FILES, URI_LIST};
 use crate::{state::Glove, CalloopData};
 use glove_config::tr;
 
@@ -79,6 +82,28 @@ enum Order {
     },
     /// On another computer, the person put this one beside it: it is at this side.
     Placed { name: String, side: Side },
+    /// What was copied there: `data` is in the file `path`, one after the other; or `files` that
+    /// come when they are pasted.
+    Clip {
+        side: Side,
+        id: u64,
+        #[serde(default)]
+        data: Vec<Piece>,
+        #[serde(default)]
+        path: Option<PathBuf>,
+        #[serde(default)]
+        files: usize,
+        #[serde(default)]
+        names: Vec<String>,
+    },
+    /// The files that were pasted are here, or why not.
+    Fetched {
+        id: u64,
+        #[serde(default)]
+        paths: Vec<PathBuf>,
+        #[serde(default)]
+        why: Option<String>,
+    },
     Beat,
     /// The arrow of another computer comes in by this side.
     Enter { side: Side, at: f64 },
@@ -95,6 +120,13 @@ enum Order {
         #[serde(default)]
         why: Option<Why>,
     },
+}
+
+/// A type of what was copied, and how much of the file is it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Piece {
+    mime: String,
+    len: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -121,6 +153,10 @@ enum Say<'a> {
     Home,
     /// The arrow that came from there goes back.
     Out { at: f64 },
+    /// What was copied here goes along with the arrow.
+    Clip { side: Side, data: Vec<Piece>, path: Option<PathBuf>, files: Vec<PathBuf> },
+    /// The person pasted here what was copied there.
+    Fetch { side: Side, id: u64 },
     /// It cannot come in, or cannot stay.
     Refuse { why: Why },
 }
@@ -147,6 +183,18 @@ enum Mode {
     There { side: Side, at: f64, heard: Instant, held: Vec<Held> },
     /// The arrow of the computer of this side is here; what it holds down.
     Guest { side: Side, heard: Instant, down: Vec<Input> },
+}
+
+/// Files copied in the computer of `side`, that are the clipboard here.
+struct Far {
+    side: Side,
+    id: u64,
+    /// The entry in the clipboard.
+    entry: u64,
+    /// Where they are, after coming.
+    here: Vec<PathBuf>,
+    /// Who pasted, and in what type wants them.
+    waiting: Vec<(String, OwnedFd)>,
 }
 
 /// The arrow against an edge.
@@ -234,6 +282,13 @@ pub struct Nearby {
     buttons: Vec<u32>,
     /// What goes in now came from the other computer.
     remote: bool,
+    /// The copy (its generation) that each side already has.
+    shared: [u64; 4],
+    /// The one that was when the arrow of another computer came in.
+    came: u64,
+    /// The arrow went there while the last copy was still being read.
+    late: Option<Side>,
+    far: Option<Far>,
     /// The way back was already told in this session.
     told: bool,
 }
@@ -262,6 +317,39 @@ impl Nearby {
             let _ = to.shutdown(std::net::Shutdown::Both);
         }
     }
+}
+
+/// The most of a text or a picture that goes to another computer.
+const CLIP_MAX: usize = 32 << 20;
+
+fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let _ = std::fs::remove_file(path);
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?.write_all(data)
+}
+
+/// Each type of `blob`, the text in all of its names. None: it is not what it says.
+fn pieces(data: &[Piece], blob: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
+    let mut rest = blob;
+    let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    for p in data {
+        let (d, r) = rest.split_at_checked(p.len)?;
+        rest = r;
+        match p.mime.as_str() {
+            m if m == TEXT_TYPES[0] => out.extend(TEXT_TYPES.iter().map(|t| (t.to_string(), d.to_vec()))),
+            m if m == "text/html" || m.starts_with("image/") => out.push((m.into(), d.to_vec())),
+            _ => {}
+        }
+    }
+    (rest.is_empty() && !out.is_empty()).then_some(out)
+}
+
+/// Writes where the files are to who pastes (in another thread: it may not read at once).
+fn give_files(paths: &[PathBuf], mime: &str, fd: OwnedFd) {
+    let data = crate::desk::payload(paths, mime);
+    std::thread::spawn(move || {
+        let _ = std::fs::File::from(fd).write_all(&data);
+    });
 }
 
 pub fn socket_path(wayland_socket: &std::ffi::OsStr) -> Option<PathBuf> {
@@ -353,6 +441,9 @@ impl Glove {
         if !open {
             self.nearby_end();
             self.nearby.link = None;
+            if let Some(f) = &mut self.nearby.far {
+                f.waiting.clear();
+            }
             self.nearby.around = Default::default();
         }
         open
@@ -364,7 +455,14 @@ impl Glove {
         }
         match o {
             Order::Edges { left, right, top, bottom, locked } => {
-                self.nearby.around = [left, right, top, bottom];
+                let new = [left, right, top, bottom];
+                for (k, name) in new.iter().enumerate() {
+                    // Another computer, or the same one that comes back.
+                    if *name != self.nearby.around[k] {
+                        self.nearby.shared[k] = 0;
+                    }
+                }
+                self.nearby.around = new;
                 self.nearby.locked = locked;
             }
             Order::Placed { name, side } => self.show_text_notice(match side {
@@ -373,6 +471,8 @@ impl Glove {
                 Side::Top => tr!("“{}” agora fica acima deste computador", name),
                 Side::Bottom => tr!("“{}” agora fica abaixo deste computador", name),
             }),
+            Order::Clip { side, id, data, path, files, names } => self.nearby_clip(side, id, data, path, files, names),
+            Order::Fetched { id, paths, why } => self.nearby_fetched(id, paths, why),
             Order::Beat => {}
             Order::Enter { side, at } => self.nearby_enter(side, at),
             Order::Leave => self.nearby_leave(),
@@ -411,6 +511,7 @@ impl Glove {
         let monitors: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
         let Some(p) = edge_point(side, at, &monitors) else { return };
         self.nearby.mode = Mode::Guest { side, heard: Instant::now(), down: Vec::new() };
+        self.nearby.came = self.clip.generation;
         self.nearby.push = Push::default();
         self.nearby_watch();
         let t = self.nearby_now();
@@ -470,8 +571,8 @@ impl Glove {
 
     /// The other computer has nothing more here: what it held down is released.
     fn nearby_leave(&mut self) {
-        let Mode::Guest { down, .. } = &mut self.nearby.mode else { return };
-        let down = std::mem::take(down);
+        let Mode::Guest { down, side, .. } = &mut self.nearby.mode else { return };
+        let (down, side) = (std::mem::take(down), *side);
         let t = self.nearby_now();
         self.nearby.remote = true;
         for d in down.into_iter().rev() {
@@ -483,6 +584,10 @@ impl Glove {
         self.nearby.remote = false;
         self.nearby.mode = Mode::Here;
         self.nearby.push = Push::default();
+        // What was copied while it was here goes back with it.
+        if self.nearby.came != self.clip.generation {
+            self.nearby_share(side);
+        }
         self.dirty = true;
     }
 
@@ -519,6 +624,7 @@ impl Glove {
         let held = keys.into_iter().map(|k| Held { what: Input::Key(k.raw()), sent: false }).collect();
         self.release_all_keys();
         self.nearby.mode = Mode::There { side, at, heard: Instant::now(), held };
+        self.nearby_share(side);
         self.nearby.say(&Say::Cross { side, at });
         self.nearby_watch();
         if !std::mem::replace(&mut self.nearby.told, true) {
@@ -526,6 +632,127 @@ impl Glove {
             self.show_text_notice(tr!("Usando “{}”. Super+Esc volta para cá", name));
         }
         self.dirty = true;
+    }
+
+    /// What was copied here goes to the computer of `side`, if it does not have it yet.
+    fn nearby_share(&mut self, side: Side) {
+        let copy = self.clip.generation;
+        self.nearby.late = None;
+        if self.nearby.link.is_none() || self.locked() || self.nearby.shared[side as usize] == copy {
+            return;
+        }
+        if self.clip.settled != copy {
+            self.nearby.late = Some(side);
+            return;
+        }
+        self.nearby.shared[side as usize] = copy;
+        // Not what a password manager marked, nor what came from another computer.
+        let Some(e) = self.clip_open() else { return };
+        let get = |m: &str| e.data.iter().find(|(t, _)| t == m).map(|(_, d)| d.clone());
+        let files: Vec<PathBuf> = get(URI_LIST).map(|d| crate::desk::parse_uri_list(&String::from_utf8_lossy(&d))).unwrap_or_default();
+        if !files.is_empty() {
+            self.nearby.say(&Say::Clip { side, data: Vec::new(), path: None, files });
+            return;
+        }
+        // One of the types of text says it for all.
+        let text = TEXT_TYPES.iter().find_map(|t| get(t)).map(|d| (TEXT_TYPES[0].to_string(), d));
+        let rest = e.data.iter().filter(|(m, _)| m == "text/html" || m.starts_with("image/")).cloned();
+        let mut data = Vec::new();
+        let mut blob = Vec::new();
+        for (mime, d) in text.into_iter().chain(rest) {
+            if blob.len() + d.len() <= CLIP_MAX {
+                blob.extend_from_slice(&d);
+                data.push(Piece { mime, len: d.len() });
+            }
+        }
+        let Some(path) = self.nearby_file().filter(|_| !data.is_empty()) else { return };
+        if let Err(e) = write_private(&path, &blob) {
+            tracing::warn!("aparelhos por perto: o que foi copiado não foi: {e}");
+            return;
+        }
+        self.nearby.say(&Say::Clip { side, data, path: Some(path), files });
+    }
+
+    /// The copy that was being read when the arrow went is ready.
+    pub fn nearby_share_late(&mut self) {
+        if let Some(side) = self.nearby.late.take() {
+            self.nearby_share(side);
+        }
+    }
+
+    fn nearby_file(&self) -> Option<PathBuf> {
+        let dir = std::env::var_os("XDG_RUNTIME_DIR")?;
+        Some(PathBuf::from(dir).join(format!("glove-copy-{}-{}", self.socket_name.to_string_lossy(), self.clip.generation)))
+    }
+
+    /// What was copied in the computer of `side` is the clipboard here too.
+    fn nearby_clip(&mut self, side: Side, id: u64, data: Vec<Piece>, path: Option<PathBuf>, files: usize, names: Vec<String>) {
+        let blob = path.map(|p| {
+            let b = std::fs::read(&p).unwrap_or_default();
+            let _ = std::fs::remove_file(&p);
+            b
+        });
+        if self.locked() || self.greeter {
+            return;
+        }
+        if files > 0 {
+            // For the name in the menu; the places are only known after they come.
+            let named: Vec<PathBuf> = (0..files.min(10_000)).map(|k| Path::new("/").join(names.get(k).map_or("…", |n| n.as_str()))).collect();
+            let data = [URI_LIST, GNOME_FILES].map(|m| (m.to_string(), crate::desk::payload(&named, m))).to_vec();
+            let entry = self.clip_far(data);
+            self.nearby.far = Some(Far { side, id, entry, here: Vec::new(), waiting: Vec::new() });
+        } else if let Some(data) = pieces(&data, &blob.unwrap_or_default()) {
+            self.clip_keep(data);
+        } else {
+            return;
+        }
+        // It does not go back to where it came from.
+        self.nearby.shared[side as usize] = self.clip.generation;
+        self.nearby.came = self.clip.generation;
+    }
+
+    /// The entry of the clipboard that is of files in another computer, if it is that now.
+    pub fn nearby_far(&self) -> Option<u64> {
+        self.nearby.far.as_ref().map(|f| f.entry).filter(|e| self.clip.current == Some(*e) && self.clip.settled == self.clip.generation)
+    }
+
+    /// Somebody pastes the entry `entry`. Gives `fd` back if it is not of files in another computer;
+    /// if it is, it is written when they arrive.
+    pub fn nearby_paste(&mut self, entry: u64, mime: &str, fd: OwnedFd) -> Option<OwnedFd> {
+        let linked = self.nearby.link.is_some();
+        let Some(f) = self.nearby.far.as_mut().filter(|f| f.entry == entry) else { return Some(fd) };
+        // Glove moves them to where they are pasted: the next time they come again.
+        if !f.here.is_empty() && f.here.iter().all(|p| p.symlink_metadata().is_ok()) {
+            give_files(&f.here, mime, fd);
+            return None;
+        }
+        if !linked {
+            return None;
+        }
+        let first = f.waiting.is_empty();
+        f.waiting.push((mime.to_string(), fd));
+        let (side, id) = (f.side, f.id);
+        if first {
+            self.nearby.say(&Say::Fetch { side, id });
+        }
+        None
+    }
+
+    fn nearby_fetched(&mut self, id: u64, paths: Vec<PathBuf>, why: Option<String>) {
+        if let Some(f) = self.nearby.far.as_mut().filter(|f| f.id == id) {
+            f.here = paths;
+            for (mime, fd) in std::mem::take(&mut f.waiting) {
+                if why.is_none() {
+                    give_files(&f.here, &mime, fd);
+                }
+            }
+        }
+        match why.as_deref() {
+            None | Some("cancelled") => {}
+            Some("full") => self.show_text_notice(tr!("Não há espaço no disco para colar").into()),
+            Some("source") => self.show_text_notice(tr!("O que foi copiado não está mais no outro computador").into()),
+            Some(_) => self.show_text_notice(tr!("Não foi possível trazer os arquivos do outro computador").into()),
+        }
     }
 
     /// While the input goes from one to the other, and only then: sees that all is well.
@@ -699,6 +926,17 @@ mod tests {
         assert_eq!(p(Side::Top, 0.0), (0.0, 1.0));
         assert!(p(Side::Left, f64::NAN).1.is_finite());
         assert!(edge_point(Side::Left, 0.5, &[]).is_none());
+    }
+
+    #[test]
+    fn what_was_copied_comes_whole_or_not_at_all() {
+        let p = |m: &str, len| Piece { mime: m.into(), len };
+        let got = pieces(&[p(TEXT_TYPES[0], 3), p("image/png", 2), p("x-other", 1)], b"abcPN!").unwrap();
+        assert_eq!(got.len(), TEXT_TYPES.len() + 1);
+        assert_eq!((got[0].1.as_slice(), got.last().unwrap().1.as_slice()), (&b"abc"[..], &b"PN"[..]));
+        assert!(pieces(&[p("text/html", 9)], b"abc").is_none() && pieces(&[p("text/html", 1)], b"abc").is_none() && pieces(&[], b"").is_none());
+        assert!(matches!(serde_json::from_str::<Order>(r#"{"do":"clip","side":"left","id":7,"data":[],"files":1,"names":["Pasta"]}"#), Ok(Order::Clip { id: 7, files: 1, .. })));
+        assert!(matches!(serde_json::from_str::<Order>(r#"{"do":"fetched","id":7,"why":"full"}"#), Ok(Order::Fetched { why: Some(_), .. })));
     }
 
     #[test]

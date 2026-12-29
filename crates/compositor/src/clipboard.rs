@@ -76,7 +76,9 @@ pub struct Clipboard {
     pub current: Option<u64>,
     next_id: u64,
     /// Each new copy counts one; a reading of an older copy that arrives late is dropped.
-    generation: u64,
+    pub(crate) generation: u64,
+    /// The copy that `current` is of: another number, and the newest is still being read.
+    pub(crate) settled: u64,
     tx: Option<Sender<ClipRead>>,
     /// The Wayland app that owns the clipboard now (it copied); Glove takes over when it
     /// goes away. Or an X11 app owns it.
@@ -312,7 +314,7 @@ const SKIP: [&str; 6] = ["TARGETS", "MULTIPLE", "TIMESTAMP", "SAVE_TARGETS", "DE
 const SECRET_HINT: &str = "x-kde-passwordManagerHint";
 
 /// A pipe: (read end, write end), closed on exec.
-fn pipe() -> Option<(OwnedFd, OwnedFd)> {
+pub(crate) fn pipe() -> Option<(OwnedFd, OwnedFd)> {
     let mut fds = [0; 2];
     if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
         return None;
@@ -374,7 +376,7 @@ fn read_all(pipes: Vec<(String, OwnedFd)>) -> Vec<(String, Vec<u8>)> {
     done
 }
 
-const TEXT_TYPES: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING", "TEXT"];
+pub(crate) const TEXT_TYPES: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING", "TEXT"];
 
 fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -599,7 +601,9 @@ impl Glove {
         let app = self.clip.copier.clone();
         let id = self.clip_add(r.data, &app);
         self.clip.current = Some(id);
+        self.clip.settled = r.generation;
         self.clip.pending = Some(id);
+        self.nearby_share_late();
         if std::mem::take(&mut self.clip.owner_gone) {
             self.clip_owner_gone();
         }
@@ -684,6 +688,7 @@ impl Glove {
 
     fn clip_offer(&mut self, id: u64, mimes: Vec<String>) {
         self.clip.current = Some(id);
+        self.clip.settled = self.clip.generation;
         let dh = self.display_handle.clone();
         set_data_device_selection(&dh, &self.seat.clone(), mimes.clone(), ClipOwner::History(id));
         if let Some(xwm) = self.xwm.as_mut() {
@@ -786,6 +791,28 @@ impl Glove {
         self.show_text_notice(tr!("Não há mais o que colar").to_string());
     }
 
+    /// An entry whose files are in another computer: offered now, and brought when pasted
+    /// (nearby.rs). Out of the history and of the disk. Gives its id.
+    pub(crate) fn clip_far(&mut self, data: Vec<(String, Vec<u8>)>) -> u64 {
+        let mimes: Vec<String> = data.iter().map(|(m, _)| m.clone()).collect();
+        let (id, gone) = self.clip.add(data, now_secs(), true);
+        self.clip_forget(&gone);
+        self.clip_offer_as(id, mimes);
+        id
+    }
+
+    /// The data of what is the clipboard now, if it is known and not a secret.
+    pub(crate) fn clip_open(&self) -> Option<&ClipEntry> {
+        self.clip.history.iter().find(|e| Some(e.id) == self.clip.current && !e.secret)
+    }
+
+    /// Gives an entry to who pastes.
+    pub(crate) fn clip_give(&mut self, id: u64, mime: String, fd: OwnedFd) {
+        if let Some(fd) = self.nearby_paste(id, &mime, fd) {
+            self.clip_send(id, &mime, fd);
+        }
+    }
+
     /// Writes the data of an entry in the type asked for (in another thread: a big
     /// picture into a pipe takes a while).
     pub fn clip_send(&self, id: u64, mime: &str, fd: OwnedFd) {
@@ -800,7 +827,7 @@ impl Glove {
     pub fn clip_send_to_x11(&mut self, mime: String, fd: OwnedFd) {
         let owner = current_data_device_selection_userdata(&self.seat).map(|o| o.clone());
         match owner {
-            Some(ClipOwner::History(id)) => self.clip_send(id, &mime, fd),
+            Some(ClipOwner::History(id)) => self.clip_give(id, mime, fd),
             Some(ClipOwner::X11) => {}
             None => {
                 let _ = request_data_device_client_selection(&self.seat, mime, fd);
@@ -811,7 +838,7 @@ impl Glove {
     /// A Wayland app wants what Glove offers.
     pub fn clip_send_to_wayland(&mut self, owner: &ClipOwner, mime: String, fd: OwnedFd) {
         match owner {
-            ClipOwner::History(id) => self.clip_send(*id, &mime, fd),
+            ClipOwner::History(id) => self.clip_give(*id, mime, fd),
             ClipOwner::X11 => {
                 let handle = self.loop_handle.clone();
                 if let Some(xwm) = self.xwm.as_mut() {

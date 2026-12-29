@@ -60,6 +60,17 @@ As fontes ficam em `resources.md`. Este é o desenho de cada peça e de como as 
 - Um servidor HTTPS do protocolo do LocalSend (a versão de resources.md) responde aos celulares
   com o app. Os pedidos dele passam pelo mesmo aviso de Aceitar ou Recusar.
 
+### Copiar num computador e colar no outro
+
+- O que foi copiado vai **junto com a seta**, e não a cada cópia: nada sai deste computador sem que a pessoa vá para o outro. O que se
+  copia lá volta com ela. O que um gerenciador de senhas marca não vai.
+- Texto e imagem (até 32 MB) vão inteiros. De arquivos vai só que existem: eles são **trazidos quando a pessoa cola**, para
+  `~/.cache/glove/nearby`, e o Arquivos e a mesa os movem dali, sem segunda cópia. Os outros apps recebem os caminhos de lá.
+- Só pode ser buscado o que a pessoa copiou por último ou enviou, pelo número, e só pelo computador a que se destina.
+- Passando de 0,7 s, uma janela própria mostra o progresso e o Cancelar.
+- A integridade é a do TLS 1.3 do QUIC; não há um SHA-256 por arquivo. Os atalhos são criados por último, para nada ser gravado
+  através deles, e os nomes não saem da pasta de chegada.
+
 ### Entrada: a borda de cada lado
 
 - Um aparelho por lado (em cima, embaixo, à esquerda, à direita), só nas bordas de fora: onde há um monitor ao lado, a seta passa

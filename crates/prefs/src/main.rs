@@ -3709,6 +3709,10 @@ pub fn main() {
         return digital::enroll_window();
     }
     // Somebody asks to pair (opened by glove-nearby).
+    // Files from or to another computer (opened by glove-nearby).
+    if let Some(i) = args.iter().position(|a| a == "--nearby-transfer") {
+        return nearby::transfer_window(args.get(i + 1).and_then(|t| t.parse().ok()).unwrap_or(0));
+    }
     if args.iter().any(|a| a == "--nearby-pair") {
         return nearby::request_window();
     }

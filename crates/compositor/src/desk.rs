@@ -33,7 +33,7 @@ const MARGIN: i32 = 12;
 const DRAG_START: f64 = 5.0;
 
 pub const URI_LIST: &str = "text/uri-list";
-const GNOME_FILES: &str = "x-special/gnome-copied-files";
+pub const GNOME_FILES: &str = "x-special/gnome-copied-files";
 const TEXT: &str = "text/plain;charset=utf-8";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1498,6 +1498,15 @@ impl Glove {
         use smithay::wayland::selection::data_device::request_data_device_client_selection;
         let dir = self.desk.dir.clone();
         let Some((read, write)) = pipe() else { return };
+        // Files of another computer: they come first, and then they move here.
+        if let Some(id) = self.nearby_far() {
+            self.clip_give(id, URI_LIST.to_string(), write);
+            self.read_pipe(read, move |st, data| {
+                let paths = parse_uri_list(&String::from_utf8_lossy(&data));
+                st.desk_transfer(&paths, &dir, true);
+            });
+            return;
+        }
         match request_data_device_client_selection::<Glove>(&self.seat, URI_LIST.to_string(), write) {
             Ok(()) => self.read_pipe(read, move |st, data| {
                 let paths = parse_uri_list(&String::from_utf8_lossy(&data));
@@ -1505,7 +1514,8 @@ impl Glove {
             }),
             // A área de transferência é do próprio Glove (copiado da mesa).
             Err(_) => {
-                let clip = self.desk.clip.clone();
+                let uris = self.clip_open().and_then(|e| e.data.iter().find(|(m, _)| m == URI_LIST)).map(|(_, d)| d.clone());
+                let clip = uris.map_or_else(|| self.desk.clip.clone(), |d| parse_uri_list(&String::from_utf8_lossy(&d)));
                 self.desk_transfer(&clip, &dir, false);
             }
         }

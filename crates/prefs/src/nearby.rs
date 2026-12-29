@@ -58,9 +58,36 @@ struct State {
     visibility: String,
     /// The keyboard of the others also at the lock screen and in the password windows here.
     locked: bool,
+    /// What is copied goes along with the arrow.
+    clipboard: bool,
+    transfers: Vec<Transfer>,
     devices: Vec<Device>,
     pairing: Option<Pairing>,
     last: Option<Last>,
+}
+
+/// Files that go to another computer or come from it.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Transfer {
+    turn: u64,
+    incoming: bool,
+    /// Pasted here.
+    paste: bool,
+    name: String,
+    names: Vec<String>,
+    files: u64,
+    total: u64,
+    done: u64,
+    phase: String,
+    why: String,
+    saved: Vec<PathBuf>,
+}
+
+fn transfer(v: &serde_json::Value) -> Transfer {
+    let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    let number = |k: &str| v[k].as_u64().unwrap_or(0);
+    let list = |k: &str| v[k].as_array().map(Vec::as_slice).unwrap_or_default().iter().filter_map(|n| n.as_str().map(String::from)).collect::<Vec<_>>();
+    Transfer { turn: number("turn"), incoming: v["incoming"] == true, paste: v["paste"] == true, name: text("name"), names: list("names"), files: number("files"), total: number("total"), done: number("done"), phase: text("phase"), why: text("why"), saved: list("saved").into_iter().map(PathBuf::from).collect() }
 }
 
 fn state(line: &str) -> Option<State> {
@@ -72,6 +99,8 @@ fn state(line: &str) -> Option<State> {
         name: text(&v, "name"),
         visibility: text(&v, "visibility"),
         locked: yes(&v, "locked"),
+        clipboard: yes(&v, "clipboard"),
+        transfers: v["transfers"].as_array().map(Vec::as_slice).unwrap_or_default().iter().map(transfer).collect(),
         devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed"), side: SIDES.iter().position(|s| d["side"] == *s), linked: yes(d, "linked") }).collect(),
         pairing: object("pairing").map(|p| Pairing { turn: p["turn"].as_u64().unwrap_or(0), incoming: yes(p, "incoming"), name: text(p, "name"), code: p["code"].as_str().map(String::from), answered: yes(p, "answered") }),
         last: object("last").map(|l| Last { turn: l["turn"].as_u64().unwrap_or(0), name: text(l, "name"), end: l["end"].as_str().map(String::from) }),
@@ -523,6 +552,10 @@ impl Nearby {
             None => tr!("Super+Esc traz o teclado e o mouse de volta a qualquer momento.").into(),
         });
         ui.space(4.0);
+        let mut copies = s.clipboard;
+        if ui.checkbox(&mut copies, tr!("Levar junto o que foi copiado (texto, imagem, arquivos e pastas)")) {
+            self.say(serde_json::json!({"do": "clipboard", "value": copies}));
+        }
         let mut locked = s.locked;
         if ui.checkbox(&mut locked, tr!("Aceitar o teclado dos outros também no bloqueio e nas senhas")) {
             self.say(serde_json::json!({"do": "locked", "value": locked}));
@@ -675,6 +708,190 @@ pub fn request_window() {
     }
 }
 
+// --- the window of files that come or go -----------------------------------------------------
+
+struct Files {
+    link: Link,
+    turn: u64,
+    now: Option<Transfer>,
+    /// To tell the speed: when it was counted, how much had gone, and bytes per second.
+    pace: Option<(Instant, u64, f64)>,
+    gone: bool,
+}
+
+fn size(bytes: u64) -> String {
+    match bytes {
+        1 => tr!("1 byte").into(),
+        0..1000 => tr!("{} bytes", bytes),
+        1000..1_000_000 => format!("{} KB", bytes / 1000),
+        _ => crate::servicos::human(bytes),
+    }
+}
+
+/// "3 arquivos, 1,2 GB".
+fn amount(t: &Transfer) -> String {
+    let size = size(t.total);
+    match t.files {
+        1 => tr!("1 arquivo, {}", size),
+        n => tr!("{} arquivos, {}", n, size),
+    }
+}
+
+fn remaining(secs: f64) -> String {
+    match secs.ceil() as u64 {
+        0..=59 => tr!("menos de 1 minuto").into(),
+        s if s < 3600 => tr!("cerca de {} min", s.div_ceil(60)),
+        s => tr!("cerca de {} h", s.div_ceil(3600)),
+    }
+}
+
+fn failure(t: &Transfer) -> String {
+    match t.why.as_str() {
+        "refused" => tr!("“{}” não quis receber os arquivos.", t.name),
+        "cancelled" => tr!("A transferência foi cancelada.").into(),
+        "full" => tr!("Não há espaço no disco deste computador.").into(),
+        "source" => tr!("Um dos arquivos não pôde ser lido, ou não está mais onde estava.").into(),
+        "write" => tr!("Não foi possível gravar os arquivos neste computador.").into(),
+        _ => tr!("A conexão com “{}” caiu.", t.name),
+    }
+}
+
+impl Files {
+    fn take_state(&mut self, s: State) {
+        match s.transfers.into_iter().find(|t| t.turn == self.turn) {
+            Some(t) => {
+                let now = Instant::now();
+                match &mut self.pace {
+                    None if t.phase == "going" => self.pace = Some((now, t.done, 0.0)),
+                    Some((at, had, speed)) if at.elapsed() > Duration::from_millis(800) => {
+                        let new = t.done.saturating_sub(*had) as f64 / at.elapsed().as_secs_f64();
+                        *speed = if *speed > 0.0 { *speed * 0.6 + new * 0.4 } else { new };
+                        (*at, *had) = (now, t.done);
+                    }
+                    _ => {}
+                }
+                // What was pasted shows up where it was pasted.
+                self.gone |= t.paste && (t.phase == "done" || t.why == "cancelled");
+                self.now = Some(t);
+            }
+            // The end that is already on the screen stays there.
+            None => self.gone |= self.now.as_ref().is_none_or(|t| t.phase == "asking" || t.phase == "going"),
+        }
+    }
+
+    fn say(&mut self, order: serde_json::Value) {
+        self.link.say(order);
+    }
+}
+
+impl App for Files {
+    fn ui(&mut self, ui: &mut Ui) {
+        let r = background(ui);
+        let (ink, soft) = (ui.theme.text, ui.theme.text_dim);
+        if self.gone {
+            ui.close = true;
+            return;
+        }
+        let Some(t) = self.now.clone() else { return };
+        let head = |ui: &mut Ui, title: &str, under: &str| {
+            let y = centered(ui, r, title, r.y + 40.0, 15.0, true, ink);
+            centered(ui, r, under, y + 6.0, 12.0, false, soft)
+        };
+        let mut what = t.names.join(", ");
+        if t.names.len() == 3 && t.files > 3 {
+            what.push('…');
+        }
+        match t.phase.as_str() {
+            "asking" if t.incoming => {
+                let y = head(ui, &tr!("“{}” quer enviar arquivos para este computador", t.name), &what);
+                centered(ui, r, &amount(&t), y + 6.0, 12.0, false, soft);
+                match buttons(ui, r, &[tr!("Recusar"), tr!("Aceitar")]) {
+                    Some(1) => self.say(serde_json::json!({"do": "accept", "turn": t.turn, "yes": true})),
+                    Some(_) => {
+                        self.say(serde_json::json!({"do": "accept", "turn": t.turn, "yes": false}));
+                        ui.close = true;
+                    }
+                    None => {}
+                }
+            }
+            "asking" => {
+                head(ui, &tr!("Enviando para “{}”", t.name), &tr!("Esperando alguém aceitar em “{}”…", t.name));
+                ui.progress_in(Rect::new(r.x + 24.0, r.y + 130.0, r.w - 48.0, 12.0), None);
+                if buttons(ui, r, &[tr!("Cancelar")]).is_some() {
+                    self.say(serde_json::json!({"do": "stop", "turn": t.turn}));
+                    ui.close = true;
+                }
+            }
+            "going" => {
+                let title = if t.incoming { tr!("Recebendo de “{}”", t.name) } else { tr!("Enviando para “{}”", t.name) };
+                head(ui, &title, &if t.total > 0 { amount(&t) } else { what });
+                let part = (t.total > 0).then(|| (t.done as f32 / t.total as f32).min(1.0));
+                ui.progress_in(Rect::new(r.x + 24.0, r.y + 118.0, r.w - 48.0, 12.0), part);
+                let mut line = tr!("Já foram {} de {}", size(t.done), size(t.total));
+                if let Some((_, _, speed)) = self.pace.filter(|p| p.2 > 1.0) {
+                    let left = remaining(t.total.saturating_sub(t.done) as f64 / speed);
+                    line = tr!("{} ({}/s), {}", line, size(speed as u64), left);
+                }
+                centered(ui, r, &line, r.y + 154.0, 12.0, false, soft);
+                if buttons(ui, r, &[tr!("Cancelar")]).is_some() {
+                    self.say(serde_json::json!({"do": "stop", "turn": t.turn}));
+                }
+            }
+            "done" => {
+                let title = if t.incoming { tr!("Recebido de “{}”", t.name) } else { tr!("Enviado para “{}”", t.name) };
+                let y = head(ui, &title, &amount(&t));
+                if t.incoming {
+                    centered(ui, r, tr!("Está em Downloads."), y + 6.0, 12.0, false, soft);
+                }
+                let labels: &[&str] = if t.incoming { &[tr!("Fechar"), tr!("Mostrar")] } else { &[tr!("Fechar")] };
+                if let Some(k) = buttons(ui, r, labels) {
+                    if let (1, Some(p)) = (k, t.saved.first()) {
+                        let _ = std::process::Command::new("glove-files").arg("--show").arg(p).spawn();
+                    }
+                    self.say(serde_json::json!({"do": "stop", "turn": t.turn}));
+                    ui.close = true;
+                }
+            }
+            _ => {
+                let title = if t.incoming { tr!("Os arquivos de “{}” não vieram", t.name) } else { tr!("Os arquivos não foram para “{}”", t.name) };
+                head(ui, &title, &failure(&t));
+                if buttons(ui, r, &[tr!("Fechar")]).is_some() {
+                    self.say(serde_json::json!({"do": "stop", "turn": t.turn}));
+                    ui.close = true;
+                }
+            }
+        }
+    }
+
+    fn watch_fd(&self) -> Option<RawFd> {
+        Some(self.link.socket.as_raw_fd())
+    }
+
+    fn fd_ready(&mut self) -> bool {
+        let (state, open) = self.link.read();
+        if let Some(s) = state {
+            self.take_state(s);
+        }
+        self.gone |= !open && self.now.as_ref().is_none_or(|t| t.phase == "asking" || t.phase == "going");
+        open
+    }
+
+    /// Closing the window stops it: nothing goes on out of sight.
+    fn close_requested(&mut self) -> bool {
+        let turn = self.turn;
+        self.say(serde_json::json!({"do": "stop", "turn": turn}));
+        true
+    }
+}
+
+pub fn transfer_window(turn: u64) {
+    let Some(link) = Link::open() else { return };
+    let options = WindowOptions { size: (420, 210), ..window_options() };
+    if let Err(e) = run(options, Files { link, turn, now: None, pace: None, gone: false }) {
+        eprintln!("glove-prefs: {e}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -690,6 +907,26 @@ mod tests {
         assert_eq!(s.last.unwrap().end, None);
         assert!(state("not json").is_none());
         assert_eq!((spaced("012345"), spaced("")), ("012 345".into(), String::new()));
+    }
+
+    #[test]
+    fn the_window_of_files_follows_only_its_own() {
+        let new = || Files { link: Link { socket: UnixStream::pair().unwrap().0, rest: Vec::new() }, turn: 2, now: None, pace: None, gone: false };
+        let with = |v: &[(u64, &str, bool)]| State { transfers: v.iter().map(|(turn, phase, paste)| Transfer { turn: *turn, phase: (*phase).into(), paste: *paste, ..Transfer::default() }).collect(), ..State::default() };
+        let mut f = new();
+        f.take_state(with(&[(1, "done", false), (2, "going", false)]));
+        assert!(!f.gone && f.pace.is_some() && f.now.as_ref().unwrap().turn == 2);
+        // Its end stays on the screen after glove-nearby forgets it.
+        f.take_state(with(&[(2, "done", false)]));
+        f.take_state(with(&[]));
+        assert!(!f.gone);
+        let mut p = new();
+        p.take_state(with(&[(2, "done", true)]));
+        assert!(p.gone);
+        let mut late = new();
+        late.take_state(with(&[(1, "going", false)]));
+        assert!(late.gone);
+        assert_eq!(transfer(&serde_json::json!({"turn": 3, "why": null, "saved": ["/a b"]})).saved, [PathBuf::from("/a b")]);
     }
 
     #[test]
