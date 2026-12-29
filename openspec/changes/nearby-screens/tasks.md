@@ -16,6 +16,8 @@
 ## 2. A mesa de outro Glove no monitor de quem controla (vem antes da 1)
 - [x] 2.1 Medir a compressão e a descompressão no ThinkPad, em 1080p e em 4K (design).
 - [ ] 2.2 Medir no Xeon, e o atraso e a vazão entre os dois; a nitidez do texto; com a mesa em uso ao mesmo tempo.
+- [x] 2.2a Escolher o caminho do vídeo pelo atraso: `libavcodec` direto, e não o comando `ffmpeg` (design).
+- [ ] 2.2b A opção de cada aparelho, em quem controla: "Mostrar a tela dele aqui" ou só o teclado e o mouse. Trocar também no meio do uso.
 - [ ] 2.3 `mesa-va-drivers` no Glove OS e no instalador.
 - [ ] 2.4 Compositor: o monitor virtual no lugar dos reais, com a resolução e a escala de quem controla; guardar e devolver o lugar
   das janelas; o monitor real apagado ou com o aviso; sem suspender pela tampa.

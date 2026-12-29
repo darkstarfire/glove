@@ -21,7 +21,24 @@ página com texto e janelas rolando:
 - O Wi-Fi do ThinkPad até o roteador: 2,7 ms de ida e volta em média, 4,8 ms no pior de 50, sem perda.
 - **Falta medir:** a compressão no Xeon, o atraso e a vazão entre os dois, a nitidez do texto e o consumo da bateria.
 
+### O caminho inteiro, um quadro por vez
+
+Subir a imagem, comprimir, descomprimir e ler de volta, na mesma placa, a 60 por segundo (mediana e percentil 95):
+
+| | comprimir | descomprimir e ler | tudo |
+|---|---|---|---|
+| 1080p HEVC, 15 Mbit/s | 5,4 / 5,8 ms | 8,9 / 9,8 ms | 14,9 / 15,7 ms |
+| 1080p H.264, 20 Mbit/s | 9,3 / 9,6 ms | 8,4 / 9,4 ms | 18,3 / 19,4 ms |
+| 4K HEVC, 40 Mbit/s | 16,1 / 16,5 ms | 29,8 / 30,6 ms | 48,3 / 49,2 ms |
+
+- No uso real cada ponta faz só a sua metade, em placas diferentes, e o quadro descomprimido não volta para a memória comum.
+- O **4K a partir do ThinkPad** fica no limite dos 16,7 ms por quadro: contar com 30 a 60 quadros por segundo, e não com 60 fixos.
+- O **comando** `ffmpeg` com canos (como o gravador usa) atrasou de 1 a 9 **segundos** neste teste: ele junta quadros.
+
 ## Decisões
+
+- **A biblioteca `libavcodec` direto, e não o comando `ffmpeg`.** A escolha da placa e do codificador continua a do `glove-recorder`.
+- **HEVC primeiro**, H.264 quando um dos dois lados não o tem: em 1080p o HEVC comprimiu mais depressa e com menos dados.
 
 - **Compressão na placa, por VA-API (AMD e Intel) e NVENC (NVIDIA), sem fila e sem quadros B.** Nunca no processador.
 - **O Glove OS passa a trazer o `mesa-va-drivers`.** Ele não vem hoje, e sem ele a placa AMD não comprime nem descomprime
