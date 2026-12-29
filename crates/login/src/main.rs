@@ -6,6 +6,7 @@
 //! O comando da sessão vem de $GLOVE_SESSION (padrão: glove-session).
 
 use glove_config::tr;
+mod finger;
 mod greetd;
 mod moderno;
 mod sessoes;
@@ -65,6 +66,7 @@ struct Login {
     /// the old screen fades out, then the new one fades in.
     shown: Screen,
     trans: Option<(Instant, Screen)>,
+    finger: finger::Finger,
 }
 
 /// The change between the list and the password: out, then in.
@@ -123,16 +125,24 @@ impl Login {
         let password = std::mem::take(&mut self.password);
         self.message = None;
         let (tx, rx) = channel();
-        let chosen = self.sessions.get(self.session_idx).cloned();
-        let (cmd, env) = match &chosen {
-            Some(s) if s.id != "glove" => s.command(),
-            _ => (self.session.clone(), Vec::new()),
+        let (cmd, env) = self.command();
+        self.pending = Some(rx);
+        // greetd is waiting for a finger: the same talk goes on with the password.
+        let (talk, last) = self.finger.take();
+        let (password, cmd, env, tx) = match talk {
+            None => (password, cmd, env, tx),
+            Some(t) => match t.send(greetd::Ask::Password { password, cmd, env, done: tx }) {
+                Ok(()) => return,
+                // It had just ended: a new one.
+                Err(std::sync::mpsc::SendError(greetd::Ask::Password { password, cmd, env, done })) => (password, cmd, env, done),
+                Err(_) => return,
+            },
         };
-        if let Some(s) = &chosen {
-            sessoes::remember(s);
-        }
         let fake = self.fake;
         std::thread::spawn(move || {
+            if let Some(l) = last {
+                let _ = l.join();
+            }
             let r = if fake {
                 std::thread::sleep(Duration::from_millis(700));
                 eprintln!("glove-login (--fake): sessão {cmd:?} {env:?}");
@@ -140,11 +150,30 @@ impl Login {
             } else {
                 greetd::log_in(&user, &password, &cmd, &env)
             };
-            let mut bytes = password.into_bytes();
-            bytes.iter_mut().for_each(|b| *b = 0);
+            greetd::wipe(password);
             let _ = tx.send(r);
         });
-        self.pending = Some(rx);
+    }
+
+    /// The command and the environment of the chosen session (which is remembered).
+    pub(crate) fn command(&self) -> (Vec<String>, Vec<String>) {
+        let chosen = self.sessions.get(self.session_idx);
+        if let Some(s) = chosen {
+            sessoes::remember(s);
+        }
+        match chosen {
+            Some(s) if s.id != "glove" => s.command(),
+            _ => (self.session.clone(), Vec::new()),
+        }
+    }
+
+    /// The session is ready: greetd starts it when this program ends. Who entered is
+    /// remembered (the background of the next time is their wallpaper).
+    fn entered(&self, ui: &mut Ui) {
+        if !self.fake {
+            users::remember(&self.chosen_login());
+        }
+        ui.close = true;
     }
 
     fn shake_offset(&self) -> f32 {
@@ -203,15 +232,7 @@ impl App for Login {
         // Resposta do greetd.
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
-                Ok(Ok(())) => {
-                    // Sessão marcada: o greetd a inicia quando este app sair. Quem entrou
-                    // fica lembrado (o fundo da próxima vez é o papel de parede dele).
-                    if !self.fake {
-                        users::remember(&self.chosen_login());
-                    }
-                    ui.close = true;
-                    return;
-                }
+                Ok(Ok(())) => return self.entered(ui),
                 Ok(Err(msg)) => {
                     self.pending = None;
                     self.message = Some(msg);
@@ -221,6 +242,11 @@ impl App for Login {
                 Err(std::sync::mpsc::TryRecvError::Empty) => ui.wake_after(Duration::from_millis(60)),
                 Err(_) => self.pending = None,
             }
+        }
+        match self.finger_step(ui) {
+            finger::News::Nothing => {}
+            finger::News::Entered => return self.entered(ui),
+            finger::News::Failed(m) => self.message = Some(m),
         }
         if self.shake.is_some_and(|t| t.elapsed() < SHAKE) {
             ui.wake_after(Duration::from_millis(16));
@@ -309,16 +335,26 @@ impl App for Login {
                         y += 40.0;
                     }
                 }
-                { let lw = ui.text_width(tr!("Senha:"), 13.0, false); ui.fonts.draw(ui.c, tr!("Senha:"), cx - 108.0 - lw, y + 16.0, 13.0, false, ink); }
-                ui.set_enabled(!busy);
-                let focus = std::mem::take(&mut self.focus_password);
-                let mut pw = std::mem::take(&mut self.password);
-                let enter = ui.password_field_in(Rect::new(cx - 100.0, y, 250.0, 24.0), &mut pw, focus);
-                if pw != self.password && !pw.is_empty() {
-                    self.message = None;
+                // The finger, when there is one enrolled; or the password.
+                let finger = self.finger.showing();
+                let mut enter = false;
+                if finger {
+                    self.finger_ui(ui, cx, y - 4.0, false);
+                    y += finger::SIZE + 24.0;
+                } else if self.finger.probing() {
+                    y += 34.0;
+                } else {
+                    { let lw = ui.text_width(tr!("Senha:"), 13.0, false); ui.fonts.draw(ui.c, tr!("Senha:"), cx - 108.0 - lw, y + 16.0, 13.0, false, ink); }
+                    ui.set_enabled(!busy);
+                    let focus = std::mem::take(&mut self.focus_password);
+                    let mut pw = std::mem::take(&mut self.password);
+                    enter = ui.password_field_in(Rect::new(cx - 100.0, y, 250.0, 24.0), &mut pw, focus);
+                    if pw != self.password && !pw.is_empty() {
+                        self.message = None;
+                    }
+                    self.password = pw;
+                    y += 34.0;
                 }
-                self.password = pw;
-                y += 34.0;
                 // Ambiente gráfico (só aparece com mais de um instalado).
                 if self.sessions.len() > 1 {
                     { let lw = ui.text_width(tr!("Sessão:"), 13.0, false); ui.fonts.draw(ui.c, tr!("Sessão:"), cx - 108.0 - lw, y + 16.0, 13.0, false, ink); }
@@ -332,6 +368,8 @@ impl App for Login {
                 }
                 if let Some(m) = self.message.clone() {
                     center_text(ui, &m, cx, y + 12.0, 12.0, true, rgba(200, 30, 30, 255));
+                } else if self.finger.available() && !busy {
+                    self.finger_link(ui, cx, y + 12.0, false);
                 }
                 if busy {
                     ui.set_enabled(true);
@@ -340,8 +378,20 @@ impl App for Login {
                 } else {
                     let mut back = false;
                     let mut go = enter;
-                    ui.area(Rect::new(cx - 100.0, y + 30.0, 110.0, 24.0), |ui| back = ui.button(tr!("Voltar")));
-                    ui.area(Rect::new(cx + 30.0, y + 30.0, 120.0, 24.0), |ui| go |= ui.default_button(tr!("Entrar")));
+                    // Under the drawing there is no message, and less room.
+                    let by = y + if finger { 6.0 } else { 30.0 };
+                    ui.area(Rect::new(cx - 100.0, by, 110.0, 24.0), |ui| back = ui.button(tr!("Voltar")));
+                    if finger {
+                        ui.area(Rect::new(cx + 20.0, by, 140.0, 24.0), |ui| {
+                            if ui.button(tr!("Usar a senha")) {
+                                self.finger.type_password(true);
+                                self.focus_password = true;
+                                ui.redraw = true;
+                            }
+                        });
+                    } else {
+                        ui.area(Rect::new(cx + 30.0, by, 120.0, 24.0), |ui| go |= ui.default_button(tr!("Entrar")));
+                    }
                     if back || ui.keys().iter().any(|k| k.key == glove_ui::ui::Key::Escape) {
                         self.screen = Screen::List;
                         self.password.clear();
@@ -490,7 +540,7 @@ pub fn main() {
     let session_idx = sessoes::last().and_then(|(id, x11)| sessions.iter().position(|s| s.id == id && s.x11 == x11)).unwrap_or(0);
     let config = glove_config::Config::load();
     let moderno = glove_ui::paint::theme::Variant::from_config(&config.theme).modern();
-    let app = Login { users, photos, host, screen: Screen::List, other_name: String::new(), password: String::new(), message: None, pending: None, shake: None, focus_password: false, fake, session, sessions, session_idx, moderno, wallpaper: config.wallpaper.clone(), fundo: None, titulo: String::new(), shown: Screen::List, trans: None };
+    let app = Login { users, photos, host, screen: Screen::List, other_name: String::new(), password: String::new(), message: None, pending: None, shake: None, focus_password: false, fake, session, sessions, session_idx, moderno, wallpaper: config.wallpaper.clone(), fundo: None, titulo: String::new(), shown: Screen::List, trans: None, finger: finger::Finger::new(!fake && std::env::var_os("GLOVE_FINGERPRINT").is_some()) };
     // Moderno: a janela pode crescer, e o Glove da tela de login a estica na tela toda.
     let opts = if moderno {
         WindowOptions { title: tr!("Entrar").into(), app_id: "glove.Login".into(), size: (1024, 700), fixed: false, min_size: Some((640, 480)) }

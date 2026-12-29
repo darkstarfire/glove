@@ -26,14 +26,22 @@ fechá-la cancela e libera o leitor (é como o fprintd percebe que quem pediu fo
 
 O fprintd atende um programa por vez: um pedido novo com o leitor ocupado abre direto na senha.
 
+- **O leitor que esquenta**: a libfprint desliga o leitor depois de 3 minutos seguidos ligado, ele leva minutos para esfriar, e
+  o fprintd avisa com o mesmo `verify-disconnected` de quem saiu do cabo. Para não chegar lá, depois de 2 minutos sem dedo o
+  cliente liga o leitor 2,5 s e o desliga 4 s, sem parar: fica abaixo do limite, e um dedo encostado é lido em poucos segundos.
+  Se esquentar assim mesmo (já vinha quente), o cliente confere se o leitor ainda existe, a tela diz que ele está em pausa, a
+  senha continua valendo, e ele volta sozinho. Achado na prova de 5 minutos de espera no login.
+
 ## A escolha entre digital e senha
 
 **O que as provas mostraram (greetd 0.10.3 e fprintd 1.94.5, os do Debian 13).** A opção `[general] service` existe no greetd.
 Cancelar enquanto o PAM espera o dedo **não** funciona: o greetd segura a trava da sessão até o módulo responder. Por isso o
 `pam_fprintd`, que fica parado até 10 s, não serve no login. No lugar dele, o `pam_glove.so` chama um ajudante do Glove que
 conversa com o fprintd, e enquanto espera repete uma pergunta curta (`glove-auth-method:`) a cada 0,2 s. A resposta `password`
-passa para a senha na hora, sem cancelar nada; um programa que não conhece a pergunta cai na senha. O texto abaixo sobre o
-`pam_fprintd` fica valendo só para o terminal (grupo 6).
+passa para a senha na hora, sem cancelar nada; um programa que não conhece a pergunta cai na senha. No login ele
+também pergunta antes de procurar o leitor (`ask-first`): quem já digitou a senha não espera nada. Depois de três dedos errados,
+a senha. Tudo o que dá errado no módulo é "ignorar", e a pilha segue como a do greetd. O texto abaixo sobre o `pam_fprintd` fica
+valendo só para o terminal (grupo 6).
 
 O `pam_fprintd` no `common-auth` (o perfil do Debian) não serve: vale para tudo, inclusive SSH e `sudo -S`, e o campo de
 senha só responde depois do tempo do leitor. Em vez disso:
@@ -76,6 +84,22 @@ cadastrada, `admin` passa a rodar o comando pelo `pkexec`, e a janela é a do gl
   Ela não pode virar um "rode qualquer coisa sem perguntar": o ajudante aceita uma lista fechada de operações.
 - `appcenter`, `disks/geom.rs`, `installer/motor.rs` e `keychain` chamam o sudo por conta própria: vão para o `admin` ou
   entram na lista de exceções com o motivo.
+
+### Todos os pedidos de senha (1.4)
+
+| Quem pede | Como | Destino |
+|---|---|---|
+| Programas do sistema (Discos, impressoras, rede…) | polkit, janela do glove-auth | digital |
+| Preferências (firewall, serviços, idioma, teclado, tela de login, canal, inicialização, fprintd) | `admin::run`/`run_stream` | digital |
+| Arquivos (instalar e excluir programas) | `admin::run_stream` | digital |
+| Central de Apps | `sudo` próprio (`fontes.rs`) | digital |
+| Utilitário de Disco | `sudo` próprio (`geom.rs`) | digital |
+| Compartilhamentos de rede | `sudo` próprio (`config/rede.rs`) | digital |
+| Instalador do Glove OS | `sudo` próprio (`motor.rs`) | senha: roda no sistema ao vivo, sem digital |
+| Cadastrar e remover um dedo | polkit, `net.reactivated.fprint.device.enroll` | senha, sempre |
+| Mudar a senha | `passwd` | senha, sempre |
+| Chaveiro | a própria senha decifra | senha, sempre |
+| Wi-Fi, e-mail e outras | não são a senha da conta | não muda |
 
 ## O chaveiro
 

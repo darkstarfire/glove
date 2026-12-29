@@ -12,6 +12,7 @@ memstats = []
 bitflags = "2"
 glove-config = { path = "../../ui/crates/config" }
 glove-power = { path = "../power" }
+glove-fingerprint = { path = "../fingerprint" }
 glove-paint = { path = "../../ui/crates/paint" }
 glove-apptheme = { path = "../apptheme" }
 glove-recorder = { path = "../recorder" }

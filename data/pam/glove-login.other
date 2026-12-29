@@ -1,0 +1,9 @@
+# The login screen of Glove (greetd). First a finger, when the account has one enrolled in this
+# computer; the password otherwise, or as soon as it is chosen. Without the module, or with
+# anything wrong in it, only the password, as in greetd.
+auth requisite pam_nologin.so
+-auth [success=done default=ignore] /usr/lib/glove/pam_glove.so ask-first helper=/usr/lib/glove/glove-fingerprint-check
+auth     include  greetd
+account  include  greetd
+password include  greetd
+session  include  greetd

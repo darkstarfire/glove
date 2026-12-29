@@ -9,10 +9,10 @@ pub mod draw;
 use glove_config::tr;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    mpsc::{channel, Receiver, Sender},
-    Arc,
+    mpsc::{channel, Receiver, RecvTimeoutError},
+    Arc, Mutex,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::OwnedObjectPath;
 
@@ -142,8 +142,19 @@ impl Retry {
         }
     }
 
+    /// Its name between the helper of PAM and the screens (see `from`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Retry::Again => "retry-scan",
+            Retry::TooShort => "swipe-too-short",
+            Retry::TooFast => "too-fast",
+            Retry::NotCentered => "finger-not-centered",
+            Retry::Lift => "remove-and-retry",
+        }
+    }
+
     /// From the last part of an `enroll-…` or `verify-…` answer.
-    fn from(s: &str) -> Option<Self> {
+    pub fn from(s: &str) -> Option<Self> {
         Some(match s {
             "retry-scan" => Retry::Again,
             "swipe-too-short" => Retry::TooShort,
@@ -165,6 +176,9 @@ pub enum Event {
     Stage,
     /// The reading did not count.
     Retry(Retry),
+    /// Checking: the reader got hot and libfprint turned it off. `Ready` comes again when it
+    /// is back, some minutes later.
+    Rest,
     /// Enrolled; or, checking, recognized.
     Done,
     /// Checking: it is not an enrolled finger (the reader waits for another try).
@@ -174,16 +188,71 @@ pub enum Event {
 }
 
 /// An enrollment or a check going on. Letting it go stops it and frees the reader.
+pub struct Running {
+    stop: Arc<AtomicBool>,
+    /// A connection of its own: closing it is how fprintd knows that who asked went away.
+    conn: Arc<Mutex<Option<Connection>>>,
+}
+
+type Tell = dyn Fn(Event) + Send;
+
+impl Running {
+    /// Nothing here waits: the connection too is made in the thread.
+    fn start(tell: Box<Tell>, work: impl FnOnce(&Connection, &AtomicBool, &Tell) -> zbus::Result<()> + Send + 'static) -> Self {
+        let r = Self { stop: Arc::new(AtomicBool::new(false)), conn: Default::default() };
+        let (stop, slot) = (r.stop.clone(), r.conn.clone());
+        std::thread::spawn(move || {
+            let run = || -> zbus::Result<()> {
+                let conn = Connection::system()?;
+                if let Ok(mut c) = slot.lock() {
+                    *c = Some(conn.clone());
+                }
+                if stop.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+                work(&conn, &stop, &*tell)
+            };
+            if let Err(e) = run() {
+                if !stop.load(Ordering::Relaxed) {
+                    tell(Event::Failed(explain(&e)));
+                }
+            }
+            // Done or failed: the reader is free at once.
+            close(&slot);
+        });
+        r
+    }
+}
+
+fn close(slot: &Mutex<Option<Connection>>) {
+    if let Some(c) = slot.lock().ok().and_then(|mut c| c.take()) {
+        let _ = c.close();
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let slot = self.conn.clone();
+        std::thread::spawn(move || close(&slot));
+    }
+}
+
+/// A `Running` whose events are asked for.
 pub struct Session {
     events: Receiver<Event>,
-    stop: Arc<AtomicBool>,
-    conn: Option<Connection>,
+    _running: Running,
 }
 
 impl Session {
     /// The next event, without waiting.
     pub fn poll(&self) -> Option<Event> {
         self.events.try_recv().ok()
+    }
+
+    /// The next event, waiting for it. None: there will be no more.
+    pub fn next(&self) -> Option<Event> {
+        self.events.recv().ok()
     }
 
     /// The next event, waiting for at most `d`.
@@ -194,46 +263,20 @@ impl Session {
     /// Enrolls `finger` in this account. fprintd asks for the password through polkit.
     pub fn enroll(finger: &str) -> Self {
         let finger = finger.to_string();
-        Self::start(move |conn, stop, tx| enroll(conn, &finger, stop, tx))
+        let (tx, events) = channel();
+        Self { events, _running: Running::start(Box::new(move |e| drop(tx.send(e))), move |conn, stop, tell| enroll(conn, &finger, stop, tell)) }
     }
 
     /// Checks any finger of `user` ("" = this account), over and over until one is recognized.
     pub fn verify(user: &str) -> Self {
-        let user = user.to_string();
-        Self::start(move |conn, stop, tx| verify(conn, &user, stop, tx))
-    }
-
-    fn start(work: impl FnOnce(&Connection, &AtomicBool, &Sender<Event>) -> zbus::Result<()> + Send + 'static) -> Self {
         let (tx, events) = channel();
-        let stop = Arc::new(AtomicBool::new(false));
-        // A connection of its own: closing it is how fprintd knows that who asked went away.
-        let conn = match Connection::system() {
-            Ok(c) => c,
-            Err(e) => {
-                let _ = tx.send(Event::Failed(explain(&e)));
-                return Self { events, stop, conn: None };
-            }
-        };
-        let (c, s) = (conn.clone(), stop.clone());
-        std::thread::spawn(move || {
-            if let Err(e) = work(&c, &s, &tx) {
-                if !s.load(Ordering::Relaxed) {
-                    let _ = tx.send(Event::Failed(explain(&e)));
-                }
-            }
-            // Done or failed: the reader is free at once.
-            let _ = c.close();
-        });
-        Self { events, stop, conn: Some(conn) }
+        Self { events, _running: Self::verify_with(user, move |e| drop(tx.send(e))) }
     }
-}
 
-impl Drop for Session {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(c) = self.conn.take() {
-            let _ = c.close();
-        }
+    /// The same, giving each event to `tell` (in another thread).
+    pub fn verify_with(user: &str, tell: impl Fn(Event) + Send + 'static) -> Running {
+        let user = user.to_string();
+        Running::start(Box::new(tell), move |conn, stop, tell| verify(conn, &user, stop, tell))
     }
 }
 
@@ -272,8 +315,7 @@ fn claim(conn: &Connection, user: &str) -> zbus::Result<Option<Proxy<'static>>> 
     Ok(Some(dev))
 }
 
-fn enroll(conn: &Connection, finger: &str, stop: &AtomicBool, tx: &Sender<Event>) -> zbus::Result<()> {
-    let send = |e| drop(tx.send(e));
+fn enroll(conn: &Connection, finger: &str, stop: &AtomicBool, send: &Tell) -> zbus::Result<()> {
     let Some(dev) = claim(conn, "")? else { return Ok(send(Event::Failed(gone()))) };
     let mut answers = dev.receive_signal("EnrollStatus")?;
     // It returns when the password was given in the window polkit opens.
@@ -308,16 +350,78 @@ fn enroll(conn: &Connection, finger: &str, stop: &AtomicBool, tx: &Sender<Event>
     Ok(send(Event::Failed(tr!("O serviço de impressão digital não respondeu.").into())))
 }
 
-fn verify(conn: &Connection, user: &str, stop: &AtomicBool, tx: &Sender<Event>) -> zbus::Result<()> {
-    let send = |e| drop(tx.send(e));
+/// Whether the reader is still connected.
+fn present(conn: &Connection, dev: &Proxy) -> bool {
+    // fprintd hears that it went away a moment later.
+    std::thread::sleep(Duration::from_millis(300));
+    let look = || -> zbus::Result<Vec<OwnedObjectPath>> { Proxy::new(conn, SERVICE, "/net/reactivated/Fprint/Manager", "net.reactivated.Fprint.Manager")?.call("GetDevices", &()) };
+    look().is_ok_and(|v| v.iter().any(|p| p.as_str() == dev.path().as_str()))
+}
+
+/// Between two tries of a reader that got hot.
+const REST: Duration = Duration::from_secs(15);
+
+/// libfprint turns a reader off when it has been on for 3 minutes, and it takes minutes to
+/// cool. So, after this long without a finger, it goes on and off: on for less than 40% of the
+/// time it never gets there, and a finger that rests on it is read in a few seconds.
+const ALWAYS_ON: Duration = Duration::from_secs(120);
+const ON: Duration = Duration::from_millis(2500);
+const OFF: Duration = Duration::from_millis(4000);
+
+/// Waits, unless it is no longer wanted.
+fn pause(d: Duration, stop: &AtomicBool) -> bool {
+    let end = Instant::now() + d;
+    while Instant::now() < end {
+        if stop.load(Ordering::Relaxed) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
+fn verify(conn: &Connection, user: &str, stop: &AtomicBool, send: &Tell) -> zbus::Result<()> {
     let Some(dev) = claim(conn, user)? else { return Ok(send(Event::Failed(gone()))) };
     let fingers: Vec<String> = dev.call("ListEnrolledFingers", &(user,))?;
-    let mut answers = dev.receive_all_signals()?;
+    let mut signals = dev.receive_all_signals()?;
+    // In a thread of their own, to wait for them with a time (it ends with the connection).
+    let (tx, answers) = channel();
+    std::thread::spawn(move || while signals.next().is_some_and(|m| tx.send(m).is_ok()) {});
     dev.call::<_, _, ()>("VerifyStart", &("any",))?;
     send(Event::Ready(1));
+    let first = Instant::now();
+    let mut started = first;
     // The finger the reader waits for, when it compares only one at a time.
     let mut only: Option<usize> = None;
-    while let Some(m) = answers.next() {
+    // Started again after a rest: a reader still hot says yes and fails at once, so it is
+    // only ready when nothing comes for a moment.
+    let mut trying = false;
+    // The last finger that was told.
+    let mut told = None;
+    loop {
+        let until = if trying { started + Duration::from_millis(700) } else { (first + ALWAYS_ON).max(started + ON) };
+        let m = match answers.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok(m) => m,
+            Err(RecvTimeoutError::Timeout) => {
+                if std::mem::take(&mut trying) {
+                    send(Event::Ready(1));
+                    if let Some(i) = only {
+                        send(Event::Finger(fingers[i].clone()));
+                    }
+                    continue;
+                }
+                // Off for a moment, and on again with the same finger.
+                dev.call::<_, _, ()>("VerifyStop", &())?;
+                if !pause(OFF, stop) {
+                    return Ok(());
+                }
+                while answers.try_recv().is_ok() {}
+                dev.call::<_, _, ()>("VerifyStart", &(only.map_or("any", |i| &fingers[i]),))?;
+                started = Instant::now();
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         if stop.load(Ordering::Relaxed) {
             return Ok(());
         }
@@ -326,7 +430,8 @@ fn verify(conn: &Connection, user: &str, stop: &AtomicBool, tx: &Sender<Event>) 
             Some("VerifyFingerSelected") => {
                 let f: String = m.body().deserialize()?;
                 only = fingers.iter().position(|x| *x == f);
-                if only.is_some() {
+                if only.is_some() && !trying && told != only {
+                    told = only;
                     send(Event::Finger(f));
                 }
                 continue;
@@ -344,10 +449,21 @@ fn verify(conn: &Connection, user: &str, stop: &AtomicBool, tx: &Sender<Event>) 
                 return Ok(send(Event::Done));
             }
             "no-match" => send(Event::NoMatch),
-            "disconnected" => return Ok(send(Event::Failed(gone()))),
+            // fprintd says the same of a reader that went away and of one that got hot (libfprint
+            // turns it off after some minutes on): the second is still there.
+            "disconnected" if !present(conn, &dev) => return Ok(send(Event::Failed(gone()))),
             w => match Retry::from(w) {
                 Some(r) => send(Event::Retry(r)),
-                None => return Ok(send(Event::Failed(tr!("O leitor de impressão digital falhou.").into()))),
+                // Right after the first start, it is not the heat.
+                None if first.elapsed() < Duration::from_secs(5) => return Ok(send(Event::Failed(tr!("O leitor de impressão digital falhou.").into()))),
+                None => {
+                    if !std::mem::replace(&mut trying, true) {
+                        send(Event::Rest);
+                    }
+                    if !pause(REST, stop) {
+                        return Ok(());
+                    }
+                }
             },
         }
         if done {
@@ -355,6 +471,7 @@ fn verify(conn: &Connection, user: &str, stop: &AtomicBool, tx: &Sender<Event>) 
             // a time, the turn of the next one.
             let f = only.map_or("any", |i| &fingers[(i + 1) % fingers.len()]);
             dev.call::<_, _, ()>("VerifyStart", &(f,))?;
+            started = Instant::now();
         }
     }
     Ok(send(Event::Failed(tr!("O serviço de impressão digital não respondeu.").into())))
@@ -397,5 +514,8 @@ mod tests {
     fn answers_that_do_not_count() {
         assert_eq!(Retry::from("too-fast"), Some(Retry::TooFast));
         assert_eq!(Retry::from("unknown-error"), None);
+        for r in [Retry::Again, Retry::TooShort, Retry::TooFast, Retry::NotCentered, Retry::Lift] {
+            assert_eq!(Retry::from(r.id()), Some(r));
+        }
     }
 }

@@ -180,7 +180,7 @@ impl Login {
     fn senha_moderna(&mut self, ui: &mut Ui, sel: Option<usize>, w: f32, h: f32, busy: bool) {
         let cx = (w / 2.0 + self.shake_offset()).round();
         // Centred, but above the Sleep/Restart/Shut Down row on short screens.
-        let bloco = FOTO_SENHA + if sel.is_some() { 46.0 } else { 32.0 + CAMPO_H } + CAMPO_H + 14.0 + if self.message.is_some() { 22.0 } else { 0.0 } + if self.sessions.len() > 1 { 34.0 } else { 0.0 } + 64.0;
+        let bloco = FOTO_SENHA + if sel.is_some() { 46.0 } else { 32.0 + CAMPO_H } + CAMPO_H + 14.0 + if self.message.is_some() { 22.0 } else { 0.0 } + if self.sessions.len() > 1 { 34.0 } else { 0.0 } + if self.finger.showing() || self.finger.available() { 88.0 } else { 0.0 } + 64.0;
         let mut y = (h * 0.5 - FOTO_SENHA / 2.0).min(h - 96.0 - 21.0 - 16.0 - bloco).max(16.0).round();
         match sel {
             Some(i) => {
@@ -199,6 +199,26 @@ impl Login {
                 self.other_name = name;
                 y += CAMPO_H + 10.0;
             }
+        }
+        // The finger, when there is one enrolled; or the password.
+        if self.finger.showing() {
+            self.finger_ui(ui, cx, y - 4.0, true);
+            y += super::finger::SIZE + 28.0;
+            let t = tr!("Usar a senha");
+            let tw = ui.text_width(t, 13.0, false);
+            let r = Rect::new(cx - tw / 2.0 - 14.0, y, tw + 28.0, 26.0);
+            let resp = ui.hit(r);
+            ui.c.fill(rrect(r.x, r.y, r.w, r.h, 13.0), &solid(branco(if resp.down { 110 } else if resp.hover { 80 } else { 55 })));
+            texto(ui, t, cx, y + 17.5, 13.0, false);
+            if resp.clicked {
+                self.finger.type_password(true);
+                self.focus_password = true;
+                ui.redraw = true;
+            }
+            return self.pe_da_senha(ui, cx, y + 40.0, busy);
+        }
+        if self.finger.probing() {
+            return self.pe_da_senha(ui, cx, y + CAMPO_H + 14.0, busy);
         }
         // A senha, com a seta de entrar à direita.
         ui.set_enabled(!busy);
@@ -226,10 +246,21 @@ impl Login {
         go |= seta.clicked;
         y += CAMPO_H + 14.0;
         ui.set_enabled(true);
+        if go && !busy {
+            self.submit();
+        }
         if let Some(m) = self.message.clone() {
             texto(ui, &m, cx, y + 12.0, 13.0, true);
             y += 22.0;
+        } else if self.finger.available() && !busy {
+            self.finger_link(ui, cx, y + 12.0, true);
+            y += 22.0;
         }
+        self.pe_da_senha(ui, cx, y, busy);
+    }
+
+    /// Under the password or the finger: the session and Cancel.
+    fn pe_da_senha(&mut self, ui: &mut Ui, cx: f32, mut y: f32, busy: bool) {
         // Ambiente gráfico (só com mais de um instalado).
         if self.sessions.len() > 1 {
             let names: Vec<String> = self.sessions.iter().map(|s| s.name.clone()).collect();
@@ -263,8 +294,6 @@ impl Login {
             self.screen = Screen::List;
             self.password.clear();
             self.message = None;
-        } else if go {
-            self.submit();
         }
     }
 

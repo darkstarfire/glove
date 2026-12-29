@@ -1492,10 +1492,10 @@ impl Glove {
             let serial = SERIAL_COUNTER.next_serial();
             pointer.motion(self, None, &MotionEvent { location: pos, serial, time });
             pointer.frame(self);
+            // Out of what was pressed: letting go no longer counts.
+            let on = self.lock_hit(pos.x, pos.y);
             if let Some(l) = &mut self.lock {
-                if l.pressed {
-                    l.pressed = false;
-                }
+                l.pressed = l.pressed.filter(|h| on == Some(*h));
             }
             self.dirty = true;
             return;
@@ -1627,15 +1627,13 @@ impl Glove {
         }
         if self.locked() {
             let pos = self.pointer_pos;
-            let on_button = self.lock_button_at(pos.x, pos.y);
+            let on = self.lock_hit(pos.x, pos.y);
             if let Some(l) = &mut self.lock {
                 match state {
-                    ButtonState::Pressed => l.pressed = on_button,
+                    ButtonState::Pressed => l.pressed = on,
                     ButtonState::Released => {
-                        let go = l.pressed && on_button;
-                        l.pressed = false;
-                        if go {
-                            self.try_unlock();
+                        if let Some(hit) = l.pressed.take().filter(|h| on == Some(*h)) {
+                            self.lock_click(hit);
                         }
                     }
                 }

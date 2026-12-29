@@ -30,6 +30,8 @@ plymouth-label
 
 # Senha do sistema (o agente do Glove atende o polkit) e o serviço de discos (Discos)
 polkitd
+# Leitor de impressão digital (Preferências ▸ Segurança, o login e o bloqueio)
+fprintd
 udisks2
 # Discos: pendrive do Windows (dividir o install.wim) e formatos de disco (os do GParted
 # que o udisks cria: XFS, F2FS, NILFS2, UDF; o libblockdev-tools redimensiona o FAT)

@@ -26,6 +26,10 @@ use crate::{
     state::Glove,
 };
 
+#[path = "lock_finger.rs"]
+mod finger;
+pub use finger::LockHit;
+
 /// Balanço do painel quando a senha está errada.
 const SHAKE: Duration = Duration::from_millis(500);
 
@@ -35,8 +39,11 @@ pub struct Lock {
     pub busy: bool,
     pub message: Option<String>,
     shake_since: Option<Instant>,
-    pub pressed: bool,
+    /// What the mouse is pressing.
+    pub pressed: Option<LockHit>,
     since: Instant,
+    /// The fingerprint, when this account has one enrolled.
+    finger: Option<finger::LockFinger>,
     pub name: String,
     key: Option<(usize, Option<String>, bool, bool, bool, i32, u64)>,
     pub tex: Option<Tex>,
@@ -422,6 +429,7 @@ impl Glove {
             SleepEvent::Hold(fd) => self.sleep_hold = fd,
             SleepEvent::Going => {
                 tracing::info!("o sistema vai suspender ou hibernar");
+                self.finger_sleep(true);
                 if self.config.energy.require_password && !self.greeter {
                     self.saver = None;
                     self.lock_screen();
@@ -438,6 +446,7 @@ impl Glove {
             }
             SleepEvent::Woke => {
                 tracing::info!("o sistema voltou do repouso");
+                self.finger_sleep(false);
                 // O tempo parado conta de novo a partir de agora; com a tampa aberta, a
                 // tela acende (para o painel da senha aparecer).
                 if self.lid_closed {
@@ -522,21 +531,29 @@ impl Glove {
         // The photo: the one of the accounts (AccountsService), or ~/.face.
         let photo = user_photo(&login);
         let modern = self.screen_theme.modern;
-        self.lock = Some(Lock { password: String::new(), busy: false, message: None, shake_since: None, pressed: false, since: Instant::now(), name, key: None, tex: None, modern, login, photo, bg: std::collections::HashMap::new(), clock: None, area: None, moving: None });
+        self.lock = Some(Lock { password: String::new(), busy: false, message: None, shake_since: None, pressed: None, since: Instant::now(), finger: None, name, key: None, tex: None, modern, login, photo, bg: std::collections::HashMap::new(), clock: None, area: None, moving: None });
         self.dirty = true;
+        self.finger_look();
         // Pisca o cursor e anima balanço/giratório só enquanto bloqueado.
         self.loop_handle
             .insert_source(Timer::from_duration(Duration::from_millis(100)), |_, _, data| {
                 let st = &mut data.state;
                 let Some(l) = &st.lock else { return TimeoutAction::Drop };
                 let animating = l.busy || l.shake_since.is_some_and(|t| t.elapsed() < SHAKE);
+                let wait = Duration::from_millis(if animating { 33 } else { 530 });
+                // The drawing of the finger asks for its own frames.
+                let wait = l.finger_wake().map_or(wait, |d| d.min(wait));
                 st.dirty = true;
-                TimeoutAction::ToDuration(Duration::from_millis(if animating { 33 } else { 530 }))
+                TimeoutAction::ToDuration(wait)
             })
             .ok();
     }
 
     fn unlock(&mut self) {
+        // The finger and the password may arrive together.
+        if self.lock.is_none() {
+            return;
+        }
         tracing::info!("tela desbloqueada");
         self.lock = None;
         self.focus_topmost(None);
@@ -550,6 +567,9 @@ impl Glove {
         }
         match k {
             LockKey::Char(c) if !c.is_control() && l.password.len() < 256 => {
+                if l.finger_showing() {
+                    l.finger_typing(true);
+                }
                 l.password.push(c);
                 l.message = None;
             }
@@ -557,6 +577,10 @@ impl Glove {
                 l.password.pop();
             }
             LockKey::Escape => {
+                // Nothing typed: back to the finger.
+                if l.password.is_empty() {
+                    l.finger_typing(false);
+                }
                 l.password.clear();
                 l.message = None;
             }
@@ -574,6 +598,7 @@ impl Glove {
         }
         l.busy = true;
         let password = std::mem::take(&mut l.password);
+        let lock = l.since;
         let user = std::env::var("USER").unwrap_or_default();
         let (tx, rx) = channel::<Result<(), String>>();
         std::thread::spawn(move || {
@@ -581,9 +606,13 @@ impl Glove {
             let _ = tx.send(r);
         });
         self.loop_handle
-            .insert_source(rx, |ev, _, data| {
+            .insert_source(rx, move |ev, _, data| {
                 if let ChannelEvent::Msg(r) = ev {
                     let st = &mut data.state;
+                    // A finger may have opened that lock in the meantime.
+                    if st.lock.as_ref().is_none_or(|l| l.since != lock) {
+                        return;
+                    }
                     match r {
                         Ok(()) => st.unlock(),
                         Err(e) => {
@@ -651,31 +680,43 @@ impl Glove {
         (g.loc.x + ((g.size.w as f32 - w) / 2.0) as i32, g.loc.y + (g.size.h as f32 * 0.09) as i32)
     }
 
-    /// O ponto cai no botão Desbloquear?
-    pub fn lock_button_at(&self, x: f64, y: f64) -> bool {
-        // The Modern lock has no button (Enter unlocks, as on the Mac).
-        if self.lock.as_ref().is_some_and(|l| l.modern) {
-            return false;
-        }
+    /// What the point falls on in the lock screen.
+    pub fn lock_hit(&self, x: f64, y: f64) -> Option<LockHit> {
         let (px, py) = self.lock_panel_pos();
-        let (bx, by, bw, bh) = chrome::lock_button_rect();
-        let (x, y) = ((x - px as f64) as f32, (y - py as f64) as f32);
-        x >= bx && x < bx + bw && y >= by && y < by + bh
+        self.lock.as_ref()?.hit((x - px as f64) as f32, (y - py as f64) as f32)
+    }
+
+    pub fn lock_click(&mut self, hit: LockHit) {
+        match (hit, &mut self.lock) {
+            (LockHit::Unlock, _) => self.try_unlock(),
+            (LockHit::UsePassword, Some(l)) => l.finger_typing(true),
+            (LockHit::UseFinger, Some(l)) => {
+                l.password.clear();
+                l.finger_typing(false);
+            }
+            _ => {}
+        }
+        self.dirty = true;
     }
 
     pub fn prepare_lock(&mut self) {
         let sc = self.scale() as f32;
         let tgen = self.theme_gen;
         let Some(l) = &mut self.lock else { return };
+        l.finger_paint(&self.fonts, &self.screen_theme, sc);
         let caret = (l.since.elapsed().as_millis() / 530) % 2 == 0;
         let spin = if l.busy { (l.since.elapsed().as_millis() / 83 % 12) as i32 } else { 0 };
-        let key = (l.password.chars().count(), l.message.clone(), l.busy, caret, l.pressed, spin, tgen);
-        if l.key.as_ref() != Some(&key) {
-            l.tex = if l.modern {
-                glove_paint::screens::lock_modern(&self.fonts, &l.login, &l.name, l.photo.as_ref(), key.0, l.message.as_deref(), l.busy, caret, spin as f32 / 12.0, sc).map(to_tex)
+        let key = (l.password.chars().count(), l.message.clone(), l.busy, caret, l.pressed.is_some(), spin, tgen);
+        if !l.finger_showing() && l.key.as_ref() != Some(&key) {
+            let panel = if l.modern {
+                glove_paint::screens::lock_modern(&self.fonts, &l.login, &l.name, l.photo.as_ref(), key.0, l.message.as_deref(), l.busy, caret, spin as f32 / 12.0, sc)
             } else {
-                chrome::lock_panel(&self.fonts, &self.screen_theme, &l.name, key.0, l.message.as_deref(), l.busy, caret, l.pressed, spin as f32 / 12.0, sc).map(to_tex)
+                chrome::lock_panel(&self.fonts, &self.screen_theme, &l.name, key.0, l.message.as_deref(), l.busy, caret, l.pressed == Some(LockHit::Unlock), spin as f32 / 12.0, sc)
             };
+            l.tex = panel.map(|mut c| {
+                l.finger_link(&self.fonts, &self.screen_theme, &mut c);
+                to_tex(c)
+            });
             l.key = Some(key);
         }
         if l.modern {
