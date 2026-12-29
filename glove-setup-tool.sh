@@ -27,7 +27,7 @@ glove_code_version=1.5.6
 glove_forms_version=0.3.8
 # Glove Nearby (finds and pairs the computers with Glove on the network; its own repository:
 # github.com/fabioaacarneiro/glove-nearby): the same.
-glove_nearby_version=0.4.1
+glove_nearby_version=0.5.0
 # The driver of the Goodix 27c6:55b4 fingerprint readers (its own repository, a fork:
 # github.com/fabioaacarneiro/libfprint-goodix55b4-milan): the .deb of its release goes into the
 # apt repository and, as a file, into the ISO. It takes the place of libfprint-2-2, so only the
@@ -162,7 +162,13 @@ compile() {
         die "$(t "o Glove precisa do Rust $need ou mais novo (este é o $have). Instale pelo rustup: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh  (ou: rustup update)" "Glove needs Rust $need or newer (this is $have). Install it with rustup: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh  (or: rustup update)")"
     fi
     msg "$(t "Compilando o Glove $version (alguns minutos)" "Building Glove $version (a few minutes)")"
-    cargo build --release --locked
+    if has pkg-config && pkg-config --exists libpipewire-0.3 && ! pkg-config --atleast-version=0.3.65 libpipewire-0.3; then
+        # Slackware 15.0: its PipeWire is too old for sharing the screen; all the rest works.
+        cargo build --release --locked --workspace --exclude glove-portal
+        cargo build --release --locked -p glove-portal --no-default-features
+    else
+        cargo build --release --locked
+    fi
 }
 
 # The app shortcuts (glove-files, glove-prefs…) are links to glove-apps: the names
@@ -600,7 +606,7 @@ uninstall_glove() {
 # --- packages -----------------------------------------------------------------------
 
 # Packages Glove needs to run and the ones that improve it (per distribution).
-deps_deb="glove-code (>= 1.0.0), glove-forms (>= 0.1.0), glove-nearby (>= 0.4.1), libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, libpipewire-0.3-0t64 | libpipewire-0.3-0, fontconfig, fonts-dejavu-core, greetd, libpoppler-glib8t64 | libpoppler-glib8"
+deps_deb="glove-code (>= 1.0.0), glove-forms (>= 0.1.0), glove-nearby (>= 0.5.0), libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, libpipewire-0.3-0t64 | libpipewire-0.3-0, fontconfig, fonts-dejavu-core, greetd, libpoppler-glib8t64 | libpoppler-glib8"
 rec_deb="mesa-va-drivers, xdg-user-dirs, polkitd, fprintd, udisks2, wimtools, exfatprogs, ntfs-3g, btrfs-progs, xfsprogs, f2fs-tools, nilfs-tools, udftools, libblockdev-tools, xwayland, mpv, libmpv2, ffmpeg, poppler-utils, dict-freedict-eng-por, dict-freedict-por-eng, pipewire-bin, wireplumber, xdg-utils, desktop-file-utils, dbus-bin, libfuse2t64 | libfuse2, glove-mide-icons, jangada"
 deps_rpm="mesa-libEGL mesa-libGLES mesa-dri-drivers fontconfig dejavu-sans-fonts dejavu-sans-mono-fonts greetd"
 rec_rpm="xorg-x11-server-Xwayland mpv mpv-libs ffmpeg poppler-utils poppler-glib pipewire-utils wireplumber xdg-utils desktop-file-utils jangada"

@@ -24,7 +24,7 @@ use crate::screen::{Place, Source};
 /// app sees; none where there is no PipeWire.
 const MONITOR: u32 = 1;
 const VIRTUAL: u32 = 4;
-const SOURCES: u32 = if cfg!(target_os = "linux") { MONITOR | VIRTUAL } else { 0 };
+const SOURCES: u32 = if cfg!(all(target_os = "linux", feature = "sharing")) { MONITOR | VIRTUAL } else { 0 };
 /// The ways of the mouse (`AvailableCursorModes`): left out, or drawn in the picture.
 const CURSOR_HIDDEN: u32 = 1;
 const CURSOR_EMBEDDED: u32 = 2;
@@ -338,6 +338,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(target_os = "linux", feature = "sharing"))]
     fn what_the_app_asks_for() {
         // Without options, the defaults of the portal: a monitor, without the mouse.
         assert_eq!(wanted(&options(&[])), Some(Wanted { types: MONITOR, cursor: false }));
@@ -363,9 +364,9 @@ mod tests {
 
     #[test]
     fn the_answer_has_the_type_of_the_portal() {
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", feature = "sharing"))]
         let place = Place { pixels: (1920, 1080), at: (1280, 0), size: (1536, 864) };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(all(target_os = "linux", feature = "sharing")))]
         let place = Place { at: (1280, 0), size: (1536, 864) };
         assert_eq!(streams(42, VIRTUAL, &place).unwrap().value_signature().to_string(), "a(ua{sv})");
     }

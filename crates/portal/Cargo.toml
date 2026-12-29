@@ -13,10 +13,15 @@ glove-paint = { path = "../../ui/crates/paint" }
 glove-ui = { path = "../../ui/crates/ui" }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
+[features]
+default = ["sharing"]
+# Sharing the screen. Without it where PipeWire is older than its crate takes (Slackware 15.0).
+sharing = ["dep:pipewire"]
+
 # The picture of a shared screen. Not on FreeBSD: there the portal shares nothing.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2.191"
-pipewire = { version = "0.10", features = ["v0_3_34"] }
+pipewire = { version = "0.10", features = ["v0_3_34"], optional = true }
 
 [[bin]]
 name = "glove-portal"
