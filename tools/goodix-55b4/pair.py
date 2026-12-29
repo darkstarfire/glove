@@ -2,7 +2,8 @@
 read-only probe and, without --check, writes the all-zero key the driver needs. Run by setup.sh.
 
 Only the key is written, never the firmware, and only when the reader is in the state where the
-driver's authors tested it: the right chip, bootloader and firmware 10041. Anything else stops here.
+driver's authors tested it (firmware 10041) or where two owners reported it working without flashing
+(10042: issue 24 and pull request 6 of the driver). Anything else stops here.
 """
 import importlib.util
 import json
@@ -12,6 +13,8 @@ import sys
 
 WRITE_KEY = 0xE0
 FIRMWARE = "GF3268_RTSEC_APP_10041"
+# The same firmware gives either name.
+REPORTED = ("GF3208_RTSEC_APP_10042", "GF3268_RTSEC_APP_10042")
 # The two writes of tools/capture_dataset_55b4.py (--write-zero-psk): a marker in place of the
 # copy sealed by Windows, then the all-zero key as the reader stores it.
 MARKER = (0xBB010002, b"AAAABBBBCCCCDD")
@@ -42,9 +45,9 @@ def state(m, r):
         return "ready"
     if r["iap"] != m.EXPECTED_IAP:
         return "o programa de partida %s não é o %s" % (r["iap"], m.EXPECTED_IAP)
-    if r["firmware"] != FIRMWARE:
-        return ("o firmware é o %s, e a gravação da chave só foi provada no %s"
-                % (r["firmware"], FIRMWARE))
+    if r["firmware"] not in (FIRMWARE, *REPORTED):
+        return ("o firmware é o %s, e a gravação da chave só é conhecida no 10041 e no 10042"
+                % r["firmware"])
     return "pair"
 
 
@@ -95,6 +98,8 @@ def main(argv, transport=None, answer=input):
             return 0
         print("\nVou gravar a chave do driver no leitor. O firmware não é tocado.\n"
               "A chave antiga, do Windows, deixa de valer, e não há comando para devolvê-la.")
+        if r["firmware"] in REPORTED:
+            print("No firmware 10042, os autores não testaram; dois donos contaram que funcionou.")
         if answer("Para gravar, escreva GRAVAR: ").strip() != "GRAVAR":
             print("Nada foi gravado.")
             return 0
