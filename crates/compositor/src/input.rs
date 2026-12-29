@@ -1417,7 +1417,7 @@ impl Glove {
         }
         self.apply_lock_hint();
         let to = self.clamp_to_outputs(self.pointer_pos + delta);
-        if self.nearby_push(self.pointer_pos + delta, to) {
+        if self.nearby_push(self.pointer_pos, delta, to) {
             return;
         }
         let pos = self.constrain_motion(to, delta, unaccel, utime);
