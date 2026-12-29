@@ -38,6 +38,8 @@
 - [x] 5.1 glove-auth: a janelinha da digital nos pedidos do polkit; leitor ocupado; três erros.
 - [x] 5.2 `admin`: a credencial, e a sessão autorizada pelo dedo com o `sudo -A` (no lugar do `pkexec`: ver o design).
 - [ ] 5.3 Cada uso da lista de 1.4 revisto e testado (ambiente, pasta, vários comandos com um pedido só).
+  Com o leitor de verdade (o usuário, 29/12/2026): a Atualização de Software e a Central de Apps (instalar e remover).
+  Faltam o Arquivos e as boas-vindas.
 - [x] 5.4 `/security-review` do serviço do sudo, da sessão e do módulo do PAM.
 - [ ] 5.5 Sessão oculta; Ajuda; as metas desta etapa.
 

@@ -3,6 +3,7 @@
 # window, the virtual reader and an enrolled finger of "ana" (root, in polkit). Nothing shows on the real screen.
 # goodix: Preferences with a Goodix reader without its driver, and then without its key (the USB
 # reader, apt-get, the tool of the key and fprintd are pretended: goodix.py). Needs FPRINT_ROOT.
+# app: only the program of $APP, a command line.
 #   KIND=one|storage  NOFINGER=1  THEME=classic  GPU=1 (the GPU path, emulated)
 #   screen.sh DIR do CMD...  drives it: glove-ctl lines ("move X Y", "click", "type x", "key
 #                            enter"), "wait S", "shot F.png", "scan SCAN right"
@@ -19,7 +20,7 @@ do) for a in "$@"; do case $a in
         *) echo "$a" >"$D/run/glove-ctl"; sleep .12;; esac; done; exit;;
 film) exec python3 "$root/tools/fingerprint-check/film.py" "$D/fb/Xvfb_screen0" "$@";;
 stop) touch "$D/stop"; exit;;
-login|polkit|sudo|goodix)
+login|polkit|sudo|goodix|app)
     rm -rf "$D"; mkdir -p "$D"; D=$(cd "$D" && pwd)
     # polkit's helper asks for the owner of the process, which in the box is root.
     [ "$what" = polkit ] || export SUDO=1 PASSWD=$root/tools/fingerprint-check/passwd
@@ -66,6 +67,7 @@ dbus-run-session -- "$root/target/debug/glove" $args >"$T/glove.log" 2>&1 & G=$!
     # One request after the other, each when "next" is touched.
     export GLOVE_AUTH_MESSAGE="Instalar as atualizações do sistema." GLOVE_AUTH_ACTION=org.example.action GLOVE_AUTH_USER=$who GLOVE_AUTH_NAME="Ana Souza" GLOVE_AUTH_COOKIE=c1 GLOVE_AUTH_SESSION=1
     [ "$mode" = goodix ] && { glove-prefs security >>"$T/prefs.log" 2>&1; exit; }
+    [ "$mode" = app ] && { sh -c "$APP" >>"$T/app.out" 2>&1; exit; }
     a=--ask; [ "$mode" = sudo ] && a=--sudo
     while [ ! -e "$T/stop" ]; do
         if [ -e "$T/next" ]; then rm "$T/next"; date +%s.%N >"$T/opened"; glove-auth $a </dev/null >>"$T/auth.out" 2>>"$T/auth.err"; echo "$? $(date +%s.%N)" >>"$T/auth.log"; fi

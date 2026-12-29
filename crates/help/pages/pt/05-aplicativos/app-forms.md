@@ -41,7 +41,7 @@ O Glove Forms desenha as telas dos apps do Glove. Cada tela é um arquivo .gform
 
 ## Um app com tela
 
-- No Glove Code, Arquivo ▸ Novo Projeto ▸ Rust ▸ Glove Forms cria um projeto com a tela em telas/principal.gform e o código que a carrega.
+- No Glove Code, Arquivo ▸ Novo Projeto ▸ Rust ▸ Glove Forms cria um projeto com a tela em screens/main.gform e o código que a carrega. Para outra tela no mesmo projeto, use Arquivo ▸ Nova Tela….
 
 ## Limites
 

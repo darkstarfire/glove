@@ -13,7 +13,7 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 
 - Arquivo ▸ Nova Janela (Ctrl+Shift+N) abre outra janela do Glove Code, vazia; no Dock, Abrir Outra Instância (ou Ctrl+clique no ícone) faz o mesmo. Cada janela tem os seus projetos, as suas abas e os seus servidores.
 - Uma janela pode ter vários projetos, como no Eclipse: Arquivo ▸ Adicionar Pasta ao Projeto… acrescenta mais um. A árvore mostra uma linha por projeto (em negrito), que abre e fecha; o projeto do arquivo ativo é o atual (a marca colorida), o do painel Java, do Executar e da busca. Ctrl+P acha os arquivos de todos.
-- O botão direito num projeto (ou no nome dele no alto, com um só) traz Novo Arquivo, Nova Pasta, Novo Arquivo Java, Executar, Testar, Abrir no Terminal, Mostrar no Arquivos, Copiar o Caminho, Atualizar, Recolher Tudo, Adicionar Pasta ao Projeto, Mover para Outra Janela (tira o projeto desta janela e abre outra só com ele e os arquivos dele) e Fechar Projeto.
+- O botão direito num projeto (ou no nome dele no alto, com um só) traz Novo Arquivo, Nova Pasta, Nova Tela, Novo Arquivo Java, Executar, Testar, Abrir no Terminal, Mostrar no Arquivos, Copiar o Caminho, Atualizar, Recolher Tudo, Adicionar Pasta ao Projeto, Mover para Outra Janela (tira o projeto desta janela e abre outra só com ele e os arquivos dele) e Fechar Projeto.
 - Arquivo ▸ Fechar Projeto tira o projeto atual da janela (salva os arquivos dele e desliga os servidores dele). Arquivo ▸ Abrir Recente… (Ctrl+R) lista os projetos de antes; a janela sem projeto mostra os recentes na barra lateral. Abrir Pasta… numa janela que já tem projeto abre a pasta noutra janela.
 - gcode -w arquivo espera a aba do arquivo fechar para terminar (para o git commit: git config --global core.editor "gcode -w").
 - gcode -d a b abre os dois arquivos; echo texto … seguido de gcode - abre a entrada padrão numa aba.
@@ -32,6 +32,7 @@ O Glove Code é o editor de código do Glove, feito para programar: uma pasta de
 
 - Um clique abre o arquivo ou abre e fecha a pasta. As pastas geradas (.git, node_modules, target, .gradle) ficam de fora; a lista está em Configurações ▸ Arquivos ▸ Esconder na árvore.
 - O botão direito traz Novo Arquivo…, Nova Pasta…, Renomear…, Mover para a Lixeira, Copiar o Caminho, Copiar o Caminho Relativo, Mostrar no Arquivos e Abrir no Terminal. O nome se digita na própria árvore; Enter confirma e Esc desiste.
+- Nova Tela… (também no menu Arquivo) aparece nos projetos com telas do Glove Forms: digite o nome, como “Tela de Opções”, e o tela_de_opcoes.gform nasce com a estrutura base e abre no desenho.
 - A árvore acompanha o disco: um arquivo criado, apagado ou renomeado por outro programa aparece na hora.
 
 ## Editar

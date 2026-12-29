@@ -41,7 +41,7 @@ Glove Forms draws the screens of Glove apps. Each screen is a .gform file: an XM
 
 ## An app with a screen
 
-- In Glove Code, File ▸ New Project ▸ Rust ▸ Glove Forms creates a project with the screen in telas/principal.gform and the code that loads it.
+- In Glove Code, File ▸ New Project ▸ Rust ▸ Glove Forms creates a project with the screen in screens/main.gform and the code that loads it. For another screen in the same project, use File ▸ New Screen….
 
 ## Limits
 
