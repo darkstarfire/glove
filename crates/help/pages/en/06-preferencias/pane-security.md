@@ -31,7 +31,9 @@ With a finger enrolled, the login screen (after you choose your name) and the lo
 
 The windows that ask for the password to change the system (in Preferences, the App Center, Files and the system programs) also take a finger, with the “Use the password” button beside it. The drawing takes color while the reader reads, and turns green when the finger is recognized. Enrolling or removing a finger always asks for the password.
 
-sudo in the Terminal still asks for the password in this version. Removing every finger puts the screens back as they were.
+In the Terminal, sudo takes both in the same line: touch the reader, or type the password and press Enter. Enter alone goes to the usual question, and Ctrl+C gives up. After three wrong fingers or one minute, only the password. Over SSH, and in the scripts that use sudo -S or sudo -n, nothing changes.
+
+Removing every finger puts the screens back as they were.
 
 If the service is not installed, the “Install…” button installs it. If the pane says that the driver of the reader is missing, the system does not know how to use that model yet.
 

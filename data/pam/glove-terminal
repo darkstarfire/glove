@@ -1,0 +1,6 @@
+#%PAM-1.0
+# sudo in the Terminal (see /etc/sudoers.d/glove): a finger enrolled in this computer also serves,
+# for who is at its screen. Without the module, or with anything wrong in it, from far away, and
+# with sudo -S, -n and -A, it is the same as sudo.
+-auth [success=done abort=die default=ignore] /usr/lib/glove/pam_glove.so terminal local-session helper=/usr/lib/glove/glove-fingerprint-check
+@include sudo

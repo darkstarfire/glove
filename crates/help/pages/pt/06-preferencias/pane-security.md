@@ -31,7 +31,9 @@ Com um dedo cadastrado, a tela de login (depois de escolher o seu nome) e a tela
 
 As janelas que pedem a senha para mudar o sistema (nas Preferências, na Central de Apps, no Arquivos e nos programas do sistema) também aceitam o dedo, com o botão “Usar a senha” ao lado. O desenho ganha cor enquanto o leitor lê, e fica verde quando o dedo é reconhecido. Cadastrar ou remover um dedo pede sempre a senha.
 
-O sudo no Terminal ainda pede a senha nesta versão. Remover todos os dedos devolve as telas como eram.
+No Terminal, o sudo aceita os dois na mesma linha: encoste o dedo, ou digite a senha e aperte Enter. Só Enter vai para a pergunta de sempre, e Ctrl+C desiste. Depois de três dedos errados ou de um minuto, só a senha. Por SSH, e nos scripts que usam sudo -S ou sudo -n, nada muda.
+
+Remover todos os dedos devolve as telas como eram.
 
 Se o serviço não estiver instalado, o botão “Instalar…” o instala. Se o painel disser que falta o driver do leitor, o sistema ainda não sabe usar esse modelo.
 

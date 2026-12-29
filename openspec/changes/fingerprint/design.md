@@ -67,7 +67,7 @@ Os saltos exatos são conferidos pelos testes do grupo 1 (com `done`, os módulo
 | Login | `glove-login` | `service` na configuração do greetd, sem mexer no `/etc/pam.d/greetd` do pacote. A opção não está no manual do Debian: conferir na versão 13; sem ela, decidir no grupo 1 |
 | Bloqueio | `glove` (só a senha) | o compositor é quem destrava: confere o dedo direto com o fprintd, e a senha pelo PAM, ao mesmo tempo |
 | polkit | `/etc/pam.d/polkit-1` (só no Debian) | sobrepõe o de `/usr/lib/pam.d`; o glove-auth responde à pergunta. `asked-by=` faz o módulo perguntar só ao programa do Glove: outro agente (o de texto, o de outro ambiente) mostraria a pergunta à pessoa. É cortesia, não proteção |
-| Terminal | `/etc/pam.d/sudo` | grupo 6 das tarefas, por último |
+| Terminal | `/etc/pam.d/glove-terminal` e `glove-terminal-i` (o `sudo -i`) | o `/etc/pam.d/sudo` fica como é, e é incluído por eles |
 
 **Cancelar no login.** A conversa do PAM é parada enquanto espera o dedo, então "Usar a senha" cancela a sessão e abre
 outra respondendo `password`. Se o greetd não aceitar o cancelamento no meio da espera (medir no grupo 1), a senha pode ser
@@ -103,6 +103,17 @@ abrir um pedido em nome de um administrador e esperar que ele encoste o dedo por
 ela é a ativa na tela (`/run/systemd/seats`) e se a sessão não é remota. O que não dá para saber vira senha. Por isso, com o Glove
 Init (sem logind), essas janelas ficam na senha. Um segundo fator posto pelo administrador no `/etc/pam.d/sudo` vale para a senha, não para
 o dedo.
+
+### O sudo no Terminal (grupo 6)
+
+- `Defaults pam_service=glove-terminal` e `pam_login_service=glove-terminal-i`, no mesmo `/etc/sudoers.d/glove`. O arquivo do
+  pacote do sudo não muda.
+- Só texto, sem janelinha: o sudo roda como root e não sabe com segurança em que tela e ao lado de que janela abrir (abas, tmux),
+  e uma janela que qualquer programa pode imitar não acrescenta proteção.
+- O módulo escreve no `/dev/tty` e espera o dedo e o teclado ao mesmo tempo. A linha digitada vira o `PAM_AUTHTOK`, e quem a
+  confere é o `common-auth`. O que foi digitado pela metade é jogado fora quando o dedo entra, para não ir ao shell.
+- Não espera o dedo com `-S`, `-n`, `-A` (lidos da linha de comando; opção desconhecida conta como não), sem terminal, em segundo
+  plano, sem dedo cadastrado, ou se `local-session` não for certo (SSH).
 
 ### Todos os pedidos de senha (1.4)
 

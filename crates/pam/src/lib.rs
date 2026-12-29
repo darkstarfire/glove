@@ -12,8 +12,12 @@
 //! pam_fprintd does not serve: it stays quiet until its time is over, and greetd cannot
 //! interrupt it. A program that does not know the question falls into the password too.
 //!
+//! In the Terminal (`terminal`), sudo is not a screen of Glove: there the module writes on the
+//! terminal and takes a finger or the password, typed in the same line. The password goes on to
+//! the modules that check it, as if it had been asked by them.
+//!
 //! Whatever goes wrong (no reader, no fprintd, no helper) also goes to the password: the
-//! module only ever says "success" or "ignore me".
+//! module only ever says "success" or "ignore me" (and, in the Terminal, "given up": Ctrl+C).
 //!
 //! It runs inside greetd, polkit and sudo, as root: no dependencies besides libc, and no
 //! code that can panic (it would take the program down).
@@ -26,9 +30,11 @@ use std::ffi::{CStr, CString};
 
 const PAM_SUCCESS: c_int = 0;
 const PAM_IGNORE: c_int = 25;
+const PAM_ABORT: c_int = 26;
 const PAM_USER: c_int = 2;
 const PAM_RHOST: c_int = 4;
 const PAM_CONV: c_int = 5;
+const PAM_AUTHTOK: c_int = 6;
 const PAM_PROMPT_ECHO_ON: c_int = 2;
 
 /// How the question starts.
@@ -38,6 +44,8 @@ pub const FINGERPRINT: &str = "fingerprint";
 
 /// Between two questions: how long the password button may take to answer.
 const PACE_MS: c_int = 150;
+/// In the Terminal, how long the finger is waited for: then, the password as always.
+const TERMINAL_MS: c_int = 60_000;
 /// How long the reader may take to be ready.
 const START_MS: i32 = 6000;
 
@@ -59,6 +67,7 @@ struct Conv {
     data: *mut c_void,
 }
 
+type SetItem = unsafe extern "C" fn(*const c_void, c_int, *const c_void) -> c_int;
 type GetItem = unsafe extern "C" fn(*const c_void, c_int, *mut *const c_void) -> c_int;
 
 /// What the line in /etc/pam.d asks.
@@ -76,6 +85,8 @@ struct Options {
     /// far away (neither says PAM_RHOST), and wait for them to touch the reader for another
     /// reason. Without this, that touch would grant it. In the login nobody is in yet.
     local_session: bool,
+    /// sudo in a terminal: the module itself talks to the person, in it.
+    terminal: bool,
 }
 
 /// The value of `key` in a file of KEY=value lines (the ones of logind, written by root).
@@ -130,7 +141,7 @@ fn parent_name() -> Option<String> {
 }
 
 unsafe fn options(argc: c_int, argv: *const *const c_char) -> Option<Options> {
-    let (mut helper, mut tries, mut ask_first, mut asked_by, mut local_session) = (None, 3, false, None, false);
+    let (mut helper, mut tries, mut ask_first, mut asked_by, mut local_session, mut terminal) = (None, 3, false, None, false, false);
     for i in 0..usize::try_from(argc).ok()? {
         let a = unsafe { CStr::from_ptr(*argv.add(i)) }.to_str().ok()?;
         if let Some(p) = a.strip_prefix("helper=") {
@@ -141,17 +152,20 @@ unsafe fn options(argc: c_int, argv: *const *const c_char) -> Option<Options> {
             asked_by = Some(l.split(',').map(str::to_string).collect());
         } else if a == "local-session" {
             local_session = true;
+        } else if a == "terminal" {
+            terminal = true;
         } else if a == "ask-first" {
             ask_first = true;
         }
     }
-    Some(Options { helper: helper?, tries, ask_first, asked_by, local_session })
+    Some(Options { helper: helper?, tries, ask_first, asked_by, local_session, terminal })
 }
 
 /// The transaction: what the module asks libpam.
 struct Pam {
     handle: *const c_void,
     get_item: GetItem,
+    set_item: SetItem,
 }
 
 impl Pam {
@@ -164,9 +178,10 @@ impl Pam {
                 return None;
             }
             let f = libc::dlsym(lib, c"pam_get_item".as_ptr());
+            let set = libc::dlsym(lib, c"pam_set_item".as_ptr());
             // Only the count of dlopen: the program keeps it loaded.
             libc::dlclose(lib);
-            (!f.is_null()).then(|| Self { handle, get_item: std::mem::transmute::<*mut c_void, GetItem>(f) })
+            (!f.is_null() && !set.is_null()).then(|| Self { handle, get_item: std::mem::transmute::<*mut c_void, GetItem>(f), set_item: std::mem::transmute::<*mut c_void, SetItem>(set) })
         }
     }
 
@@ -222,6 +237,8 @@ impl Drop for Helper {
 
 enum Line {
     Said(String),
+    /// Something was typed in the terminal.
+    Typed,
     /// Nothing in that time.
     Quiet,
     Ended,
@@ -267,17 +284,20 @@ impl Helper {
         }
     }
 
-    fn line(&mut self, wait_ms: c_int) -> Line {
+    /// `tty`: a terminal to watch too (-1: none).
+    fn line(&mut self, wait_ms: c_int, tty: c_int) -> Line {
         loop {
             if let Some(n) = self.buf.iter().position(|b| *b == b'\n') {
                 let rest = self.buf.split_off(n + 1);
                 let line = std::mem::replace(&mut self.buf, rest);
                 return Line::Said(String::from_utf8_lossy(&line).trim().to_string());
             }
-            let mut p = libc::pollfd { fd: self.out, events: libc::POLLIN, revents: 0 };
-            match unsafe { libc::poll(&mut p, 1, wait_ms) } {
+            // poll leaves out the negative ones.
+            let mut p = [self.out, tty].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
+            match unsafe { libc::poll(p.as_mut_ptr(), 2, wait_ms) } {
                 0 => return Line::Quiet,
                 n if n < 0 => return if unsafe { *libc::__errno_location() } == libc::EINTR { Line::Quiet } else { Line::Ended },
+                _ if p[1].revents != 0 => return Line::Typed,
                 _ => {}
             }
             let mut b = [0u8; 256];
@@ -290,7 +310,183 @@ impl Helper {
     }
 }
 
-unsafe fn authenticate(handle: *const c_void, argc: c_int, argv: *const *const c_char) -> Option<()> {
+/// The options of sudo, up to the command: one where nobody is there to touch the reader, or
+/// where the password comes by another way (-n, -S, -A)? What is not understood counts as so.
+fn sudo_asks_here(cmdline: &[u8]) -> bool {
+    let mut args = cmdline.split(|b| *b == 0).skip(1);
+    while let Some(a) = args.next() {
+        let Some(o) = a.strip_prefix(b"-") else { break };
+        if let Some(long) = o.strip_prefix(b"-") {
+            if long.is_empty() {
+                break;
+            }
+            // sudo takes any beginning of a long option too.
+            if [&b"non-interactive"[..], b"stdin", b"askpass"].iter().any(|n| n.starts_with(long)) {
+                return false;
+            }
+            // Its value, when it is the next argument, does not start with "-": it would end the
+            // options here, before a later -S. So the ones that take a value are left out.
+            if !long.contains(&b'=') && ![&b"background"[..], b"edit", b"login", b"list", b"reset-timestamp", b"preserve-env", b"set-home", b"shell", b"validate", b"preserve-groups", b"bell"].contains(&long) {
+                return false;
+            }
+            continue;
+        }
+        for (i, c) in o.iter().enumerate() {
+            match c {
+                b'n' | b'S' | b'A' => return false,
+                // These take a value: the rest of this argument, or the next one.
+                b'C' | b'D' | b'g' | b'h' | b'p' | b'R' | b'r' | b'T' | b't' | b'U' | b'u' => {
+                    if i + 1 == o.len() {
+                        args.next();
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    true
+}
+
+/// The terminal of the person, without echo while this lives. A line ends with Enter or Ctrl+C.
+struct Terminal {
+    fd: c_int,
+    before: libc::termios,
+    portuguese: bool,
+}
+
+const CTRL_C: u8 = 3;
+
+impl Terminal {
+    unsafe fn open() -> Option<Self> {
+        unsafe {
+            let fd = libc::open(c"/dev/tty".as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+            if fd < 0 {
+                return None;
+            }
+            let mut before: libc::termios = std::mem::zeroed();
+            // In the background nobody is looking at it.
+            if libc::tcgetpgrp(fd) != libc::getpgrp() || libc::tcgetattr(fd, &mut before) != 0 {
+                libc::close(fd);
+                return None;
+            }
+            let mut quiet = before;
+            quiet.c_lflag &= !(libc::ECHO | libc::ECHOE | libc::ECHOK | libc::ECHONL | libc::ISIG);
+            quiet.c_lflag |= libc::ICANON;
+            quiet.c_cc[libc::VEOL] = CTRL_C;
+            let lang = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|v| std::env::var(v).ok()).find(|v| !v.is_empty());
+            let t = Self { fd, before, portuguese: lang.is_some_and(|l| l.starts_with("pt")) };
+            (libc::tcsetattr(fd, libc::TCSADRAIN, &quiet) == 0).then_some(t)
+        }
+    }
+
+    fn write(&self, text: &str) {
+        unsafe { libc::write(self.fd, text.as_ptr() as *const c_void, text.len()) };
+    }
+
+    /// The line of the question, written again over the one that is there.
+    fn ask(&self, pt: &str, en: &str) {
+        self.write("\r\x1b[K");
+        self.write(if self.portuguese { pt } else { en });
+    }
+
+    /// The line that was typed, without its end. None: given up.
+    fn read(&self, line: &mut [u8; 512]) -> Option<usize> {
+        let n = usize::try_from(unsafe { libc::read(self.fd, line.as_mut_ptr() as *mut c_void, line.len() - 1) }).unwrap_or(0);
+        if line.iter().take(n).any(|b| *b == CTRL_C) {
+            return None;
+        }
+        Some(line.iter().take(n).position(|b| *b == b'\n').unwrap_or(n))
+    }
+}
+
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        unsafe {
+            // With what was typed and not read: half a password would go to the shell.
+            libc::tcsetattr(self.fd, libc::TCSAFLUSH, &self.before);
+            libc::close(self.fd);
+        }
+    }
+}
+
+/// sudo in the Terminal: a finger, or the password in the same line.
+unsafe fn in_the_terminal(pam: &Pam, o: &Options, user: &CStr) -> c_int {
+    unsafe {
+        if !std::fs::read("/proc/self/cmdline").is_ok_and(|c| sudo_asks_here(&c)) {
+            return PAM_IGNORE;
+        }
+        let Some(mut helper) = Helper::start(&o.helper, user) else { return PAM_IGNORE };
+        // Without a finger enrolled, nothing shows.
+        if !matches!(helper.line(START_MS, -1), Line::Said(s) if s == "preparing") {
+            return PAM_IGNORE;
+        }
+        let Some(tty) = Terminal::open() else { return PAM_IGNORE };
+        tty.ask("Encoste o dedo no leitor, ou digite a senha: ", "Touch the fingerprint reader, or type the password: ");
+        let (mut waited, mut wrong) = (0, 0);
+        loop {
+            let state = match helper.line(PACE_MS, tty.fd) {
+                Line::Typed => {
+                    let mut line = [0u8; 512];
+                    let n = tty.read(&mut line);
+                    tty.write("\n");
+                    let r = match n {
+                        // What Ctrl+C does to any command (sudo blocks it here, and would
+                        // complain of PAM before it came).
+                        None => {
+                            drop(tty);
+                            libc::signal(libc::SIGINT, libc::SIG_DFL);
+                            let mut set: libc::sigset_t = std::mem::zeroed();
+                            libc::sigemptyset(&mut set);
+                            libc::sigaddset(&mut set, libc::SIGINT);
+                            libc::sigprocmask(libc::SIG_UNBLOCK, &set, std::ptr::null_mut());
+                            libc::raise(libc::SIGINT);
+                            return PAM_ABORT;
+                        }
+                        // Only Enter: the usual question of sudo.
+                        Some(0) => PAM_IGNORE,
+                        Some(n) => {
+                            line[n] = 0;
+                            (pam.set_item)(pam.handle, PAM_AUTHTOK, line.as_ptr() as *const c_void);
+                            PAM_IGNORE
+                        }
+                    };
+                    libc::explicit_bzero(line.as_mut_ptr() as *mut c_void, line.len());
+                    return r;
+                }
+                Line::Quiet => {
+                    waited += PACE_MS;
+                    if waited < TERMINAL_MS {
+                        continue;
+                    }
+                    "none".into()
+                }
+                Line::Ended => "none".into(),
+                Line::Said(s) => s,
+            };
+            match state.as_str() {
+                "match" => {
+                    tty.ask("Digital reconhecida.\n", "Fingerprint recognized.\n");
+                    return PAM_SUCCESS;
+                }
+                "nomatch" => {
+                    wrong += 1;
+                    if wrong < o.tries {
+                        tty.ask("Dedo não reconhecido. Tente de novo, ou digite a senha: ", "Finger not recognized. Try again, or type the password: ");
+                    }
+                }
+                s if s.starts_with("retry") => tty.ask("Não deu para ler. Tente de novo, ou digite a senha: ", "Could not read it. Try again, or type the password: "),
+                _ => {}
+            }
+            if state == "none" || state == "rest" || wrong >= o.tries {
+                tty.ask("", "");
+                return PAM_IGNORE;
+            }
+        }
+    }
+}
+
+unsafe fn authenticate(handle: *const c_void, argc: c_int, argv: *const *const c_char) -> Option<c_int> {
     unsafe {
         let o = options(argc, argv)?;
         if o.asked_by.as_ref().is_some_and(|l| !parent_name().is_some_and(|p| l.contains(&p))) {
@@ -305,14 +501,17 @@ unsafe fn authenticate(handle: *const c_void, argc: c_int, argv: *const *const c
         if o.local_session && !at_the_screen(user) {
             return None;
         }
+        if o.terminal {
+            return Some(in_the_terminal(&pam, &o, user));
+        }
         if o.ask_first && !pam.go_on("start") {
             return None;
         }
         let mut helper = Helper::start(&o.helper, user)?;
         let (mut ready, mut resting, mut waited, mut wrong) = (false, false, 0, 0);
         loop {
-            let state = match helper.line(PACE_MS) {
-                Line::Ended => return None,
+            let state = match helper.line(PACE_MS, -1) {
+                Line::Ended | Line::Typed => return None,
                 Line::Said(s) => s,
                 Line::Quiet if resting => "rest".into(),
                 Line::Quiet if ready => "waiting".into(),
@@ -328,7 +527,7 @@ unsafe fn authenticate(handle: *const c_void, argc: c_int, argv: *const *const c
                 }
             };
             match state.as_str() {
-                "match" => return Some(()),
+                "match" => return Some(PAM_SUCCESS),
                 "none" => return None,
                 "nomatch" => wrong += 1,
                 "waiting" => (ready, resting) = (true, false),
@@ -346,10 +545,7 @@ unsafe fn authenticate(handle: *const c_void, argc: c_int, argv: *const *const c
 /// Called by libpam.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pam_sm_authenticate(handle: *mut c_void, _flags: c_int, argc: c_int, argv: *const *const c_char) -> c_int {
-    match unsafe { authenticate(handle, argc, argv) } {
-        Some(()) => PAM_SUCCESS,
-        None => PAM_IGNORE,
-    }
+    unsafe { authenticate(handle, argc, argv) }.unwrap_or(PAM_IGNORE)
 }
 
 /// # Safety
@@ -372,6 +568,17 @@ mod tests {
         // The real one, not the effective.
         assert_eq!(real_uid("Name:\tx\nUid:\t1002\t0\t0\t0\n"), Some(1002));
         assert_eq!(real_uid("Name:\tx\n"), None);
+    }
+
+    #[test]
+    fn sudo_waits_for_a_finger_only_with_somebody_there() {
+        let here = |l: &str| sudo_asks_here(l.replace(' ', "\0").as_bytes());
+        for l in ["sudo ls", "sudo -v", "sudo -i", "sudo -u ana ls -S", "sudo -uSnA ls", "sudo -E -- ls -n", "sudo --user=ana ls", "sudo -k apt -S", "sudo --login", "sudoedit /etc/fstab"] {
+            assert!(here(l), "{l}");
+        }
+        for l in ["sudo -S ls", "sudo -kS ls", "sudo -n true", "sudo -u ana -S ls", "sudo -A -v", "sudo --stdin ls", "sudo --std ls", "sudo --non-interactive ls", "sudo --askpass ls", "sudo --user ana -S ls"] {
+            assert!(!here(l), "{l}");
+        }
     }
 
     #[test]

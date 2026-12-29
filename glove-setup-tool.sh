@@ -264,6 +264,11 @@ stage() {
             install -m 755 target/release/glove-askpass "$dest$prefix/lib/glove/glove-askpass"
             sed "s|/usr/lib/glove/|$prefix/lib/glove/|g" data/pam/glove-sudo > "$dest/etc/pam.d/glove-sudo"
             chmod 644 "$dest/etc/pam.d/glove-sudo"
+            # sudo in the Terminal. Without these files, the sudoers below would lock sudo out.
+            for f in glove-terminal glove-terminal-i; do
+                sed "s|/usr/lib/glove/|$prefix/lib/glove/|g" "data/pam/$f" > "$dest/etc/pam.d/$f"
+                chmod 644 "$dest/etc/pam.d/$f"
+            done
             if ! has visudo || visudo -cqf data/sudoers-glove; then
                 mkdir -p "$dest/etc/sudoers.d"
                 install -m 440 data/sudoers-glove "$dest/etc/sudoers.d/glove"
@@ -829,7 +834,7 @@ FIM
     printf '[Default Applications]\nx-scheme-handler/http=firefox-esr.desktop;firefox.desktop;jangada.desktop;\nx-scheme-handler/https=firefox-esr.desktop;firefox.desktop;jangada.desktop;\ntext/html=firefox-esr.desktop;firefox.desktop;jangada.desktop;\napplication/xhtml+xml=firefox-esr.desktop;firefox.desktop;jangada.desktop;\n' > "$tmp/etc/xdg/glove-mimeapps.list"
     chmod 644 "$tmp/etc/xdg/glove-mimeapps.list"
     install -m 755 "$d/postinst" "$d/postrm" "$tmp/DEBIAN/"
-    (cd "$tmp" && find etc -type f | sed 's|^|/|') > "$tmp/DEBIAN/conffiles"
+    (cd "$tmp" && find etc -type f | sort | sed 's|^|/|') > "$tmp/DEBIAN/conffiles"
     {
         echo "Package: glove-os"
         echo "Version: $version"

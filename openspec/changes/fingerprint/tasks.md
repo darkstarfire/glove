@@ -45,8 +45,8 @@
 
 ## 6. O terminal (uma versão)
 
-- [ ] 6.1 O `sudo` com a digital no terminal da sessão local; `sudo -S` e SSH como antes.
-- [ ] 6.2 A janelinha ao lado do terminal, se ficar confiável; senão, só o texto, e a spec diz isso.
+- [x] 6.1 O `sudo` com a digital no terminal da sessão local; `sudo -S` e SSH como antes.
+- [x] 6.2 A janelinha ao lado do terminal, se ficar confiável; senão, só o texto, e a spec diz isso. (Ficou só o texto: ver o design.)
 
 ## 7. O driver do Goodix no Glove OS (uma versão; pedido do usuário em 29/12/2026)
 
@@ -59,5 +59,7 @@
 
 ## 8. Fim
 
-- [ ] 8.1 O roteiro de 20 + 20 toques no L14, com o usuário.
+- [x] 8.1 O roteiro de 20 + 20 toques no L14, com o usuário.
+  Dedo cadastrado, 29/12/2026: 30 de 30 (relato do usuário; numa rodada anterior ele não conseguiu 20 seguidas, sem a conta
+  das falhas). Dedos não cadastrados: nenhum aceito em 27, e o cadastrado entrou logo depois.
 - [ ] 8.2 O relatório das metas; arquivar.
