@@ -1,0 +1,630 @@
+//! Preferências ▸ Aparelhos por Perto: the computers with Glove on the network, and pairing with
+//! them. Who finds and pairs is `glove-nearby` (its own project), by a local socket that speaks
+//! lines of JSON; here is only the screen. `glove-prefs --nearby-pair` is the window that
+//! glove-nearby opens when somebody asks to pair and this screen is closed.
+
+use glove_config::tr;
+use glove_ui::{admin, paint::{draw::*, Color}, run, ui::AlertKind, ui::Key, App, Rect, Ui, WindowOptions};
+use std::io::{ErrorKind, Read, Write};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+const PROGRAM: &str = "glove-nearby";
+/// The name of the rule that the package gives to the firewall (ufw).
+const RULE: &str = "Glove Nearby";
+
+// --- what glove-nearby says ------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Device {
+    id: String,
+    name: String,
+    paired: bool,
+    near: bool,
+    /// It has the name of a paired one, but is another.
+    changed: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Pairing {
+    turn: u64,
+    incoming: bool,
+    name: String,
+    code: Option<String>,
+    answered: bool,
+}
+
+/// The last pairing that ended. `end`: why there is no pair (None: there is).
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Last {
+    turn: u64,
+    name: String,
+    end: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct State {
+    name: String,
+    visibility: String,
+    devices: Vec<Device>,
+    pairing: Option<Pairing>,
+    last: Option<Last>,
+}
+
+fn state(line: &str) -> Option<State> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    let text = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or("").to_string();
+    let yes = |v: &serde_json::Value, k: &str| v[k].as_bool() == Some(true);
+    let object = |k: &str| Some(&v[k]).filter(|o| o.is_object());
+    Some(State {
+        name: text(&v, "name"),
+        visibility: text(&v, "visibility"),
+        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed") }).collect(),
+        pairing: object("pairing").map(|p| Pairing { turn: p["turn"].as_u64().unwrap_or(0), incoming: yes(p, "incoming"), name: text(p, "name"), code: p["code"].as_str().map(String::from), answered: yes(p, "answered") }),
+        last: object("last").map(|l| Last { turn: l["turn"].as_u64().unwrap_or(0), name: text(l, "name"), end: l["end"].as_str().map(String::from) }),
+    })
+}
+
+/// The connection. The kit watches its descriptor: nothing runs while there is no news.
+struct Link {
+    socket: UnixStream,
+    rest: Vec<u8>,
+}
+
+impl Link {
+    fn open() -> Option<Self> {
+        let dir = std::env::var_os("XDG_RUNTIME_DIR")?;
+        let socket = UnixStream::connect(PathBuf::from(dir).join("glove-nearby.sock")).ok()?;
+        socket.set_nonblocking(true).ok()?;
+        Some(Self { socket, rest: Vec::new() })
+    }
+
+    fn say(&mut self, order: serde_json::Value) {
+        let _ = self.socket.write_all(format!("{order}\n").as_bytes());
+    }
+
+    /// The newest state that arrived, and whether the connection is still there.
+    fn read(&mut self) -> (Option<State>, bool) {
+        let mut buf = [0; 8192];
+        let open = loop {
+            match self.socket.read(&mut buf) {
+                Ok(0) => break false,
+                Ok(n) => self.rest.extend_from_slice(&buf[..n]),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => break e.kind() == ErrorKind::WouldBlock,
+            }
+        };
+        let Some(end) = self.rest.iter().rposition(|b| *b == b'\n') else { return (None, open) };
+        let whole: Vec<u8> = self.rest.drain(..=end).collect();
+        let line = whole[..end].rsplit(|b| *b == b'\n').next().unwrap_or(&[]);
+        (state(&String::from_utf8_lossy(line)), open)
+    }
+}
+
+fn installed() -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(PROGRAM).is_file()))
+}
+
+/// How a pairing ended, for the person.
+fn ending(l: &Last) -> String {
+    let n = &l.name;
+    match l.end.as_deref() {
+        None => tr!("Pareado com “{}”.", n),
+        Some("busy") => tr!("“{}” não pode atender agora. Tente de novo daqui a um minuto.", n),
+        Some("declined") => tr!("O pareamento com “{}” foi cancelado.", n),
+        Some("refused") => tr!("O pareamento foi recusado em “{}”.", n),
+        Some("timeout") => tr!("“{}” demorou para responder.", n),
+        Some("broken") => tr!("O pareamento com “{}” não é seguro e foi interrompido. Confira se os dois computadores têm a mesma versão do Glove.", n),
+        Some(_) => tr!("Não foi possível falar com “{}”. Confira se os dois computadores estão na mesma rede e se o firewall de lá deixa passar.", n),
+    }
+}
+
+/// "483920" → "483 920".
+fn spaced(code: &str) -> String {
+    match code.split_at_checked(3) {
+        Some((a, b)) if !b.is_empty() => format!("{a} {b}"),
+        _ => code.to_string(),
+    }
+}
+
+// --- the code --------------------------------------------------------------------------------
+
+/// Text in the middle of `r`, in as many lines as it takes. Returns the y after it.
+fn centered(ui: &mut Ui, r: Rect, text: &str, y: f32, px: f32, bold: bool, color: Color) -> f32 {
+    let mut y = y;
+    for l in glove_ui::paint::chrome::wrap_lines(ui.fonts, text, px, bold, r.w - 48.0) {
+        let w = ui.text_width(&l, px, bold);
+        ui.fonts.draw(ui.c, &l, r.x + (r.w - w) / 2.0, y, px, bold, color);
+        y += (px * 1.4).round();
+    }
+    y
+}
+
+/// Buttons at the bottom right of `r`; which one was pressed. None is the default one: the
+/// window can open while the person types, and an Enter must not pair with anybody.
+fn buttons(ui: &mut Ui, r: Rect, labels: &[&str]) -> Option<usize> {
+    let total: f32 = labels.iter().map(|t| ui.text_width(t, 13.0, false) + 44.0 + 8.0).sum();
+    let mut pressed = None;
+    ui.area(Rect::new(r.x + r.w - total - 8.0, r.y + r.h - 42.0, total + 8.0, 30.0), |ui| {
+        ui.horizontal(|ui| {
+            for (k, t) in labels.iter().enumerate() {
+                if ui.button(t) {
+                    pressed = Some(k);
+                }
+            }
+        });
+    });
+    if ui.keys().iter().any(|k| k.key == Key::Escape) {
+        pressed = Some(0);
+    }
+    pressed
+}
+
+const CODE_H: f32 = 232.0;
+
+/// A pairing under way, in `r`. Some(yes) when the person answered.
+fn code(ui: &mut Ui, r: Rect, p: &Pairing, ink: Color, soft: Color) -> Option<bool> {
+    let title = if p.incoming { tr!("“{}” quer parear com este computador", p.name) } else { tr!("Parear com “{}”", p.name) };
+    let y = centered(ui, r, &title, r.y + 34.0, 15.0, true, ink);
+    let wait = |ui: &mut Ui, text: &str| {
+        centered(ui, r, text, r.y + 166.0, 12.0, false, soft);
+        ui.spinner_at(r.x + 24.0, r.y + r.h - 27.0, 14.0);
+        buttons(ui, r, &[tr!("Cancelar")]).map(|_| false)
+    };
+    let Some(digits) = &p.code else { return wait(ui, &tr!("Falando com “{}”…", p.name)) };
+    centered(ui, r, &spaced(digits), y.max(r.y + 56.0) + 48.0, 44.0, true, ink);
+    if p.answered {
+        return wait(ui, &tr!("Agora confirme em “{}”.", p.name));
+    }
+    centered(ui, r, &tr!("O mesmo código aparece em “{}”? Se for outro, cancele.", p.name), r.y + 166.0, 12.0, false, soft);
+    buttons(ui, r, &[tr!("Cancelar"), tr!("É o Mesmo Código")]).map(|k| k == 1)
+}
+
+fn answer(link: &mut Link, yes: bool) {
+    link.say(if yes { serde_json::json!({"do": "answer", "yes": true}) } else { serde_json::json!({"do": "cancel"}) });
+}
+
+// --- the firewall ----------------------------------------------------------------------------
+
+/// Written after this screen opened the firewall: whether the rule is there, only root can see.
+fn firewall_mark() -> Option<PathBuf> {
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
+    Some(data.join("glove/nearby/firewall-open"))
+}
+
+fn firewall_shut() -> bool {
+    let on = std::fs::read_to_string("/etc/ufw/ufw.conf").is_ok_and(|t| t.lines().any(|l| l.trim().eq_ignore_ascii_case("ENABLED=yes")));
+    on && !firewall_mark().is_some_and(|m| m.exists())
+}
+
+fn open_rule() -> Vec<String> {
+    ["ufw", "allow", RULE].map(String::from).to_vec()
+}
+
+// --- the pane --------------------------------------------------------------------------------
+
+#[derive(Default)]
+pub struct Nearby {
+    link: Option<Link>,
+    /// One that ended: kept until the next, as the kit may still be letting go of it.
+    old: Option<Link>,
+    /// Trying to connect since; the program was started.
+    since: Option<Instant>,
+    started: bool,
+    failed: bool,
+    state: Option<State>,
+    /// The pairing that was the last one when the screen opened: its end is old news.
+    seen: u64,
+    chosen: Option<String>,
+    scroll: f32,
+    forget: Option<Device>,
+    message: Option<String>,
+    shut: bool,
+    ask: Option<admin::Prompt>,
+    job: Option<Receiver<Result<(), String>>>,
+}
+
+impl Nearby {
+    /// The screen is closed: this computer hides again.
+    pub fn close(&mut self) {
+        if let Some(l) = &self.link {
+            // The end arrives by the descriptor, and `ready` lets go of it.
+            let _ = l.socket.shutdown(std::net::Shutdown::Both);
+        }
+        (self.since, self.started, self.failed) = (None, false, false);
+        (self.message, self.forget, self.ask) = (None, None, None);
+    }
+
+    pub fn owns(&self, fd: RawFd) -> bool {
+        [&self.link, &self.old].into_iter().flatten().any(|l| l.socket.as_raw_fd() == fd)
+    }
+
+    /// News in the descriptor. False: it ended.
+    pub fn ready(&mut self) -> bool {
+        let Some(l) = &mut self.link else { return false };
+        let (state, open) = l.read();
+        if let Some(s) = state {
+            self.news(s);
+        }
+        if !open {
+            self.old = self.link.take();
+            self.state = None;
+        }
+        open
+    }
+
+    fn news(&mut self, s: State) {
+        let turn = s.last.as_ref().map_or(0, |l| l.turn);
+        if self.state.is_none() {
+            self.seen = turn;
+        } else if turn != self.seen {
+            self.seen = turn;
+            self.message = s.last.as_ref().filter(|l| l.end.as_deref() != Some("declined")).map(ending);
+        }
+        self.state = Some(s);
+    }
+
+    fn connect(&mut self, ui: &mut Ui) {
+        let since = *self.since.get_or_insert_with(Instant::now);
+        if let Some(mut l) = Link::open() {
+            l.say(serde_json::json!({"do": "open"}));
+            ui.watch_fd(l.socket.as_raw_fd());
+            self.link = Some(l);
+            self.old = None;
+            (self.since, self.started) = (None, false);
+            self.shut = firewall_shut();
+            return;
+        }
+        if !self.started {
+            self.started = true;
+            match std::process::Command::new(PROGRAM).stdin(std::process::Stdio::null()).spawn() {
+                Ok(mut c) => drop(std::thread::spawn(move || c.wait())),
+                Err(_) => self.failed = true,
+            }
+        }
+        self.failed |= since.elapsed() > Duration::from_secs(5);
+        ui.wake_after(Duration::from_millis(60));
+    }
+
+    fn say(&mut self, order: serde_json::Value) {
+        self.message = None;
+        if let Some(l) = &mut self.link {
+            l.say(order);
+        }
+    }
+
+    pub fn sheet_open(&self) -> bool {
+        self.forget.is_some() || self.ask.is_some() || self.state.as_ref().is_some_and(|s| s.pairing.is_some())
+    }
+
+    pub fn sheet(&mut self, ui: &mut Ui) {
+        if let Some(p) = self.state.as_ref().and_then(|s| s.pairing.clone()) {
+            let w = 420.0;
+            let r = Rect::new(((ui.c.w - w) / 2.0).round(), crate::TOOLBAR_H, w, CODE_H);
+            ui.sheet_panel(r);
+            if let (Some(yes), Some(l)) = (code(ui, r, &p, rgba(20, 20, 20, 255), rgba(80, 80, 86, 255)), &mut self.link) {
+                answer(l, yes);
+            }
+            return;
+        }
+        if let Some(d) = self.forget.clone() {
+            let title = tr!("Esquecer “{}”?", d.name);
+            let Some(k) = ui.alert(AlertKind::Caution, &title, tr!("Os dois computadores deixam de se reconhecer. Para voltar, é preciso parear outra vez."), &[tr!("Cancelar"), tr!("Esquecer")]) else { return };
+            self.forget = None;
+            if k == 1 {
+                self.say(serde_json::json!({"do": "forget", "id": d.id}));
+            }
+            ui.redraw = true;
+            return;
+        }
+        let Some(mut p) = self.ask.take() else { return };
+        match p.sheet(ui) {
+            admin::Answer::Waiting => self.ask = Some(p),
+            admin::Answer::Cancel => {}
+            admin::Answer::Password(pw) => self.job = Some(admin::run(open_rule(), Some(pw))),
+        }
+    }
+
+    pub fn ui(&mut self, ui: &mut Ui) {
+        if !installed() {
+            ui.paragraph(tr!("O programa que acha os computadores por perto (glove-nearby) não está instalado. Para instalar: sudo apt install glove-nearby"));
+            return;
+        }
+        if self.link.is_none() && !self.failed {
+            self.connect(ui);
+        }
+        if self.failed {
+            ui.paragraph(tr!("O programa que acha os computadores por perto não respondeu."));
+            ui.space(6.0);
+            if ui.button(tr!("Tentar de Novo")) {
+                self.close();
+                ui.redraw = true;
+            }
+            return;
+        }
+        let Some(s) = self.state.clone() else {
+            ui.spinner(14.0);
+            return;
+        };
+        ui.paragraph(tr!("Para parear, abra esta tela também no outro computador com Glove, na mesma rede."));
+        ui.small(&tr!("Este computador aparece como “{}”.", s.name));
+        ui.space(6.0);
+        self.list(ui, &s.devices);
+        ui.space(6.0);
+        let chosen = s.devices.iter().find(|d| self.is_chosen(d)).cloned();
+        let (mut pair, mut forget) = (false, false);
+        ui.horizontal(|ui| {
+            ui.set_active(chosen.as_ref().is_some_and(|d| !d.paired));
+            pair = ui.default_button(tr!("Parear…"));
+            ui.set_active(chosen.as_ref().is_some_and(|d| d.paired));
+            forget = ui.button(tr!("Esquecer…"));
+            ui.set_active(true);
+        });
+        if let Some(d) = chosen {
+            if pair {
+                self.say(serde_json::json!({"do": "pair", "id": d.id}));
+            } else if forget {
+                self.message = None;
+                self.forget = Some(d);
+                ui.redraw = true;
+            }
+        }
+        if let Some(m) = self.message.clone() {
+            ui.space(4.0);
+            ui.paragraph(&m);
+        }
+        ui.space(12.0);
+        self.visibility(ui, &s.visibility);
+        self.firewall(ui);
+    }
+
+    /// The start of the key is what the network tells; the whole of it comes with the pairing.
+    fn is_chosen(&self, d: &Device) -> bool {
+        self.chosen.as_ref().is_some_and(|c| d.id.starts_with(c.as_str()) || c.starts_with(&d.id))
+    }
+
+    fn list(&mut self, ui: &mut Ui, devices: &[Device]) {
+        let row = 36.0;
+        let (w, h) = (ui.available_width(), 4.0 * row + 2.0 + crate::grow());
+        let r = ui.alloc(w, h);
+        ui.sunken(r);
+        let soft = rgba(100, 100, 106, 255);
+        if devices.is_empty() {
+            ui.spinner_at(r.x + 18.0, r.y + 20.0, 14.0);
+            ui.fonts.draw(ui.c, tr!("Procurando computadores com Glove na rede…"), r.x + 34.0, r.y + 24.0, 12.0, false, soft);
+        }
+        let content = devices.len() as f32 * row;
+        let inside = Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0);
+        let inner = if content > inside.h {
+            ui.scroll_area(inside, &mut self.scroll, content, row)
+        } else {
+            self.scroll = 0.0;
+            inside
+        };
+        // Whole rows only.
+        let first = (self.scroll / row).round() as usize;
+        for (k, d) in devices.iter().skip(first).take((inner.h / row) as usize).enumerate() {
+            let rr = Rect::new(inner.x, inner.y + k as f32 * row, inner.w, row);
+            let on = self.is_chosen(d);
+            if on {
+                ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(ui.theme.accent));
+            } else if (first + k) % 2 == 1 {
+                ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(rgba(237, 243, 254, 255)));
+            }
+            let (light, about) = match d {
+                Device { paired: true, near: true, .. } => (rgba(80, 190, 70, 255), tr!("Pareado, por perto")),
+                Device { paired: true, .. } => (rgba(200, 200, 204, 255), tr!("Pareado, longe ou desligado")),
+                Device { changed: true, .. } => (rgba(240, 160, 50, 255), tr!("Tem o nome de um computador pareado, mas não é ele")),
+                _ => (rgba(120, 170, 240, 255), tr!("Encontrado na rede")),
+            };
+            gel_circle(ui.c, rr.x + 16.0, rr.y + row / 2.0, 5.0, light);
+            let name = ui.fonts.ellipsize(&d.name, 12.0, true, rr.w - 40.0);
+            ui.fonts.draw(ui.c, &name, rr.x + 30.0, rr.y + 16.0, 12.0, true, if on { Color::WHITE } else { rgba(20, 20, 20, 255) });
+            ui.fonts.draw(ui.c, about, rr.x + 30.0, rr.y + 30.0, 10.0, false, if on { Color::WHITE } else { soft });
+            if ui.hit(rr).clicked {
+                self.chosen = Some(d.id.clone());
+                ui.redraw = true;
+            }
+        }
+        ui.sunken_edge(r);
+    }
+
+    fn visibility(&mut self, ui: &mut Ui, now: &str) {
+        const VALUES: [&str; 3] = ["nobody", "paired", "everyone"];
+        let names = [tr!("Ninguém"), tr!("Só os pareados"), tr!("Todos na rede")].map(String::from);
+        let mut k = VALUES.iter().position(|v| *v == now).unwrap_or(1);
+        let label = tr!("Quem pode me encontrar:");
+        let lw = ui.label_width(label);
+        ui.form_row(label, lw, |ui| {
+            if ui.popup(&mut k, &names, 230.0) {
+                self.say(serde_json::json!({"do": "visibility", "value": VALUES[k]}));
+            }
+        });
+        ui.small_wrapped(match k {
+            0 => tr!("Este computador não aparece em nenhum outro, nem nos pareados."),
+            1 => tr!("Com esta tela aberta, todos na rede encontram este computador, para poder parear. Com ela fechada, só os pareados."),
+            _ => tr!("Qualquer computador com Glove na rede vê o nome deste e pode pedir para parear."),
+        });
+    }
+
+    fn firewall(&mut self, ui: &mut Ui) {
+        if let Some(rx) = &self.job {
+            match rx.try_recv() {
+                Ok(r) => {
+                    self.job = None;
+                    match r {
+                        Ok(()) => {
+                            if let Some(m) = firewall_mark() {
+                                let _ = std::fs::write(m, "");
+                            }
+                            self.shut = false;
+                        }
+                        Err(e) => self.message = Some(tr!("Não foi possível mudar o firewall: {}", e)),
+                    }
+                    ui.redraw = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => ui.wake_after(Duration::from_millis(150)),
+                Err(_) => self.job = None,
+            }
+        }
+        if !self.shut {
+            return;
+        }
+        ui.space(12.0);
+        ui.paragraph(tr!("O firewall está ligado e pode impedir os outros computadores de falar com este."));
+        ui.space(4.0);
+        ui.set_active(self.job.is_none());
+        if ui.button(tr!("Liberar no Firewall…")) {
+            self.message = None;
+            match admin::sudo_state() {
+                admin::Sudo::Free => self.job = Some(admin::run(open_rule(), None)),
+                admin::Sudo::No => self.message = Some(tr!("Só uma conta de administrador pode mudar o firewall.").into()),
+                admin::Sudo::Password => self.ask = Some(admin::Prompt::new(tr!("Liberar os Aparelhos por Perto no firewall.").into())),
+            }
+            ui.redraw = true;
+        }
+        ui.set_active(true);
+    }
+}
+
+// --- the window of a request -----------------------------------------------------------------
+
+struct Request {
+    link: Link,
+    pairing: Option<Pairing>,
+    end: Option<String>,
+    gone: bool,
+}
+
+impl Request {
+    fn take(&mut self) -> bool {
+        let (state, open) = self.link.read();
+        if let Some(s) = state {
+            self.take_state(s);
+        }
+        self.gone |= !open && self.end.is_none();
+        open
+    }
+
+    fn take_state(&mut self, s: State) {
+        if self.end.is_some() {
+            return;
+        }
+        match (&self.pairing, s.pairing) {
+            (None, Some(p)) => self.pairing = Some(p),
+            (Some(a), Some(p)) if a.turn == p.turn => self.pairing = Some(p),
+            (Some(a), _) => match s.last.filter(|l| l.turn == a.turn && l.end.as_deref() != Some("declined")) {
+                Some(l) => self.end = Some(ending(&l)),
+                None => self.gone = true,
+            },
+            // It was over before the window opened.
+            (None, None) => self.gone = true,
+        }
+    }
+}
+
+impl App for Request {
+    fn ui(&mut self, ui: &mut Ui) {
+        let r = Rect::new(0.0, 0.0, ui.c.w, ui.c.h);
+        let (body, ink, soft) = (ui.theme.body_a, ui.theme.text, ui.theme.text_dim);
+        ui.c.fill_rect(0.0, 0.0, r.w, r.h, &solid(body));
+        if self.gone {
+            ui.close = true;
+        } else if let Some(e) = self.end.clone() {
+            centered(ui, r, &e, 80.0, 14.0, true, ink);
+            if buttons(ui, r, &[tr!("Fechar")]).is_some() {
+                ui.close = true;
+            }
+        } else if let Some(p) = self.pairing.clone()
+            && let Some(yes) = code(ui, r, &p, ink, soft)
+        {
+            answer(&mut self.link, yes);
+            ui.close |= !yes;
+        }
+    }
+
+    fn watch_fd(&self) -> Option<RawFd> {
+        Some(self.link.socket.as_raw_fd())
+    }
+
+    fn fd_ready(&mut self) -> bool {
+        self.take()
+    }
+
+    /// Closing the window is a no.
+    fn close_requested(&mut self) -> bool {
+        if self.end.is_none() {
+            answer(&mut self.link, false);
+        }
+        true
+    }
+}
+
+pub fn request_window() {
+    let Some(link) = Link::open() else { return };
+    let opts = WindowOptions { title: tr!("Aparelhos por Perto").into(), app_id: "glove.Preferences".into(), size: (420, CODE_H as u32), fixed: true, min_size: None };
+    if let Err(e) = run(opts, Request { link, pairing: None, end: None, gone: false }) {
+        eprintln!("glove-prefs: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
+
+    #[test]
+    fn reads_the_state() {
+        let s = state(LINE).unwrap();
+        assert_eq!((s.name.as_str(), s.visibility.as_str()), ("mesa", "paired"));
+        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false }]);
+        assert_eq!(s.pairing.unwrap(), Pairing { turn: 3, incoming: true, name: "quarto".into(), code: Some("012345".into()), answered: false });
+        assert_eq!(s.last.unwrap().end, None);
+        assert!(state("not json").is_none());
+        assert_eq!((spaced("012345"), spaced("")), ("012 345".into(), String::new()));
+    }
+
+    #[test]
+    fn the_link_takes_the_newest_whole_line_and_sees_the_end() {
+        let (a, mut b) = UnixStream::pair().unwrap();
+        a.set_nonblocking(true).unwrap();
+        let mut l = Link { socket: a, rest: Vec::new() };
+        assert_eq!(l.read(), (None, true));
+        b.write_all(format!("{LINE}\n{}\n{{\"name\":", LINE.replace("mesa", "outra")).as_bytes()).unwrap();
+        let (s, open) = l.read();
+        assert_eq!((s.unwrap().name.as_str(), open), ("outra", true));
+        drop(b);
+        assert_eq!(l.read(), (None, false));
+    }
+
+    #[test]
+    fn only_a_new_ending_is_told() {
+        let with = |turn, end: Option<&str>| State { last: Some(Last { turn, name: "sala".into(), end: end.map(String::from) }), ..State::default() };
+        let mut n = Nearby::default();
+        n.news(with(4, None));
+        assert_eq!(n.message, None);
+        n.news(with(5, Some("refused")));
+        assert!(n.message.take().is_some());
+        n.news(with(5, Some("refused")));
+        assert_eq!(n.message, None);
+        // Who cancelled here knows it.
+        n.news(with(6, Some("declined")));
+        assert_eq!(n.message, None);
+    }
+
+    #[test]
+    fn the_window_of_a_request_follows_only_its_pairing() {
+        let new = || Request { link: Link { socket: UnixStream::pair().unwrap().0, rest: Vec::new() }, pairing: None, end: None, gone: false };
+        let mut late = new();
+        late.take_state(State::default());
+        assert!(late.gone);
+        let mut r = new();
+        r.take_state(state(LINE).unwrap());
+        r.take_state(State { last: Some(Last { turn: 3, name: "quarto".into(), end: None }), ..State::default() });
+        assert!(r.end.is_some() && !r.gone);
+    }
+}

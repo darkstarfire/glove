@@ -12522,3 +12522,117 @@ msgstr "The reader was not prepared: {}"
 msgid "Atualizando as listas dos repositórios…"
 msgstr "Updating the repository lists…"
 
+msgid "Aparelhos por Perto"
+msgstr "Nearby Devices"
+
+msgid "computadores perto encontrar parear glove rede código visível outro computador"
+msgstr "computers near find pair glove network code visible other computer"
+
+msgid "Aparelhos por Perto (parear computadores)"
+msgstr "Nearby Devices (pair computers)"
+
+msgid "Pareado com “{}”."
+msgstr "Paired with “{}”."
+
+msgid "“{}” não pode atender agora. Tente de novo daqui a um minuto."
+msgstr "“{}” can’t answer now. Try again in a minute."
+
+msgid "O pareamento com “{}” foi cancelado."
+msgstr "Pairing with “{}” was cancelled."
+
+msgid "O pareamento foi recusado em “{}”."
+msgstr "The pairing was declined on “{}”."
+
+msgid "“{}” demorou para responder."
+msgstr "“{}” took too long to answer."
+
+msgid "O pareamento com “{}” não é seguro e foi interrompido. Confira se os dois computadores têm a mesma versão do Glove."
+msgstr "Pairing with “{}” isn’t secure and was stopped. Check that both computers have the same version of Glove."
+
+msgid "Não foi possível falar com “{}”. Confira se os dois computadores estão na mesma rede e se o firewall de lá deixa passar."
+msgstr "Couldn’t reach “{}”. Check that both computers are on the same network and that its firewall lets this one through."
+
+msgid "“{}” quer parear com este computador"
+msgstr "“{}” wants to pair with this computer"
+
+msgid "Parear com “{}”"
+msgstr "Pair with “{}”"
+
+msgid "Falando com “{}”…"
+msgstr "Contacting “{}”…"
+
+msgid "Agora confirme em “{}”."
+msgstr "Now confirm on “{}”."
+
+msgid "O mesmo código aparece em “{}”? Se for outro, cancele."
+msgstr "Does “{}” show the same code? If it’s a different one, cancel."
+
+msgid "É o Mesmo Código"
+msgstr "The Codes Match"
+
+msgid "Esquecer “{}”?"
+msgstr "Forget “{}”?"
+
+msgid "Os dois computadores deixam de se reconhecer. Para voltar, é preciso parear outra vez."
+msgstr "The two computers stop recognizing each other. To go back, you need to pair them again."
+
+msgid "O programa que acha os computadores por perto (glove-nearby) não está instalado. Para instalar: sudo apt install glove-nearby"
+msgstr "The program that finds nearby computers (glove-nearby) isn’t installed. To install it: sudo apt install glove-nearby"
+
+msgid "O programa que acha os computadores por perto não respondeu."
+msgstr "The program that finds nearby computers didn’t answer."
+
+msgid "Para parear, abra esta tela também no outro computador com Glove, na mesma rede."
+msgstr "To pair, open this screen on the other computer with Glove too, on the same network."
+
+msgid "Parear…"
+msgstr "Pair…"
+
+msgid "Esquecer…"
+msgstr "Forget…"
+
+msgid "Procurando computadores com Glove na rede…"
+msgstr "Looking for computers with Glove on the network…"
+
+msgid "Pareado, por perto"
+msgstr "Paired, nearby"
+
+msgid "Pareado, longe ou desligado"
+msgstr "Paired, away or turned off"
+
+msgid "Tem o nome de um computador pareado, mas não é ele"
+msgstr "Has the name of a paired computer, but isn’t it"
+
+msgid "Encontrado na rede"
+msgstr "Found on the network"
+
+msgid "Só os pareados"
+msgstr "Only paired computers"
+
+msgid "Todos na rede"
+msgstr "Everyone on the network"
+
+msgid "Quem pode me encontrar:"
+msgstr "Who can find me:"
+
+msgid "Este computador não aparece em nenhum outro, nem nos pareados."
+msgstr "This computer doesn’t show up on any other, not even the paired ones."
+
+msgid "Com esta tela aberta, todos na rede encontram este computador, para poder parear. Com ela fechada, só os pareados."
+msgstr "While this screen is open, everyone on the network finds this computer, so that you can pair. When it’s closed, only the paired ones do."
+
+msgid "Qualquer computador com Glove na rede vê o nome deste e pode pedir para parear."
+msgstr "Any computer with Glove on the network sees this one’s name and can ask to pair."
+
+msgid "O firewall está ligado e pode impedir os outros computadores de falar com este."
+msgstr "The firewall is on and may keep other computers from reaching this one."
+
+msgid "Liberar no Firewall…"
+msgstr "Allow in Firewall…"
+
+msgid "Liberar os Aparelhos por Perto no firewall."
+msgstr "Allow Nearby Devices in the firewall."
+
+
+msgid "Ninguém"
+msgstr "Nobody"

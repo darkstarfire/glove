@@ -1,17 +1,17 @@
 ## 1. Medição
-- [ ] 1.1 A bancada no `glove-nearby` (`tools/lab.sh`): dois computadores de mentira (espaços de rede próprios, ligados por
-      um cabo virtual, sem root e sem tocar na rede de verdade), com `netem` e `tcpdump`.
-- [ ] 1.2 O cliente falso: outra chave com o mesmo nome, o intermediário no pareamento, e um não pareado.
+- [x] 1.1 A bancada no `glove-nearby` (`tools/lab.py`): dois computadores de mentira (espaços de rede próprios, ligados por
+      um cabo virtual, sem root e sem tocar na rede de verdade), com `netem` e a escuta do que passa no cabo.
+- [x] 1.2 O cliente falso: outra chave com o mesmo nome, o intermediário no pareamento, e um não pareado.
 
 ## 2. Etapa 1: encontrar e parear
-- [ ] 2.1 `glove-nearby`: a chave e o certificado do aparelho; o anúncio e a busca `_glove._udp`; o QUIC só com chaves
+- [x] 2.1 `glove-nearby`: a chave e o certificado do aparelho; o anúncio e a busca `_glove._udp`; o QUIC só com chaves
       conhecidas; "Quem pode me encontrar"; o socket local.
-- [ ] 2.2 O pareamento com compromisso (design), a confirmação nos dois lados, a lista dos pareados, Esquecer e o aviso de "a
+- [x] 2.2 O pareamento com compromisso (design), a confirmação nos dois lados, a lista dos pareados, Esquecer e o aviso de "a
       chave mudou".
-- [ ] 2.3 Preferências ▸ Aparelhos por Perto: a lista, Parear, Esquecer, "Quem pode me encontrar" e o aviso do firewall. O
+- [x] 2.3 Preferências ▸ Aparelhos por Perto: a lista, Parear, Esquecer, "Quem pode me encontrar" e o aviso do firewall. O
       pedido que chega abre a janela do código.
-- [ ] 2.4 O pacote, o início com a sessão só quando é preciso, e a versão fixada no Glove.
-- [ ] 2.5 As metas da descoberta e do pareamento na bancada; sessão oculta; Ajuda (pt e en), traduções e a versão.
+- [x] 2.4 O pacote, o início com a sessão só quando é preciso, e a versão fixada no Glove.
+- [x] 2.5 As metas da descoberta e do pareamento na bancada; sessão oculta; Ajuda (pt e en), traduções e a versão.
 - [ ] 2.6 Dois computadores de verdade, com o mantenedor.
 
 ## 3. Etapa 2: um teclado e um mouse para todos
