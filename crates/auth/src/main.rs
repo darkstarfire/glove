@@ -12,7 +12,9 @@
 //!                          comando com o sudo (Atualização de Software, Central de
 //!                          Apps…): confere a senha com o próprio sudo e, certa, a
 //!                          escreve na saída para o app (glove_config::senha). O que
-//!                          vai ser feito vem em GLOVE_AUTH_MESSAGE.
+//!                          vai ser feito vem em GLOVE_AUTH_MESSAGE. Com
+//!                          GLOVE_AUTH_SESSION, um dedo também serve: aí não há senha, e
+//!                          este programa roda os comandos do app (session.rs)
 //!   glove-auth --fields   um formulário de senha (a senha de uma rede Wi-Fi, trocar a
 //!                          senha da conta ou do chaveiro): os campos vêm do ambiente
 //!                          (glove_config::senha::Formulario) e os valores saem na
@@ -21,12 +23,17 @@
 //! A senha é conferida pelo `polkit-agent-helper-1` (do próprio polkit, pelo PAM):
 //! o Glove nunca vê nem guarda nada além do que é digitado na janela.
 
+mod finger;
+mod session;
+
+use finger::Said;
 use glove_config::tr;
+use glove_fingerprint::draw;
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -210,31 +217,6 @@ fn serve() -> zbus::Result<()> {
 /// Onde o polkit põe o ajudante que confere a senha (varia entre as distribuições).
 const HELPERS: [&str; 3] = ["/usr/lib/polkit-1/polkit-agent-helper-1", "/usr/libexec/polkit-agent-helper-1", "/usr/lib/policykit-1/polkit-agent-helper-1"];
 
-/// Confere a senha com o ajudante do polkit: Ok(true) autenticado, Ok(false) senha errada.
-fn verify(user: &str, cookie: &str, password: &str) -> Result<bool, String> {
-    let helper = HELPERS.iter().find(|h| std::path::Path::new(h).exists()).ok_or_else(|| tr!("O ajudante do polkit (polkit-agent-helper-1) não está instalado.").to_string())?;
-    let mut c = Command::new(helper).arg(user).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
-    let mut input = c.stdin.take().ok_or("stdin")?;
-    let out = BufReader::new(c.stdout.take().ok_or("stdout")?);
-    // O cookie vai pela entrada (nunca pela linha de comando, que outros veem).
-    writeln!(input, "{cookie}").map_err(|e| e.to_string())?;
-    let mut ok = false;
-    for line in out.lines() {
-        let line = line.map_err(|e| e.to_string())?;
-        if line.starts_with("PAM_PROMPT_ECHO_OFF") || line.starts_with("PAM_PROMPT_ECHO_ON") {
-            writeln!(input, "{password}").map_err(|e| e.to_string())?;
-        } else if line == "SUCCESS" {
-            ok = true;
-            break;
-        } else if line == "FAILURE" {
-            break;
-        }
-    }
-    drop(input);
-    let _ = c.wait();
-    Ok(ok)
-}
-
 /// Confere a senha com o sudo (sem aproveitar uma confirmação anterior). A senha vai só
 /// pela entrada dele, nunca pela linha de comando.
 fn verify_sudo(password: &str) -> Result<bool, String> {
@@ -247,9 +229,9 @@ fn verify_sudo(password: &str) -> Result<bool, String> {
 
 /// Quem confere a senha: o polkit (pedido de um programa do sistema) ou o sudo (um app
 /// do Glove que vai rodar um comando com ele).
-#[derive(Clone)]
 enum Check {
-    Polkit { user: String, cookie: String },
+    /// The talk with polkit's helper: the passwords typed go in, what it says comes out.
+    Polkit { asks: Sender<String> },
     Sudo,
 }
 
@@ -261,15 +243,174 @@ struct Ask {
     text: String,
     error: Option<String>,
     checking: Option<Receiver<Result<bool, String>>>,
+    /// A password went to polkit's helper.
+    waiting: bool,
     /// A resposta do ajudante, recebida no tique e tratada no quadro seguinte.
     outcome: Option<Result<bool, String>>,
+    finger: finger::Finger,
+    /// What the wait for the finger says.
+    said: Option<Receiver<Said>>,
+    /// Letting it go gives up the finger (in the sudo mode).
+    _wait: Option<Sender<()>>,
     result: Arc<Mutex<i32>>,
     /// No modo sudo: a senha conferida, para escrever na saída depois que a janela fechar.
     password: Option<Arc<Mutex<Option<String>>>>,
 }
 
+impl Ask {
+    /// What polkit's helper said since the last frame.
+    fn hear(&mut self) -> bool {
+        let mut heard = false;
+        while let Some(s) = self.said.as_ref().and_then(|r| r.try_recv().ok()) {
+            heard = true;
+            match s {
+                Said::Finger(state) => self.finger.state(&state),
+                Said::NoFinger => {
+                    if self.finger.gone() {
+                        self.error = Some(tr!("Use a senha para continuar.").into());
+                    }
+                }
+                Said::Right => self.outcome = Some(Ok(true)),
+                Said::Wrong => (self.waiting, self.outcome) = (false, Some(Ok(false))),
+                Said::Failed(e) => (self.waiting, self.outcome) = (false, Some(Err(e))),
+            }
+        }
+        heard
+    }
+}
+
+impl Ask {
+    /// The drawing of the finger, and the way to the password.
+    fn finger_ui(&mut self, ui: &mut Ui, x: f32, y: f32, tw: f32) {
+        const SIZE: f32 = 60.0;
+        let (w, h) = (ui.c.w, ui.c.h);
+        let top = (y + 4.0).max(88.0);
+        let colors = draw::Colors { base: rgba(150, 154, 166, 255), ink: ui.theme.accent, behind: None };
+        if let Some(d) = self.finger.figure.paint(ui.c, x + SIZE / 2.0, top + SIZE / 2.0, SIZE, true, colors) {
+            ui.wake_after_in(d, Rect::new(x - 8.0, top - 2.0, SIZE + 16.0, SIZE + 4.0));
+        }
+        let (bad, t) = self.finger.hint.clone().unwrap_or((false, tr!("Encoste o dedo no leitor").into()));
+        let color = if bad { rgba(180, 30, 30, 255) } else { rgba(50, 50, 56, 255) };
+        let lines: Vec<String> = wrap_lines(ui.fonts, &t, 12.0, false, tw - SIZE - 16.0).into_iter().take(3).collect();
+        let mut ty = top + SIZE / 2.0 + 4.0 - 8.0 * (lines.len() as f32 - 1.0);
+        for l in lines {
+            ui.fonts.draw(ui.c, &l, x + SIZE + 16.0, ty, 12.0, false, color);
+            ty += 16.0;
+        }
+        self.action_text(ui);
+        let (mut cancel, mut password) = (false, false);
+        // The two buttons (as wide as their texts) end at the margin.
+        let bw = ui.text_width(tr!("Cancelar"), 13.0, false) + ui.text_width(tr!("Usar a senha"), 13.0, false) + 72.0;
+        ui.area(Rect::new(w - 20.0 - bw, h - 40.0, bw, 30.0), |ui| {
+            ui.horizontal(|ui| {
+                cancel = ui.button(tr!("Cancelar"));
+                password = ui.button(tr!("Usar a senha"));
+            });
+        });
+        if password {
+            self.finger.type_password(true);
+            ui.redraw = true;
+        }
+        self.cancel(ui, cancel);
+    }
+
+    /// What polkit calls the action, small, in the corner.
+    fn action_text(&self, ui: &mut Ui) {
+        if !matches!(self.check, Check::Sudo) {
+            let act = ui.fonts.ellipsize(&self.action, 9.5, false, 205.0);
+            let h = ui.c.h;
+            ui.fonts.draw(ui.c, &act, 20.0, h - 18.0, 9.5, false, rgba(140, 140, 146, 255));
+        }
+    }
+
+    fn cancel(&mut self, ui: &mut Ui, button: bool) -> bool {
+        let yes = button || ui.keys().iter().any(|k| k.key == glove_ui::ui::Key::Escape);
+        if yes {
+            *self.result.lock().unwrap() = 1;
+            ui.close = true;
+        }
+        yes
+    }
+
+    fn password_ui(&mut self, ui: &mut Ui, x: f32, mut y: f32, tw: f32, busy: bool) {
+        let (w, h) = (ui.c.w, ui.c.h);
+        let ink = rgba(20, 20, 24, 255);
+        y += 6.0;
+        let who = tr!("Digite a senha de {} para continuar.", self.real);
+        for l in wrap_lines(ui.fonts, &who, 11.0, false, tw).into_iter().take(2) {
+            ui.fonts.draw(ui.c, &l, x, y, 11.0, false, rgba(90, 90, 96, 255));
+            y += 15.0;
+        }
+        y += 8.0;
+        ui.fonts.draw(ui.c, tr!("Senha:"), x, y + 15.0, 12.0, false, ink);
+        let enter = ui.password_field_in(Rect::new(x + 52.0, y, tw - 52.0, 22.0), &mut self.text, true);
+        y += 40.0;
+        if let Some(e) = &self.error {
+            let e = ui.fonts.ellipsize(e, 11.0, false, tw);
+            ui.fonts.draw(ui.c, &e, x, y, 11.0, false, rgba(180, 30, 30, 255));
+        } else if busy {
+            ui.fonts.draw(ui.c, tr!("Conferindo…"), x, y, 11.0, false, rgba(90, 90, 96, 255));
+        }
+        self.action_text(ui);
+        // The way back to the finger, under the lock.
+        if self.finger.available() && !busy {
+            let t = tr!("Usar a impressão digital");
+            let r = ui.hit(Rect::new(x - 4.0, y - 2.0 + 8.0, ui.text_width(t, 11.0, false) + 8.0, 18.0));
+            let c = if r.hover { darken(ui.theme.accent, 0.2) } else { ui.theme.accent };
+            ui.fonts.draw(ui.c, t, x, y + 19.0, 11.0, false, c);
+            if r.clicked {
+                self.text.clear();
+                self.error = None;
+                self.finger.type_password(false);
+                ui.redraw = true;
+            }
+        }
+        let (mut cancel, mut ok) = (false, false);
+        ui.area(Rect::new(w - 220.0, h - 40.0, 200.0, 30.0), |ui| {
+            ui.horizontal(|ui| {
+                cancel = ui.button(tr!("Cancelar"));
+                ui.set_active(!busy && !self.text.is_empty());
+                ok = ui.default_button(tr!("Autenticar"));
+                ui.set_active(true);
+            });
+        });
+        if self.cancel(ui, cancel) {
+            return;
+        }
+        if (ok || enter) && !busy && !self.text.is_empty() {
+            let password = std::mem::take(&mut self.text);
+            self.error = None;
+            if let Check::Polkit { asks } = &self.check {
+                match asks.send(password) {
+                    Ok(()) => self.waiting = true,
+                    Err(_) => self.error = Some(tr!("O pedido terminou. Feche a janela e tente de novo.").into()),
+                }
+                return;
+            }
+            let (tx, rx) = channel();
+            // No modo sudo, a senha certa fica guardada para ir ao app que pediu (pela
+            // saída, que só ele lê) quando a janela fechar.
+            let keep = self.password.clone().unwrap_or_default();
+            std::thread::spawn(move || {
+                let r = verify_sudo(&password);
+                if r == Ok(true) {
+                    *keep.lock().unwrap() = Some(password);
+                }
+                let _ = tx.send(r);
+            });
+            self.checking = Some(rx);
+        }
+    }
+}
+
 impl App for Ask {
     fn ui(&mut self, ui: &mut Ui) {
+        if self.hear() {
+            ui.wake_after(Duration::from_millis(1));
+        } else if self.said.is_some() {
+            // Only looks for news: nothing is painted for it.
+            ui.wake_after_in(Duration::from_millis(80), Rect::new(0.0, 0.0, 1.0, 1.0));
+        }
         // A resposta do ajudante antes de desenhar (o aviso entra neste quadro).
         if let Some(r) = self.outcome.take() {
             match r {
@@ -294,61 +435,15 @@ impl App for Ask {
             ui.fonts.draw(ui.c, &l, x, y, 12.0, false, rgba(50, 50, 56, 255));
             y += 16.0;
         }
-        y += 6.0;
-        let who = tr!("Digite a senha de {} para continuar.", self.real);
-        for l in wrap_lines(ui.fonts, &who, 11.0, false, tw).into_iter().take(2) {
-            ui.fonts.draw(ui.c, &l, x, y, 11.0, false, rgba(90, 90, 96, 255));
-            y += 15.0;
+        let busy = self.checking.is_some() || self.waiting;
+        if self.finger.showing() && ui.typed().chars().any(|c| !c.is_control()) {
+            // Typing goes to the password, with the first letter.
+            self.finger.type_password(true);
         }
-        y += 8.0;
-        ui.fonts.draw(ui.c, tr!("Senha:"), x, y + 15.0, 12.0, false, ink);
-        let busy = self.checking.is_some();
-        let enter = ui.password_field_in(Rect::new(x + 52.0, y, tw - 52.0, 22.0), &mut self.text, true);
-        y += 40.0;
-        if let Some(e) = &self.error {
-            let e = ui.fonts.ellipsize(e, 11.0, false, tw);
-            ui.fonts.draw(ui.c, &e, x, y, 11.0, false, rgba(180, 30, 30, 255));
-        } else if busy {
-            ui.fonts.draw(ui.c, tr!("Conferindo…"), x, y, 11.0, false, rgba(90, 90, 96, 255));
-        }
-        let act = ui.fonts.ellipsize(&self.action, 9.5, false, x - 30.0);
-        let act = if matches!(self.check, Check::Sudo) { String::new() } else { act };
-        ui.fonts.draw(ui.c, &act, 20.0, h - 18.0, 9.5, false, rgba(140, 140, 146, 255));
-        let (mut cancel, mut ok) = (false, false);
-        ui.area(Rect::new(w - 220.0, h - 40.0, 200.0, 30.0), |ui| {
-            ui.horizontal(|ui| {
-                cancel = ui.button(tr!("Cancelar"));
-                ui.set_active(!busy && !self.text.is_empty());
-                ok = ui.default_button(tr!("Autenticar"));
-                ui.set_active(true);
-            });
-        });
-        if cancel || ui.keys().iter().any(|k| k.key == glove_ui::ui::Key::Escape) {
-            *self.result.lock().unwrap() = 1;
-            ui.close = true;
-            return;
-        }
-        if (ok || enter) && !busy && !self.text.is_empty() {
-            let (tx, rx) = channel();
-            let (check, password) = (self.check.clone(), std::mem::take(&mut self.text));
-            // No modo sudo, a senha certa fica guardada para ir ao app que pediu (pela
-            // saída, que só ele lê) quando a janela fechar.
-            let keep = self.password.clone().unwrap_or_default();
-            std::thread::spawn(move || {
-                let r = match check {
-                    Check::Polkit { user, cookie } => verify(&user, &cookie, &password),
-                    Check::Sudo => {
-                        let r = verify_sudo(&password);
-                        if r == Ok(true) {
-                            *keep.lock().unwrap() = Some(password);
-                        }
-                        r
-                    }
-                };
-                let _ = tx.send(r);
-            });
-            self.checking = Some(rx);
-            self.error = None;
+        if self.finger.showing() && !busy {
+            self.finger_ui(ui, x, y, tw);
+        } else {
+            self.password_ui(ui, x, y, tw, busy);
         }
     }
 
@@ -367,15 +462,24 @@ impl App for Ask {
 fn ask() -> i32 {
     let env = |k: &str| std::env::var(k).unwrap_or_default();
     let result = Arc::new(Mutex::new(1));
+    let ((asks, asks_rx), (tell, said)) = (channel(), channel());
+    let (user, cookie) = (env("GLOVE_AUTH_USER"), env("GLOVE_AUTH_COOKIE"));
+    // A new finger is worth as much as the password: only the password adds one.
+    let finger = !env("GLOVE_AUTH_ACTION").starts_with("net.reactivated.fprint.");
+    std::thread::spawn(move || finger::talk(&user, &cookie, finger, &asks_rx, &tell));
     let app = Ask {
-        check: Check::Polkit { user: env("GLOVE_AUTH_USER"), cookie: env("GLOVE_AUTH_COOKIE") },
+        check: Check::Polkit { asks },
+        said: Some(said),
+        _wait: None,
         message: env("GLOVE_AUTH_MESSAGE"),
         action: env("GLOVE_AUTH_ACTION"),
         real: env("GLOVE_AUTH_NAME"),
         text: String::new(),
         error: None,
         checking: None,
+        waiting: false,
         outcome: None,
+        finger: finger::Finger::default(),
         result: result.clone(),
         password: None,
     };
@@ -395,15 +499,26 @@ fn ask_sudo() -> i32 {
     let real = user_names(me).map(|(_, r)| r).unwrap_or_default();
     let result = Arc::new(Mutex::new(1));
     let password = Arc::new(Mutex::new(None));
+    // Asked for by an app that knows what to do without a password.
+    let (mut said, mut wait) = (None, None);
+    if std::env::var_os("GLOVE_AUTH_SESSION").is_some() && session::possible() {
+        let ((tell, rx), (on, on_rx)) = (channel(), channel());
+        std::thread::spawn(move || session::wait(&on_rx, &tell));
+        (said, wait) = (Some(rx), Some(on));
+    }
     let app = Ask {
         check: Check::Sudo,
+        said,
+        _wait: wait,
         message: std::env::var("GLOVE_AUTH_MESSAGE").unwrap_or_default(),
         action: String::new(),
         real,
         text: String::new(),
         error: None,
         checking: None,
+        waiting: false,
         outcome: None,
+        finger: finger::Finger::default(),
         result: result.clone(),
         password: Some(password.clone()),
     };
@@ -412,6 +527,7 @@ fn ask_sudo() -> i32 {
         eprintln!("glove-auth: {e}");
         return 1;
     }
+    session::close();
     let code = *result.lock().unwrap();
     if code == 0 {
         // A senha do último pedido conferido (a janela guarda a de cada tentativa certa).
@@ -421,7 +537,8 @@ fn ask_sudo() -> i32 {
             let _ = out.flush();
             return 0;
         }
-        return 1;
+        // No password: a finger.
+        return session::serve();
     }
     code
 }

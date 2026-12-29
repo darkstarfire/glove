@@ -68,21 +68,84 @@ struct Options {
     tries: u32,
     /// Asks before looking for the reader, so that who already has the password does not wait.
     ask_first: bool,
+    /// Only when the program that asks (the parent of this one) has one of these names: the
+    /// others would show the question to the person. It is not a protection, only manners.
+    asked_by: Option<Vec<String>>,
+    /// Only for the person who is at the screen of this computer, asking for themselves. In
+    /// polkit and in sudo anybody may start a request in the name of an administrator, also from
+    /// far away (neither says PAM_RHOST), and wait for them to touch the reader for another
+    /// reason. Without this, that touch would grant it. In the login nobody is in yet.
+    local_session: bool,
+}
+
+/// The value of `key` in a file of KEY=value lines (the ones of logind, written by root).
+fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+}
+
+/// The session in the cgroup of a process, when it is in the one of a session.
+fn session_of(cgroup: &str) -> Option<&str> {
+    cgroup.lines().flat_map(|l| l.split('/')).find_map(|p| p.strip_prefix("session-")?.strip_suffix(".scope"))
+}
+
+/// The real account of a process, in its /proc/PID/status.
+fn real_uid(status: &str) -> Option<u32> {
+    status.lines().find_map(|l| l.strip_prefix("Uid:"))?.split_whitespace().next()?.parse().ok()
+}
+
+/// Whether the program that asks belongs to `user`, who is using the screen of this computer.
+/// Anything unknown is a no (the password).
+fn at_the_screen(user: &CStr) -> bool {
+    let uid = unsafe {
+        let pw = libc::getpwnam(user.as_ptr());
+        if pw.is_null() {
+            return false;
+        }
+        (*pw).pw_uid
+    };
+    // The parent, and not this process: sudo has already become root. If the parent is gone,
+    // the new one is of the system.
+    let parent = unsafe { libc::getppid() };
+    let read = |p: String| std::fs::read_to_string(p).ok();
+    if read(format!("/proc/{parent}/status")).and_then(|s| real_uid(&s)) != Some(uid) {
+        return false;
+    }
+    let Some(cgroup) = read(format!("/proc/{parent}/cgroup")) else { return false };
+    if let Some(id) = session_of(&cgroup) {
+        if read(format!("/run/systemd/sessions/{id}")).as_deref().and_then(|s| value(s, "REMOTE")) != Some("0") {
+            return false;
+        }
+    }
+    let Ok(seats) = std::fs::read_dir("/run/systemd/seats") else { return false };
+    let uid = uid.to_string();
+    seats.flatten().filter_map(|s| std::fs::read_to_string(s.path()).ok()).any(|s| value(&s, "ACTIVE_UID") == Some(&uid))
+}
+
+/// The name of the program that started this one.
+fn parent_name() -> Option<String> {
+    let exe = std::fs::read_link(format!("/proc/{}/exe", unsafe { libc::getppid() })).ok()?;
+    let name = exe.file_name()?.to_str()?;
+    // Replaced by an update while it runs.
+    Some(name.strip_suffix(" (deleted)").unwrap_or(name).to_string())
 }
 
 unsafe fn options(argc: c_int, argv: *const *const c_char) -> Option<Options> {
-    let (mut helper, mut tries, mut ask_first) = (None, 3, false);
+    let (mut helper, mut tries, mut ask_first, mut asked_by, mut local_session) = (None, 3, false, None, false);
     for i in 0..usize::try_from(argc).ok()? {
         let a = unsafe { CStr::from_ptr(*argv.add(i)) }.to_str().ok()?;
         if let Some(p) = a.strip_prefix("helper=") {
             helper = CString::new(p).ok();
         } else if let Some(n) = a.strip_prefix("tries=") {
             tries = n.parse().unwrap_or(3);
+        } else if let Some(l) = a.strip_prefix("asked-by=") {
+            asked_by = Some(l.split(',').map(str::to_string).collect());
+        } else if a == "local-session" {
+            local_session = true;
         } else if a == "ask-first" {
             ask_first = true;
         }
     }
-    Some(Options { helper: helper?, tries, ask_first })
+    Some(Options { helper: helper?, tries, ask_first, asked_by, local_session })
 }
 
 /// The transaction: what the module asks libpam.
@@ -230,10 +293,16 @@ impl Helper {
 unsafe fn authenticate(handle: *const c_void, argc: c_int, argv: *const *const c_char) -> Option<()> {
     unsafe {
         let o = options(argc, argv)?;
+        if o.asked_by.as_ref().is_some_and(|l| !parent_name().is_some_and(|p| l.contains(&p))) {
+            return None;
+        }
         let pam = Pam::new(handle)?;
         let user = pam.text(PAM_USER)?;
         // Somebody far away has no finger to put here; and only root reads others' fingers.
         if pam.text(PAM_RHOST).is_some() || libc::geteuid() != 0 || user.to_bytes().first() == Some(&b'-') {
+            return None;
+        }
+        if o.local_session && !at_the_screen(user) {
             return None;
         }
         if o.ask_first && !pam.go_on("start") {
@@ -288,4 +357,25 @@ pub unsafe extern "C" fn pam_sm_authenticate(handle: *mut c_void, _flags: c_int,
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pam_sm_setcred(_handle: *mut c_void, _flags: c_int, _argc: c_int, _argv: *const *const c_char) -> c_int {
     PAM_SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn who_asks_is_read_from_the_system() {
+        assert_eq!(value("ACTIVE=2\nACTIVE_UID=1000\n", "ACTIVE_UID"), Some("1000"));
+        assert_eq!(value("ACTIVE=2\nXACTIVE_UID=1000\n", "ACTIVE_UID"), None);
+        assert_eq!(session_of("0::/user.slice/user-1000.slice/session-3.scope\n"), Some("3"));
+        assert_eq!(session_of("0::/user.slice/user-1000.slice/user@1000.service/app.slice/x.scope\n"), None);
+        // The real one, not the effective.
+        assert_eq!(real_uid("Name:\tx\nUid:\t1002\t0\t0\t0\n"), Some(1002));
+        assert_eq!(real_uid("Name:\tx\n"), None);
+    }
+
+    #[test]
+    fn nobody_unknown_is_at_the_screen() {
+        assert!(!at_the_screen(c"glove-no-such-user"));
+    }
 }

@@ -3,7 +3,7 @@
 //! `GLOVE_TEST=1` nothing runs: a simulation walks the parts with pauses.
 
 use super::plan::{marker, Part, Plan};
-use glove_ui::admin::{apt_progress, run_stream, Step};
+use glove_ui::admin::{apt_progress, run_stream, Credential, Step};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ pub enum Event {
     Done(Result<(), String>),
 }
 
-pub fn start(plan: &Plan, password: Option<String>, test: bool) -> Receiver<Event> {
+pub fn start(plan: &Plan, password: Option<Credential>, test: bool) -> Receiver<Event> {
     let (tx, rx) = channel();
     let plan = plan.clone();
     std::thread::spawn(move || {
@@ -29,7 +29,7 @@ pub fn start(plan: &Plan, password: Option<String>, test: bool) -> Receiver<Even
     rx
 }
 
-fn real(plan: &Plan, password: Option<String>, tx: &Sender<Event>) -> Result<(), String> {
+fn real(plan: &Plan, password: Option<Credential>, tx: &Sender<Event>) -> Result<(), String> {
     let mut current: Option<Part> = None;
     if plan.needs_admin() {
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);

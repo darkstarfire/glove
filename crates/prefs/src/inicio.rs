@@ -252,7 +252,7 @@ impl Inicio {
     }
 
     /// Começa a ligar ou desligar o serviço `k`.
-    fn start(&mut self, k: usize, on: bool, password: Option<String>, ui: &mut Ui) {
+    fn start(&mut self, k: usize, on: bool, password: Option<crate::admin::Credential>, ui: &mut Ui) {
         let s = self.services[k].clone();
         self.job = Some((k, servicos::set(&s, on, password)));
         ui.wake_after(std::time::Duration::from_millis(150));

@@ -190,7 +190,7 @@ pub fn needs_admin(s: &Service) -> bool {
 /// Liga ou desliga (agora e nas próximas entradas). Roda numa linha à parte; o
 /// resultado chega pelo canal. `password`: a de administrador, para os do sistema
 /// (None quando o sudo não pede).
-pub fn set(s: &Service, on: bool, password: Option<String>) -> Receiver<Result<(), String>> {
+pub fn set(s: &Service, on: bool, password: Option<crate::admin::Credential>) -> Receiver<Result<(), String>> {
     if cfg!(target_os = "freebsd") {
         return crate::admin::run(bsd::command(&s.units, on), password);
     }

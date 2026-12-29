@@ -66,7 +66,7 @@ Os saltos exatos são conferidos pelos testes do grupo 1 (com `done`, os módulo
 |---|---|---|
 | Login | `glove-login` | `service` na configuração do greetd, sem mexer no `/etc/pam.d/greetd` do pacote. A opção não está no manual do Debian: conferir na versão 13; sem ela, decidir no grupo 1 |
 | Bloqueio | `glove` (só a senha) | o compositor é quem destrava: confere o dedo direto com o fprintd, e a senha pelo PAM, ao mesmo tempo |
-| polkit | `/etc/pam.d/polkit-1` | sobrepõe o de `/usr/lib/pam.d`; o glove-auth responde à pergunta |
+| polkit | `/etc/pam.d/polkit-1` (só no Debian) | sobrepõe o de `/usr/lib/pam.d`; o glove-auth responde à pergunta. `asked-by=` faz o módulo perguntar só ao programa do Glove: outro agente (o de texto, o de outro ambiente) mostraria a pergunta à pessoa. É cortesia, não proteção |
 | Terminal | `/etc/pam.d/sudo` | grupo 6 das tarefas, por último |
 
 **Cancelar no login.** A conversa do PAM é parada enquanto espera o dedo, então "Usar a senha" cancela a sessão e abre
@@ -75,15 +75,28 @@ digitada na hora e é enviada quando a rodada acaba; aí a rodada fica mais curt
 
 ## Os apps do Glove que usam o sudo
 
-`admin::Prompt` devolve a **senha**, que vai para o `sudo -S`. Com a digital não há senha para devolver. Com uma digital
-cadastrada, `admin` passa a rodar o comando pelo `pkexec`, e a janela é a do glove-auth, uma só, na hora do comando:
+A primeira ideia era o `pkexec` com uma ação própria do polkit e uma lista fechada de operações. Ficou de fora: no Debian 13 o
+`pkexec` é um pacote à parte, a lista teria de cobrir scripts inteiros (a instalação de extras), e seria mais uma porta para
+o root. O sudo já tem o que falta: `pam_askpass_service` dá ao `sudo -A` um serviço do PAM só dele.
 
-- `Answer::Password(String)` vira uma credencial: `Password` ou `Polkit`; `run` e `run_stream` escolhem o comando.
-- O `pkexec` limpa o ambiente e muda a pasta: cada uso é revisto (variáveis do apt, caminhos relativos).
-- Trabalhos de vários comandos pedem uma vez: uma ação própria do polkit com `auth_admin_keep`, só para o ajudante do Glove.
-  Ela não pode virar um "rode qualquer coisa sem perguntar": o ajudante aceita uma lista fechada de operações.
-- `appcenter`, `disks/geom.rs`, `installer/motor.rs` e `keychain` chamam o sudo por conta própria: vão para o `admin` ou
-  entram na lista de exceções com o motivo.
+- `/etc/sudoers.d/glove` só diz `Defaults pam_askpass_service=glove-sudo`. Quem pode usar o sudo, e para quê, não muda.
+- `/etc/pam.d/glove-sudo` tem o `pam_glove.so` (com `asked-by=`) e depois o serviço `sudo` de sempre.
+- A janela (`glove-auth --sudo`, com `GLOVE_AUTH_SESSION`) roda `sudo -A -v`; o `glove-askpass` leva cada pergunta do sudo
+  à janela por um soquete na pasta da pessoa. Com o dedo, quem ficou autorizado é o próprio glove-auth: ele recebe os comandos do
+  app pela entrada, roda cada um com `sudo -n` e, quando o app o solta, esquece a autorização (`sudo -k`). O sudo guarda a
+  autorização pelo processo que chamou, então ela não serve a mais ninguém, e o pedido seguinte pergunta de novo.
+- Quem digita a senha segue pelo caminho de antes (`sudo -S`), sem diferença.
+- No kit: `admin::Answer::Password` leva uma `Credential`, que é a senha ou essa sessão; `run` e `run_stream` escolhem.
+- Trabalhos de vários comandos (Central de Apps) usam a mesma sessão, com um pedido só. O ambiente e a pasta são os do sudo, como antes.
+- O `disks/geom.rs` e o `config/rede.rs` só usam o sudo no FreeBSD, que não tem fprintd: ficam na senha. No Linux, o Utilitário de
+  Disco e a rede passam pelo polkit.
+
+**Quem pode pedir (`local-session`), achado na revisão de segurança.** No polkit e no sudo qualquer conta, até por SSH, pode
+abrir um pedido em nome de um administrador e esperar que ele encoste o dedo por outro motivo; nenhum dos dois preenche o
+`PAM_RHOST`. Nesses dois serviços o módulo, como root, só aceita o dedo se o dono do programa que pede é a própria conta, se
+ela é a ativa na tela (`/run/systemd/seats`) e se a sessão não é remota. O que não dá para saber vira senha. Por isso, com o Glove
+Init (sem logind), essas janelas ficam na senha. Um segundo fator posto pelo administrador no `/etc/pam.d/sudo` vale para a senha, não para
+o dedo.
 
 ### Todos os pedidos de senha (1.4)
 
@@ -93,8 +106,8 @@ cadastrada, `admin` passa a rodar o comando pelo `pkexec`, e a janela é a do gl
 | Preferências (firewall, serviços, idioma, teclado, tela de login, canal, inicialização, fprintd) | `admin::run`/`run_stream` | digital |
 | Arquivos (instalar e excluir programas) | `admin::run_stream` | digital |
 | Central de Apps | `sudo` próprio (`fontes.rs`) | digital |
-| Utilitário de Disco | `sudo` próprio (`geom.rs`) | digital |
-| Compartilhamentos de rede | `sudo` próprio (`config/rede.rs`) | digital |
+| Utilitário de Disco | polkit no Linux (digital); `sudo` próprio no FreeBSD (`geom.rs`) | senha no FreeBSD |
+| Endereços da rede | NetworkManager no Linux; `sudo` próprio no FreeBSD (`config/rede.rs`) | senha no FreeBSD |
 | Instalador do Glove OS | `sudo` próprio (`motor.rs`) | senha: roda no sistema ao vivo, sem digital |
 | Cadastrar e remover um dedo | polkit, `net.reactivated.fprint.device.enroll` | senha, sempre |
 | Mudar a senha | `passwd` | senha, sempre |

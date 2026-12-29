@@ -168,7 +168,7 @@ impl Uninstall {
         }
     }
 
-    fn start(&mut self, password: Option<String>) {
+    fn start(&mut self, password: Option<admin::Credential>) {
         let Ok(origin) = self.origin.clone() else { return };
         let (tx, rx) = channel();
         self.progress = (None, tr!("Excluindo…").into());
@@ -241,7 +241,7 @@ impl Uninstall {
 }
 
 /// Runs as administrator, the apt's progress into the bar.
-fn stream(args: Vec<String>, password: Option<String>, tx: std::sync::mpsc::Sender<Event>) {
+fn stream(args: Vec<String>, password: Option<admin::Credential>, tx: std::sync::mpsc::Sender<Event>) {
     let steps = admin::run_stream(args, password);
     std::thread::spawn(move || {
         for step in steps {

@@ -240,7 +240,7 @@ impl Installer {
         }
     }
 
-    fn start(&mut self, password: Option<String>) {
+    fn start(&mut self, password: Option<admin::Credential>) {
         let (tx, rx) = channel();
         self.progress = (Some(0.0), tr!("Preparando…").into());
         match &self.src {

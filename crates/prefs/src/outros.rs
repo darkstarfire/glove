@@ -258,7 +258,7 @@ impl Atualizacao {
         (op == Op::Aplicar && upgrade_all().is_none()) || op == Op::CanalVoltar
     }
 
-    fn start(&mut self, op: Op, args: Vec<String>, password: Option<String>) {
+    fn start(&mut self, op: Op, args: Vec<String>, password: Option<crate::admin::Credential>) {
         self.progress = 0.0;
         self.fase = match op {
             Op::Repositorio => tr!("Adicionando o repositório…").into(),
