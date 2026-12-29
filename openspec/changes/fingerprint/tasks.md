@@ -60,4 +60,6 @@
 ## 8. Fim
 
 - [ ] 8.1 O roteiro de 20 + 20 toques no L14, com o usuário.
+  Dedo cadastrado, 29/12/2026: 30 de 30 (relato do usuário; numa rodada anterior ele não conseguiu 20 seguidas, sem a conta
+  das falhas). Falta o dedo não cadastrado.
 - [ ] 8.2 O relatório das metas; arquivar.
