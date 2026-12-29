@@ -17,7 +17,17 @@ Shows when the computer has a fingerprint reader. The drawing of the hands shows
 
 The account needs a password to enroll a finger. The images of the fingers do not go through Glove: the system service (fprintd) keeps and compares the fingerprints, on this computer.
 
-In this version, a fingerprint can be enrolled and tested; logging in, unlocking the screen and authorizing programs still ask for the password.
+## Logging in and unlocking with a finger
+
+With a finger enrolled, the login screen (after you choose your name) and the lock screen show the drawing of a fingerprint in the place of the password: touch the reader to enter.
+
+- “Use the password” shows the password field. So does starting to type. “Use the fingerprint” goes back to the drawing.
+- After three wrong fingers in the login, or five in the lock screen, only the password enters.
+- If the reader fails or is disconnected, the screen asks for the password.
+- After a few minutes with nobody there, the reader goes on and off, so that it does not get hot. Rest your finger on it for a moment.
+- After logging in with a finger, the keychain asks for the password the first time a program needs it: a fingerprint cannot open it.
+
+Authorizing programs and sudo still ask for the password in this version. Removing every finger puts the screens back as they were.
 
 If the service is not installed, the “Install…” button installs it. If the pane says that the driver of the reader is missing, the system does not know how to use that model yet.
 

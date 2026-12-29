@@ -17,7 +17,17 @@ Aparece quando o computador tem um leitor de impressão digital. O desenho das m
 
 A conta precisa ter uma senha para cadastrar um dedo. As imagens dos dedos não passam pelo Glove: quem guarda e compara as digitais é o serviço do sistema (fprintd), neste computador.
 
-Nesta versão, a digital pode ser cadastrada e testada; entrar, desbloquear a tela e autorizar programas ainda pedem a senha.
+## Entrar e desbloquear com o dedo
+
+Com um dedo cadastrado, a tela de login (depois de escolher o seu nome) e a tela de bloqueio mostram o desenho de uma digital no lugar da senha: encoste o dedo no leitor para entrar.
+
+- “Usar a senha” mostra o campo da senha. Começar a digitar também. “Usar a impressão digital” volta ao desenho.
+- Depois de três dedos errados no login, ou cinco no bloqueio, só a senha entra.
+- Se o leitor falhar ou for desligado, a tela pede a senha.
+- Depois de uns minutos sem ninguém, o leitor passa a ligar e desligar, para não esquentar. Encoste o dedo e espere um instante.
+- Depois de entrar com o dedo, o chaveiro pede a senha na primeira vez que um programa precisar dele: a digital não serve para abri-lo.
+
+Autorizar programas e o sudo ainda pedem a senha nesta versão. Remover todos os dedos devolve as telas como eram.
 
 Se o serviço não estiver instalado, o botão “Instalar…” o instala. Se o painel disser que falta o driver do leitor, o sistema ainda não sabe usar esse modelo.
 

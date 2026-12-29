@@ -1,11 +1,11 @@
 ## 1. A medição e as provas (antes de qualquer tela)
 
 - [x] 1.1 O fprintd de verdade com o leitor virtual, num D-Bus próprio (`tools/fingerprint-check`).
-- [ ] 1.2 `pamtester` num contêiner Debian 13: a pilha com `pam_glove` e `pam_fprintd`, com e sem digital, fprintd parado, SSH,
-  `sudo -S`.
+- [x] 1.2 Um cliente do PAM contra o módulo de verdade: a pilha com `pam_glove`, com e sem digital, fprintd parado, SSH
+  (`tools/fingerprint-check/box.sh` e `pam.py`, numa caixa do `bwrap`; o `sudo -S` fica no grupo 6).
 - [x] 1.3 Prova (no código) do greetd do Debian 13: a opção `service`; cancelar durante a espera do dedo; quanto demora.
-- [ ] 1.4 A lista de todos os pedidos gráficos de senha do Glove, com o destino de cada um (digital ou exceção).
-- [ ] 1.5 Atualizar o design com o que 1.2 e 1.3 mostrarem.
+- [x] 1.4 A lista de todos os pedidos gráficos de senha do Glove, com o destino de cada um (digital ou exceção).
+- [x] 1.5 Atualizar o design com o que 1.2 e 1.3 mostrarem.
 
 ## 2. O leitor do L14 (com o usuário; não trava os outros grupos)
 
@@ -25,11 +25,11 @@
 
 ## 4. Bloqueio e login (uma versão)
 
-- [ ] 4.1 `pam_glove.so`, com testes; os arquivos do PAM nos pacotes, na instalação direta e na ISO; tirar tudo ao desinstalar.
-- [ ] 4.2 O bloqueio: a digital, "Usar a senha", começar a digitar, a volta do repouso.
-- [ ] 4.3 O login: a pergunta do módulo, o desenho, "Usar a senha", as rodadas; nos visuais clássico e moderno.
-- [ ] 4.4 O aviso do chaveiro depois do login por digital.
-- [ ] 4.5 A senha entra com o fprintd parado, sem leitor e sem driver; sessão oculta; Ajuda; as metas desta etapa.
+- [x] 4.1 `pam_glove.so`, com testes; os arquivos do PAM nos pacotes, na instalação direta e na ISO; tirar tudo ao desinstalar.
+- [x] 4.2 O bloqueio: a digital, "Usar a senha", começar a digitar, a volta do repouso.
+- [x] 4.3 O login: a pergunta do módulo, o desenho, "Usar a senha", as rodadas; nos visuais clássico e moderno.
+- [x] 4.4 O aviso do chaveiro depois do login por digital.
+- [x] 4.5 A senha entra com o fprintd parado, sem leitor e sem driver; sessão oculta; Ajuda; as metas desta etapa.
 
 ## 5. As janelas de senha (uma versão)
 

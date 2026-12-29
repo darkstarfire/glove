@@ -12457,3 +12457,24 @@ msgstr "{}: reading {} of {}"
 
 msgid "É só um teste: nada é desbloqueado."
 msgstr "It is only a test: nothing is unlocked."
+msgid "Encoste este dedo no leitor: {}"
+msgstr "Touch the reader with this finger: {}"
+
+msgid "O dedo entra no Glove e desbloqueia a tela. Depois de entrar com ele, o chaveiro ainda pede a senha uma vez."
+msgstr "The finger logs in to Glove and unlocks the screen. After logging in with it, the keychain still asks for the password once."
+
+msgid "Usar a impressão digital"
+msgstr "Use the fingerprint"
+
+msgid "Usar a senha"
+msgstr "Use the password"
+
+msgid "Use a senha para desbloquear."
+msgstr "Use the password to unlock."
+
+msgid "Use a senha para entrar."
+msgstr "Use the password to log in."
+msgid "O leitor esquentou e está em pausa. Use a senha."
+msgstr "The reader got hot and is resting. Use the password."
+msgid "O leitor esquentou e está em pausa. Tente daqui a alguns minutos."
+msgstr "The reader got hot and is resting. Try again in a few minutes."

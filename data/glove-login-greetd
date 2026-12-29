@@ -61,12 +61,25 @@ if [ -e /run/glove/init ]; then
         rundir="XDG_RUNTIME_DIR=/run/user/$uid "
     fi
 fi
+# A finger instead of the password: with the PAM service of Glove (it asks for the finger and
+# falls back to what greetd's own asks) and the fingerprint service installed. Without either,
+# greetd's own service, as always. The login screen itself keeps greetd's.
+general=
+finger=
+libdir=$(dirname "$(readlink -f "$0")")
+if [ -f /etc/pam.d/glove-login ] && [ -f "$libdir/pam_glove.so" ] && [ -x "$libdir/glove-fingerprint-check" ] &&
+    [ -e /usr/share/dbus-1/system-services/net.reactivated.Fprint.service ]; then
+    general='[general]
+service = "glove-login"
+'
+    finger="GLOVE_FINGERPRINT=1 "
+fi
 cat > /run/glove/greetd.toml <<END
-[terminal]
+${general}[terminal]
 vt = 7
 
 [default_session]
-command = "env ${rundir}GLOVE_SESSION=$bin/glove-session $bin/glove --greeter"
+command = "env ${rundir}${finger}GLOVE_SESSION=$bin/glove-session $bin/glove --greeter"
 user = "$user"
 END
 # Automatic login (live Glove): /etc/glove/autologin holds the user name.

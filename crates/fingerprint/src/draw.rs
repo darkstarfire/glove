@@ -1,8 +1,9 @@
 //! The drawing of a fingerprint: ridges around a core, which take color from the center
 //! out. It is a figure, not the print of the person (fprintd never gives the image).
 
-use glove_paint::draw::{with_alpha, Canvas};
-use glove_paint::{draw::solid, tiny_skia::PathBuilder, Color};
+use glove_paint::draw::{circle, solid, with_alpha, Canvas};
+use glove_paint::{tiny_skia::PathBuilder, Color};
+use std::time::{Duration, Instant};
 
 /// How many ridges there are.
 const RIDGES: usize = 8;
@@ -86,14 +87,103 @@ pub fn fingerprint(c: &mut Canvas, cx: f32, cy: f32, size: f32, done: f32, base:
     }
 }
 
-/// The light of the drawing while it waits for the finger: 0.55 to 1, slowly, at `t` seconds.
-pub fn pulse(t: f32) -> f32 {
-    0.775 + 0.225 * (t * std::f32::consts::TAU / 2.4).cos()
+/// A check mark, `s` = half its size.
+pub fn check(c: &mut Canvas, cx: f32, cy: f32, s: f32, color: Color, width: f32) {
+    let mut b = PathBuilder::new();
+    b.move_to(cx - s, cy + s * 0.05);
+    b.line_to(cx - s * 0.25, cy + s * 0.75);
+    b.line_to(cx + s, cy - s * 0.7);
+    c.stroke_round(b.finish(), &solid(color), width);
 }
 
-/// `color` with the light of `pulse`.
-pub fn waiting(color: Color, t: f32) -> Color {
-    with_alpha(color, color.alpha() * pulse(t))
+/// The green of a finger that was recognized.
+pub fn green() -> Color {
+    Color::from_rgba8(52, 168, 83, 255)
+}
+
+/// The colors of a `Figure`: the ridges, their color as the readings go, and what is behind
+/// (around the check mark; None = no mark).
+#[derive(Clone, Copy)]
+pub struct Colors {
+    pub base: Color,
+    pub ink: Color,
+    pub behind: Option<Color>,
+}
+
+/// The drawing on a screen: how much of it has color (going there softly), the light while
+/// it waits and the shake of a finger that was not recognized.
+pub struct Figure {
+    shown: f32,
+    /// How much of it has color, from 0 to 1.
+    pub target: f32,
+    /// Recognized, or enrolled: green, with a check mark.
+    pub good: bool,
+    last: Instant,
+    since: Instant,
+    shake: Option<Instant>,
+}
+
+const SHAKE: Duration = Duration::from_millis(450);
+/// The light goes up and down for this long; then the drawing stays still, and nothing is
+/// painted while nobody comes.
+const PULSE: f32 = 24.0;
+
+impl Default for Figure {
+    fn default() -> Self {
+        Self { shown: 0.0, target: 0.0, good: false, last: Instant::now(), since: Instant::now(), shake: None }
+    }
+}
+
+impl Figure {
+    /// Somebody is there: the light starts again.
+    pub fn touch(&mut self) {
+        self.since = Instant::now();
+    }
+
+    /// Not recognized.
+    pub fn wrong(&mut self) {
+        self.shake = Some(Instant::now());
+        self.touch();
+    }
+
+    /// Paints it, and tells when it wants the next frame (None = it stays as it is).
+    pub fn paint(&mut self, c: &mut Canvas, cx: f32, cy: f32, size: f32, waiting: bool, colors: Colors) -> Option<Duration> {
+        let still = glove_config::reduce_effects();
+        let dt = self.last.elapsed().as_secs_f32().min(0.05);
+        self.last = Instant::now();
+        let left = self.target - self.shown;
+        let moving = left.abs() > 0.004 && !still;
+        self.shown = if moving { self.shown + left * (dt * 9.0).min(1.0) } else { self.target };
+        let mut dx = 0.0;
+        if let Some(t) = self.shake {
+            let e = t.elapsed();
+            if e >= SHAKE || still {
+                self.shake = None;
+            } else {
+                dx = (e.as_secs_f32() * 42.0).sin() * size * 0.065 * (1.0 - e.as_secs_f32() / SHAKE.as_secs_f32());
+            }
+        }
+        let t = self.since.elapsed().as_secs_f32();
+        let pulsing = waiting && !still && t < PULSE;
+        let mut base = colors.base;
+        if pulsing {
+            // 0.55 to 1, slowly; it starts and ends at 1.
+            base = with_alpha(base, base.alpha() * (0.775 + 0.225 * (t * std::f32::consts::TAU / 2.4).cos()));
+        }
+        let ink = if self.good { green() } else { colors.ink };
+        fingerprint(c, cx + dx, cy, size, self.shown, base, ink);
+        if let (true, false, Some(behind)) = (self.good, moving, colors.behind) {
+            let (bx, by) = (cx + size * 0.32, cy + size * 0.36);
+            c.fill(circle(bx, by, size * 0.125), &solid(behind));
+            c.fill(circle(bx, by, size * 0.105), &solid(green()));
+            check(c, bx, by, size * 0.045, Color::WHITE, size * 0.02);
+        }
+        if moving || self.shake.is_some() {
+            Some(Duration::from_millis(16))
+        } else {
+            pulsing.then_some(Duration::from_millis(50))
+        }
+    }
 }
 
 #[cfg(test)]

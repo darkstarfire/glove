@@ -3,16 +3,10 @@
 //! `--fingerprint-test`): enrolling a finger, and testing whether it is recognized.
 
 use glove_config::tr;
-use glove_fingerprint::{draw, finger_name, Event, Reader, Session, FINGERS};
+use glove_fingerprint::{draw::{self, check, green, Figure}, finger_name, Event, Reader, Session, FINGERS};
 use glove_ui::{admin, ui::AlertKind, paint::draw::*, paint::tiny_skia::PathBuilder, paint::Color, run, App, Rect, Ui, WindowOptions};
 use std::sync::mpsc::{channel, Receiver};
-use std::time::{Duration, Instant};
-
-const GREEN: (u8, u8, u8) = (52, 168, 83);
-
-fn green() -> Color {
-    rgba(GREEN.0, GREEN.1, GREEN.2, 255)
-}
+use std::time::Duration;
 
 // --- the hands -----------------------------------------------------------------------
 
@@ -57,7 +51,7 @@ fn hands(ui: &mut Ui, x: f32, y: f32, enrolled: &[String], chosen: Option<&str>,
             };
             ui.c.fill(circle(tx, ty, 7.5), &solid(color));
             if is {
-                check(ui, tx, ty, 3.4, Color::WHITE, 1.6);
+                check(ui.c, tx, ty, 3.4, Color::WHITE, 1.6);
             } else {
                 ui.c.stroke(circle(tx, ty, 7.5), &solid(rgba(150, 153, 163, 255)), 1.0);
             }
@@ -67,15 +61,6 @@ fn hands(ui: &mut Ui, x: f32, y: f32, enrolled: &[String], chosen: Option<&str>,
         }
     }
     clicked
-}
-
-/// A check mark, `s` = half its size.
-fn check(ui: &mut Ui, cx: f32, cy: f32, s: f32, color: Color, width: f32) {
-    let mut b = PathBuilder::new();
-    b.move_to(cx - s, cy + s * 0.05);
-    b.line_to(cx - s * 0.25, cy + s * 0.75);
-    b.line_to(cx + s, cy - s * 0.7);
-    ui.c.stroke_round(b.finish(), &solid(color), width);
 }
 
 // --- the section of the pane ------------------------------------------------------------
@@ -221,6 +206,9 @@ impl Digitais {
             return;
         }
         ui.paragraph(if fingers.is_empty() { tr!("Cadastre um dedo para usar o leitor. Você pode cadastrar mais de um.") } else { tr!("Os dedos cadastrados aparecem em verde.") });
+        if !fingers.is_empty() {
+            ui.small(tr!("O dedo entra no Glove e desbloqueia a tela. Depois de entrar com ele, o chaveiro ainda pede a senha uma vez."));
+        }
         ui.space(8.0);
         let (x, y) = ui.cursor();
         let w = ui.available_width();
@@ -264,58 +252,13 @@ impl Digitais {
 
 // --- what the two windows share ------------------------------------------------------------
 
-/// The big drawing: how much of it has color (going there softly), the light while it waits
-/// and the shake of a finger that was not recognized.
-struct Figure {
-    shown: f32,
-    target: f32,
-    last: Instant,
-    since: Instant,
-    shake: Option<Instant>,
-    good: bool,
-}
-
-const SHAKE: Duration = Duration::from_millis(450);
-
-impl Figure {
-    fn new() -> Self {
-        Self { shown: 0.0, target: 0.0, last: Instant::now(), since: Instant::now(), shake: None, good: false }
-    }
-
-    fn draw(&mut self, ui: &mut Ui, cx: f32, cy: f32, size: f32, waiting: bool) {
-        let still = glove_config::reduce_effects();
-        let dt = self.last.elapsed().as_secs_f32().min(0.05);
-        self.last = Instant::now();
-        let left = self.target - self.shown;
-        let moving = left.abs() > 0.004 && !still;
-        self.shown = if moving { self.shown + left * (dt * 9.0).min(1.0) } else { self.target };
-        let mut dx = 0.0;
-        if let Some(t) = self.shake {
-            let e = t.elapsed();
-            if e >= SHAKE || still {
-                self.shake = None;
-            } else {
-                dx = (e.as_secs_f32() * 42.0).sin() * 12.0 * (1.0 - e.as_secs_f32() / SHAKE.as_secs_f32());
-            }
-        }
-        let area = Rect::new(cx - size / 2.0 - 14.0, cy - size / 2.0 - 4.0, size + 28.0, size + 8.0);
-        let mut base = if ui.theme.dark { rgba(96, 98, 107, 255) } else { rgba(188, 191, 201, 255) };
-        if waiting && !still {
-            base = draw::waiting(base, self.since.elapsed().as_secs_f32());
-        }
-        let ink = if self.good { green() } else { ui.theme.accent };
-        draw::fingerprint(ui.c, cx + dx, cy, size, self.shown, base, ink);
-        if moving || self.shake.is_some() {
-            ui.wake_after_in(Duration::from_millis(16), area);
-        } else if waiting && !still {
-            ui.wake_after_in(Duration::from_millis(50), area);
-        }
-        if self.good && !moving {
-            let (bx, by) = (cx + size * 0.32, cy + size * 0.36);
-            ui.c.fill(circle(bx, by, size * 0.125), &solid(ui.theme.body_a));
-            ui.c.fill(circle(bx, by, size * 0.105), &solid(green()));
-            check(ui, bx, by, size * 0.045, Color::WHITE, size * 0.02);
-        }
+/// The big drawing, with the frames it asks for.
+fn figure(ui: &mut Ui, f: &mut draw::Figure, cy: f32, size: f32, waiting: bool) {
+    let cx = ui.c.w / 2.0;
+    let base = if ui.theme.dark { rgba(96, 98, 107, 255) } else { rgba(188, 191, 201, 255) };
+    let colors = draw::Colors { base, ink: ui.theme.accent, behind: Some(ui.theme.body_a) };
+    if let Some(d) = f.paint(ui.c, cx, cy, size, waiting, colors) {
+        ui.wake_after_in(d, Rect::new(cx - size / 2.0 - 14.0, cy - size / 2.0 - 4.0, size + 28.0, size + 8.0));
     }
 }
 
@@ -402,7 +345,7 @@ impl Enroll {
 
     fn begin(&mut self) {
         let Some(f) = self.chosen else { return };
-        self.figure = Figure::new();
+        self.figure = Figure::default();
         self.hint = None;
         self.step = Step::Password(Session::enroll(f));
     }
@@ -426,8 +369,10 @@ impl Enroll {
                         self.figure.target = *done as f32 / *total as f32;
                     }
                     self.hint = None;
+                    self.figure.touch();
                 }
                 Event::Retry(r) => {
+                    self.figure.touch();
                     self.hint = Some(r.text());
                 }
                 Event::Done => {
@@ -437,7 +382,7 @@ impl Enroll {
                     self.step = Step::Done;
                 }
                 Event::Failed(e) => self.step = Step::Failed(e),
-                Event::NoMatch | Event::Finger(_) => {}
+                Event::NoMatch | Event::Finger(_) | Event::Rest => {}
             }
         }
     }
@@ -477,7 +422,7 @@ impl App for Enroll {
                 }
             }
             Step::Password(_) => {
-                self.figure.draw(ui, w / 2.0, 140.0, 170.0, false);
+                figure(ui, &mut self.figure, 140.0, 170.0, false);
                 centered(ui, tr!("Confirme a sua senha"), 256.0, 15.0, true, ink);
                 centered(ui, tr!("Digite a senha na janela que abriu para começar o cadastro."), 280.0, 12.0, false, soft);
                 if buttons(ui, tr!("Cancelar"), None).0 {
@@ -487,7 +432,7 @@ impl App for Enroll {
             }
             Step::Read { done, total, .. } => {
                 let (done, total) = (*done, *total);
-                self.figure.draw(ui, w / 2.0, 122.0, 190.0, true);
+                figure(ui, &mut self.figure, 122.0, 190.0, true);
                 let title = if done == 0 { tr!("Encoste o dedo no leitor") } else { tr!("Levante o dedo e encoste de novo") };
                 centered(ui, title, 244.0, 15.0, true, ink);
                 // The center of the finger first, then its edges (as it is used later).
@@ -506,7 +451,7 @@ impl App for Enroll {
                 ui.wake_after(Duration::from_millis(50));
             }
             Step::Done => {
-                self.figure.draw(ui, w / 2.0, 122.0, 190.0, false);
+                figure(ui, &mut self.figure, 122.0, 190.0, false);
                 centered(ui, tr!("Dedo cadastrado"), 250.0, 15.0, true, ink);
                 centered(ui, &tr!("{}. Cadastre outro para ter uma opção se este não puder ser lido.", name), 274.0, 12.0, false, soft);
                 let more = suggest(&self.fingers).is_some();
@@ -521,14 +466,14 @@ impl App for Enroll {
             }
             Step::Failed(e) => {
                 let e = e.clone();
-                self.figure.draw(ui, w / 2.0, 122.0, 190.0, false);
+                figure(ui, &mut self.figure, 122.0, 190.0, false);
                 centered(ui, tr!("O dedo não foi cadastrado"), 250.0, 15.0, true, ink);
                 centered(ui, &e, 274.0, 12.0, false, soft);
                 let (close, again) = buttons(ui, tr!("Fechar"), Some(tr!("Tentar de Novo")));
                 if close {
                     ui.close = true;
                 } else if again {
-                    self.figure = Figure::new();
+                    self.figure = Figure::default();
                     self.step = Step::Choose;
                     self.ask_fingers();
                     ui.redraw = true;
@@ -539,7 +484,7 @@ impl App for Enroll {
 }
 
 pub fn enroll_window() {
-    let mut app = Enroll { fingers: Vec::new(), asking: None, chosen: suggest(&[]), step: Step::Choose, figure: Figure::new(), hint: None };
+    let mut app = Enroll { fingers: Vec::new(), asking: None, chosen: suggest(&[]), step: Step::Choose, figure: Figure::default(), hint: None };
     app.ask_fingers();
     window(tr!("Cadastrar Impressão Digital"), app);
 }
@@ -549,6 +494,8 @@ pub fn enroll_window() {
 struct Test {
     session: Option<Session>,
     ready: bool,
+    /// The reader got hot and rests for a while.
+    resting: bool,
     figure: Figure,
     /// The finger the reader waits for, when it says.
     finger: Option<String>,
@@ -558,7 +505,7 @@ struct Test {
 
 impl Test {
     fn new() -> Self {
-        Self { session: Some(Session::verify("")), ready: false, figure: Figure::new(), finger: None, result: None }
+        Self { session: Some(Session::verify("")), ready: false, resting: false, figure: Figure::default(), finger: None, result: None }
     }
 }
 
@@ -566,11 +513,12 @@ impl App for Test {
     fn ui(&mut self, ui: &mut Ui) {
         while let Some(e) = self.session.as_ref().and_then(Session::poll) {
             match e {
-                Event::Ready(_) => self.ready = true,
+                Event::Ready(_) => (self.ready, self.resting) = (true, false),
+                Event::Rest => self.resting = true,
                 Event::Finger(f) => self.finger = Some(f),
                 Event::Retry(r) => self.result = Some((false, r.text().into())),
                 Event::NoMatch => {
-                    self.figure.shake = Some(Instant::now());
+                    self.figure.wrong();
                     self.result = Some((false, tr!("Este dedo não foi reconhecido. Tente de novo.").into()));
                 }
                 Event::Done => {
@@ -591,7 +539,7 @@ impl App for Test {
         ui.c.fill_rect(0.0, 0.0, w, h, &solid(body));
         let (ink, soft) = (ui.theme.text, ui.theme.text_dim);
         let waiting = self.session.is_some();
-        self.figure.draw(ui, w / 2.0, 122.0, 190.0, waiting && self.ready);
+        figure(ui, &mut self.figure, 122.0, 190.0, waiting && self.ready);
         if waiting {
             ui.wake_after(Duration::from_millis(50));
         }
@@ -605,6 +553,7 @@ impl App for Test {
         };
         centered(ui, title, 250.0, 15.0, true, if good { green() } else { ink });
         match &self.result {
+            _ if self.resting => centered(ui, tr!("O leitor esquentou e está em pausa. Tente daqui a alguns minutos."), 274.0, 12.0, false, soft),
             Some((true, finger)) => centered(ui, finger, 274.0, 12.5, false, soft),
             Some((false, why)) => {
                 let c = red(ui);

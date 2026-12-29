@@ -172,7 +172,7 @@ stage() {
     # with a partial build, it staged old programs, or stopped on a missing one.
     # stage_no_build: the Arch recipe calls this right after its own build.
     [ -n "${stage_no_build:-}" ] || compile
-    for b in glove glove-apps glove-portal glove-chooser glove-battery glove-art glove-hid-id; do
+    for b in glove glove-apps glove-portal glove-chooser glove-battery glove-art glove-hid-id glove-fingerprint-check libpam_glove.so; do
         [ -x "target/release/$b" ] || die "$(t "falta o programa target/release/$b; compile com: cargo build --release" "the program target/release/$b is missing; build with: cargo build --release")"
     done
     [ "$(app_links | wc -l)" -ge 30 ] || die "$(t "não achei a lista de apps em crates/apps/src/main.rs" "could not find the app list in crates/apps/src/main.rs")"
@@ -241,6 +241,14 @@ stage() {
         printf '# Glove screen unlock\nauth     include  system-auth\naccount  include  system-auth\n' > "$dest/etc/pam.d/glove"
     fi
     chmod 644 "$dest/etc/pam.d/glove"
+    # The login screen with a finger (see data/pam): the module, the program that reads the
+    # finger and the PAM service, which only glove-login-greetd uses.
+    if [ -f target/release/libpam_glove.so ] && [ -x target/release/glove-fingerprint-check ]; then
+        install -m 644 target/release/libpam_glove.so "$dest$prefix/lib/glove/pam_glove.so"
+        install -m 755 target/release/glove-fingerprint-check "$dest$prefix/lib/glove/glove-fingerprint-check"
+        sed "s|/usr/lib/glove/|$prefix/lib/glove/|g" "data/pam/glove-login.$pam" > "$dest/etc/pam.d/glove-login"
+        chmod 644 "$dest/etc/pam.d/glove-login"
+    fi
     # More inotify instances: the default 128 per user runs out with an editor and a few
     # apps open, and then Glove apps stop seeing configuration changes (the theme).
     mkdir -p "$dest$prefix/lib/sysctl.d"

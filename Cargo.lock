@@ -1318,6 +1318,7 @@ dependencies = [
  "bitflags 2.13.2",
  "glove-apptheme",
  "glove-config",
+ "glove-fingerprint",
  "glove-paint",
  "glove-power",
  "glove-recorder",
@@ -1667,6 +1668,7 @@ name = "glove-login"
 version = "0.15.274"
 dependencies = [
  "glove-config",
+ "glove-fingerprint",
  "glove-ui",
 ]
 
@@ -1759,6 +1761,13 @@ dependencies = [
  "tiny-skia 0.12.0",
  "ttf-parser",
  "zune-jpeg",
+]
+
+[[package]]
+name = "glove-pam"
+version = "0.15.274"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

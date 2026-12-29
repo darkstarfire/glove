@@ -1,0 +1,31 @@
+#!/bin/bash
+# box.sh CMD...: runs CMD as "root" in a box (bwrap) where pam_glove.so, its helper and the
+# PAM services of Glove are installed, with the real fprintd, a virtual reader and a private
+# system bus. Nothing leaves the box. The password there is "glove".
+# See reader.sh for FPRINT_ROOT. PROFILE=release: the optimized build. KIND=one: the reader that compares one finger at a time. PASSWD: another /etc/passwd.
+set -eu
+root=$(cd "$(dirname "$0")/../.." && pwd)
+if [ "${1:-}" = --inside ]; then
+    shift
+    mkdir -p "$BOX/state"; ln -s "$BOX/state" /var/lib/fprint
+    r=$root/tools/fingerprint-check/reader.sh
+    FPRINT_ROOT="" "$r" up "$BOX" "${KIND:-storage}"
+    trap 'FPRINT_ROOT="" "$r" down "$BOX"' EXIT
+    ln -s "$BOX/bus" /run/dbus/system_bus_socket
+    . "$BOX/env"
+    "$@"
+    exit
+fi
+export BOX=$(mktemp -d)
+trap 'rm -rf "$BOX"' EXIT
+mkdir -p "$BOX/pam.d" "$BOX/glove"
+cp "$root/target/${PROFILE:-debug}/libpam_glove.so" "$BOX/glove/pam_glove.so"
+cp "$root/target/${PROFILE:-debug}/glove-fingerprint-check" "$BOX/glove/"
+printf '#!/bin/sh\n[ "$(tr -d "\\0")" = glove ]\n' >"$BOX/glove/password"; chmod 755 "$BOX/glove/password"
+printf 'auth required pam_exec.so quiet expose_authtok /run/dbus/glove/password\nauth required pam_permit.so\naccount required pam_permit.so\n' >"$BOX/pam.d/greetd"
+sed 's|/usr/lib/glove/|/run/dbus/glove/|g' "$root/data/pam/glove-login.debian" >"$BOX/pam.d/glove-login"
+args=()
+[ -n "${FPRINT_ROOT:-}" ] && args=(--overlay-src /usr --overlay-src "$FPRINT_ROOT/usr" --ro-overlay /usr)
+bwrap --unshare-user --unshare-pid --uid 0 --gid 0 --dev-bind / / --proc /proc "${args[@]}" --overlay-src /var/lib --tmp-overlay /var/lib \
+    ${PASSWD:+--ro-bind "$PASSWD" /etc/passwd} --tmpfs /run/dbus --bind "$BOX/glove" /run/dbus/glove --bind "$BOX/pam.d" /etc/pam.d --die-with-parent \
+    "$root/tools/fingerprint-check/box.sh" --inside "$@"
