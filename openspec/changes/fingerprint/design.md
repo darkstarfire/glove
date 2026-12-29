@@ -76,7 +76,8 @@ digitada na hora e é enviada quando a rodada acaba; aí a rodada fica mais curt
 **O dedo primeiro (relato do usuário, 29/12/2026).** Um leitor de verdade leva cerca de meio segundo para ligar, e a janela
 mostrava a senha até lá. O ajudante agora diz `preparing` assim que vê um dedo cadastrado no disco, antes de ligar o leitor, e
 `touch`/`lift` quando o fprintd avisa que há um dedo (`finger-present`). O reconhecimento é avisado antes do `VerifyStop`, que
-num leitor de verdade pode esperar o dedo ser levantado. A janela mostra o verde por 0,7 s.
+num leitor de verdade pode esperar o dedo ser levantado. A janela mostra o verde por 0,45 s, e o
+comando do app já começa nesse tempo.
 
 ## Os apps do Glove que usam o sudo
 

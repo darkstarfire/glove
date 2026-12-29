@@ -251,6 +251,9 @@ struct Ask {
     since: Instant,
     /// When the finger was recognized: the window shows it for a moment, and closes.
     good: Option<Instant>,
+    /// In the sudo mode, with a finger: the commands of the app, already running while the window
+    /// still shows that it was recognized.
+    session: Arc<Mutex<Option<std::thread::JoinHandle<i32>>>>,
     /// What the wait for the finger says.
     said: Option<Receiver<Said>>,
     /// Letting it go gives up the finger (in the sudo mode).
@@ -261,7 +264,7 @@ struct Ask {
 }
 
 /// How long the window shows that the finger was recognized.
-const RECOGNIZED: Duration = Duration::from_millis(700);
+const RECOGNIZED: Duration = Duration::from_millis(450);
 /// How long the password waits to show while it is not known whether there is a finger.
 const PROBE: Duration = Duration::from_millis(900);
 
@@ -282,6 +285,9 @@ impl Ask {
                     self.finger.figure.good = true;
                     self.finger.figure.target = 1.0;
                     self.good = Some(Instant::now());
+                    if matches!(self.check, Check::Sudo) {
+                        *self.session.lock().unwrap() = Some(std::thread::spawn(session::serve));
+                    }
                 }
                 Said::Right => self.outcome = Some(Ok(true)),
                 Said::Wrong => (self.waiting, self.outcome) = (false, Some(Ok(false))),
@@ -513,6 +519,7 @@ fn ask() -> i32 {
         finger: finger::Finger::new(finger),
         since: Instant::now(),
         good: None,
+        session: Default::default(),
         result: result.clone(),
         password: None,
     };
@@ -532,6 +539,7 @@ fn ask_sudo() -> i32 {
     let real = user_names(me).map(|(_, r)| r).unwrap_or_default();
     let result = Arc::new(Mutex::new(1));
     let password = Arc::new(Mutex::new(None));
+    let running = Arc::new(Mutex::new(None));
     // Asked for by an app that knows what to do without a password.
     let (mut said, mut wait) = (None, None);
     if std::env::var_os("GLOVE_AUTH_SESSION").is_some() && session::possible() {
@@ -554,6 +562,7 @@ fn ask_sudo() -> i32 {
         finger: finger::Finger::default(),
         since: Instant::now(),
         good: None,
+        session: running.clone(),
         result: result.clone(),
         password: Some(password.clone()),
     };
@@ -563,6 +572,10 @@ fn ask_sudo() -> i32 {
         return 1;
     }
     session::close();
+    // Its window may have been closed by hand: the app already has its answer.
+    if let Some(s) = running.lock().unwrap().take() {
+        return s.join().unwrap_or(1);
+    }
     let code = *result.lock().unwrap();
     if code == 0 {
         // A senha do último pedido conferido (a janela guarda a de cada tentativa certa).

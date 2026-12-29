@@ -265,7 +265,8 @@ impl Atualizacao {
             Op::CanalTestes | Op::CanalEsperar => tr!("Trocando de canal…").into(),
             Op::CanalVoltar => tr!("Preparando…").into(),
             Op::Aplicar if !Self::com_andamento(op) => tr!("Baixando e instalando…").into(),
-            Op::Aplicar => tr!("Preparando…").into(),
+            // apt-get update takes some seconds, and says nothing that the bar can show.
+            Op::Aplicar => tr!("Atualizando as listas dos repositórios…").into(),
         };
         self.job = Some((op, crate::admin::run_stream(args, password)));
     }
