@@ -45,7 +45,15 @@
 - [ ] 6.1 O `sudo` com a digital no terminal da sessão local; `sudo -S` e SSH como antes.
 - [ ] 6.2 A janelinha ao lado do terminal, se ficar confiável; senão, só o texto, e a spec diz isso.
 
-## 7. Fim
+## 7. O driver do Goodix no Glove OS (uma versão; pedido do usuário em 29/12/2026)
 
-- [ ] 7.1 O roteiro de 20 + 20 toques no L14, com o usuário.
-- [ ] 7.2 O relatório das metas; arquivar.
+- [ ] 7.1 O fork no GitHub (o usuário cria) com o pacote do Debian 13 compilado do código pelo CI dele, numa release.
+- [ ] 7.2 O pacote no repositório apt do Glove (estável e Testes), na versão fixada em `glove-setup-tool.sh`, e nas atualizações.
+- [ ] 7.3 A ISO leva o pacote; o instalador o põe só onde há um leitor que ele atende, também sem internet.
+- [ ] 7.4 Preferências > Segurança: instalar o driver quando falta, e "Preparar o leitor" (a chave) com aviso e confirmação.
+- [ ] 7.5 Testes sem o leitor de verdade; Ajuda pt e en; traduções; `tools/goodix-55b4` sai quando as telas fizerem o mesmo.
+
+## 8. Fim
+
+- [ ] 8.1 O roteiro de 20 + 20 toques no L14, com o usuário.
+- [ ] 8.2 O relatório das metas; arquivar.

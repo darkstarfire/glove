@@ -145,4 +145,9 @@ errado (balança, como a senha errada). O pulso é a placa mexendo na opacidade;
   10041, onde os autores do driver a provaram, e no 10042, com dois relatos de sucesso sem regravar (o do usuário é o
   `GF3208_RTSEC_APP_10042`). O `undo` devolve a biblioteca do Debian; a chave do leitor não volta. A
   biblioteca do driver passou em `pam.py` (12/12) com o fprintd do Debian 13, nos dois tipos de leitor virtual.
+- **O driver no Glove OS** (pedido do usuário): um fork próprio, compilado do código pelo CI dele e publicado no repositório
+  apt do Glove, como a Jangada. Só é instalado onde o leitor existe: nos outros computadores fica a libfprint do Debian. O
+  driver entra sozinho; a chave, não: gravá-la apaga o par com o Windows sem volta, e quem tem os dois sistemas perderia a
+  digital de lá. É um botão nas Preferências, com aviso, e só nos firmwares conhecidos (10041 e 10042). O firmware nunca é
+  regravado pelo Glove. No leitor do usuário (10042) a chave foi aceita em 29/12/2026.
 - **Dedo no lugar da senha**: a digital é mais fácil de forçar do que a senha. Remover todos os dedos devolve tudo como era.
