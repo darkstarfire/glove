@@ -13,9 +13,15 @@
 - [ ] 1.5 Verificar as metas: 1080p60 num Android e num iPad, menos de 60 ms no p95, menos de 5% de CPU e a
   volta das janelas em menos de 1 s.
 
-## 2. Ver e controlar a tela de outro Glove
-- [ ] 2.1 O pedido "receber a tela?", feito durante o controle pela borda, e o aceite no lado controlado a
-  cada sessão, com o aviso fixo na barra.
-- [ ] 2.2 A transmissão da tela real, sem um monitor espelhado, e "devolver a tela" mantendo o teclado e o
-  mouse.
-- [ ] 2.3 Verificar: sem aceite não sai nenhum quadro (`tcpdump`); devolver encerra o vídeo em menos de 1 s.
+## 2. A mesa de outro Glove no monitor de quem controla (vem antes da 1)
+- [x] 2.1 Medir a compressão e a descompressão no ThinkPad, em 1080p e em 4K (design).
+- [ ] 2.2 Medir no Xeon, e o atraso e a vazão entre os dois; a nitidez do texto; com a mesa em uso ao mesmo tempo.
+- [ ] 2.3 `mesa-va-drivers` no Glove OS e no instalador.
+- [ ] 2.4 Compositor: o monitor virtual no lugar dos reais, com a resolução e a escala de quem controla; guardar e devolver o lugar
+  das janelas; o monitor real apagado ou com o aviso; sem suspender pela tampa.
+- [ ] 2.5 Os quadros da placa direto para o codificador; só quando algo muda.
+- [ ] 2.6 `glove-nearby`: o vídeo pela ligação dos pareados, com a taxa e a resolução seguindo a rede.
+- [ ] 2.7 Quem controla: descomprimir na placa e mostrar em tela cheia, com a seta certa; sumir ao voltar.
+- [ ] 2.8 Preferências ▸ Aparelhos por Perto: permitir, por aparelho, que a mesa daqui apareça lá; mostrar a de lá aqui; a
+  resolução. O aviso na barra. Ajuda e traduções.
+- [ ] 2.9 Verificar as metas; sem a permissão não sai nenhum quadro (`tcpdump`); voltar encerra o vídeo em menos de 1 s.

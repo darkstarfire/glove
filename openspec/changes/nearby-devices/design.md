@@ -75,8 +75,13 @@ As fontes ficam em `resources.md`. Este é o desenho de cada peça e de como as 
 
 - Um aparelho por lado (em cima, embaixo, à esquerda, à direita), só nas bordas de fora: onde há um monitor ao lado, a seta passa
   para ele, como hoje.
-- **O empurrão:** a seta encosta e continua andando para fora 40 pontos em até 0,3 s. Os cantos (24 pontos) não contam, nem com um
-  botão apertado, com um jogo prendendo o mouse, ou com a tela bloqueada.
+- **O empurrão:** a seta encosta e anda para fora 40 pontos, esquecendo 60 por segundo: um empurrão rápido passa em menos de 0,1 s,
+  um lento, em até 1 s, e só encostar não passa. Um mouse manda passos inteiros, muitos por segundo, e numa diagonal
+  parte deles é só ao longo da borda: eles descontam um pouco, e não recomeçam a conta (a regra de 40 pontos em 0,3 s
+  recomeçava, e às vezes a seta não ia ou não voltava; visto pelo mantenedor no teste.39). Os cantos (24 pontos) não contam, nem
+  com um botão apertado, com um jogo prendendo o mouse, ou com a tela bloqueada. Um menu aberto não impede.
+- **Os dois mouses:** com a seta de outro computador aqui, o mouse daqui também pode ir para lá: ela volta primeiro, e o outro
+  passa a ser o controlado.
 - **Ao cruzar:** este lado esconde a seta e para de entregar a entrada aos apps; o outro injeta os eventos no seu próprio
   caminho de entrada, com o layout de teclado dele.
 - **O movimento** vai em datagramas com a soma de tudo o que andou desde que cruzou, e não só o último passo: um pacote perdido é

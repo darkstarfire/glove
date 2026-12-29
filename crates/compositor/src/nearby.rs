@@ -28,9 +28,16 @@ use crate::desk::{GNOME_FILES, URI_LIST};
 use crate::{state::Glove, CalloopData};
 use glove_config::tr;
 
-/// How far the arrow has to go on walking against the edge, and in how long.
+/// How far the arrow has to go on walking against the edge.
 const PUSH: f64 = 40.0;
-const PUSH_TIME: Duration = Duration::from_millis(300);
+/// Of that, what is forgotten in each second: only leaning on the edge does not count.
+const PUSH_LEAK: f64 = 60.0;
+/// Without pushing for this long, it starts again.
+const PUSH_PAUSE: Duration = Duration::from_millis(300);
+/// Walking along the edge (a scroll bar, the Dock) takes this part of it away.
+const PUSH_ALONG: f64 = 0.2;
+/// This far from the edge it is not against it any more; less is the hand trembling.
+const PUSH_NEAR: f64 = 8.0;
 /// The corners do not count: they are the hot corners', and where one goes to click.
 const CORNER: f64 = 24.0;
 /// Without a word from glove-nearby for this long, everything ends.
@@ -200,27 +207,53 @@ struct Far {
 /// The arrow against an edge.
 #[derive(Default)]
 struct Push {
-    now: Option<(Side, Instant, f64)>,
+    now: Option<Against>,
+}
+
+struct Against {
+    side: Side,
+    last: Instant,
+    sum: f64,
+    /// How far from the edge it is now.
+    off: f64,
 }
 
 impl Push {
-    /// The arrow went `by` beyond the edge of `side` (None: it did not touch one). True: it was a
-    /// push, and not only a touch.
-    fn add(&mut self, to: Option<(Side, f64)>, now: Instant) -> bool {
-        let Some((side, by)) = to else {
-            self.now = None;
-            return false;
+    /// The mouse moved by `d`; `to`: it is against the edge of that side, and went that much beyond
+    /// it. True: it was a push, and not only a touch.
+    ///
+    /// A mouse says whole steps, many times a second: in a slanted push some of them are only
+    /// along the edge, and none of those may start it again.
+    fn add(&mut self, to: Option<(Side, f64)>, d: Point<f64, Logical>, now: Instant) -> bool {
+        let known = self.now.take().filter(|a| now - a.last <= PUSH_PAUSE && to.is_none_or(|t| t.0 == a.side));
+        let mut a = match (known, to) {
+            (Some(a), _) => a,
+            (None, Some((side, _))) => Against { side, last: now, sum: 0.0, off: 0.0 },
+            (None, None) => return false,
         };
-        let (since, sum) = match self.now {
-            Some((s, since, sum)) if s == side && now - since <= PUSH_TIME => (since, sum + by),
-            _ => (now, by),
+        let (out, along) = match a.side {
+            Side::Left => (-d.x, d.y),
+            Side::Right => (d.x, d.y),
+            Side::Top => (-d.y, d.x),
+            Side::Bottom => (d.y, d.x),
         };
-        self.now = Some((side, since, sum));
-        if sum < PUSH {
+        // Within the last point of the monitor nothing is beyond it yet, but it is a push too.
+        let by = to.map_or(out, |t| t.1);
+        a.off = if to.is_some() { 0.0 } else { (a.off - out).max(0.0) };
+        if a.off > PUSH_NEAR {
             return false;
         }
-        self.now = None;
-        true
+        a.sum = (a.sum - PUSH_LEAK * (now - a.last).as_secs_f64()).max(0.0);
+        a.sum = (a.sum + by - PUSH_ALONG * along.abs()).max(0.0);
+        // The pause counts from the last step to the outside.
+        if by > 0.0 || a.sum > 0.0 {
+            a.last = now;
+        }
+        if a.sum >= PUSH && to.is_some() {
+            return true;
+        }
+        self.now = Some(a);
+        false
     }
 }
 
@@ -779,25 +812,28 @@ impl Glove {
         });
     }
 
-    /// The mouse moved to `want`, and `got` is the nearest place in the monitors. True: the arrow
-    /// went to the other computer (or back to it).
-    pub fn nearby_push(&mut self, want: Point<f64, Logical>, got: Point<f64, Logical>) -> bool {
-        let open = match &self.nearby.mode {
-            Mode::Here => self.nearby.around.iter().any(Option::is_some),
-            Mode::Guest { .. } => self.nearby.remote,
-            Mode::There { .. } => false,
-        };
-        if !open {
+    /// The mouse moved by `d` from `from`, and `got` is the nearest place in the monitors. True: the
+    /// arrow went to the other computer (or back to it).
+    pub fn nearby_push(&mut self, from: Point<f64, Logical>, d: Point<f64, Logical>, got: Point<f64, Logical>) -> bool {
+        // The arrow of another computer is here, and it is its mouse that moves. The mouse of
+        // this one goes where it always does, also then.
+        let back = self.nearby.guest() && self.nearby.remote;
+        if self.nearby.away() || (!back && self.nearby.around.iter().all(Option::is_none)) {
             return false;
         }
-        let to = beyond(want, got).filter(|(side, _)| match &self.nearby.mode {
-            Mode::Guest { side: from, .. } => from == side,
+        let to = beyond(from + d, got).filter(|(side, _)| match &self.nearby.mode {
+            Mode::Guest { side: from, .. } if back => from == side,
             _ => self.nearby.around[*side as usize].is_some(),
         });
         let at = to.and_then(|(side, _)| along(side, got, self.output_rect_at(got)?));
-        let held = self.seat.get_pointer().is_none_or(|p| p.is_grabbed()) || !self.nearby.buttons.is_empty() || matches!(&self.nearby.mode, Mode::Guest { down, .. } if down.iter().any(|d| matches!(d, Input::Button(_))));
+        // (Not whether the pointer is grabbed: an open menu grabs it, and is no reason to stay.)
+        let held = !self.nearby.buttons.is_empty() || matches!(&self.nearby.mode, Mode::Guest { down, .. } if down.iter().any(|d| matches!(d, Input::Button(_))));
         let not_now = held || self.pointer_constrained() || self.greeter || self.region.is_some() || (self.locked() && !self.nearby.guest());
-        if !self.nearby.push.add(to.filter(|_| at.is_some() && !not_now), Instant::now()) {
+        if not_now || (to.is_some() && at.is_none()) {
+            self.nearby.push = Push::default();
+            return false;
+        }
+        if !self.nearby.push.add(to, d, Instant::now()) {
             return false;
         }
         let (Some((side, _)), Some(at)) = (to, at) else { return false };
@@ -805,7 +841,8 @@ impl Glove {
             self.nearby.say(&Say::Out { at });
             self.nearby.remote = false;
             self.nearby_leave();
-        } else {
+        }
+        if !back {
             self.nearby_cross(side, at);
         }
         true
@@ -892,17 +929,46 @@ mod tests {
     #[test]
     fn a_push_goes_and_a_touch_stays() {
         let t = Instant::now();
+        // A mouse against the right edge that walks `speed` points a second, `slant` degrees along
+        // the edge, `hz` times a second, in whole steps; after how many ms it goes.
+        let push = |speed: f64, slant: f64, hz: u64| {
+            let (vy, vx) = (slant.to_radians().sin() * speed, slant.to_radians().cos() * speed);
+            let (mut p, mut x, mut y) = (Push::default(), 0.0, 0.0);
+            (1..=hz * 3).find_map(|k| {
+                (x, y) = (x + vx / hz as f64, y + vy / hz as f64);
+                let d: Point<f64, Logical> = (f64::trunc(x), f64::trunc(y)).into();
+                (x, y) = (x - d.x, y - d.y);
+                let to = (d.x > 0.0).then_some((Side::Right, d.x));
+                (d.x != 0.0 || d.y != 0.0).then(|| p.add(to, d, t + Duration::from_micros(k * 1_000_000 / hz))).filter(|c| *c).map(|_| k * 1000 / hz)
+            })
+        };
+        for hz in [125, 1000] {
+            for slant in [0.0, 30.0, 45.0] {
+                assert!(push(1500.0, slant, hz).is_some_and(|ms| ms < 60), "{hz} {slant}");
+                assert!(push(400.0, slant, hz).is_some_and(|ms| ms < 350), "{hz} {slant}");
+                assert!(push(200.0, slant, hz).is_some_and(|ms| ms < 1200), "{hz} {slant}");
+            }
+            // Slowly, but on purpose.
+            assert!(push(120.0, 0.0, hz).is_some_and(|ms| ms < 1000));
+            // Only leaning on it, and along it.
+            assert_eq!((push(50.0, 0.0, hz), push(800.0, 82.0, hz)), (None, None));
+        }
+    }
+
+    #[test]
+    fn a_push_forgets_and_forgives() {
+        let t = Instant::now();
         let ms = |n| t + Duration::from_millis(n);
         let r = |by| Some((Side::Right, by));
+        let d = |x: f64| Point::<f64, Logical>::from((x, 0.0));
+        // The hand trembles back a point, or the step ends inside the last point of the monitor.
         let mut p = Push::default();
-        // 60 points in 100 ms.
-        assert!(!p.add(r(20.0), ms(0)) && !p.add(r(15.0), ms(50)) && p.add(r(25.0), ms(100)));
-        // Slowly against the edge, for long: never 40 in 0.3 s.
-        let mut p = Push::default();
-        assert!((0..100).all(|k| !p.add(r(1.0), ms(k * 10))));
-        // Coming back inside, or another side, starts again.
-        let mut p = Push::default();
-        assert!(!p.add(r(39.0), ms(0)) && !p.add(None, ms(1)) && !p.add(r(39.0), ms(2)) && !p.add(Some((Side::Top, 39.0)), ms(3)));
+        assert!(!p.add(r(30.0), d(30.0), ms(0)) && !p.add(None, d(-1.0), ms(1)) && !p.add(None, d(0.5), ms(2)) && p.add(r(15.0), d(15.0), ms(3)));
+        // It really came back inside; another side; a pause.
+        for (to, by, at) in [(None, d(-20.0), 1), (Some((Side::Top, 1.0)), (0.0, -1.0).into(), 1), (r(1.0), d(1.0), 400)] {
+            let mut p = Push::default();
+            assert!(!p.add(r(39.0), d(39.0), ms(0)) && !p.add(to, by, ms(at)) && !p.add(r(20.0), d(20.0), ms(at + 1)));
+        }
     }
 
     #[test]
