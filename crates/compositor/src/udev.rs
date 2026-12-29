@@ -510,7 +510,7 @@ impl Drm {
             let _ = old.compositor.clear();
             state.space.unmap_output(&old.output);
             state.far_desk_forget(&old.output);
-            dh.remove_global::<Glove>(old.global);
+            crate::virtual_head::retire(&state.loop_handle, &dh, old.global);
             tracing::info!("monitor {} desligado", old.name);
         }
 
@@ -580,7 +580,7 @@ impl Drm {
             Ok(c) => c,
             Err(e) => {
                 tracing::warn!("{}: não consegui ligar a tela: {e}", c.name);
-                dh.remove_global::<Glove>(global);
+                crate::virtual_head::retire(&state.loop_handle, &dh, global);
                 return None;
             }
         };
@@ -1036,7 +1036,7 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, state: &mut Glove, dh: &Dis
                     let old = drm.heads.remove(i);
                     data.state.space.unmap_output(&old.output);
                     data.state.far_desk_forget(&old.output);
-                    dh.remove_global::<Glove>(old.global);
+                    crate::virtual_head::retire(&data.state.loop_handle, &dh, old.global);
                     tracing::info!("monitor {} saiu", old.name);
                 }
                 drm.configure(&mut data.state, &dh);
@@ -1374,7 +1374,7 @@ pub fn render_drm(data: &mut CalloopData) {
             state.snapshot_outputs();
             state.space.unmap_output(&output);
             state.far_desk_forget(&output);
-            data_dh.remove_global::<Glove>(global);
+            crate::virtual_head::retire(&state.loop_handle, &data_dh, global);
             state.primary_output = drm.heads.first().map(|h| h.output.name());
             state.place_virtual();
             state.rescue_windows();

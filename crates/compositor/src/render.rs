@@ -476,6 +476,10 @@ impl Glove {
 
     /// `cursor` = with the mouse (a recording can leave it out).
     pub fn build_extra_elements(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>, sc: f64, cursor: bool) -> Vec<GloveElement> {
+        #[cfg(target_os = "linux")]
+        if let Some(e) = self.far_view_element(renderer, area) {
+            return vec![e];
+        }
         // Changing the theme: the old picture of this screen over everything but the mouse.
         if let Some(f) = self.theme_fade_element(renderer, area) {
             let mut out = Vec::new();
@@ -684,6 +688,10 @@ impl Glove {
     /// Elementos do quadro, da frente para o fundo. `cursor`: desenhar o cursor
     /// (na sessão própria; dentro de outro desktop o cursor é o dele).
     pub fn build_elements(&self, renderer: &mut GlesRenderer, cursor: bool) -> Vec<GloveElement> {
+        #[cfg(target_os = "linux")]
+        if let Some(e) = self.far_view_element(renderer, self.primary_area()) {
+            return vec![e];
+        }
         // Changing the theme: the old picture over everything but the mouse.
         if let Some(f) = self.theme_fade_element(renderer, self.primary_area()) {
             let mut out = Vec::new();

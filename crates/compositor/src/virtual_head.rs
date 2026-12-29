@@ -12,7 +12,8 @@ use smithay::desktop::utils::OutputPresentationFeedback;
 use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
-use smithay::reexports::wayland_server::backend::GlobalId;
+use smithay::reexports::calloop::LoopHandle;
+use smithay::reexports::wayland_server::{backend::GlobalId, DisplayHandle};
 use smithay::utils::{Logical, Point, Rectangle, Transform};
 use smithay::wayland::presentation::Refresh;
 
@@ -118,6 +119,22 @@ pub fn add(state: &mut Glove, owner: u64, w: i32, h: i32) -> bool {
     true
 }
 
+/// A monitor that is gone: the apps hear it now, but what they still ask of it is accepted for a
+/// while. Without that, one that was just opening would lose its connection (the password window
+/// that ends the desk used from another computer, for one).
+pub fn retire(handle: &LoopHandle<'static, CalloopData>, display: &DisplayHandle, global: GlobalId) {
+    display.disable_global::<Glove>(global.clone());
+    let d = display.clone();
+    let gone = global.clone();
+    let timer = handle.insert_source(Timer::from_duration(Duration::from_secs(10)), move |_, _, _| {
+        d.remove_global::<Glove>(gone.clone());
+        TimeoutAction::Drop
+    });
+    if timer.is_err() {
+        display.remove_global::<Glove>(global);
+    }
+}
+
 fn put(state: &mut Glove, owner: Option<u64>, (w, h): (i32, i32), scale: f64, at: Point<i32, Logical>) {
     let output = Output::new(NAME.into(), PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Glove".into(), model: NAME.into() });
     let mode = Mode { size: (w, h).into(), refresh: HZ as i32 * 1000 };
@@ -141,7 +158,7 @@ pub fn take_over(state: &mut Glove, w: i32, h: i32, scale: f64) -> bool {
     }
     if let Some(old) = state.virtual_head.take() {
         state.space.unmap_output(&old.output);
-        state.display_handle.remove_global::<Glove>(old.global);
+        retire(&state.loop_handle, &state.display_handle, old.global);
     }
     put(state, None, (w, h), scale, (0, 0).into());
     true
@@ -161,7 +178,7 @@ pub fn remove(state: &mut Glove) {
     let Some(head) = state.virtual_head.take() else { return };
     state.snapshot_outputs();
     state.space.unmap_output(&head.output);
-    state.display_handle.remove_global::<Glove>(head.global);
+    retire(&state.loop_handle, &state.display_handle, head.global);
     tracing::info!("tela virtual: fim");
     changed(state);
 }
@@ -178,7 +195,10 @@ pub fn changed(state: &mut Glove) {
 /// ended, it goes away; and the list of monitors follows.
 pub fn settle(data: &mut CalloopData) {
     #[cfg(target_os = "linux")]
-    data.state.far_desk_settle();
+    {
+        data.state.far_desk_settle();
+        data.state.far_view_settle();
+    }
     #[cfg(target_os = "linux")]
     if data.state.virtual_head.as_ref().and_then(|v| v.owner).is_some_and(|o| !data.state.casts.iter().any(|c| c.key() == o)) {
         remove(&mut data.state);

@@ -307,6 +307,9 @@ pub struct Glove {
     pub virtual_changed: bool,
     /// The desk is used from another computer (see far_desk.rs).
     pub far_desk: Option<crate::far_desk::FarDesk>,
+    /// The desk of another computer is shown on a monitor of this one (see far_view.rs).
+    #[cfg(target_os = "linux")]
+    pub far_view: Option<crate::far_view::FarView>,
     /// Tampa do notebook fechada (com monitor externo, a tela embutida desliga).
     pub lid_closed: bool,
     /// The lid taken over from logind (a "block" lock on handle-lid-switch): Glove decides
@@ -530,6 +533,8 @@ impl Glove {
             virtual_head: None,
             virtual_changed: false,
             far_desk: None,
+            #[cfg(target_os = "linux")]
+            far_view: None,
             lid_closed: false,
             lid_hold: None,
             note_places: None,

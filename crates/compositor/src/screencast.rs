@@ -21,6 +21,13 @@
 //! screen → glove:  DESK <width> <height> <scale>    the desk goes to a monitor like that
 //! ```
 //!
+//! And, on that other computer, to show it while the arrow is away (far_view.rs). Here the
+//! pictures go the other way: the program says `FRAME`, and Glove says `FREE`.
+//!
+//! ```text
+//! screen → glove:  VIEW <width> <height>
+//! ```
+//!
 //! Its pictures are in NV12 (`width × height × 3 / 2`), as the video card wants them.
 //!
 //! A picture is only made when something changed on the monitor, at most `FPS` times a
@@ -259,6 +266,15 @@ fn message(state: &mut Glove, key: u64, line: &str) -> bool {
             }
             start(state, key, virtual_head::NAME, true)
         }
+        ["VIEW", w, h] if video => {
+            let (Ok(w), Ok(h)) = (w.parse::<i32>(), h.parse::<i32>()) else { return false };
+            view(state, key, (w, h))
+        }
+        ["FRAME", n] if video => {
+            let Some(v) = state.far_view.as_ref().filter(|v| v.owner() == key) else { return false };
+            state.dirty = true;
+            n.parse().is_ok_and(|n| v.came(n))
+        }
         ["MONITOR" | "VIRTUAL", ..] if video => false,
         ["MONITOR", name, cursor] => start(state, key, name, cursor == "1"),
         // Without a connection that shows it, it goes away by itself (`virtual_head::settle`).
@@ -280,6 +296,27 @@ fn message(state: &mut Glove, key: u64, line: &str) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+/// The desk of the other computer comes to the monitor from where the arrow went.
+fn view(state: &mut Glove, key: u64, (w, h): (i32, i32)) -> bool {
+    let Some((area, size, _)) = state.nearby_seen_on().filter(|s| s.1 == (w, h)) else { return false };
+    let Some(cast) = state.casts.iter().find(|c| c.key == key && c.picture.is_none()) else { return false };
+    let made = (0..SLOTS).map(|_| Memory::new(w as usize * h as usize * 3 / 2)).collect::<std::io::Result<Vec<_>>>().and_then(|m| {
+        send_with_fds(&cast.stream, &format!("READY\t{w}\t{h}\n"), &m)?;
+        Ok((m, cast.stream.try_clone()?))
+    });
+    match made {
+        Ok((slots, to)) => {
+            state.far_view = Some(crate::far_view::FarView::new(key, to, area, size, slots));
+            tracing::info!("a mesa do outro computador neste monitor: {w}x{h}");
+            true
+        }
+        Err(e) => {
+            tracing::warn!("a mesa do outro computador: {e}");
+            false
+        }
     }
 }
 
@@ -421,6 +458,10 @@ impl Picture {
         self.changed = false;
         self.last = Some(Instant::now());
         if let Some(v) = &mut self.video {
+            // Something that may not be seen came up in this round.
+            if !state.nearby_shows() {
+                return Err("a mesa não pode ser vista agora".into());
+            }
             let (w, h) = self.view.pixels;
             let extra = (!self.view.main).then_some(self.view.area);
             render::grab_pixels(state, renderer, v, (0, 0, w as usize, h as usize), (w, h), self.view.scale, extra, self.cursor)?;
@@ -470,7 +511,7 @@ fn swap_red_and_blue(pixels: &mut [u8]) {
 }
 
 /// Memory shared with the portal. Its size is sealed: the portal cannot cut it under Glove.
-struct Memory {
+pub struct Memory {
     fd: OwnedFd,
     at: *mut libc::c_void,
     len: usize,
@@ -498,9 +539,9 @@ impl Memory {
         }
     }
 
-    fn bytes(&mut self) -> &mut [u8] {
-        // Safety: mapped by `new` with this size. The portal only reads it, and only while the
-        // slot is its own.
+    pub fn bytes(&mut self) -> &mut [u8] {
+        // Safety: mapped by `new` with this size. The other side only uses it
+        // while the slot is its own.
         unsafe { std::slice::from_raw_parts_mut(self.at.cast(), self.len) }
     }
 }
