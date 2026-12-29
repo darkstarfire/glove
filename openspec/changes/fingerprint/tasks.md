@@ -37,11 +37,14 @@
 
 - [x] 5.1 glove-auth: a janelinha da digital nos pedidos do polkit; leitor ocupado; três erros.
 - [x] 5.2 `admin`: a credencial, e a sessão autorizada pelo dedo com o `sudo -A` (no lugar do `pkexec`: ver o design).
-- [ ] 5.3 Cada uso da lista de 1.4 revisto e testado (ambiente, pasta, vários comandos com um pedido só).
+- [x] 5.3 Cada uso da lista de 1.4 revisto e testado (ambiente, pasta, vários comandos com um pedido só).
   Com o leitor de verdade (o usuário, 29/12/2026): a Atualização de Software e a Central de Apps (instalar e remover).
-  Faltam o Arquivos e as boas-vindas.
+  Na sessão oculta (sudo de verdade, apt-get de mentira): o Arquivos instala e exclui, e as boas-vindas rodam dois comandos com
+  um toque só; o ambiente e a pasta chegam como antes.
 - [x] 5.4 `/security-review` do serviço do sudo, da sessão e do módulo do PAM.
-- [ ] 5.5 Sessão oculta; Ajuda; as metas desta etapa.
+- [x] 5.5 Sessão oculta; Ajuda; as metas desta etapa.
+  "Usar a senha": 84 a 93 ms em cinco vezes (meta 0,3 s). Parada, esperando o dedo: nada é pintado, e a janela gasta 2,9% de um
+  núcleo procurando novidades (compilação sem otimização). O desenho pulsa só nos primeiros 24 s.
 
 ## 6. O terminal (uma versão)
 
@@ -63,4 +66,4 @@
 - [x] 8.1 O roteiro de 20 + 20 toques no L14, com o usuário.
   Dedo cadastrado, 29/12/2026: 30 de 30 (relato do usuário; numa rodada anterior ele não conseguiu 20 seguidas, sem a conta
   das falhas). Dedos não cadastrados: nenhum aceito em 27, e o cadastrado entrou logo depois.
-- [ ] 8.2 O relatório das metas; arquivar.
+- [ ] 8.2 O relatório das metas; arquivar. (Falta medir o campo da senha no login e no bloqueio, e a 7.3.)
