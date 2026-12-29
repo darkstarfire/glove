@@ -113,7 +113,8 @@ SHALL lead to the password field and never to a refusal. A remote session (SSH) 
 ### Requirement: Only the system authorizes
 Access SHALL be granted only by the process that has the power to grant it: greetd, polkit and sudo through PAM, and the
 compositor for its own lock screen, each asking the fingerprint service itself. No window SHALL authorize by its own
-result, and Glove SHALL NOT read or store images or templates of fingerprints.
+result, and Glove SHALL NOT read or store images or templates of fingerprints. In polkit and sudo a finger SHALL serve only
+the account that is asking, active at the screen of this computer and not in a remote session.
 
 #### Scenario: A false window
 - **WHEN** a program of the user pretends that the fingerprint was recognized

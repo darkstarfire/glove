@@ -97,7 +97,7 @@ struct Senha {
     texto: String,
     erro: bool,
     /// A janela de senha do sistema (o glove-auth); sem ela, a folha.
-    janela: Option<glove_config::senha::Pedido>,
+    janela: Option<glove_config::senha::AdminRequest>,
 }
 
 struct Central {
@@ -162,7 +162,7 @@ impl Central {
             return;
         }
         if a.passos().iter().any(|p| p.admin) {
-            let janela = glove_config::senha::Pedido::novo(&a.texto());
+            let janela = glove_config::senha::AdminRequest::new(&a.texto());
             self.senha = Some(Senha { acao: a, texto: String::new(), erro: false, janela });
         } else {
             self.job = Some((fontes::rodar(a.passos(), None), a));
@@ -305,11 +305,11 @@ impl Central {
         let Some(s) = &mut self.senha else { return };
         // A janela de senha do sistema (ela mesma confere a senha).
         if let Some(j) = &mut s.janela {
-            use glove_config::senha::Resposta;
-            match j.resposta() {
-                Resposta::Esperando => ui.wake_after(std::time::Duration::from_millis(150)),
-                Resposta::Cancelado => self.senha = None,
-                Resposta::Senha(p) => {
+            use glove_config::senha::Credentialed;
+            match j.poll() {
+                Credentialed::Waiting => ui.wake_after(std::time::Duration::from_millis(150)),
+                Credentialed::Cancelled => self.senha = None,
+                Credentialed::Ready(p) => {
                     let s = self.senha.take().unwrap();
                     self.job = Some((fontes::rodar(s.acao.passos(), Some(p)), s.acao));
                 }
@@ -347,7 +347,7 @@ impl Central {
         } else if ok && !s.texto.is_empty() {
             if fontes::senha_ok(&s.texto) {
                 let s = self.senha.take().unwrap();
-                self.job = Some((fontes::rodar(s.acao.passos(), Some(s.texto)), s.acao));
+                self.job = Some((fontes::rodar(s.acao.passos(), Some(glove_config::senha::Credential::Password(s.texto))), s.acao));
             } else {
                 s.erro = true;
                 s.texto.clear();

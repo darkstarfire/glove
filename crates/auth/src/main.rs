@@ -12,7 +12,9 @@
 //!                          comando com o sudo (Atualização de Software, Central de
 //!                          Apps…): confere a senha com o próprio sudo e, certa, a
 //!                          escreve na saída para o app (glove_config::senha). O que
-//!                          vai ser feito vem em GLOVE_AUTH_MESSAGE.
+//!                          vai ser feito vem em GLOVE_AUTH_MESSAGE. Com
+//!                          GLOVE_AUTH_SESSION, um dedo também serve: aí não há senha, e
+//!                          este programa roda os comandos do app (session.rs)
 //!   glove-auth --fields   um formulário de senha (a senha de uma rede Wi-Fi, trocar a
 //!                          senha da conta ou do chaveiro): os campos vêm do ambiente
 //!                          (glove_config::senha::Formulario) e os valores saem na
@@ -22,6 +24,7 @@
 //! o Glove nunca vê nem guarda nada além do que é digitado na janela.
 
 mod finger;
+mod session;
 
 use finger::Said;
 use glove_config::tr;
@@ -228,7 +231,7 @@ fn verify_sudo(password: &str) -> Result<bool, String> {
 /// do Glove que vai rodar um comando com ele).
 enum Check {
     /// The talk with polkit's helper: the passwords typed go in, what it says comes out.
-    Polkit { asks: Sender<String>, said: Receiver<Said> },
+    Polkit { asks: Sender<String> },
     Sudo,
 }
 
@@ -245,6 +248,10 @@ struct Ask {
     /// A resposta do ajudante, recebida no tique e tratada no quadro seguinte.
     outcome: Option<Result<bool, String>>,
     finger: finger::Finger,
+    /// What the wait for the finger says.
+    said: Option<Receiver<Said>>,
+    /// Letting it go gives up the finger (in the sudo mode).
+    _wait: Option<Sender<()>>,
     result: Arc<Mutex<i32>>,
     /// No modo sudo: a senha conferida, para escrever na saída depois que a janela fechar.
     password: Option<Arc<Mutex<Option<String>>>>,
@@ -253,9 +260,8 @@ struct Ask {
 impl Ask {
     /// What polkit's helper said since the last frame.
     fn hear(&mut self) -> bool {
-        let Check::Polkit { said, .. } = &self.check else { return false };
         let mut heard = false;
-        while let Ok(s) = said.try_recv() {
+        while let Some(s) = self.said.as_ref().and_then(|r| r.try_recv().ok()) {
             heard = true;
             match s {
                 Said::Finger(state) => self.finger.state(&state),
@@ -374,7 +380,7 @@ impl Ask {
         if (ok || enter) && !busy && !self.text.is_empty() {
             let password = std::mem::take(&mut self.text);
             self.error = None;
-            if let Check::Polkit { asks, .. } = &self.check {
+            if let Check::Polkit { asks } = &self.check {
                 match asks.send(password) {
                     Ok(()) => self.waiting = true,
                     Err(_) => self.error = Some(tr!("O pedido terminou. Feche a janela e tente de novo.").into()),
@@ -401,7 +407,7 @@ impl App for Ask {
     fn ui(&mut self, ui: &mut Ui) {
         if self.hear() {
             ui.wake_after(Duration::from_millis(1));
-        } else if matches!(self.check, Check::Polkit { .. }) {
+        } else if self.said.is_some() {
             // Only looks for news: nothing is painted for it.
             ui.wake_after_in(Duration::from_millis(80), Rect::new(0.0, 0.0, 1.0, 1.0));
         }
@@ -462,7 +468,9 @@ fn ask() -> i32 {
     let finger = !env("GLOVE_AUTH_ACTION").starts_with("net.reactivated.fprint.");
     std::thread::spawn(move || finger::talk(&user, &cookie, finger, &asks_rx, &tell));
     let app = Ask {
-        check: Check::Polkit { asks, said },
+        check: Check::Polkit { asks },
+        said: Some(said),
+        _wait: None,
         message: env("GLOVE_AUTH_MESSAGE"),
         action: env("GLOVE_AUTH_ACTION"),
         real: env("GLOVE_AUTH_NAME"),
@@ -491,8 +499,17 @@ fn ask_sudo() -> i32 {
     let real = user_names(me).map(|(_, r)| r).unwrap_or_default();
     let result = Arc::new(Mutex::new(1));
     let password = Arc::new(Mutex::new(None));
+    // Asked for by an app that knows what to do without a password.
+    let (mut said, mut wait) = (None, None);
+    if std::env::var_os("GLOVE_AUTH_SESSION").is_some() && session::possible() {
+        let ((tell, rx), (on, on_rx)) = (channel(), channel());
+        std::thread::spawn(move || session::wait(&on_rx, &tell));
+        (said, wait) = (Some(rx), Some(on));
+    }
     let app = Ask {
         check: Check::Sudo,
+        said,
+        _wait: wait,
         message: std::env::var("GLOVE_AUTH_MESSAGE").unwrap_or_default(),
         action: String::new(),
         real,
@@ -510,6 +527,7 @@ fn ask_sudo() -> i32 {
         eprintln!("glove-auth: {e}");
         return 1;
     }
+    session::close();
     let code = *result.lock().unwrap();
     if code == 0 {
         // A senha do último pedido conferido (a janela guarda a de cada tentativa certa).
@@ -519,7 +537,8 @@ fn ask_sudo() -> i32 {
             let _ = out.flush();
             return 0;
         }
-        return 1;
+        // No password: a finger.
+        return session::serve();
     }
     code
 }

@@ -1,0 +1,6 @@
+#%PAM-1.0
+# sudo -A (see /etc/sudoers.d/glove). In the password window of Glove, a finger enrolled in this
+# computer also serves. Without the module, or with anything wrong in it, and for the other
+# programs that use sudo -A, it is the same as sudo.
+-auth [success=done default=ignore] /usr/lib/glove/pam_glove.so ask-first local-session asked-by=glove-auth,glove-apps helper=/usr/lib/glove/glove-fingerprint-check
+@include sudo

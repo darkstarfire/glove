@@ -2,6 +2,7 @@
 //! BSD, o pkg (os pacotes do sistema base e dos ports).
 //! Tudo pelas ferramentas de linha de comando, em threads; a janela só lê.
 
+use glove_config::senha::{Credential, Output};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -297,12 +298,32 @@ pub fn senha_ok(senha: &str) -> bool {
 }
 
 /// Roda os passos numa thread. A senha (se houver) vai só pela entrada do sudo.
-pub fn rodar(passos: Vec<Passo>, senha: Option<String>) -> Arc<Trabalho> {
+pub fn rodar(passos: Vec<Passo>, senha: Option<Credential>) -> Arc<Trabalho> {
     let t = Arc::new(Trabalho::default());
     let tt = t.clone();
     std::thread::spawn(move || {
         let mut r = Ok(());
+        let (senha, mut session) = match senha {
+            Some(Credential::Password(s)) => (Some(s), None),
+            Some(Credential::Finger(s)) => (None, Some(s)),
+            None => (None, None),
+        };
         for p in passos {
+            if let (true, Some(s)) = (p.admin, &mut session) {
+                let mut last = String::new();
+                let ok = s.run(&p.args, |o| match o {
+                    Output::Out(l) => tt.push(l),
+                    Output::Err(l) => {
+                        tt.push(l);
+                        last = l.to_string();
+                    }
+                });
+                if !ok.is_ok_and(|ok| ok) {
+                    r = Err(if last.is_empty() { tt.ultima() } else { last });
+                    break;
+                }
+                continue;
+            }
             let mut cmd = if p.admin {
                 let mut c = Command::new("sudo");
                 c.args(["-S", "-p", ""]).args(&p.args);

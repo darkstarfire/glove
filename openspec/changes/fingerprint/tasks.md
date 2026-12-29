@@ -34,9 +34,9 @@
 ## 5. As janelas de senha (uma versão)
 
 - [x] 5.1 glove-auth: a janelinha da digital nos pedidos do polkit; leitor ocupado; três erros.
-- [ ] 5.2 `admin`: a credencial e o `pkexec`; a ação do polkit com a lista fechada de operações.
+- [x] 5.2 `admin`: a credencial, e a sessão autorizada pelo dedo com o `sudo -A` (no lugar do `pkexec`: ver o design).
 - [ ] 5.3 Cada uso da lista de 1.4 revisto e testado (ambiente, pasta, vários comandos com um pedido só).
-- [ ] 5.4 `/security-review` da ação do polkit e do módulo do PAM.
+- [x] 5.4 `/security-review` do serviço do sudo, da sessão e do módulo do PAM.
 - [ ] 5.5 Sessão oculta; Ajuda; as metas desta etapa.
 
 ## 6. O terminal (uma versão)

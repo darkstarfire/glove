@@ -10,6 +10,10 @@ license.workspace = true
 [lib]
 path = "src/main.rs"
 
+[[bin]]
+name = "glove-askpass"
+path = "src/bin/glove-askpass.rs"
+
 [dependencies]
 glove-config = { path = "../../ui/crates/config" }
 glove-fingerprint = { path = "../fingerprint" }

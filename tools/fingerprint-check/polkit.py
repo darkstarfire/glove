@@ -2,15 +2,15 @@
 """The password window's side of polkit (inside box.sh): polkit's own helper with the PAM service
 of Glove. The daemon is a mock that only writes down who was authenticated. The program that
 asks is this one, under the name glove-auth (a copy of the interpreter) and under its own."""
-import os, shutil, subprocess, sys, tempfile, time
+import os, re, shutil, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 HELPER = "/usr/lib/polkit-1/polkit-agent-helper-1"
 Q = "PAM_PROMPT_ECHO_ON glove-auth-method:"
 
 
-def ask(plan, password="glove"):
-    p = subprocess.Popen([HELPER, "root"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+def ask(plan, password="glove", user="root"):
+    p = subprocess.Popen([HELPER, user], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
     p.stdin.write("cookie-1\n")
     seen, end = [], None
     for l in p.stdout:
@@ -51,6 +51,25 @@ def main():
         return bad
     end, seen = ask(lambda s: "password")
     check("the password at once", end == "SUCCESS" and seen == ["start", "PASSWORD"], end, seen)
+    # Requests that somebody else could start, waiting for a touch of the administrator.
+    go = lambda s: "fingerprint"
+    end, seen = ask(go, user="ana")
+    check("in the name of another account: only the password", seen == ["PASSWORD"], end, seen)
+    seat = "/run/systemd/seats/seat0"
+    was = open(seat).read()
+    open(seat, "w").write("ACTIVE=2\nACTIVE_UID=1002\n")
+    end, seen = ask(go)
+    check("another account at the screen: only the password", seen == ["PASSWORD"], end, seen)
+    open(seat, "w").write(was)
+    m = re.search(r"/session-([^/]*)\.scope", open("/proc/self/cgroup").read())
+    if m:
+        f = "/run/systemd/sessions/" + m[1]
+        open(f, "w").write("REMOTE=1\n")
+        end, seen = ask(go)
+        check("from a remote session: only the password", seen == ["PASSWORD"], end, seen)
+        open(f, "w").write("REMOTE=0\n")
+    else:
+        print("--   from a remote session: not tested (this terminal is not in a session of logind)")
     end, seen = ask(lambda s: "password", "no")
     check("a wrong password", end == "FAILURE", end, seen)
 

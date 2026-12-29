@@ -1,0 +1,3 @@
+# Glove: when the password window of Glove answers sudo (sudo -A), a finger also serves. The rules
+# of who can use sudo do not change, nor does sudo in the Terminal.
+Defaults pam_askpass_service=glove-sudo

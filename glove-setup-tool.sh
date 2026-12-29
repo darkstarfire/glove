@@ -172,7 +172,7 @@ stage() {
     # with a partial build, it staged old programs, or stopped on a missing one.
     # stage_no_build: the Arch recipe calls this right after its own build.
     [ -n "${stage_no_build:-}" ] || compile
-    for b in glove glove-apps glove-portal glove-chooser glove-battery glove-art glove-hid-id glove-fingerprint-check libpam_glove.so; do
+    for b in glove glove-apps glove-portal glove-chooser glove-battery glove-art glove-hid-id glove-fingerprint-check glove-askpass libpam_glove.so; do
         [ -x "target/release/$b" ] || die "$(t "falta o programa target/release/$b; compile com: cargo build --release" "the program target/release/$b is missing; build with: cargo build --release")"
     done
     [ "$(app_links | wc -l)" -ge 30 ] || die "$(t "não achei a lista de apps em crates/apps/src/main.rs" "could not find the app list in crates/apps/src/main.rs")"
@@ -253,6 +253,15 @@ stage() {
         if [ "$pam" = debian ]; then
             sed "s|/usr/lib/glove/|$prefix/lib/glove/|g" data/pam/polkit-1.debian > "$dest/etc/pam.d/polkit-1"
             chmod 644 "$dest/etc/pam.d/polkit-1"
+            # And the commands of the apps with sudo (sudo -A). A mistake in sudoers would leave
+            # the computer without sudo: checked before it goes in.
+            install -m 755 target/release/glove-askpass "$dest$prefix/lib/glove/glove-askpass"
+            sed "s|/usr/lib/glove/|$prefix/lib/glove/|g" data/pam/glove-sudo > "$dest/etc/pam.d/glove-sudo"
+            chmod 644 "$dest/etc/pam.d/glove-sudo"
+            if ! has visudo || visudo -cqf data/sudoers-glove; then
+                mkdir -p "$dest/etc/sudoers.d"
+                install -m 440 data/sudoers-glove "$dest/etc/sudoers.d/glove"
+            fi
         fi
     fi
     # More inotify instances: the default 128 per user runs out with an editor and a few

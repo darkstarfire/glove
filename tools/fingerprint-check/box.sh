@@ -12,6 +12,7 @@ if [ "${1:-}" = --inside ]; then
     FPRINT_ROOT="" "$r" up "$BOX" "${KIND:-storage}"
     trap 'FPRINT_ROOT="" "$r" down "$BOX"' EXIT
     ln -s "$BOX/bus" /run/dbus/system_bus_socket
+    [ -d "$BOX/bin" ] && export PATH=$BOX/bin:$PATH
     . "$BOX/env"
     "$@"
     exit
@@ -22,11 +23,31 @@ mkdir -p "$BOX/pam.d" "$BOX/glove"
 cp "$root/target/${PROFILE:-debug}/libpam_glove.so" "$BOX/glove/pam_glove.so"
 cp "$root/target/${PROFILE:-debug}/glove-fingerprint-check" "$BOX/glove/"
 printf '#!/bin/sh\n[ "$(tr -d "\\0")" = glove ]\n' >"$BOX/glove/password"; chmod 755 "$BOX/glove/password"
-printf 'auth required pam_exec.so quiet expose_authtok /run/dbus/glove/password\nauth required pam_permit.so\naccount required pam_permit.so\n' >"$BOX/pam.d/greetd"
+printf 'auth required pam_exec.so quiet expose_authtok /run/dbus/glove/password\nauth required pam_permit.so\naccount required pam_permit.so\nsession required pam_permit.so\n' >"$BOX/pam.d/greetd"
 sed 's|/usr/lib/glove/|/run/dbus/glove/|g' "$root/data/pam/glove-login.debian" >"$BOX/pam.d/glove-login"
 sed 's|/usr/lib/glove/|/run/dbus/glove/|g; s|^@include common-auth|@include greetd|; /^@include common-/d; /^session/d' "$root/data/pam/polkit-1.debian" >"$BOX/pam.d/polkit-1"
+# The real sudo, called by uid 1000 as far as it knows (see user.c): SUDO=1.
+sudo=()
+if [ -n "${SUDO:-}" ]; then
+    cc -shared -fPIC -o "$BOX/glove/user.so" "$root/tools/fingerprint-check/user.c"
+    cp /usr/bin/sudo /usr/libexec/sudo/sudoers.so "$BOX/glove/"; chmod 755 "$BOX/glove/sudo"
+    echo "Plugin sudoers_policy /run/dbus/glove/sudoers.so" >"$BOX/sudo.conf"
+    mkdir -p "$BOX/sudoers.d" "$BOX/bin"
+    [ -f "$root/data/sudoers-glove" ] && install -m 440 "$root/data/sudoers-glove" "$BOX/sudoers.d/glove"
+    chmod 644 "$BOX/sudo.conf"
+    printf '#!/bin/sh\nLD_PRELOAD=/run/dbus/glove/user.so exec /run/dbus/glove/sudo "$@"\n' >"$BOX/bin/sudo"; chmod 755 "$BOX/bin/sudo"
+    printf 'Defaults env_reset\n#1000 ALL=(ALL:ALL) ALL\n@includedir /etc/sudoers.d\n' >"$BOX/sudoers"; chmod 440 "$BOX/sudoers"
+    cp "$BOX/pam.d/greetd" "$BOX/pam.d/sudo"
+    [ -f "$root/data/pam/glove-sudo" ] && sed 's|/usr/lib/glove/|/run/dbus/glove/|g; s|^@include sudo|@include greetd|' "$root/data/pam/glove-sudo" >"$BOX/pam.d/glove-sudo"
+    sudo=(--ro-bind "$BOX/sudo.conf" /etc/sudo.conf --ro-bind "$BOX/sudoers" /etc/sudoers --ro-bind "$BOX/sudoers.d" /etc/sudoers.d --tmpfs /run/sudo)
+fi
+# logind's files: who is at the screen (the box's only account, and this session is local).
+mkdir -p "$BOX/logind/seats" "$BOX/logind/sessions"
+printf 'ACTIVE=1\nACTIVE_UID=0\n' >"$BOX/logind/seats/seat0"
+session=$(sed -n 's|.*/session-\([^/]*\)\.scope.*|\1|p' /proc/self/cgroup | head -1)
+echo REMOTE=0 >"$BOX/logind/sessions/${session:-none}"
 args=()
 [ -n "${FPRINT_ROOT:-}" ] && args=(--overlay-src /usr --overlay-src "$FPRINT_ROOT/usr" --ro-overlay /usr)
 bwrap --unshare-user --unshare-pid --uid 0 --gid 0 --dev-bind / / --proc /proc "${args[@]}" --overlay-src /var/lib --tmp-overlay /var/lib \
-    ${PASSWD:+--ro-bind "$PASSWD" /etc/passwd} --tmpfs /run/dbus --bind "$BOX/glove" /run/dbus/glove --bind "$BOX/pam.d" /etc/pam.d --die-with-parent \
+    ${PASSWD:+--ro-bind "$PASSWD" /etc/passwd} --tmpfs /run/systemd --bind "$BOX/logind" /run/systemd --tmpfs /run/dbus --bind "$BOX/glove" /run/dbus/glove --bind "$BOX/pam.d" /etc/pam.d "${sudo[@]}" --die-with-parent \
     "$root/tools/fingerprint-check/box.sh" --inside "$@"

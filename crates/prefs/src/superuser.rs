@@ -23,7 +23,7 @@ pub enum Begin {
     Denied,
 }
 
-fn job(args: Vec<String>, password: Option<String>) -> Job {
+fn job(args: Vec<String>, password: Option<crate::admin::Credential>) -> Job {
     Box::new(move || admin::run(args, password).recv().unwrap_or_else(|_| Err(tr!("o sistema recusou").into())))
 }
 
