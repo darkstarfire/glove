@@ -12749,3 +12749,90 @@ msgstr "“{}” is now above this computer"
 msgid "“{}” agora fica abaixo deste computador"
 msgstr "“{}” is now below this computer"
 
+msgid "Enviar para"
+msgstr "Send To"
+
+msgid "Não foi possível falar com os aparelhos por perto"
+msgstr "Couldn’t reach the nearby devices"
+
+msgid "Não há espaço no disco para colar"
+msgstr "There isn’t enough disk space to paste"
+
+msgid "O que foi copiado não está mais no outro computador"
+msgstr "What was copied is no longer on the other computer"
+
+msgid "Não foi possível trazer os arquivos do outro computador"
+msgstr "Couldn’t bring the files from the other computer"
+
+msgid "Levar junto o que foi copiado (texto, imagem, arquivos e pastas)"
+msgstr "Take along what was copied (text, pictures, files and folders)"
+
+msgid "1 arquivo, {}"
+msgstr "1 file, {}"
+
+msgid "{} arquivos, {}"
+msgstr "{} files, {}"
+
+msgid "menos de 1 minuto"
+msgstr "less than 1 minute"
+
+msgid "cerca de {} min"
+msgstr "about {} min"
+
+msgid "cerca de {} h"
+msgstr "about {} h"
+
+msgid "“{}” não quis receber os arquivos."
+msgstr "“{}” declined the files."
+
+msgid "A transferência foi cancelada."
+msgstr "The transfer was canceled."
+
+msgid "Não há espaço no disco deste computador."
+msgstr "There isn’t enough disk space on this computer."
+
+msgid "Um dos arquivos não pôde ser lido, ou não está mais onde estava."
+msgstr "One of the files couldn’t be read, or is no longer where it was."
+
+msgid "Não foi possível gravar os arquivos neste computador."
+msgstr "Couldn’t save the files on this computer."
+
+msgid "A conexão com “{}” caiu."
+msgstr "The connection to “{}” was lost."
+
+msgid "“{}” quer enviar arquivos para este computador"
+msgstr "“{}” wants to send files to this computer"
+
+msgid "Enviando para “{}”"
+msgstr "Sending to “{}”"
+
+msgid "Esperando alguém aceitar em “{}”…"
+msgstr "Waiting for someone to accept on “{}”…"
+
+msgid "Recebendo de “{}”"
+msgstr "Receiving from “{}”"
+
+msgid "{} ({}/s), {}"
+msgstr "{} ({}/s), {}"
+
+msgid "Recebido de “{}”"
+msgstr "Received from “{}”"
+
+msgid "Enviado para “{}”"
+msgstr "Sent to “{}”"
+
+msgid "Está em Downloads."
+msgstr "It is in Downloads."
+
+msgid "Os arquivos de “{}” não vieram"
+msgstr "The files from “{}” didn’t arrive"
+
+msgid "Os arquivos não foram para “{}”"
+msgstr "The files didn’t go to “{}”"
+
+msgid "Já foram {} de {}"
+msgstr "{} of {} so far"
+
+msgid "1 byte"
+msgstr "1 byte"
+

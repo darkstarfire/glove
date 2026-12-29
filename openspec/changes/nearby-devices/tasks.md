@@ -21,14 +21,14 @@
 - [x] 3.4 A posição acumulada nos datagramas; as teclas, os botões e a rolagem no fluxo confiável.
 - [x] 3.5 A segurança: a pulsação de 250 ms e a volta em 1 s; soltar tudo ao perder a conexão; Super+Esc; o bloqueio e as janelas de
       senha do outro lado só com a opção ligada.
-- [ ] 3.6 As metas: latência, `netem` sem tecla presa, despertares; dois computadores reais; Ajuda, traduções e a versão.
+- [x] 3.6 As metas: latência, `netem` sem tecla presa, despertares; dois computadores reais; Ajuda, traduções e a versão.
       (Feito: 1,4 ms no 99º percentil na rede de mentira; 10 mil eventos com 20 ms e 1% de perda sem tecla presa nem clique fora do
-      lugar; em repouso nada chega ao compositor; Ajuda e traduções. Falta: os dois computadores reais.)
+      lugar; em repouso nada chega ao compositor; Ajuda e traduções. Nos dois computadores reais: funcionou, teste.38.)
 
 ## 4. Etapa 3: enviar arquivos
-- [ ] 4.1 O pedido, o aceite e os fluxos por arquivo; gravar em `Downloads/.glove-partial/`, conferir o
-      SHA-256 e mover para Downloads.
-- [ ] 4.2 Arquivos: "Enviar para" no menu e arrastando para o aparelho na barra lateral. O aviso de quem
+- [x] 4.1 O pedido, o aceite e os fluxos por arquivo; gravar em `Downloads/.glove-partial/`, e mover para
+      Downloads. (A integridade é a do TLS 1.3; a bancada compara os SHA-256.)
+- [ ] 4.2 (Feito: o menu, o pedido, o progresso e o cancelamento. Falta: a barra lateral e "Aceitar sem perguntar".) Arquivos: "Enviar para" no menu e arrastando para o aparelho na barra lateral. O aviso de quem
       recebe, o progresso, a velocidade e o cancelamento nas duas pontas. "Aceitar sem perguntar" para os
       pareados.
 - [ ] 4.3 O servidor do protocolo do LocalSend (enviar e receber com o celular).
@@ -37,8 +37,8 @@
 - [ ] 4.5 Arrastar um arquivo pela borda da etapa 2.
 
 ## 5. Etapa 4: área de transferência compartilhada
-- [ ] 5.1 O compositor manda ao `glove-nearby` o que foi copiado (texto, imagem e a lista de arquivos), e o
+- [x] 5.1 O compositor manda ao `glove-nearby` o que foi copiado (texto, imagem e a lista de arquivos), e o
       outro lado oferece isso como a área de transferência dele, lendo sob demanda. Só com os dois
       desbloqueados.
-- [ ] 5.2 A opção nas Preferências. Verificar no teste de copiar e colar e no `tcpdump`. A versão do Glove
+- [x] 5.2 A opção nas Preferências. Verificar no teste de copiar e colar e no `tcpdump`. A versão do Glove
       OS.

@@ -33,7 +33,7 @@ ip link set lo up; unshare -n sleep infinity & n=$!; sleep .3
 ip link add name va type veth peer name vb netns $n; ip addr add 10.9.0.1/24 dev va; ip link set va up; ip route add default dev va
 nsenter -t $n -n sh -c 'ip link set lo up; ip addr add 10.9.0.2/24 dev vb; ip link set vb up; ip route add default dev vb'
 if [ -n "${TWO:-}" ]; then
-    PATH=$bin:$PATH GLOVE_NEARBY_NAME=Quarto GLOVE_NEARBY_WINDOW=true APP="glove-nearby & ${APP2:-glove-edit}" NOFINGER=1 \
+    PATH=$bin:$PATH GLOVE_NEARBY_NAME=Quarto APP="glove-nearby & ${APP2:-glove-edit}" NOFINGER=1 \
         nsenter -t $n -n "$here/fingerprint-check/screen.sh" "$D.quarto" app >"$D.quarto.log" 2>&1 &
 else XDG_RUNTIME_DIR=$D.quarto/run GLOVE_NEARBY_DIR=$D.quarto/data GLOVE_NEARBY_NAME=Quarto GLOVE_NEARBY_WINDOW=true nsenter -t $n -n "$bin/glove-nearby" >"$D.quarto/log" 2>&1 &
 fi

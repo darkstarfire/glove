@@ -8,6 +8,7 @@ mod info;
 mod installer;
 mod morph;
 mod places;
+mod nearby;
 mod new_folder;
 mod mesa;
 mod ops;
@@ -694,7 +695,8 @@ struct Files {
     /// Copiar/Recortar: os itens e se é para mover ao colar.
     clip: Option<(Vec<PathBuf>, bool)>,
     /// Esperando o texto da área de transferência (colar vindo de outro app).
-    paste_wait: bool,
+    /// The folder where one pasted, until what was copied in another app (or computer) comes.
+    paste_wait: Option<PathBuf>,
     /// Nomes repetidos: a pergunta antes de copiar (itens, nomes, mover).
     ask: Option<(Vec<ops::Item>, Vec<String>, bool)>,
     /// Renaming changed the extension: the item, the name typed, the old and new
@@ -821,7 +823,7 @@ impl Files {
             reveal: false,
             gear_open: false,
             clip: None,
-            paste_wait: false,
+            paste_wait: None,
             ask: None,
             job: None,
             drag: None,
@@ -1756,6 +1758,7 @@ impl Files {
                     ("duplicate", tr!("Duplicar").into(), one && !self.in_trash()),
                     ("alias", tr!("Criar Atalho").into(), one && !self.in_trash()),
                     ("compress", self.compress_label(), !self.in_trash()),
+                    ("sub:enviar", tr!("Enviar para").into(), !self.in_trash() && !nearby::near().is_empty()),
                     ("", String::new(), false),
                     ("copy", many(tr!("Copiar")), true),
                     ("cut", many(tr!("Recortar")), true),
@@ -1767,7 +1770,7 @@ impl Files {
             }
             None => vec![
                 ("new-folder", tr!("Nova pasta").into(), true),
-                ("paste", tr!("Colar").into(), self.clip.is_some()),
+                ("paste", tr!("Colar").into(), true),
                 ("", String::new(), false),
                 ("hidden", if self.hidden { tr!("Esconder arquivos ocultos").into() } else { tr!("Mostrar arquivos ocultos").into() }, true),
                 ("view-options", tr!("Mostrar Opções de Visualização").into(), true),
@@ -1794,6 +1797,7 @@ impl Files {
                 }
                 v
             }
+            "sub:enviar" => nearby::near().into_iter().map(|(id, name)| (format!("send:{id}"), name, true)).collect(),
             "sub:rotulo" => {
                 let all = self.all_selected();
                 let labels: Vec<u8> = all.iter().map(|p| glove_config::arquivos::label_of(p)).collect();
@@ -3189,14 +3193,15 @@ impl Files {
                     let _ = launch(&mut std::process::Command::new(sibling("glove-files")).arg("--info").arg(p));
                 }
             }
-            "paste" => match self.clip.clone() {
+            // Something copied after it, in another app or computer: that is what is pasted.
+            "paste" => match self.clip.clone().filter(|_| glove_ui::clipfiles::ours()) {
                 Some((srcs, mv)) => {
                     let dir = self.current();
                     self.transfer(srcs, dir, mv);
                 }
                 None => {
                     ui.request_paste_files();
-                    self.paste_wait = true;
+                    self.paste_wait = Some(self.current());
                 }
             },
             "put-back" => {
@@ -3260,6 +3265,11 @@ impl Files {
                 let first = cmd.split_whitespace().next().unwrap_or("").to_string();
                 let cmd = if first.starts_with("glove-") { cmd.replacen(&first, &sibling(&first).to_string_lossy(), 1) } else { cmd };
                 let _ = launch(std::process::Command::new("sh").arg("-c").arg(cmd));
+            }
+            a if a.starts_with("send:") => {
+                if !nearby::send(&a[5..], &self.all_selected()) {
+                    self.message = Some(tr!("Não foi possível falar com os aparelhos por perto").into());
+                }
             }
             a if a.starts_with("label:") => {
                 let n: u8 = a[6..].parse().unwrap_or(0);
@@ -3414,13 +3424,14 @@ impl App for Files {
         self.dnd_hover = ui.drag_hovering() || dropped.is_some();
         self.sync_watches();
         // Colar vindo de outro app: o texto chega num quadro seguinte.
-        if self.paste_wait {
-            if let Some(t) = ui.take_paste() {
-                self.paste_wait = false;
-                let srcs: Vec<PathBuf> = glove_ui::clipfiles::parse(&t).into_iter().filter(|p| p.exists()).collect();
-                let dir = self.current();
-                self.transfer(srcs, dir, false);
-            }
+        if self.paste_wait.is_some()
+            && let Some(t) = ui.take_paste()
+            && let Some(dir) = self.paste_wait.take()
+        {
+            let srcs: Vec<PathBuf> = glove_ui::clipfiles::parse(&t).into_iter().filter(|p| p.symlink_metadata().is_ok()).collect();
+            // What came from another computer only waits there: it moves.
+            let mv = !srcs.is_empty() && srcs.iter().all(|p| p.starts_with(nearby::stage()));
+            self.transfer(srcs, dir, mv);
         }
         self.guard_menus(ui);
         // O ícone da pasta no título (arrastável; Ctrl+clique mostra o caminho).

@@ -1,6 +1,6 @@
 # Nearby Devices
 
-Finds the other computers with Glove on the same network, pairs this one with them, and uses one keyboard and mouse on all of them. Open it in Preferences ▸ Nearby Devices.
+Finds the other computers with Glove on the same network, pairs this one with them, uses one keyboard and mouse on all of them, and takes files from one to the other. It only works between computers with Glove. Open it in Preferences ▸ Nearby Devices.
 
 ## Pairing two computers
 
@@ -31,6 +31,22 @@ You only need to do this once. After that, the two recognize each other on their
 Keys follow the keyboard layout chosen on the other computer. If the network fails or the other one is turned off, the keyboard and mouse return to this one in about a second, and no key stays stuck.
 
 Both computers must be on, logged in and running the same version of Glove. When the other one’s screen is locked, the pointer doesn’t go in, and a password asked for there is typed on its own keyboard. To allow both, turn on “Accept the others’ keyboard on the lock screen and for passwords too” on that computer.
+
+## Copy here, paste there
+
+- Copy text, a picture, files or folders on this computer (Ctrl+C).
+- Move the pointer to the other computer and paste there (Ctrl+V), in Files, on the desktop or in another app.
+- It also works the other way: what you copy there comes back with the pointer.
+
+Files are only brought over when you paste. If it takes a while, a window shows how much is left and has a “Cancel” button. The originals stay where they are, even if you used “Cut”. The computer they come from must stay on until the end.
+
+What a password manager copies doesn’t go to the other computer. To take nothing along, turn off “Take along what was copied”.
+
+## Sending files
+
+- In Files, right-click the files or folders, choose “Send To” and the computer. It must be paired and nearby, but it doesn’t need a place beside this one.
+- On the other computer, a window shows what is about to arrive. The files only go after someone clicks “Accept”, and they arrive in the Downloads folder.
+- Both screens show the progress, and “Cancel” on either one stops it.
 
 ## Who can find me
 
