@@ -499,7 +499,9 @@ impl Glove {
         let alpha = f.alpha();
         let (_, tex) = f.snaps.iter().find(|(a, _)| *a == area)?;
         // A new id each frame: the whole picture is redrawn with the new transparency.
-        let el = TextureRenderElement::from_static_texture(Id::new(), renderer.context_id(), (0.0, 0.0), tex.clone(), 1, Transform::Normal, Some(alpha), None, Some(area.size), None, Kind::Unspecified);
+        let size = smithay::backend::renderer::Texture::size(tex);
+        let all = Rectangle::from_size((size.w as f64, size.h as f64).into());
+        let el = TextureRenderElement::from_static_texture(Id::new(), renderer.context_id(), (0.0, 0.0), tex.clone(), 1, Transform::Normal, Some(alpha), Some(all), Some(area.size), None, Kind::Unspecified);
         Some(GloveElement::Texture(el))
     }
 
