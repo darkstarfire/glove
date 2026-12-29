@@ -12768,6 +12768,9 @@ msgstr "1 byte"
 msgid "Mostrar aqui a tela de “{}” enquanto a seta estiver lá"
 msgstr "Show the screen of “{}” here while the pointer is there"
 
+msgid "Em monitor 4K, imagem mais fluida e um pouco menos nítida"
+msgstr "On a 4K monitor, a smoother and slightly less sharp picture"
+
 msgid "Deixar “{}” mostrar a tela deste computador"
 msgstr "Let “{}” show this computer’s screen"
 

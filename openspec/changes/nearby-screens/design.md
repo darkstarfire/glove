@@ -66,6 +66,13 @@ perto de 45 quadros por segundo quando tudo muda.
 - **O vídeo vai pela ligação QUIC dos pareados**, num fluxo só, com menos prioridade que as teclas. Um fluxo por quadro não ajudaria:
   cada quadro precisa do anterior. O atraso é evitado de outro jeito: quem mostra pede cada quadro, com no máximo 3 a caminho, e quem
   envia só o faz na hora, da mesa como ela está. Rede lenta dá menos quadros, e não quadros velhos; se demorarem, a taxa cai.
+- **A seta não vai no vídeo: quem tem o mouse a desenha** (`far_arrow.rs`). No uso real em 4K, com a seta dentro do vídeo, o ThinkPad
+  mandava de 10 a 32 quadros por segundo e a seta esperava por eles. Agora ela anda na hora, e mover só a seta não gera quadro. O
+  computador que é visto faz a mesma conta com os mesmos passos do mouse, e só fala quando a seta de lá MUST aparecer diferente: outra
+  forma, ou um lugar a que não chegou. O cursor que um app desenha vai como imagem pequena (até 128 × 128 e 6 KB). O de espera, um
+  grande demais e o zoom do Acesso Universal ficam no vídeo, como antes.
+- **Num monitor 4K, a pessoa pode preferir fluidez**: a mesa vem com dois terços dos pontos e da escala, com o mesmo espaço (4K em 1,5
+  vira 2560 × 1440 em 1). Comprimir cai de 18 para 9 ms no ThinkPad. Vem desligada, porque o texto perde nitidez.
 - **Uma versão antiga do outro lado** não conhece o pedido e só fecha aquele fluxo: o teclado e o mouse continuam.
   As teclas têm prioridade.
 

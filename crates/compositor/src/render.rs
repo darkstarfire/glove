@@ -478,7 +478,7 @@ impl Glove {
     pub fn build_extra_elements(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>, sc: f64, cursor: bool) -> Vec<GloveElement> {
         #[cfg(target_os = "linux")]
         if let Some(e) = self.far_view_element(renderer, area) {
-            return vec![e];
+            return self.far_arrow_element(renderer, sc).filter(|_| cursor).into_iter().chain([e]).collect();
         }
         // Changing the theme: the old picture of this screen over everything but the mouse.
         if let Some(f) = self.theme_fade_element(renderer, area) {
@@ -692,7 +692,7 @@ impl Glove {
     pub fn build_elements(&self, renderer: &mut GlesRenderer, cursor: bool) -> Vec<GloveElement> {
         #[cfg(target_os = "linux")]
         if let Some(e) = self.far_view_element(renderer, self.primary_area()) {
-            return vec![e];
+            return self.far_arrow_element(renderer, self.scale()).filter(|_| cursor).into_iter().chain([e]).collect();
         }
         // Changing the theme: the old picture over everything but the mouse.
         if let Some(f) = self.theme_fade_element(renderer, self.primary_area()) {
@@ -1805,6 +1805,10 @@ impl Glove {
             let loc = (pos + Point::<f64, Logical>::from(off)).to_physical(sc).to_i32_round();
             out.extend(render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<GlesRenderer>>(renderer, icon, loc, sc, 0.9, Kind::Cursor).into_iter().map(GloveElement::Surface));
         }
+        // The other computer, that sees this desk, draws it there.
+        if self.far_desk() && self.nearby.arrow_apart() {
+            return;
+        }
         // Na borda de uma janela (ou redimensionando): a seta de duas pontas, no
         // lugar do cursor que o app tiver pedido.
         if let Some(t) = self.resize_cursor().filter(|_| !game).and_then(|i| self.resize_cursors[i].as_ref()) {
@@ -1832,31 +1836,28 @@ impl Glove {
                         .map(GloveElement::Surface),
                 );
             }
-            CursorImageStatus::Named(icon) => {
-                let shape = cursor_shape(*icon);
-                let tex = match shape {
-                    glove_paint::cursors::Shape::Arrow => self.cursor_tex.as_ref(),
-                    s => self.named_cursors.get(&s).or(self.cursor_tex.as_ref()),
-                };
-                let (hx, hy) = if self.named_cursors.contains_key(&shape) { shape.hotspot() } else { glove_paint::cursors::Shape::Arrow.hotspot() };
-                if let Some(t) = tex {
-                    let k = self.config.access.cursor_size.clamp(1.0, 4.0) as f64;
-                    let loc = Point::<f64, Logical>::from((pos.x - hx as f64 * k, pos.y - hy as f64 * k));
-                    if let Some(buf) = t.upload(renderer) {
-                        let src = Rectangle::from_size((t.px.0 as f64, t.px.1 as f64).into());
-                        out.push(GloveElement::Texture(TextureRenderElement::from_texture_buffer(
-                            loc.to_physical(sc),
-                            &buf,
-                            None,
-                            Some(src),
-                            Some(t.size),
-                            Kind::Cursor,
-                        )));
-                    }
-                }
-            }
+            CursorImageStatus::Named(icon) => out.extend(self.named_cursor(renderer, *icon, pos, sc)),
         }
     }
+
+    /// One of the cursors of Glove, that clicks at `pos`.
+    pub fn named_cursor(&self, renderer: &mut GlesRenderer, icon: smithay::input::pointer::CursorIcon, pos: Point<f64, Logical>, sc: f64) -> Option<GloveElement> {
+        let shape = cursor_shape(icon);
+        let tex = match shape {
+            glove_paint::cursors::Shape::Arrow => self.cursor_tex.as_ref(),
+            s => self.named_cursors.get(&s).or(self.cursor_tex.as_ref()),
+        }?;
+        let (hx, hy) = if self.named_cursors.contains_key(&shape) { shape.hotspot() } else { glove_paint::cursors::Shape::Arrow.hotspot() };
+        let k = self.config.access.cursor_size.clamp(1.0, 4.0) as f64;
+        cursor_tex(renderer, tex, (pos.x - hx as f64 * k, pos.y - hy as f64 * k).into(), tex.size, sc)
+    }
+}
+
+/// The picture of a cursor, with its corner at `at`.
+pub fn cursor_tex(renderer: &mut GlesRenderer, t: &crate::shell::Tex, at: Point<f64, Logical>, size: smithay::utils::Size<i32, Logical>, sc: f64) -> Option<GloveElement> {
+    let buf = t.upload(renderer)?;
+    let src = Rectangle::from_size((t.px.0 as f64, t.px.1 as f64).into());
+    Some(GloveElement::Texture(TextureRenderElement::from_texture_buffer(at.to_physical(sc), &buf, None, Some(src), Some(size), Kind::Cursor)))
 }
 
 /// The drawing for a cursor an app asks for by name (the one-way resizes show the two-way

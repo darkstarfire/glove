@@ -301,7 +301,9 @@ fn message(state: &mut Glove, key: u64, line: &str) -> bool {
 
 /// The desk of the other computer comes to the monitor from where the arrow went.
 fn view(state: &mut Glove, key: u64, (w, h): (i32, i32)) -> bool {
-    let Some((area, size, _)) = state.nearby_seen_on().filter(|s| s.1 == (w, h)) else { return false };
+    // With all the pixels of the monitor, or fewer (the person preferred more pictures a second).
+    let fits = |(mw, mh): (i32, i32)| (64..=mw).contains(&w) && (64..=mh).contains(&h) && w % 4 == 0 && h % 2 == 0 && i64::from(w) * i64::from(mh) == i64::from(h) * i64::from(mw);
+    let Some((area, ..)) = state.nearby_seen_on().filter(|s| fits(s.1)) else { return false };
     let Some(cast) = state.casts.iter().find(|c| c.key == key && c.picture.is_none()) else { return false };
     let made = (0..SLOTS).map(|_| Memory::new(w as usize * h as usize * 3 / 2)).collect::<std::io::Result<Vec<_>>>().and_then(|m| {
         send_with_fds(&cast.stream, &format!("READY\t{w}\t{h}\n"), &m)?;
@@ -309,7 +311,7 @@ fn view(state: &mut Glove, key: u64, (w, h): (i32, i32)) -> bool {
     });
     match made {
         Ok((slots, to)) => {
-            state.far_view = Some(crate::far_view::FarView::new(key, to, area, size, slots));
+            state.far_view = Some(crate::far_view::FarView::new(key, to, area, (w, h), slots));
             tracing::info!("a mesa do outro computador neste monitor: {w}x{h}");
             true
         }

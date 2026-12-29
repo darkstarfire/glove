@@ -198,6 +198,7 @@ pub fn settle(data: &mut CalloopData) {
     {
         data.state.far_desk_settle();
         data.state.far_view_settle();
+        data.state.far_arrow_settle();
     }
     #[cfg(target_os = "linux")]
     if data.state.virtual_head.as_ref().and_then(|v| v.owner).is_some_and(|o| !data.state.casts.iter().any(|c| c.key() == o)) {
