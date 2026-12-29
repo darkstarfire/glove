@@ -123,7 +123,7 @@ const PANES: [PaneInfo; 30] = [
     PaneInfo { pane: Pane::Acesso, id: "accessibility", icon: Icon::Pref(PrefKind::Access), name: "Acesso Universal", category: 3, keywords: "zoom ampliar lupa inverter cores branco no preto cinza contraste cursor grande visão acessibilidade" },
     PaneInfo { pane: Pane::Midia, id: "removable-media", icon: Icon::Pref(PrefKind::Removable), name: "Mídia Removível", category: 1, keywords: "pendrive usb disco externo cartão cd dvd abrir automaticamente" },
     PaneInfo { pane: Pane::Bluetooth, id: "bluetooth", icon: Icon::Pref(PrefKind::Wireless), name: "Bluetooth", category: 2, keywords: "fone teclado mouse sem fio parear conectar aparelho" },
-    PaneInfo { pane: Pane::Perto, id: "nearby", icon: Icon::Pref(PrefKind::Nearby), name: "Aparelhos por Perto", category: 2, keywords: "computadores perto encontrar parear glove rede código visível outro computador" },
+    PaneInfo { pane: Pane::Perto, id: "nearby", icon: Icon::Pref(PrefKind::Nearby), name: "Aparelhos por Perto", category: 2, keywords: "computadores perto encontrar parear glove rede código visível outro computador teclado mouse compartilhar lado seta" },
     PaneInfo { pane: Pane::Compart, id: "sharing", icon: Icon::Pref(PrefKind::Sharing), name: "Compartilhamento", category: 2, keywords: "nome do computador ssh sessão remota samba arquivos impressoras rede" },
     PaneInfo { pane: Pane::Padrao, id: "default-apps", icon: Icon::Pref(PrefKind::DefaultApps), name: "Aplicativos Padrão", category: 3, keywords: "navegador e-mail abrir com texto imagens pdf música vídeo padrão" },
     PaneInfo { pane: Pane::Impressao, id: "printing", icon: Icon::Pref(PrefKind::Printer), name: "Impressão", category: 1, keywords: "impressora imprimir cups fila padrão" },
@@ -3280,6 +3280,14 @@ impl App for Prefs {
             }
             return;
         }
+        if ui.window_id() == nearby::PAIR_WIN {
+            if self.nearby.pair_window(ui) {
+                ui.close = true;
+                ui.redraw_all_windows();
+            }
+            return;
+        }
+        self.nearby.open_pair_window(ui);
         if std::mem::take(&mut self.atualizacao.abrir_janela_canal) {
             let alto = if self.atualizacao.pedido_canal.as_ref().is_some_and(|p| p.testes) { 170 } else { 250 };
             ui.open_dialog_window(outros::CANAL_WIN, WindowOptions { title: tr!("Canal de Atualização").into(), app_id: "glove.Preferences".into(), size: (480, alto), fixed: true, min_size: None });
@@ -3511,6 +3519,9 @@ impl App for Prefs {
     fn window_closed(&mut self, id: u32) {
         if id == outros::CANAL_WIN {
             self.atualizacao.pedido_canal = None;
+        }
+        if id == nearby::PAIR_WIN {
+            self.nearby.pair_closed();
         }
         if id == KEYBOARD_WIN {
             self.keyboards.closed();

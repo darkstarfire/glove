@@ -1761,7 +1761,7 @@ impl Glove {
     fn cursor_elements_at(&self, renderer: &mut GlesRenderer, sc: f64, origin: Point<i32, Logical>, out: &mut Vec<GloveElement>) {
         use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
         // Hidden while typing (`typing_hide`).
-        if self.typing_hide || self.game_cursor_hidden {
+        if self.typing_hide || self.game_cursor_hidden || self.nearby.away() {
             return;
         }
         // The mouse held in place by an app (a game reading only how it moves): the arrow

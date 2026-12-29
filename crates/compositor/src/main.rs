@@ -51,6 +51,7 @@ mod recent;
 mod render;
 mod shell;
 mod shot_thumb;
+mod nearby;
 mod search;
 mod region;
 mod gravar;
@@ -383,6 +384,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 tracing::warn!("socket de compartilhar a tela: {e}");
             }
         }
+    }
+
+    // The input for the computers around this one (not at the login).
+    if !greeter
+        && let Some(path) = nearby::socket_path(&state.socket_name)
+        && let Err(e) = nearby::listen(&event_loop.handle(), &path)
+    {
+        tracing::warn!("socket dos aparelhos por perto: {e}");
     }
 
     // Itens de início (-c): abrem no último passo do painel "Iniciando sessão".

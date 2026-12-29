@@ -17,6 +17,7 @@ use glove_paint::chrome;
 
 use crate::{
     grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
+    nearby::Scroll,
     shell::{deco_top, Hit, MenuKey},
     state::Glove,
 };
@@ -472,18 +473,10 @@ impl Glove {
             Some("scroll") => {
                 // ex.: "scroll 30" (para baixo) ou "scroll -30"
                 let v: f64 = it.next().and_then(|n| n.parse().ok()).unwrap_or(15.0);
-                let over_stack = self.seat.get_pointer().is_some_and(|p| self.pilha_over(p.current_location()));
-                if self.grade_active() {
-                    self.grade_scroll(v);
-                } else if over_stack {
-                    self.pilha_scroll(v);
-                } else {
-                    let pointer = self.seat.get_pointer().unwrap();
-                    pointer.axis(self, AxisFrame::new(t).source(AxisSource::Wheel).value(Axis::Vertical, v));
-                    pointer.frame(self);
-                }
+                self.on_scroll(&Scroll { wheel: true, by: [0.0, v], ..Scroll::default() }, t);
             }
-            // "end logout|restart|shutdown": the end of the session (the closing screen).
+            // Where the arrow is and what is down, in the log.
+            Some("nearby") => self.nearby_log(),
             Some("end") => {
                 let w = it.next().unwrap_or("logout").to_string();
                 self.end_session(&w);
@@ -521,6 +514,13 @@ impl Glove {
     }
 
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        use InputEvent as E;
+        // The arrow is on another computer: a gesture is not for this one.
+        if self.nearby.away()
+            && matches!(event, E::GestureSwipeBegin { .. } | E::GestureSwipeUpdate { .. } | E::GestureSwipeEnd { .. } | E::GesturePinchBegin { .. } | E::GesturePinchUpdate { .. } | E::GesturePinchEnd { .. } | E::PointerMotionAbsolute { .. })
+        {
+            return;
+        }
         match event {
             InputEvent::Keyboard { event, .. } => {
                 let (k, state) = (&self.config.keyboard, event.state());
@@ -596,58 +596,77 @@ impl Glove {
                 }
             }
             InputEvent::PointerAxis { event, .. } => {
-                self.show_after_typing();
-                if self.note_input() || self.locked() {
-                    return;
-                }
                 let source = event.source();
                 // Na sessão própria quem inverte é o libinput (mouse e touchpad separados).
                 let sign = if self.nested && self.config.pointer.natural_scroll { -1.0 } else { 1.0 };
                 // Velocidade de rolagem das Preferências (só nos valores contínuos;
                 // os "cliques" da roda continuam sendo um clique cada).
                 let speed = self.config.pointer.scroll_speed.clamp(0.25, 4.0);
-                let amount = |a| sign * speed * event.amount(a).unwrap_or_else(|| event.amount_v120(a).unwrap_or(0.0) * 15.0 / 120.0);
-                // A pilha de Downloads sob o mouse: a rolagem é dela.
-                if self.pilha.is_some() {
-                    let pos = self.seat.get_pointer().map(|p| p.current_location());
-                    if pos.is_some_and(|pos| self.pilha_over(pos)) {
-                        self.pilha_scroll(amount(Axis::Vertical) + amount(Axis::Horizontal));
-                        return;
-                    }
-                }
-                // Central de avisos aberta: a rolagem é dela.
-                if self.avisos.center.is_some() {
-                    self.avisos_scroll(amount(Axis::Vertical));
-                    return;
-                }
-                // Grade aberta: a rolagem troca de página (vertical ou horizontal).
-                if self.grade_active() {
-                    let v = amount(Axis::Vertical) + amount(Axis::Horizontal);
-                    self.grade_scroll(v);
-                    return;
-                }
-                let mut frame = AxisFrame::new(event.time_msec()).source(source);
-                for axis in [Axis::Horizontal, Axis::Vertical] {
-                    let v = amount(axis);
-                    if v != 0.0 {
-                        frame = frame.value(axis, v);
-                        if let Some(d) = event.amount_v120(axis) {
-                            frame = frame.v120(axis, (sign * d) as i32);
-                        }
-                    }
-                    if source == AxisSource::Finger && event.amount(axis) == Some(0.0) {
-                        frame = frame.stop(axis);
-                    }
-                }
-                let pointer = self.seat.get_pointer().unwrap();
-                pointer.axis(self, frame);
-                pointer.frame(self);
+                let axes = [Axis::Horizontal, Axis::Vertical];
+                let finger = source == AxisSource::Finger;
+                let scroll = Scroll {
+                    finger,
+                    wheel: matches!(source, AxisSource::Wheel | AxisSource::WheelTilt),
+                    by: axes.map(|a| sign * speed * event.amount(a).unwrap_or_else(|| event.amount_v120(a).unwrap_or(0.0) * 15.0 / 120.0)),
+                    v120: axes.map(|a| event.amount_v120(a).map(|d| (sign * d) as i32)),
+                    stop: axes.map(|a| finger && event.amount(a) == Some(0.0)),
+                };
+                self.on_scroll(&scroll, event.time_msec());
             }
             _ => {}
         }
     }
 
-    fn on_key(&mut self, code: u32, state: KeyState, time: u32) {
+    /// The wheel or two fingers, of this computer or of another one (nearby.rs).
+    pub(crate) fn on_scroll(&mut self, s: &Scroll, time: u32) {
+        if !self.nearby.remote() && self.nearby_scroll(s) {
+            return;
+        }
+        self.show_after_typing();
+        if self.note_input() || self.locked() {
+            return;
+        }
+        let [across, down] = s.by;
+        // A pilha de Downloads sob o mouse: a rolagem é dela.
+        if self.pilha.is_some() {
+            let pos = self.seat.get_pointer().map(|p| p.current_location());
+            if pos.is_some_and(|pos| self.pilha_over(pos)) {
+                self.pilha_scroll(down + across);
+                return;
+            }
+        }
+        // Central de avisos aberta: a rolagem é dela.
+        if self.avisos.center.is_some() {
+            self.avisos_scroll(down);
+            return;
+        }
+        // Grade aberta: a rolagem troca de página (vertical ou horizontal).
+        if self.grade_active() {
+            self.grade_scroll(down + across);
+            return;
+        }
+        let source = if s.finger { AxisSource::Finger } else if s.wheel { AxisSource::Wheel } else { AxisSource::Continuous };
+        let mut frame = AxisFrame::new(time).source(source);
+        for (k, axis) in [Axis::Horizontal, Axis::Vertical].into_iter().enumerate() {
+            if s.by[k] != 0.0 {
+                frame = frame.value(axis, s.by[k]);
+                if let Some(d) = s.v120[k] {
+                    frame = frame.v120(axis, d);
+                }
+            }
+            if s.stop[k] {
+                frame = frame.stop(axis);
+            }
+        }
+        let pointer = self.seat.get_pointer().unwrap();
+        pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+
+    pub(crate) fn on_key(&mut self, code: u32, state: KeyState, time: u32) {
+        if self.nearby_key(code, state) {
+            return;
+        }
         self.on_key_inner(code, state, time);
         // Um atalho do Glove (Exposé, Grade, um menu, a troca de apps) solta na hora o mouse
         // que um jogo prendeu e devolve as teclas que ele pediu.
@@ -705,7 +724,9 @@ impl Glove {
             let vt = handle.modified_sym().raw();
             if !st.nested && (0x1008FE01..=0x1008FE0C).contains(&vt) {
                 st.suppressed_keys.push(code);
-                return FilterResult::Intercept(Some(KeyAction::Vt((vt - 0x1008FE00) as i32)));
+                // Not from another computer: the screen here would go without who sees it.
+                let vt = (!st.nearby.remote()).then_some(KeyAction::Vt((vt - 0x1008FE00) as i32));
+                return FilterResult::Intercept(vt);
             }
             // Tela de login: nenhum atalho; tudo vai para o app de login.
             if st.greeter {
@@ -1386,13 +1407,19 @@ impl Glove {
     }
 
     /// Um movimento relativo do mouse (o do libinput, ou o `rel` do comando de teste).
-    fn relative_mouse_motion(&mut self, delta: Point<f64, Logical>, unaccel: Point<f64, Logical>, utime: u64, time: u32) {
+    pub(crate) fn relative_mouse_motion(&mut self, delta: Point<f64, Logical>, unaccel: Point<f64, Logical>, utime: u64, time: u32) {
+        if self.nearby_motion(delta) {
+            return;
+        }
         // O Exposé ou um menu aberto pelo teclado soltam o mouse preso.
         if self.pointer_constrained() {
             self.update_pointer_constraint();
         }
         self.apply_lock_hint();
         let to = self.clamp_to_outputs(self.pointer_pos + delta);
+        if self.nearby_push(self.pointer_pos + delta, to) {
+            return;
+        }
         let pos = self.constrain_motion(to, delta, unaccel, utime);
         if pos == self.pointer_pos && self.pointer_constrained() {
             self.note_input();
@@ -1405,7 +1432,7 @@ impl Glove {
         self.dirty = true;
     }
 
-    fn on_motion(&mut self, pos: Point<f64, Logical>, time: u32) {
+    pub(crate) fn on_motion(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.note_input();
         // A small move with the arrow hidden: it stays hidden (the move itself goes on).
         if !QUIET_MOTION.get() {
@@ -1519,7 +1546,10 @@ impl Glove {
         self.update_pointer_constraint();
     }
 
-    fn on_button(&mut self, button: u32, state: ButtonState, time: u32) {
+    pub(crate) fn on_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        if self.nearby_button(button, state) {
+            return;
+        }
         self.show_after_typing();
         if state == ButtonState::Pressed {
             self.pointer_constraint_click();

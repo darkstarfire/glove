@@ -1,0 +1,715 @@
+//! One keyboard and one mouse for the computers around this one (Preferences > Nearby Devices).
+//!
+//! The network is all of `glove-nearby` (its own program and project), which connects to a socket
+//! of this compositor and speaks lines of JSON. Here is only what has to be in the path of the
+//! input: the edge that the arrow pushes, taking the input away from the apps while the arrow is
+//! on the other computer, and putting in what comes from another one.
+//!
+//! What keeps the input from getting stuck: Super+Esc brings it back here, whatever the other
+//! programs do; `glove-nearby` says that all is well four times a second, and one second without
+//! it ends everything; and at each end the keys and buttons that were down are released.
+//!
+//! With no computer placed around this one, nothing of this runs.
+
+use std::io::{Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use smithay::backend::input::{ButtonState, KeyState};
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::{generic::Generic, Interest, LoopHandle, Mode as Poll, PostAction};
+use smithay::utils::{Logical, Point, Rectangle};
+
+use crate::{state::Glove, CalloopData};
+use glove_config::tr;
+
+/// How far the arrow has to go on walking against the edge, and in how long.
+const PUSH: f64 = 40.0;
+const PUSH_TIME: Duration = Duration::from_millis(300);
+/// The corners do not count: they are the hot corners', and where one goes to click.
+const CORNER: f64 = 24.0;
+/// Without a word from glove-nearby for this long, everything ends.
+const SILENCE: Duration = Duration::from_secs(1);
+const BEAT: Duration = Duration::from_millis(250);
+/// Keys as the keyboard counts them (evdev + 8).
+const ESC: u32 = 9;
+const SUPER: [u32; 2] = [133, 134];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+/// What the wheel or two fingers did, ready to be used (the direction and the speed the person
+/// chose are already in it).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scroll {
+    /// Two fingers on a touchpad, which also say when they stop.
+    pub finger: bool,
+    pub wheel: bool,
+    /// Horizontal and vertical.
+    pub by: [f64; 2],
+    pub v120: [Option<i32>; 2],
+    pub stop: [bool; 2],
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+enum Order {
+    /// The computers around that answer now, and whether this one takes their input also at its
+    /// lock screen and in its password windows.
+    Edges {
+        #[serde(default)]
+        left: Option<String>,
+        #[serde(default)]
+        right: Option<String>,
+        #[serde(default)]
+        top: Option<String>,
+        #[serde(default)]
+        bottom: Option<String>,
+        #[serde(default)]
+        locked: bool,
+    },
+    /// On another computer, the person put this one beside it: it is at this side.
+    Placed { name: String, side: Side },
+    Beat,
+    /// The arrow of another computer comes in by this side.
+    Enter { side: Side, at: f64 },
+    Motion { x: f64, y: f64 },
+    Key { code: u32, down: bool },
+    Button { code: u32, down: bool },
+    Scroll(Scroll),
+    /// The other computer took its arrow back.
+    Leave,
+    /// The arrow of this one comes back.
+    Home {
+        #[serde(default)]
+        at: Option<f64>,
+        #[serde(default)]
+        why: Option<Why>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Why {
+    /// The connection fell.
+    Lost,
+    /// Its screen is locked.
+    Locked,
+    /// It is with another one.
+    Busy,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+enum Say<'a> {
+    /// The arrow went out by this side.
+    Cross { side: Side, at: f64 },
+    Motion { x: f64, y: f64 },
+    Key { code: u32, down: bool },
+    Button { code: u32, down: bool },
+    Scroll(&'a Scroll),
+    /// The person took the arrow back (Super+Esc).
+    Home,
+    /// The arrow that came from there goes back.
+    Out { at: f64 },
+    /// It cannot come in, or cannot stay.
+    Refuse { why: Why },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Input {
+    Key(u32),
+    Button(u32),
+}
+
+/// Something of this computer that is down; `sent`: the other one knows.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    what: Input,
+    sent: bool,
+}
+
+#[derive(Debug, Default)]
+enum Mode {
+    /// The arrow is here, and it is of this computer.
+    #[default]
+    Here,
+    /// The arrow is on the computer of this side.
+    There { side: Side, at: f64, heard: Instant, held: Vec<Held> },
+    /// The arrow of the computer of this side is here; what it holds down.
+    Guest { side: Side, heard: Instant, down: Vec<Input> },
+}
+
+/// The arrow against an edge.
+#[derive(Default)]
+struct Push {
+    now: Option<(Side, Instant, f64)>,
+}
+
+impl Push {
+    /// The arrow went `by` beyond the edge of `side` (None: it did not touch one). True: it was a
+    /// push, and not only a touch.
+    fn add(&mut self, to: Option<(Side, f64)>, now: Instant) -> bool {
+        let Some((side, by)) = to else {
+            self.now = None;
+            return false;
+        };
+        let (since, sum) = match self.now {
+            Some((s, since, sum)) if s == side && now - since <= PUSH_TIME => (since, sum + by),
+            _ => (now, by),
+        };
+        self.now = Some((side, since, sum));
+        if sum < PUSH {
+            return false;
+        }
+        self.now = None;
+        true
+    }
+}
+
+/// By which side `want` is out, being `got` the nearest place inside, and by how much.
+fn beyond(want: Point<f64, Logical>, got: Point<f64, Logical>) -> Option<(Side, f64)> {
+    let (x, y) = (want.x - got.x, want.y - got.y);
+    let (side, by) = match x.abs() >= y.abs() {
+        true => (if x > 0.0 { Side::Right } else { Side::Left }, x.abs()),
+        false => (if y > 0.0 { Side::Bottom } else { Side::Top }, y.abs()),
+    };
+    (by > 0.0).then_some((side, by))
+}
+
+/// Where in the edge of its monitor the arrow is, from 0 to 1. None: in a corner.
+fn along(side: Side, p: Point<f64, Logical>, g: Rectangle<i32, Logical>) -> Option<f64> {
+    let g = g.to_f64();
+    let (v, len) = match side {
+        Side::Left | Side::Right => (p.y - g.loc.y, g.size.h),
+        Side::Top | Side::Bottom => (p.x - g.loc.x, g.size.w),
+    };
+    (v >= CORNER && v <= len - CORNER).then(|| v / len)
+}
+
+/// The point of that edge, a little inside; the monitor is the one furthest to that side.
+fn edge_point(side: Side, at: f64, monitors: &[Rectangle<i32, Logical>]) -> Option<Point<f64, Logical>> {
+    let g = monitors
+        .iter()
+        .min_by_key(|g| match side {
+            Side::Left => g.loc.x,
+            Side::Right => -(g.loc.x + g.size.w),
+            Side::Top => g.loc.y,
+            Side::Bottom => -(g.loc.y + g.size.h),
+        })?
+        .to_f64();
+    let at = if at.is_finite() { at.clamp(0.0, 1.0) } else { 0.5 };
+    let (x, y) = (g.loc.x + at * (g.size.w - 1.0), g.loc.y + at * (g.size.h - 1.0));
+    Some(match side {
+        Side::Left => (g.loc.x + 1.0, y),
+        Side::Right => (g.loc.x + g.size.w - 2.0, y),
+        Side::Top => (x, g.loc.y + 1.0),
+        Side::Bottom => (x, g.loc.y + g.size.h - 2.0),
+    }
+    .into())
+}
+
+#[derive(Default)]
+pub struct Nearby {
+    link: Option<(u64, UnixStream)>,
+    buf: Vec<u8>,
+    /// The names of the computers around, by `Side`.
+    around: [Option<String>; 4],
+    /// Their input is also for the lock screen and the password windows.
+    locked: bool,
+    push: Push,
+    mode: Mode,
+    /// Down when the arrow came back: their release is not for the apps here.
+    swallow: Vec<Input>,
+    /// The buttons of this computer's mouse that are down.
+    buttons: Vec<u32>,
+    /// What goes in now came from the other computer.
+    remote: bool,
+    /// The way back was already told in this session.
+    told: bool,
+}
+
+impl Nearby {
+    /// The arrow is on another computer: here there is none.
+    pub fn away(&self) -> bool {
+        matches!(self.mode, Mode::There { .. })
+    }
+
+    /// What is being put in now came from another computer.
+    pub fn remote(&self) -> bool {
+        self.remote
+    }
+
+    pub fn guest(&self) -> bool {
+        matches!(self.mode, Mode::Guest { .. })
+    }
+
+    fn say(&mut self, s: &Say) {
+        let Some((_, to)) = &mut self.link else { return };
+        let Ok(mut line) = serde_json::to_vec(s) else { return };
+        line.push(b'\n');
+        // It does not read what it gets: it is hung. Closed, the event loop sees the end.
+        if to.write_all(&line).is_err() {
+            let _ = to.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
+pub fn socket_path(wayland_socket: &std::ffi::OsStr) -> Option<PathBuf> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")?;
+    Some(PathBuf::from(dir).join(format!("glove-input-{}", wayland_socket.to_string_lossy())))
+}
+
+/// Only the glove-nearby next to this Glove: any other program could type for the person.
+#[cfg(target_os = "linux")]
+fn allowed(s: &UnixStream) -> bool {
+    crate::screencast::is_program(s, "glove-nearby")
+}
+
+#[cfg(not(target_os = "linux"))]
+fn allowed(_: &UnixStream) -> bool {
+    false
+}
+
+/// Opens the socket. Nothing runs until glove-nearby connects.
+pub fn listen(handle: &LoopHandle<'static, CalloopData>, path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::remove_file(path);
+    let listener = UnixListener::bind(path)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    listener.set_nonblocking(true)?;
+    let h = handle.clone();
+    let mut next = 0;
+    handle
+        .insert_source(Generic::new(listener, Interest::READ, Poll::Level), move |_, l, data| {
+            while let Ok((stream, _)) = l.accept() {
+                if !allowed(&stream) {
+                    tracing::warn!("aparelhos por perto: conexão que não é do glove-nearby recusada");
+                    continue;
+                }
+                let Ok(reader) = stream.try_clone() else { continue };
+                if stream.set_nonblocking(true).is_err() {
+                    continue;
+                }
+                next += 1;
+                let key = next;
+                let source = h.insert_source(Generic::new(reader, Interest::READ, Poll::Level), move |_, s, data| {
+                    // Safety: only read from, never replaced or closed.
+                    Ok(if data.state.nearby_read(key, unsafe { s.get_mut() }) { PostAction::Continue } else { PostAction::Remove })
+                });
+                if source.is_ok() {
+                    data.state.nearby_end();
+                    if let Some((_, old)) = data.state.nearby.link.replace((key, stream)) {
+                        let _ = old.shutdown(std::net::Shutdown::Both);
+                    }
+                    data.state.nearby.buf.clear();
+                }
+            }
+            Ok(PostAction::Continue)
+        })
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(())
+}
+
+impl Glove {
+    /// What glove-nearby wrote. False: it is over.
+    fn nearby_read(&mut self, key: u64, from: &mut UnixStream) -> bool {
+        if self.nearby.link.as_ref().is_none_or(|l| l.0 != key) {
+            return false;
+        }
+        let mut bytes = [0u8; 4096];
+        let open = loop {
+            match from.read(&mut bytes) {
+                Ok(0) => break false,
+                Ok(n) => {
+                    self.nearby.buf.extend_from_slice(&bytes[..n]);
+                    // No message is this long.
+                    if self.nearby.buf.len() > 1 << 20 {
+                        break false;
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => break e.kind() == std::io::ErrorKind::WouldBlock,
+            }
+        };
+        if let Some(end) = self.nearby.buf.iter().rposition(|b| *b == b'\n') {
+            let whole: Vec<u8> = self.nearby.buf.drain(..=end).collect();
+            for l in whole.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+                match serde_json::from_slice(l) {
+                    Ok(o) => self.nearby_order(o),
+                    Err(e) => tracing::warn!("aparelhos por perto: {e}"),
+                }
+            }
+        }
+        if !open {
+            self.nearby_end();
+            self.nearby.link = None;
+            self.nearby.around = Default::default();
+        }
+        open
+    }
+
+    fn nearby_order(&mut self, o: Order) {
+        if let Mode::There { heard, .. } | Mode::Guest { heard, .. } = &mut self.nearby.mode {
+            *heard = Instant::now();
+        }
+        match o {
+            Order::Edges { left, right, top, bottom, locked } => {
+                self.nearby.around = [left, right, top, bottom];
+                self.nearby.locked = locked;
+            }
+            Order::Placed { name, side } => self.show_text_notice(match side {
+                Side::Left => tr!("“{}” agora fica à esquerda deste computador", name),
+                Side::Right => tr!("“{}” agora fica à direita deste computador", name),
+                Side::Top => tr!("“{}” agora fica acima deste computador", name),
+                Side::Bottom => tr!("“{}” agora fica abaixo deste computador", name),
+            }),
+            Order::Beat => {}
+            Order::Enter { side, at } => self.nearby_enter(side, at),
+            Order::Leave => self.nearby_leave(),
+            Order::Home { at, why } => self.nearby_home(at, why),
+            Order::Motion { .. } | Order::Key { .. } | Order::Button { .. } | Order::Scroll(_) => self.nearby_put(o),
+        }
+    }
+
+    /// For the tests (GLOVE_DEBUG_CTL).
+    pub fn nearby_log(&self) {
+        let keys: Vec<u32> = self.seat.get_keyboard().map(|k| k.pressed_keys().iter().map(|c| c.raw()).collect()).unwrap_or_default();
+        tracing::info!("aparelhos por perto: {:?} seta {:?} teclas {keys:?} ignorar {:?} bloqueada {}", self.nearby.mode, self.pointer_pos, self.nearby.swallow, self.locked());
+    }
+
+    fn nearby_now(&self) -> u32 {
+        self.start_time.elapsed().as_millis() as u32
+    }
+
+    /// Whether what comes from another computer has to stay out now.
+    fn nearby_shut(&self) -> Option<Why> {
+        if self.locked() && !self.nearby.locked {
+            Some(Why::Locked)
+        } else if self.greeter || self.startup_covering() || self.ending_screen_shown() || self.nearby.away() {
+            Some(Why::Busy)
+        } else {
+            None
+        }
+    }
+
+    fn nearby_enter(&mut self, side: Side, at: f64) {
+        self.nearby_leave();
+        if let Some(why) = self.nearby_shut() {
+            self.nearby.say(&Say::Refuse { why });
+            return;
+        }
+        let monitors: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
+        let Some(p) = edge_point(side, at, &monitors) else { return };
+        self.nearby.mode = Mode::Guest { side, heard: Instant::now(), down: Vec::new() };
+        self.nearby.push = Push::default();
+        self.nearby_watch();
+        let t = self.nearby_now();
+        self.on_motion(p, t);
+        self.dirty = true;
+    }
+
+    /// Puts in what the other computer did.
+    fn nearby_put(&mut self, o: Order) {
+        if !self.nearby.guest() {
+            return;
+        }
+        if let Some(why) = self.nearby_shut() {
+            self.nearby_leave();
+            self.nearby.say(&Say::Refuse { why });
+            return;
+        }
+        // The password of this computer is typed on this computer.
+        let password = !self.nearby.locked && self.focused_window().is_some_and(|w| crate::shell::is_auth(&w));
+        let t = self.nearby_now();
+        let note = |st: &mut Self, what: Input, on: bool| {
+            let Mode::Guest { down, .. } = &mut st.nearby.mode else { return false };
+            let was = down.contains(&what);
+            if on && password {
+                st.show_text_notice(tr!("Digite a senha no teclado deste computador").into());
+                return false;
+            }
+            down.retain(|d| *d != what);
+            if on {
+                down.push(what);
+            }
+            was != on
+        };
+        self.nearby.remote = true;
+        match o {
+            Order::Motion { x, y } if x.is_finite() && y.is_finite() => {
+                let d = (x, y).into();
+                self.relative_mouse_motion(d, d, t as u64 * 1000, t);
+            }
+            // Only what a keyboard and a mouse have.
+            Order::Key { code, down } if (9..=767).contains(&code) => {
+                if note(self, Input::Key(code), down) {
+                    self.on_key(code, if down { KeyState::Pressed } else { KeyState::Released }, t);
+                }
+            }
+            Order::Button { code, down } if (0x110..=0x11f).contains(&code) => {
+                if note(self, Input::Button(code), down) {
+                    self.on_button(code, if down { ButtonState::Pressed } else { ButtonState::Released }, t);
+                }
+            }
+            Order::Scroll(s) if s.by.iter().all(|v| v.is_finite()) => self.on_scroll(&s, t),
+            _ => {}
+        }
+        self.nearby.remote = false;
+        self.dirty = true;
+    }
+
+    /// The other computer has nothing more here: what it held down is released.
+    fn nearby_leave(&mut self) {
+        let Mode::Guest { down, .. } = &mut self.nearby.mode else { return };
+        let down = std::mem::take(down);
+        let t = self.nearby_now();
+        self.nearby.remote = true;
+        for d in down.into_iter().rev() {
+            match d {
+                Input::Key(c) => self.on_key(c, KeyState::Released, t),
+                Input::Button(c) => self.on_button(c, ButtonState::Released, t),
+            }
+        }
+        self.nearby.remote = false;
+        self.nearby.mode = Mode::Here;
+        self.nearby.push = Push::default();
+        self.dirty = true;
+    }
+
+    /// The arrow of this computer is here again, at `at` of the edge by which it went.
+    fn nearby_home(&mut self, at: Option<f64>, why: Option<Why>) {
+        let Mode::There { side, at: from, held, .. } = std::mem::take(&mut self.nearby.mode) else { return };
+        self.nearby.swallow = held.into_iter().map(|h| h.what).collect();
+        self.nearby.push = Push::default();
+        let monitors: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
+        if let Some(p) = edge_point(side, at.unwrap_or(from), &monitors) {
+            let t = self.nearby_now();
+            self.on_motion(p, t);
+        }
+        if let Some(why) = why {
+            let name = self.nearby.around[side as usize].clone().unwrap_or_default();
+            self.show_text_notice(match why {
+                Why::Lost => tr!("O outro computador parou de responder").into(),
+                Why::Locked => tr!("“{}” está com a tela bloqueada", name),
+                Why::Busy => tr!("“{}” não pode atender agora", name),
+            });
+        }
+        self.dirty = true;
+    }
+
+    /// The connection ended: both ways.
+    fn nearby_end(&mut self) {
+        self.nearby_leave();
+        self.nearby_home(None, Some(Why::Lost));
+    }
+
+    /// The arrow goes to the computer of this side.
+    fn nearby_cross(&mut self, side: Side, at: f64) {
+        let keys = self.seat.get_keyboard().map(|k| k.pressed_keys()).unwrap_or_default();
+        let held = keys.into_iter().map(|k| Held { what: Input::Key(k.raw()), sent: false }).collect();
+        self.release_all_keys();
+        self.nearby.mode = Mode::There { side, at, heard: Instant::now(), held };
+        self.nearby.say(&Say::Cross { side, at });
+        self.nearby_watch();
+        if !std::mem::replace(&mut self.nearby.told, true) {
+            let name = self.nearby.around[side as usize].clone().unwrap_or_default();
+            self.show_text_notice(tr!("Usando “{}”. Super+Esc volta para cá", name));
+        }
+        self.dirty = true;
+    }
+
+    /// While the input goes from one to the other, and only then: sees that all is well.
+    fn nearby_watch(&mut self) {
+        let _ = self.loop_handle.insert_source(Timer::from_duration(BEAT), |_, _, data| {
+            let st = &mut data.state;
+            let (heard, away) = match &st.nearby.mode {
+                Mode::Here => return TimeoutAction::Drop,
+                Mode::There { heard, .. } => (*heard, true),
+                Mode::Guest { heard, .. } => (*heard, false),
+            };
+            if heard.elapsed() > SILENCE {
+                tracing::warn!("aparelhos por perto: o glove-nearby não respondeu; a entrada volta");
+                st.nearby_end();
+                return TimeoutAction::Drop;
+            }
+            // This one was locked with the arrow away (the lid, the time without use).
+            if away && st.locked() {
+                st.nearby.say(&Say::Home);
+                st.nearby_home(None, None);
+                return TimeoutAction::Drop;
+            }
+            TimeoutAction::ToDuration(BEAT)
+        });
+    }
+
+    /// The mouse moved to `want`, and `got` is the nearest place in the monitors. True: the arrow
+    /// went to the other computer (or back to it).
+    pub fn nearby_push(&mut self, want: Point<f64, Logical>, got: Point<f64, Logical>) -> bool {
+        let open = match &self.nearby.mode {
+            Mode::Here => self.nearby.around.iter().any(Option::is_some),
+            Mode::Guest { .. } => self.nearby.remote,
+            Mode::There { .. } => false,
+        };
+        if !open {
+            return false;
+        }
+        let to = beyond(want, got).filter(|(side, _)| match &self.nearby.mode {
+            Mode::Guest { side: from, .. } => from == side,
+            _ => self.nearby.around[*side as usize].is_some(),
+        });
+        let at = to.and_then(|(side, _)| along(side, got, self.output_rect_at(got)?));
+        let held = self.seat.get_pointer().is_none_or(|p| p.is_grabbed()) || !self.nearby.buttons.is_empty() || matches!(&self.nearby.mode, Mode::Guest { down, .. } if down.iter().any(|d| matches!(d, Input::Button(_))));
+        let not_now = held || self.pointer_constrained() || self.greeter || self.region.is_some() || (self.locked() && !self.nearby.guest());
+        if !self.nearby.push.add(to.filter(|_| at.is_some() && !not_now), Instant::now()) {
+            return false;
+        }
+        let (Some((side, _)), Some(at)) = (to, at) else { return false };
+        if self.nearby.guest() {
+            self.nearby.say(&Say::Out { at });
+            self.nearby.remote = false;
+            self.nearby_leave();
+        } else {
+            self.nearby_cross(side, at);
+        }
+        true
+    }
+
+    /// The mouse moved with the arrow on the other computer. True: it was for there.
+    pub fn nearby_motion(&mut self, d: Point<f64, Logical>) -> bool {
+        if !self.nearby.away() {
+            return false;
+        }
+        self.note_input();
+        self.nearby.say(&Say::Motion { x: d.x, y: d.y });
+        true
+    }
+
+    pub fn nearby_scroll(&mut self, s: &Scroll) -> bool {
+        if !self.nearby.away() {
+            return false;
+        }
+        self.note_input();
+        self.nearby.say(&Say::Scroll(s));
+        true
+    }
+
+    pub fn nearby_button(&mut self, code: u32, state: ButtonState) -> bool {
+        self.nearby_input(Input::Button(code), state == ButtonState::Pressed)
+    }
+
+    pub fn nearby_key(&mut self, code: u32, state: KeyState) -> bool {
+        self.nearby_input(Input::Key(code), state == KeyState::Pressed)
+    }
+
+    /// A key or a button of this computer. True: it is not for the apps here.
+    fn nearby_input(&mut self, what: Input, down: bool) -> bool {
+        if self.nearby.remote {
+            return false;
+        }
+        if let Input::Button(b) = what {
+            self.nearby.buttons.retain(|o| *o != b);
+            if down {
+                self.nearby.buttons.push(b);
+            }
+        }
+        // Super+Esc with the arrow of another computer here: it goes away.
+        if down && what == Input::Key(ESC) && self.nearby.guest() && self.seat.get_keyboard().is_some_and(|k| k.pressed_keys().iter().any(|c| SUPER.contains(&c.raw()))) {
+            self.nearby_leave();
+            self.nearby.say(&Say::Refuse { why: Why::Busy });
+            self.nearby.swallow.push(what);
+            return true;
+        }
+        let Mode::There { held, .. } = &mut self.nearby.mode else {
+            let was = self.nearby.swallow.contains(&what);
+            self.nearby.swallow.retain(|s| *s != what);
+            return was && !down;
+        };
+        let logo = held.iter().any(|h| matches!(h.what, Input::Key(c) if SUPER.contains(&c)));
+        let known = held.iter().find(|h| h.what == what).copied();
+        held.retain(|h| h.what != what);
+        let back = down && logo && what == Input::Key(ESC);
+        if down {
+            held.push(Held { what, sent: !back });
+        }
+        self.note_input();
+        if back {
+            self.nearby.say(&Say::Home);
+            self.nearby_home(None, None);
+            return true;
+        }
+        // The release of what was down before going there says nothing to the other one.
+        if down || known.is_some_and(|h| h.sent) {
+            self.nearby.say(&match what {
+                Input::Key(code) => Say::Key { code, down },
+                Input::Button(code) => Say::Button { code, down },
+            });
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_push_goes_and_a_touch_stays() {
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        let r = |by| Some((Side::Right, by));
+        let mut p = Push::default();
+        // 60 points in 100 ms.
+        assert!(!p.add(r(20.0), ms(0)) && !p.add(r(15.0), ms(50)) && p.add(r(25.0), ms(100)));
+        // Slowly against the edge, for long: never 40 in 0.3 s.
+        let mut p = Push::default();
+        assert!((0..100).all(|k| !p.add(r(1.0), ms(k * 10))));
+        // Coming back inside, or another side, starts again.
+        let mut p = Push::default();
+        assert!(!p.add(r(39.0), ms(0)) && !p.add(None, ms(1)) && !p.add(r(39.0), ms(2)) && !p.add(Some((Side::Top, 39.0)), ms(3)));
+    }
+
+    #[test]
+    fn the_side_and_the_place_in_the_edge() {
+        let g = Rectangle::new((0, 0).into(), (1000, 500).into());
+        assert_eq!(beyond((1010.0, 251.0).into(), (999.0, 250.0).into()), Some((Side::Right, 11.0)));
+        assert_eq!(beyond((400.0, -7.0).into(), (400.0, 0.0).into()), Some((Side::Top, 7.0)));
+        assert_eq!(beyond((400.0, 7.0).into(), (400.0, 7.0).into()), None);
+        assert_eq!(along(Side::Right, (999.0, 250.0).into(), g), Some(0.5));
+        assert_eq!(along(Side::Right, (999.0, 10.0).into(), g), None);
+        assert_eq!(along(Side::Bottom, (990.0, 499.0).into(), g), None);
+    }
+
+    #[test]
+    fn it_comes_in_by_the_monitor_of_that_side() {
+        let m = [Rectangle::new((0, 0).into(), (1000, 500).into()), Rectangle::new((1000, 100).into(), (800, 600).into())];
+        let p = |s, at| edge_point(s, at, &m).map(|p| (p.x, p.y)).unwrap();
+        assert_eq!(p(Side::Left, 0.0), (1.0, 0.0));
+        assert_eq!(p(Side::Right, 1.0), (1798.0, 699.0));
+        assert_eq!(p(Side::Right, 9.0), (1798.0, 699.0));
+        assert_eq!(p(Side::Top, 0.0), (0.0, 1.0));
+        assert!(p(Side::Left, f64::NAN).1.is_finite());
+        assert!(edge_point(Side::Left, 0.5, &[]).is_none());
+    }
+
+    #[test]
+    fn the_lines_are_the_ones_of_glove_nearby() {
+        let o = |l: &str| serde_json::from_str::<Order>(l).unwrap();
+        assert!(matches!(o(r#"{"do":"edges","right":"Xeon"}"#), Order::Edges { left: None, right: Some(_), locked: false, .. }));
+        assert!(matches!(o(r#"{"do":"enter","side":"left","at":0.5}"#), Order::Enter { side: Side::Left, .. }));
+        assert!(matches!(o(r#"{"do":"home","why":"locked"}"#), Order::Home { at: None, why: Some(Why::Locked) }));
+        let s = Scroll { wheel: true, by: [0.0, 15.0], v120: [None, Some(120)], ..Scroll::default() };
+        let l = serde_json::to_string(&Say::Scroll(&s)).unwrap();
+        assert!(matches!(o(&l), Order::Scroll(r) if r == s));
+        assert_eq!(serde_json::to_string(&Say::Cross { side: Side::Right, at: 0.5 }).unwrap(), r#"{"do":"cross","side":"right","at":0.5}"#);
+    }
+}

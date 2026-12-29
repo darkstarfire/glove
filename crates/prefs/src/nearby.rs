@@ -26,7 +26,14 @@ struct Device {
     near: bool,
     /// It has the name of a paired one, but is another.
     changed: bool,
+    /// Which of `SIDES` of this computer it is at.
+    side: Option<usize>,
+    /// The keyboard and the mouse can go there now.
+    linked: bool,
 }
+
+/// As glove-nearby says them.
+const SIDES: [&str; 4] = ["left", "right", "top", "bottom"];
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Pairing {
@@ -49,6 +56,8 @@ struct Last {
 struct State {
     name: String,
     visibility: String,
+    /// The keyboard of the others also at the lock screen and in the password windows here.
+    locked: bool,
     devices: Vec<Device>,
     pairing: Option<Pairing>,
     last: Option<Last>,
@@ -62,7 +71,8 @@ fn state(line: &str) -> Option<State> {
     Some(State {
         name: text(&v, "name"),
         visibility: text(&v, "visibility"),
-        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed") }).collect(),
+        locked: yes(&v, "locked"),
+        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed"), side: SIDES.iter().position(|s| d["side"] == *s), linked: yes(d, "linked") }).collect(),
         pairing: object("pairing").map(|p| Pairing { turn: p["turn"].as_u64().unwrap_or(0), incoming: yes(p, "incoming"), name: text(p, "name"), code: p["code"].as_str().map(String::from), answered: yes(p, "answered") }),
         last: object("last").map(|l| Last { turn: l["turn"].as_u64().unwrap_or(0), name: text(l, "name"), end: l["end"].as_str().map(String::from) }),
     })
@@ -164,6 +174,19 @@ fn buttons(ui: &mut Ui, r: Rect, labels: &[&str]) -> Option<usize> {
 }
 
 const CODE_H: f32 = 232.0;
+/// The window of the code, when the pane is open.
+pub const PAIR_WIN: u32 = 5;
+
+fn window_options() -> WindowOptions {
+    WindowOptions { title: tr!("Aparelhos por Perto").into(), app_id: "glove.Preferences".into(), size: (420, CODE_H as u32), fixed: true, min_size: None }
+}
+
+fn background(ui: &mut Ui) -> Rect {
+    let r = Rect::new(0.0, 0.0, ui.c.w, ui.c.h);
+    let body = ui.theme.body_a;
+    ui.c.fill_rect(0.0, 0.0, r.w, r.h, &solid(body));
+    r
+}
 
 /// A pairing under way, in `r`. Some(yes) when the person answered.
 fn code(ui: &mut Ui, r: Rect, p: &Pairing, ink: Color, soft: Color) -> Option<bool> {
@@ -218,6 +241,8 @@ pub struct Nearby {
     state: Option<State>,
     /// The pairing that was the last one when the screen opened: its end is old news.
     seen: u64,
+    /// The pairing whose window was opened.
+    opened: u64,
     chosen: Option<String>,
     scroll: f32,
     forget: Option<Device>,
@@ -252,6 +277,8 @@ impl Nearby {
         if !open {
             self.old = self.link.take();
             self.state = None;
+            // Another run of the program counts again from the start.
+            self.opened = 0;
         }
         open
     }
@@ -296,18 +323,43 @@ impl Nearby {
         }
     }
 
+    fn pairing(&self) -> Option<&Pairing> {
+        self.state.as_ref()?.pairing.as_ref()
+    }
+
+    /// Opens the window of the code, once for each pairing.
+    pub fn open_pair_window(&mut self, ui: &mut Ui) {
+        if let Some(turn) = self.pairing().map(|p| p.turn).filter(|t| *t != self.opened) {
+            self.opened = turn;
+            ui.open_dialog_window(PAIR_WIN, window_options());
+        }
+    }
+
+    /// The window of the code. True when it is over (close it): how it ended is in the pane.
+    pub fn pair_window(&mut self, ui: &mut Ui) -> bool {
+        let Some(p) = self.pairing().cloned() else { return true };
+        let r = background(ui);
+        let (ink, soft) = (ui.theme.text, ui.theme.text_dim);
+        if let (Some(yes), Some(l)) = (code(ui, r, &p, ink, soft), &mut self.link) {
+            answer(l, yes);
+        }
+        false
+    }
+
+    /// The window of the code was closed: with the pairing still there, it is a no.
+    pub fn pair_closed(&mut self) {
+        if let (true, Some(l)) = (self.pairing().is_some(), &mut self.link) {
+            answer(l, false);
+        }
+    }
+
     pub fn sheet_open(&self) -> bool {
-        self.forget.is_some() || self.ask.is_some() || self.state.as_ref().is_some_and(|s| s.pairing.is_some())
+        self.forget.is_some() || self.ask.is_some() || self.pairing().is_some()
     }
 
     pub fn sheet(&mut self, ui: &mut Ui) {
-        if let Some(p) = self.state.as_ref().and_then(|s| s.pairing.clone()) {
-            let w = 420.0;
-            let r = Rect::new(((ui.c.w - w) / 2.0).round(), crate::TOOLBAR_H, w, CODE_H);
-            ui.sheet_panel(r);
-            if let (Some(yes), Some(l)) = (code(ui, r, &p, rgba(20, 20, 20, 255), rgba(80, 80, 86, 255)), &mut self.link) {
-                answer(l, yes);
-            }
+        // The code has its own window (`pair_window`).
+        if self.pairing().is_some() {
             return;
         }
         if let Some(d) = self.forget.clone() {
@@ -376,6 +428,10 @@ impl Nearby {
             ui.space(4.0);
             ui.paragraph(&m);
         }
+        if s.devices.iter().any(|d| d.paired) {
+            ui.space(12.0);
+            self.places(ui, &s);
+        }
         ui.space(12.0);
         self.visibility(ui, &s.visibility);
         self.firewall(ui);
@@ -388,7 +444,7 @@ impl Nearby {
 
     fn list(&mut self, ui: &mut Ui, devices: &[Device]) {
         let row = 36.0;
-        let (w, h) = (ui.available_width(), 4.0 * row + 2.0 + crate::grow());
+        let (w, h) = (ui.available_width(), 3.0 * row + 2.0 + crate::grow());
         let r = ui.alloc(w, h);
         ui.sunken(r);
         let soft = rgba(100, 100, 106, 255);
@@ -415,6 +471,7 @@ impl Nearby {
                 ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(rgba(237, 243, 254, 255)));
             }
             let (light, about) = match d {
+                Device { paired: true, linked: true, .. } => (rgba(80, 190, 70, 255), tr!("Pareado, com o teclado e o mouse ligados")),
                 Device { paired: true, near: true, .. } => (rgba(80, 190, 70, 255), tr!("Pareado, por perto")),
                 Device { paired: true, .. } => (rgba(200, 200, 204, 255), tr!("Pareado, longe ou desligado")),
                 Device { changed: true, .. } => (rgba(240, 160, 50, 255), tr!("Tem o nome de um computador pareado, mas não é ele")),
@@ -430,6 +487,55 @@ impl Nearby {
             }
         }
         ui.sunken_edge(r);
+    }
+
+    /// Which computer is at each side of this one, for the keyboard and the mouse.
+    fn places(&mut self, ui: &mut Ui, s: &State) {
+        const W: f32 = 150.0;
+        const H: f32 = 24.0;
+        const GAP: f32 = 10.0;
+        ui.paragraph(tr!("Um teclado e um mouse para todos: escolha o computador que está em cada lado deste. Empurre a seta contra aquele lado da tela para passar para ele."));
+        ui.space(4.0);
+        let paired: Vec<&Device> = s.devices.iter().filter(|d| d.paired).collect();
+        let mut names = vec![tr!("Nenhum").to_string()];
+        names.extend(paired.iter().map(|d| d.name.clone()));
+        let w = ui.available_width();
+        let all = ui.alloc(w, 2.0 * (H + GAP) + 74.0);
+        let screen = Rect::new(all.x + (all.w - 112.0) / 2.0, all.y + H + GAP, 112.0, 74.0);
+        self.screen(ui, screen, &s.name);
+        let (cx, cy) = (screen.x + (screen.w - W) / 2.0, screen.y + (screen.h - H) / 2.0);
+        let spots = [(screen.x - GAP - W, cy), (screen.x + screen.w + GAP, cy), (cx, screen.y - GAP - H), (cx, screen.y + screen.h + GAP)];
+        for (side, (x, y)) in spots.into_iter().enumerate() {
+            let now = paired.iter().position(|d| d.side == Some(side)).map_or(0, |k| k + 1);
+            let mut k = now;
+            ui.area(Rect::new(x, y, W, H), |ui| {
+                if ui.popup(&mut k, &names, W) && k != now {
+                    // Out of the side: nobody. Otherwise who was there leaves it by itself.
+                    let (id, to) = if k == 0 { (&paired[now - 1].id, None) } else { (&paired[k - 1].id, Some(SIDES[side])) };
+                    self.say(serde_json::json!({"do": "place", "id": id, "side": to}));
+                }
+            });
+        }
+        ui.space(6.0);
+        let waiting = paired.iter().find(|d| d.side.is_some() && d.near && !d.linked);
+        ui.small_wrapped(&match waiting {
+            Some(d) => tr!("Ligando a “{}”… Se demorar, confira se lá está a mesma versão do Glove.", d.name),
+            None => tr!("Super+Esc traz o teclado e o mouse de volta a qualquer momento.").into(),
+        });
+        ui.space(4.0);
+        let mut locked = s.locked;
+        if ui.checkbox(&mut locked, tr!("Aceitar o teclado dos outros também no bloqueio e nas senhas")) {
+            self.say(serde_json::json!({"do": "locked", "value": locked}));
+        }
+    }
+
+    /// This computer, in the middle of the places.
+    fn screen(&self, ui: &mut Ui, r: Rect, name: &str) {
+        ui.c.fill(rrect(r.x, r.y, r.w, r.h, 6.0), &solid(rgba(58, 60, 66, 255)));
+        ui.c.fill(rrect(r.x + 5.0, r.y + 5.0, r.w - 10.0, r.h - 10.0, 2.0), &solid(rgba(92, 140, 205, 255)));
+        let name = ui.fonts.ellipsize(name, 11.0, true, r.w - 20.0);
+        let w = ui.text_width(&name, 11.0, true);
+        ui.fonts.draw(ui.c, &name, r.x + (r.w - w) / 2.0, r.y + r.h / 2.0 + 4.0, 11.0, true, Color::WHITE);
     }
 
     fn visibility(&mut self, ui: &mut Ui, now: &str) {
@@ -528,9 +634,8 @@ impl Request {
 
 impl App for Request {
     fn ui(&mut self, ui: &mut Ui) {
-        let r = Rect::new(0.0, 0.0, ui.c.w, ui.c.h);
-        let (body, ink, soft) = (ui.theme.body_a, ui.theme.text, ui.theme.text_dim);
-        ui.c.fill_rect(0.0, 0.0, r.w, r.h, &solid(body));
+        let r = background(ui);
+        let (ink, soft) = (ui.theme.text, ui.theme.text_dim);
         if self.gone {
             ui.close = true;
         } else if let Some(e) = self.end.clone() {
@@ -565,8 +670,7 @@ impl App for Request {
 
 pub fn request_window() {
     let Some(link) = Link::open() else { return };
-    let opts = WindowOptions { title: tr!("Aparelhos por Perto").into(), app_id: "glove.Preferences".into(), size: (420, CODE_H as u32), fixed: true, min_size: None };
-    if let Err(e) = run(opts, Request { link, pairing: None, end: None, gone: false }) {
+    if let Err(e) = run(window_options(), Request { link, pairing: None, end: None, gone: false }) {
         eprintln!("glove-prefs: {e}");
     }
 }
@@ -575,13 +679,13 @@ pub fn request_window() {
 mod tests {
     use super::*;
 
-    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
+    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false,"side":"right","linked":false}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
 
     #[test]
     fn reads_the_state() {
         let s = state(LINE).unwrap();
         assert_eq!((s.name.as_str(), s.visibility.as_str()), ("mesa", "paired"));
-        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false }]);
+        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false, side: Some(1), linked: false }]);
         assert_eq!(s.pairing.unwrap(), Pairing { turn: 3, incoming: true, name: "quarto".into(), code: Some("012345".into()), answered: false });
         assert_eq!(s.last.unwrap().end, None);
         assert!(state("not json").is_none());
