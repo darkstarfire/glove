@@ -12590,3 +12590,6 @@ msgstr "Prepare the fingerprint reader."
 msgid "O leitor não foi preparado: {}"
 msgstr "The reader was not prepared: {}"
 
+msgid "Atualizando as listas dos repositórios…"
+msgstr "Updating the repository lists…"
+
