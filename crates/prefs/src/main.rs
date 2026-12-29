@@ -3280,6 +3280,14 @@ impl App for Prefs {
             }
             return;
         }
+        if ui.window_id() == nearby::PAIR_WIN {
+            if self.nearby.pair_window(ui) {
+                ui.close = true;
+                ui.redraw_all_windows();
+            }
+            return;
+        }
+        self.nearby.open_pair_window(ui);
         if std::mem::take(&mut self.atualizacao.abrir_janela_canal) {
             let alto = if self.atualizacao.pedido_canal.as_ref().is_some_and(|p| p.testes) { 170 } else { 250 };
             ui.open_dialog_window(outros::CANAL_WIN, WindowOptions { title: tr!("Canal de Atualização").into(), app_id: "glove.Preferences".into(), size: (480, alto), fixed: true, min_size: None });
@@ -3511,6 +3519,9 @@ impl App for Prefs {
     fn window_closed(&mut self, id: u32) {
         if id == outros::CANAL_WIN {
             self.atualizacao.pedido_canal = None;
+        }
+        if id == nearby::PAIR_WIN {
+            self.nearby.pair_closed();
         }
         if id == KEYBOARD_WIN {
             self.keyboards.closed();

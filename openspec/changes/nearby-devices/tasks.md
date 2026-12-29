@@ -12,7 +12,7 @@
       pedido que chega abre a janela do código.
 - [x] 2.4 O pacote, o início com a sessão só quando é preciso, e a versão fixada no Glove.
 - [x] 2.5 As metas da descoberta e do pareamento na bancada; sessão oculta; Ajuda (pt e en), traduções e a versão.
-- [ ] 2.6 Dois computadores de verdade, com o mantenedor.
+- [x] 2.6 Dois computadores de verdade, com o mantenedor (0.16.0-teste.37: encontrados e pareados).
 
 ## 3. Etapa 2: um teclado e um mouse para todos
 - [ ] 3.1 Preferências ▸ Aparelhos por Perto: os quatro lugares em volta deste computador; o outro lado aprende o oposto.
