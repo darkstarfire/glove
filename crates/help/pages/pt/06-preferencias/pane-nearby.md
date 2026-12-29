@@ -32,6 +32,18 @@ As teclas valem com o layout do teclado escolhido no outro computador. Se a rede
 
 Os dois computadores precisam estar ligados, com a sessão aberta e com a mesma versão do Glove. Quando o outro está com a tela bloqueada, a seta não entra, e uma senha pedida lá é digitada no teclado de lá. Para permitir os dois casos, marque naquele computador “Aceitar o teclado dos outros também no bloqueio e nas senhas”.
 
+## Ver a tela do outro computador aqui
+
+Enquanto a seta está no outro computador, a mesa dele pode aparecer no monitor que você está usando, no tamanho e na escala deste monitor: de um monitor 4K, a mesa do notebook aparece em 4K.
+
+- No computador que vai ser visto, marque “Deixar “nome” mostrar a tela deste computador”. Vem desmarcado, e vale só para aquele computador.
+- No computador que você está usando, deixe marcado “Mostrar aqui a tela de “nome” enquanto a seta estiver lá”. Desmarque para levar só o teclado e o mouse.
+- Empurre a seta para o outro computador: a mesa dele aparece aqui. Ao voltar, este monitor mostra de novo a sua mesa.
+
+Enquanto isso, o monitor do outro computador fica apagado, e as janelas dele voltam ao lugar no fim. A imagem vai cifrada, direto de um para o outro. Quando lá se pede uma senha ou a tela é bloqueada, a imagem para e a mesa volta para o monitor de lá; depois ela aparece aqui de novo. Marcar “Aceitar o teclado dos outros também no bloqueio e nas senhas” naquele computador muda isso.
+
+Os dois precisam de uma placa de vídeo que comprima vídeo. Se a rede for lenta, a imagem perde um pouco de fluidez, mas não acumula atraso.
+
 ## Copiar aqui e colar lá
 
 - Copie um texto, uma imagem, arquivos ou pastas neste computador (Ctrl+C).

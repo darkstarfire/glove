@@ -63,7 +63,10 @@ perto de 45 quadros por segundo quando tudo muda.
   acerta o texto.
 - **Se não couber, a taxa de quadros cai antes da resolução**: 4K a 30 é melhor para ler que 1080p esticado. A resolução só cai se
   a rede não der conta.
-- **O vídeo vai pela ligação QUIC dos pareados**, num fluxo próprio por quadro, para um quadro perdido não segurar o seguinte.
+- **O vídeo vai pela ligação QUIC dos pareados**, num fluxo só, com menos prioridade que as teclas. Um fluxo por quadro não ajudaria:
+  cada quadro precisa do anterior. O atraso é evitado de outro jeito: quem mostra pede cada quadro, com no máximo 3 a caminho, e quem
+  envia só o faz na hora, da mesa como ela está. Rede lenta dá menos quadros, e não quadros velhos; se demorarem, a taxa cai.
+- **Uma versão antiga do outro lado** não conhece o pedido e só fecha aquele fluxo: o teclado e o mouse continuam.
   As teclas têm prioridade.
 
 ## Riscos

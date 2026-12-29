@@ -30,6 +30,10 @@ struct Device {
     side: Option<usize>,
     /// The keyboard and the mouse can go there now.
     linked: bool,
+    /// It may show the desk of this one there; and its desk comes here. None: glove-nearby is from
+    /// before this.
+    show: Option<bool>,
+    view: Option<bool>,
 }
 
 /// As glove-nearby says them.
@@ -67,6 +71,12 @@ struct State {
 }
 
 impl State {
+    fn of(&mut self, id: &str, set: impl FnOnce(&mut Device)) {
+        if let Some(d) = self.devices.iter_mut().find(|d| d.id == id) {
+            set(d);
+        }
+    }
+
     /// The computer `id` goes to a side (None: to none), and who was there leaves it.
     fn put(&mut self, id: &str, side: Option<usize>) {
         for d in &mut self.devices {
@@ -114,7 +124,7 @@ fn state(line: &str) -> Option<State> {
         locked: yes(&v, "locked"),
         clipboard: yes(&v, "clipboard"),
         transfers: v["transfers"].as_array().map(Vec::as_slice).unwrap_or_default().iter().map(transfer).collect(),
-        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed"), side: SIDES.iter().position(|s| d["side"] == *s), linked: yes(d, "linked") }).collect(),
+        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed"), side: SIDES.iter().position(|s| d["side"] == *s), linked: yes(d, "linked"), show: d["show"].as_bool(), view: d["view"].as_bool() }).collect(),
         pairing: object("pairing").map(|p| Pairing { turn: p["turn"].as_u64().unwrap_or(0), incoming: yes(p, "incoming"), name: text(p, "name"), code: p["code"].as_str().map(String::from), answered: yes(p, "answered") }),
         last: object("last").map(|l| Last { turn: l["turn"].as_u64().unwrap_or(0), name: text(l, "name"), end: l["end"].as_str().map(String::from) }),
     })
@@ -584,6 +594,23 @@ impl Nearby {
         if ui.checkbox(&mut locked, tr!("Aceitar o teclado dos outros também no bloqueio e nas senhas")) {
             self.set(serde_json::json!({"do": "locked", "value": locked}), |s| s.locked = locked);
         }
+        for d in paired.iter().filter(|d| d.side.is_some()) {
+            ui.push_id(("screen", d.id.as_str()), |ui| self.screens(ui, d));
+        }
+    }
+
+    /// The desk of `d` on this monitor, and the one of this computer there.
+    fn screens(&mut self, ui: &mut Ui, d: &Device) {
+        let (Some(mut show), Some(mut view)) = (d.show, d.view) else { return };
+        ui.space(8.0);
+        if ui.checkbox(&mut view, &tr!("Mostrar aqui a tela de “{}” enquanto a seta estiver lá", d.name)) {
+            self.set(serde_json::json!({"do": "view", "id": d.id, "value": view}), |s| s.of(&d.id, |d| d.view = Some(view)));
+        }
+        if ui.checkbox(&mut show, &tr!("Deixar “{}” mostrar a tela deste computador", d.name)) {
+            self.set(serde_json::json!({"do": "show", "id": d.id, "value": show}), |s| s.of(&d.id, |d| d.show = Some(show)));
+        }
+        // Always there: nothing moves under the pointer.
+        ui.small_wrapped(&tr!("Para ver a tela de “{}” aqui, marque lá a opção que deixa este computador mostrá-la.", d.name));
     }
 
     /// This computer, in the middle of the places.
@@ -920,13 +947,13 @@ pub fn transfer_window(turn: u64) {
 mod tests {
     use super::*;
 
-    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false,"side":"right","linked":false}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
+    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false,"side":"right","linked":false,"show":false,"view":true}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
 
     #[test]
     fn reads_the_state() {
         let s = state(LINE).unwrap();
         assert_eq!((s.name.as_str(), s.visibility.as_str()), ("mesa", "paired"));
-        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false, side: Some(1), linked: false }]);
+        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false, side: Some(1), linked: false, show: Some(false), view: Some(true) }]);
         assert_eq!(s.pairing.unwrap(), Pairing { turn: 3, incoming: true, name: "quarto".into(), code: Some("012345".into()), answered: false });
         assert_eq!(s.last.unwrap().end, None);
         assert!(state("not json").is_none());
