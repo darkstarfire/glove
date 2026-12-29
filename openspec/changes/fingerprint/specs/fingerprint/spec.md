@@ -84,7 +84,13 @@ senha". Typing SHALL also change to the password, keeping the first character.
 With a finger enrolled, every graphical request for the account password SHALL open a small window asking for the finger, with
 "Usar a senha" and "Cancelar". The exceptions SHALL be only: enrolling or removing a finger, changing the password, unlocking
 the keychain, passwords that are not of the account (Wi-Fi, mail), an administrator account of another person with no
-finger, and the reader in use by another program.
+finger, and the reader in use by another program. The drawing SHALL come first, even while the reader is being turned on:
+the password field SHALL NOT show before it. A finger on the reader SHALL show that it is being read, and a recognized one
+SHALL show it (green, "Digital reconhecida") before the window closes.
+
+#### Scenario: A slow reader
+- **WHEN** the reader takes a while to turn on
+- **THEN** the window already shows the drawing, and not the password
 
 #### Scenario: A program of the system
 - **WHEN** a program asks for administrator permission through polkit

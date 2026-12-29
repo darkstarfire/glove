@@ -1,6 +1,7 @@
 //! The drawing of a fingerprint: ridges around a core, which take color from the center
 //! out. It is a figure, not the print of the person (fprintd never gives the image).
 
+use glove_config::tr;
 use glove_paint::draw::{circle, solid, with_alpha, Canvas};
 use glove_paint::{tiny_skia::PathBuilder, Color};
 use std::time::{Duration, Instant};
@@ -118,6 +119,8 @@ pub struct Figure {
     pub target: f32,
     /// Recognized, or enrolled: green, with a check mark.
     pub good: bool,
+    /// A finger is on the reader, being read.
+    reading: bool,
     last: Instant,
     since: Instant,
     shake: Option<Instant>,
@@ -130,14 +133,30 @@ const PULSE: f32 = 24.0;
 
 impl Default for Figure {
     fn default() -> Self {
-        Self { shown: 0.0, target: 0.0, good: false, last: Instant::now(), since: Instant::now(), shake: None }
+        Self { shown: 0.0, target: 0.0, good: false, reading: false, last: Instant::now(), since: Instant::now(), shake: None }
     }
 }
 
 impl Figure {
     /// Somebody is there: the light starts again.
     pub fn touch(&mut self) {
+        self.reading = false;
         self.since = Instant::now();
+    }
+
+    /// A finger touched the reader, or was lifted.
+    pub fn read(&mut self, on: bool) {
+        self.reading = on;
+        self.since = Instant::now();
+    }
+
+    /// What it has to say above all: reading, or recognized.
+    pub fn says(&self) -> Option<&'static str> {
+        if self.good {
+            Some(tr!("Digital reconhecida"))
+        } else {
+            self.reading.then(|| tr!("Lendo…"))
+        }
     }
 
     /// Not recognized.
@@ -151,9 +170,10 @@ impl Figure {
         let still = glove_config::reduce_effects();
         let dt = self.last.elapsed().as_secs_f32().min(0.05);
         self.last = Instant::now();
-        let left = self.target - self.shown;
+        let target = if self.reading && !self.good { self.target.max(0.6) } else { self.target };
+        let left = target - self.shown;
         let moving = left.abs() > 0.004 && !still;
-        self.shown = if moving { self.shown + left * (dt * 9.0).min(1.0) } else { self.target };
+        self.shown = if moving { self.shown + left * (dt * if self.good { 18.0 } else { 9.0 }).min(1.0) } else { target };
         let mut dx = 0.0;
         if let Some(t) = self.shake {
             let e = t.elapsed();
@@ -164,7 +184,7 @@ impl Figure {
             }
         }
         let t = self.since.elapsed().as_secs_f32();
-        let pulsing = waiting && !self.good && !still && t < PULSE;
+        let pulsing = waiting && !self.good && !self.reading && !still && t < PULSE;
         let mut base = colors.base;
         if pulsing {
             // 0.55 to 1, slowly; it starts and ends at 1.

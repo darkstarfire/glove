@@ -371,6 +371,7 @@ impl Enroll {
                     self.hint = None;
                     self.figure.touch();
                 }
+                Event::Touch(_) => {}
                 Event::Retry(r) => {
                     self.figure.touch();
                     self.hint = Some(r.text());
@@ -516,6 +517,7 @@ impl App for Test {
                 Event::Ready(_) => (self.ready, self.resting) = (true, false),
                 Event::Rest => self.resting = true,
                 Event::Finger(f) => self.finger = Some(f),
+                Event::Touch(on) => self.figure.read(on),
                 Event::Retry(r) => self.result = Some((false, r.text().into())),
                 Event::NoMatch => {
                     self.figure.wrong();

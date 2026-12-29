@@ -12483,3 +12483,9 @@ msgstr "The request has ended. Close the window and try again."
 
 msgid "Use a senha para continuar."
 msgstr "Use the password to continue."
+
+msgid "Lendo…"
+msgstr "Reading…"
+
+msgid "Digital reconhecida"
+msgstr "Fingerprint recognized"

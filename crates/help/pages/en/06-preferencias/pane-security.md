@@ -27,7 +27,7 @@ With a finger enrolled, the login screen (after you choose your name) and the lo
 - After a few minutes with nobody there, the reader goes on and off, so that it does not get hot. Rest your finger on it for a moment.
 - After logging in with a finger, the keychain asks for the password the first time a program needs it: a fingerprint cannot open it.
 
-The windows that ask for the password to change the system (in Preferences, the App Center, Files and the system programs) also take a finger, with the “Use the password” button beside it. Enrolling or removing a finger always asks for the password.
+The windows that ask for the password to change the system (in Preferences, the App Center, Files and the system programs) also take a finger, with the “Use the password” button beside it. The drawing takes color while the reader reads, and turns green when the finger is recognized. Enrolling or removing a finger always asks for the password.
 
 sudo in the Terminal still asks for the password in this version. Removing every finger puts the screens back as they were.
 

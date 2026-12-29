@@ -27,7 +27,7 @@ Com um dedo cadastrado, a tela de login (depois de escolher o seu nome) e a tela
 - Depois de uns minutos sem ninguém, o leitor passa a ligar e desligar, para não esquentar. Encoste o dedo e espere um instante.
 - Depois de entrar com o dedo, o chaveiro pede a senha na primeira vez que um programa precisar dele: a digital não serve para abri-lo.
 
-As janelas que pedem a senha para mudar o sistema (nas Preferências, na Central de Apps, no Arquivos e nos programas do sistema) também aceitam o dedo, com o botão “Usar a senha” ao lado. Cadastrar ou remover um dedo pede sempre a senha.
+As janelas que pedem a senha para mudar o sistema (nas Preferências, na Central de Apps, no Arquivos e nos programas do sistema) também aceitam o dedo, com o botão “Usar a senha” ao lado. O desenho ganha cor enquanto o leitor lê, e fica verde quando o dedo é reconhecido. Cadastrar ou remover um dedo pede sempre a senha.
 
 O sudo no Terminal ainda pede a senha nesta versão. Remover todos os dedos devolve as telas como eram.
 

@@ -18,7 +18,7 @@ struct Talk {
     ask: Sender<Ask>,
     said: Receiver<Said>,
     since: Instant,
-    /// The reader is waiting.
+    /// There is a finger, and the reader waits for it (or is being turned on).
     ready: bool,
 }
 
@@ -170,7 +170,7 @@ impl Login {
         if let Some(d) = f.figure.paint(ui.c, cx, y + SIZE / 2.0, SIZE, f.showing(), colors) {
             ui.wake_after_in(d, Rect::new(cx - SIZE / 2.0 - 8.0, y - 2.0, SIZE + 16.0, SIZE + 4.0));
         }
-        let (bad, t) = f.hint.clone().unwrap_or((false, tr!("Encoste o dedo no leitor").into()));
+        let (bad, t) = f.figure.says().map(|t| (false, t.to_string())).or_else(|| f.hint.clone()).unwrap_or((false, tr!("Encoste o dedo no leitor").into()));
         if light {
             glove_ui::paint::screens::light_text(ui.c, ui.fonts, &t, cx, y + SIZE + 20.0, 13.0, bad, 255);
         } else {
@@ -212,6 +212,11 @@ impl Finger {
                     return true;
                 }
                 !std::mem::replace(&mut t.ready, true)
+            }
+            ("preparing", _) => !std::mem::replace(&mut t.ready, true),
+            (what @ ("touch" | "lift"), _) => {
+                self.figure.read(what == "touch");
+                true
             }
             ("rest", _) => {
                 self.hint = Some((false, tr!("O leitor esquentou e está em pausa. Use a senha.").into()));
