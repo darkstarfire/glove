@@ -12,7 +12,8 @@
 - [x] 2.1 Decisão do usuário (29/12/2026): instalar o driver da comunidade; o Windows não é mais usado neste computador.
   Instalador à parte em `tools/goodix-55b4` (`check`, `install`, `pair`, `undo`), provado com um leitor de mentira. Regravar o
   firmware não está incluído: se o leitor pedir, é outra decisão.
-- [ ] 2.2 Com o driver: `fprintd-enroll` e `fprintd-verify` pelo Terminal, antes das telas.
+- [x] 2.2 Com o driver: o cadastro e o login no ThinkPad do usuário (29/12/2026). O login abria a sessão e a janela não fechava: o
+  kit perdia o pedido de fechar feito na passada que só pinta. Corrigido no kit 0.2.218.
 
 ## 3. Segurança: a senha, o cadastro e o teste (uma versão)
 

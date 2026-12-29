@@ -164,7 +164,7 @@ impl Figure {
             }
         }
         let t = self.since.elapsed().as_secs_f32();
-        let pulsing = waiting && !still && t < PULSE;
+        let pulsing = waiting && !self.good && !still && t < PULSE;
         let mut base = colors.base;
         if pulsing {
             // 0.55 to 1, slowly; it starts and ends at 1.
