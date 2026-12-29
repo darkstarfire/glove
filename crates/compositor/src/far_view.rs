@@ -8,12 +8,12 @@ use std::io::Write;
 use std::os::unix::net::UnixStream;
 
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::element::{texture::TextureRenderElement, Id, Kind};
+use smithay::backend::renderer::element::Id;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType};
 use smithay::backend::renderer::{Bind, Frame, ImportMem, Offscreen, Renderer};
 use smithay::utils::{Logical, Physical, Rectangle, Transform};
 
-use crate::render::GloveElement;
+use crate::nearby::Side;
 use crate::screencast::Memory;
 use crate::state::Glove;
 
@@ -76,19 +76,27 @@ struct Drawn {
     id: Option<Id>,
 }
 
+impl Drawn {
+    fn picture(&self) -> Option<(Id, GlesTexture)> {
+        Some((self.id.clone()?, self.out.clone()?))
+    }
+}
+
 pub struct FarView {
     /// The connection that gives the pictures (`screencast::Cast`).
     owner: u64,
     to: UnixStream,
     /// The monitor where it is shown.
     area: Rectangle<i32, Logical>,
+    /// Where that computer is: its desk comes from there.
+    side: Side,
     size: (i32, i32),
     drawn: RefCell<Drawn>,
 }
 
 impl FarView {
-    pub fn new(owner: u64, to: UnixStream, area: Rectangle<i32, Logical>, size: (i32, i32), slots: Vec<Memory>) -> Self {
-        Self { owner, to, area, size, drawn: RefCell::new(Drawn { slots, ..Drawn::default() }) }
+    pub fn new(owner: u64, to: UnixStream, area: Rectangle<i32, Logical>, side: Side, size: (i32, i32), slots: Vec<Memory>) -> Self {
+        Self { owner, to, area, side, size, drawn: RefCell::new(Drawn { slots, ..Drawn::default() }) }
     }
 
     pub fn owner(&self) -> u64 {
@@ -144,17 +152,17 @@ impl FarView {
 impl Glove {
     /// The desk of the other computer, that covers all of this monitor. None: this one shows its
     /// own (until the first picture comes too).
-    pub fn far_view_element(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>) -> Option<GloveElement> {
+    pub fn far_view_picture(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>) -> Option<(Id, GlesTexture)> {
         let v = self.far_view.as_ref().filter(|v| v.area == area && self.nearby.away() && !self.locked())?;
+        let before = v.drawn.borrow().id.is_some();
         if let Err(e) = v.draw(renderer) {
             tracing::warn!("a mesa do outro computador: {e}");
         }
-        let d = v.drawn.borrow();
-        // Without saying that it is all of the picture, only a part as big as `area` (that is the
-        // monitor divided by its scale) would be taken, and made larger.
-        let all = Rectangle::from_size((v.size.0 as f64, v.size.1 as f64).into());
-        let el = TextureRenderElement::from_static_texture(d.id.clone()?, renderer.context_id(), (0.0, 0.0), d.out.clone()?, 1, Transform::Normal, None, Some(all), Some(area.size), None, Kind::Unspecified);
-        Some(GloveElement::Texture(el))
+        let now = v.drawn.borrow().picture()?;
+        if !before {
+            self.far_slide_start(area, v.side, true, None);
+        }
+        Some(now)
     }
 
     /// After each round of the event loop: it ends with the arrow back here, or with who gives it.
@@ -165,7 +173,11 @@ impl Glove {
             return;
         }
         self.casts.retain(|c| c.key() != owner);
-        self.far_view = None;
+        if let Some(v) = self.far_view.take()
+            && let Some(last) = v.drawn.borrow().picture()
+        {
+            self.far_slide_start(v.area, v.side, false, Some(last));
+        }
         self.dirty = true;
         tracing::info!("a mesa do outro computador saiu deste monitor");
     }

@@ -246,19 +246,20 @@ impl Glove {
         self.nearby.tell_arrow(report);
     }
 
-    /// The arrow, over the desk of the other computer on this monitor.
-    pub fn far_arrow_element(&self, renderer: &mut GlesRenderer, sc: f64) -> Option<GloveElement> {
+    /// The arrow, over the desk of the other computer, whose corner is there on this monitor.
+    pub fn far_arrow_element(&self, renderer: &mut GlesRenderer, sc: f64, corner: Point<f64, Logical>) -> Option<GloveElement> {
         let a = self.nearby.far_arrow()?;
+        let place = a.at + corner;
         match &a.look {
             Look::Hidden | Look::Video => None,
-            Look::Named { name } => self.named_cursor(renderer, CursorIcon::from_str(name).unwrap_or_default(), a.at, sc),
+            Look::Named { name } => self.named_cursor(renderer, CursorIcon::from_str(name).unwrap_or_default(), place, sc),
             Look::Image { hot, .. } => {
                 let k = self.config.access.cursor_size.clamp(1.0, 4.0) as f64;
-                let at = a.at - Point::from((f64::from(hot[0]) * k, f64::from(hot[1]) * k));
+                let at = place - Point::from((f64::from(hot[0]) * k, f64::from(hot[1]) * k));
                 match &a.tex {
                     Some(t) => crate::render::cursor_tex(renderer, t, at, t.size.to_f64().upscale(k).to_i32_round(), sc),
                     // What came is not a picture: an arrow is better than none.
-                    None => self.named_cursor(renderer, CursorIcon::Default, a.at, sc),
+                    None => self.named_cursor(renderer, CursorIcon::Default, place, sc),
                 }
             }
         }

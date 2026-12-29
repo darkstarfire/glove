@@ -38,7 +38,7 @@ While the pointer is on the other computer, its desktop can appear on the monito
 
 - On the computer that will be seen, check “Let “name” show this computer’s screen”. It starts unchecked, and only counts for that computer.
 - On the computer you are using, leave “Show the screen of “name” here while the pointer is there” checked. Uncheck it to take only the keyboard and the mouse.
-- Push the pointer to the other computer: its desktop appears here. When you come back, this monitor shows your own desktop again.
+- Push the pointer to the other computer: its desktop comes in from the side where it is, and yours leaves by the other. When you come back, this monitor shows your own desktop again.
 
 Meanwhile, the other computer’s monitor stays dark, and its windows go back to their places at the end. The picture is encrypted and goes straight from one to the other. When a password is asked there or its screen is locked, the picture stops and the desktop goes back to the monitor there; later it appears here again. Checking “Accept the others’ keyboard on the lock screen and for passwords too” on that computer changes this.
 

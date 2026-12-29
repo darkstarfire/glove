@@ -171,6 +171,9 @@ pub struct Glove {
     pub effects: std::cell::RefCell<crate::render::EffectCache>,
     /// Changing the theme: a picture of the screen as it was, fading out over the new one.
     pub theme_fade: Option<crate::render::ThemeFade>,
+    /// The desk of another computer coming to a monitor, or leaving it.
+    #[cfg(target_os = "linux")]
+    pub far_slide: std::cell::RefCell<Option<crate::far_slide::FarSlide>>,
     /// The monitors were checked again once the GPU drew the screen (native resolution,
     /// automatic scale): until then the session's opening panel stays.
     pub display_checked: bool,
@@ -441,6 +444,8 @@ impl Glove {
             resize_active: None,
             effects: Default::default(),
             theme_fade: None,
+            #[cfg(target_os = "linux")]
+            far_slide: Default::default(),
             display_checked: true,
             saver: None,
             region: None,

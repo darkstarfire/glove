@@ -477,8 +477,8 @@ impl Glove {
     /// `cursor` = with the mouse (a recording can leave it out).
     pub fn build_extra_elements(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>, sc: f64, cursor: bool) -> Vec<GloveElement> {
         #[cfg(target_os = "linux")]
-        if let Some(e) = self.far_view_element(renderer, area) {
-            return self.far_arrow_element(renderer, sc).filter(|_| cursor).into_iter().chain([e]).collect();
+        if let Some(e) = self.far_scene(renderer, area, sc, cursor) {
+            return e;
         }
         // Changing the theme: the old picture of this screen over everything but the mouse.
         if let Some(f) = self.theme_fade_element(renderer, area) {
@@ -491,6 +491,12 @@ impl Glove {
             return out;
         }
         self.build_area_elements(renderer, area, sc, cursor)
+    }
+
+    /// The desk of this computer in a monitor, whatever another one shows there, and without the
+    /// mouse.
+    pub fn own_elements(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>, sc: f64) -> Vec<GloveElement> {
+        if area == self.primary_area() { self.build_effects_scene(renderer, false) } else { self.build_area_elements(renderer, area, sc, false) }
     }
 
     /// The picture of `area` taken when the theme changed, with the transparency of now.
@@ -691,8 +697,8 @@ impl Glove {
     /// (na sessão própria; dentro de outro desktop o cursor é o dele).
     pub fn build_elements(&self, renderer: &mut GlesRenderer, cursor: bool) -> Vec<GloveElement> {
         #[cfg(target_os = "linux")]
-        if let Some(e) = self.far_view_element(renderer, self.primary_area()) {
-            return self.far_arrow_element(renderer, self.scale()).filter(|_| cursor).into_iter().chain([e]).collect();
+        if let Some(e) = self.far_scene(renderer, self.primary_area(), self.scale(), cursor) {
+            return e;
         }
         // Changing the theme: the old picture over everything but the mouse.
         if let Some(f) = self.theme_fade_element(renderer, self.primary_area()) {
@@ -1768,7 +1774,7 @@ impl Glove {
     }
 
     /// Cursor numa tela que começa em `origin` (lógico).
-    fn cursor_elements_at(&self, renderer: &mut GlesRenderer, sc: f64, origin: Point<i32, Logical>, out: &mut Vec<GloveElement>) {
+    pub fn cursor_elements_at(&self, renderer: &mut GlesRenderer, sc: f64, origin: Point<i32, Logical>, out: &mut Vec<GloveElement>) {
         use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
         // Hidden while typing (`typing_hide`).
         if self.typing_hide || self.game_cursor_hidden || self.nearby.away() {
