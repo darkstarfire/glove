@@ -113,7 +113,13 @@ enum Order {
     },
     Beat,
     /// The arrow of another computer comes in by this side.
-    Enter { side: Side, at: f64 },
+    /// `show`: that computer may see the desk of this one, while its arrow is here.
+    Enter {
+        side: Side,
+        at: f64,
+        #[serde(default)]
+        show: bool,
+    },
     Motion { x: f64, y: f64 },
     Key { code: u32, down: bool },
     Button { code: u32, down: bool },
@@ -189,7 +195,7 @@ enum Mode {
     /// The arrow is on the computer of this side.
     There { side: Side, at: f64, heard: Instant, held: Vec<Held> },
     /// The arrow of the computer of this side is here; what it holds down.
-    Guest { side: Side, heard: Instant, down: Vec<Input> },
+    Guest { side: Side, heard: Instant, down: Vec<Input>, show: bool },
 }
 
 /// Files copied in the computer of `side`, that are the clipboard here.
@@ -507,7 +513,7 @@ impl Glove {
             Order::Clip { side, id, data, path, files, names } => self.nearby_clip(side, id, data, path, files, names),
             Order::Fetched { id, paths, why } => self.nearby_fetched(id, paths, why),
             Order::Beat => {}
-            Order::Enter { side, at } => self.nearby_enter(side, at),
+            Order::Enter { side, at, show } => self.nearby_enter(side, at, show),
             Order::Leave => self.nearby_leave(),
             Order::Home { at, why } => self.nearby_home(at, why),
             Order::Motion { .. } | Order::Key { .. } | Order::Button { .. } | Order::Scroll(_) => self.nearby_put(o),
@@ -524,6 +530,16 @@ impl Glove {
         self.start_time.elapsed().as_millis() as u32
     }
 
+    /// The computer whose arrow is here may see this desk now: the person allowed it, and it is
+    /// not at the lock screen (but with the option that also takes its keyboard there).
+    pub fn nearby_shows(&self) -> bool {
+        #[cfg(debug_assertions)]
+        if std::env::var_os("GLOVE_DEBUG_CTL").is_some() && std::env::var_os("GLOVE_DEBUG_SHOW").is_some() {
+            return true;
+        }
+        matches!(self.nearby.mode, Mode::Guest { show: true, .. }) && self.nearby_shut().is_none()
+    }
+
     /// Whether what comes from another computer has to stay out now.
     fn nearby_shut(&self) -> Option<Why> {
         if self.locked() && !self.nearby.locked {
@@ -535,7 +551,7 @@ impl Glove {
         }
     }
 
-    fn nearby_enter(&mut self, side: Side, at: f64) {
+    fn nearby_enter(&mut self, side: Side, at: f64, show: bool) {
         self.nearby_leave();
         if let Some(why) = self.nearby_shut() {
             self.nearby.say(&Say::Refuse { why });
@@ -543,7 +559,7 @@ impl Glove {
         }
         let monitors: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
         let Some(p) = edge_point(side, at, &monitors) else { return };
-        self.nearby.mode = Mode::Guest { side, heard: Instant::now(), down: Vec::new() };
+        self.nearby.mode = Mode::Guest { side, heard: Instant::now(), down: Vec::new(), show };
         self.nearby.came = self.clip.generation;
         self.nearby.push = Push::default();
         self.nearby_watch();

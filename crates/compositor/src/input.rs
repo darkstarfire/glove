@@ -324,7 +324,7 @@ impl Glove {
             Some("fardesk") => {
                 let mut n = || it.next().and_then(|v| v.parse::<f64>().ok());
                 match (n(), n(), n()) {
-                    (Some(w), Some(h), Some(s)) => tracing::info!("fardesk: {}", self.far_desk_begin(w as i32, h as i32, s)),
+                    (Some(w), Some(h), Some(s)) => tracing::info!("fardesk: {}", self.far_desk_begin(None, w as i32, h as i32, s)),
                     _ => self.far_desk_end(),
                 }
                 for w in self.space.elements() {

@@ -15,7 +15,7 @@
 
 ## 2. A mesa de outro Glove no monitor de quem controla (vem antes da 1)
 - [x] 2.1 Medir a compressão e a descompressão no ThinkPad, em 1080p e em 4K (design).
-- [ ] 2.2 Medir no Xeon, e o atraso e a vazão entre os dois; a nitidez do texto; com a mesa em uso ao mesmo tempo.
+- [ ] 2.2 (Xeon medido.) Medir o atraso e a vazão entre os dois; a nitidez do texto; com a mesa em uso ao mesmo tempo.
 - [x] 2.2a Escolher o caminho do vídeo pelo atraso: `libavcodec` direto, e não o comando `ffmpeg` (design).
 - [ ] 2.2b A opção de cada aparelho, em quem controla: "Mostrar a tela dele aqui" ou só o teclado e o mouse. Trocar também no meio do uso.
 - [ ] 2.3 `mesa-va-drivers` no Glove OS e no instalador.
@@ -23,7 +23,8 @@
   das janelas; o monitor real apagado ou com o aviso; sem suspender pela tampa.
   (Feito em `far_desk.rs`, só com o comando de teste `fardesk`: 1080p, 4K e uma tela menor, e as janelas voltam ao lugar, ampliadas
   ou não. Falta: um computador de verdade, com o monitor apagado, a tampa e um monitor ligado ou tirado no meio.)
-- [ ] 2.5 Os quadros da placa direto para o codificador; só quando algo muda.
+- [x] 2.5 Os quadros do compositor para o codificador, só quando algo muda e só com a permissão. (Pela memória comum, em NV12; sem
+  cópia, depois.)
 - [ ] 2.6 `glove-nearby`: o vídeo pela ligação dos pareados, com a taxa e a resolução seguindo a rede.
 - [ ] 2.7 Quem controla: descomprimir na placa e mostrar em tela cheia, com a seta certa; sumir ao voltar.
 - [ ] 2.8 Preferências ▸ Aparelhos por Perto: permitir, por aparelho, que a mesa daqui apareça lá; mostrar a de lá aqui; a

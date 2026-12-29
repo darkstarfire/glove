@@ -35,7 +35,23 @@ Subir a imagem, comprimir, descomprimir e ler de volta, na mesma placa, a 60 por
 - O **4K a partir do ThinkPad** fica no limite dos 16,7 ms por quadro: contar com 30 a 60 quadros por segundo, e não com 60 fixos.
 - O **comando** `ffmpeg` com canos (como o gravador usa) atrasou de 1 a 9 **segundos** neste teste: ele junta quadros.
 
+### No Xeon (GTX 1080, driver 580), com `glove-nearby-screen --measure`
+
+| | comprimir | descomprimir e ler |
+|---|---|---|
+| 1080p HEVC | 3,8 ms | 2,3 ms |
+| 4K HEVC | 14,8 ms | 7,7 ms |
+
+O mesmo comando no ThinkPad deu 7 a 10 ms e 10 ms em 1080p, e 21 ms e 32 ms em 4K (texto rolando na tela inteira): o 4K que sai dele fica
+perto de 45 quadros por segundo quando tudo muda.
+
 ## Decisões
+
+- **O vídeo num programa à parte, `glove-nearby-screen`**, sem as chaves do pareamento: é ele que lê dados de vídeo da rede.
+- **O compositor só entrega a mesa a ele com a seta do outro computador aqui e a permissão dada** (`Glove::nearby_shows`), e a tira na hora
+  em que uma das duas acaba. Um programa qualquer que o chame não consegue nada.
+- **Primeiro os quadros vão pela memória comum**, já em NV12 pela placa (1,5 byte por ponto), porque serve às três marcas. O
+  caminho sem cópia fica para depois de medir o conjunto.
 
 - **A biblioteca `libavcodec` direto, e não o comando `ffmpeg`.** A escolha da placa e do codificador continua a do `glove-recorder`.
 - **HEVC primeiro**, H.264 quando um dos dois lados não o tem: em 1080p o HEVC comprimiu mais depressa e com menos dados.

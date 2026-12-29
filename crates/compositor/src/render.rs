@@ -2158,7 +2158,13 @@ pub(crate) fn grab_area(state: &Glove, renderer: &mut GlesRenderer, canvas: &mut
         Some((area, sc)) => ((area.size.w, area.size.h), sc),
         None => (state.output_size(), state.scale()),
     };
-    let (w, h) = ((lw as f64 * sc).round() as i32, (lh as f64 * sc).round() as i32);
+    let pixels = ((lw as f64 * sc).round() as i32, (lh as f64 * sc).round() as i32);
+    grab_pixels(state, renderer, canvas, (x, y, cw, ch), pixels, sc, fonte.map(|f| f.0), cursor)
+}
+
+/// `grab_area` of a monitor of `pixels`. A change leaves a new `pending`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn grab_pixels(state: &Glove, renderer: &mut GlesRenderer, canvas: &mut RecordingCanvas, (x, y, cw, ch): (usize, usize, usize, usize), (w, h): (i32, i32), sc: f64, extra: Option<Rectangle<i32, Logical>>, cursor: bool) -> Result<bool, Box<dyn std::error::Error>> {
     let (pw, ph) = (w as usize, h as usize);
     if x + cw > pw || y + ch > ph || cw % 4 != 0 || ch % 2 != 0 {
         return Ok(false);
@@ -2172,8 +2178,8 @@ pub(crate) fn grab_area(state: &Glove, renderer: &mut GlesRenderer, canvas: &mut
     let age = if canvas.damage.is_some() { 1 } else { 0 };
     let dt = canvas.damage.get_or_insert_with(|| OutputDamageTracker::new((w, h), sc, Transform::Normal));
     let Some(tex) = canvas.tex.as_mut() else { return Ok(false) };
-    let elements = match fonte {
-        Some((area, sc)) => state.build_extra_elements(renderer, area, sc, cursor),
+    let elements = match extra {
+        Some(area) => state.build_extra_elements(renderer, area, sc, cursor),
         None => state.build_elements(renderer, cursor),
     };
     let crop = Rectangle::<i32, smithay::utils::Physical>::new((x as i32, y as i32).into(), (cw as i32, ch as i32).into());
@@ -2229,6 +2235,19 @@ pub(crate) fn read_grab(renderer: &mut GlesRenderer, f: &PendingFrame) -> Result
         Some((w, h)) => crate::nv12::from_rgba(bytes, w, h),
         None => bytes.to_vec(),
     })
+}
+
+/// `read_grab` straight to where it goes, that has the size of the frame.
+#[cfg(target_os = "linux")]
+pub(crate) fn read_grab_into(renderer: &mut GlesRenderer, f: &PendingFrame, out: &mut [u8]) -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = renderer.map_texture(&f.mapping)?;
+    let made = f.rgba.map(|(w, h)| crate::nv12::from_rgba(bytes, w, h));
+    let bytes = made.as_deref().unwrap_or(bytes);
+    if bytes.len() != out.len() {
+        return Err("quadro de outro tamanho".into());
+    }
+    out.copy_from_slice(bytes);
+    Ok(())
 }
 
 fn screenshot(state: &Glove, renderer: &mut GlesRenderer, path: &std::path::Path, crop: Option<Rectangle<i32, Logical>>) -> Result<(), Box<dyn std::error::Error>> {

@@ -19,6 +19,8 @@ struct Kept {
 }
 
 pub struct FarDesk {
+    /// The connection that takes its pictures (`screencast::Cast`): without it, it ends.
+    owner: Option<u64>,
     windows: Vec<Kept>,
     /// The real monitors and their places.
     real: Vec<(Output, Point<i32, Logical>)>,
@@ -91,12 +93,23 @@ impl Glove {
 
     /// The desk goes to a monitor of `w × h` pixels with this scale, that is in another computer.
     /// Already there: only its size changes. `false`: it cannot.
-    pub fn far_desk_begin(&mut self, w: i32, h: i32, scale: f64) -> bool {
-        if self.far_desk() {
+    pub fn far_desk_begin(&mut self, owner: Option<u64>, w: i32, h: i32, scale: f64) -> bool {
+        // The arrow keeps its place in the monitor: at the edge by which it came in.
+        let part = self.output_rect_at(self.pointer_pos).map(|g| g.to_f64()).map(|g| ((self.pointer_pos.x - g.loc.x) / g.size.w, (self.pointer_pos.y - g.loc.y) / g.size.h));
+        let ok = self.far_desk_size(owner, w, h, scale);
+        if let (true, Some((x, y)), Some(g)) = (ok, part, self.virtual_output().and_then(|o| self.space.output_geometry(o))) {
+            self.pointer_pos = self.clamp_to_outputs((x * g.size.w as f64, y * g.size.h as f64).into());
+        }
+        ok
+    }
+
+    fn far_desk_size(&mut self, owner: Option<u64>, w: i32, h: i32, scale: f64) -> bool {
+        if let Some(f) = &mut self.far_desk {
+            f.owner = owner;
             self.snapshot_outputs();
             return virtual_head::resize(self, w, h, scale);
         }
-        let far = FarDesk { windows: self.keep_windows(), real: Vec::new(), main: self.primary_output.clone() };
+        let far = FarDesk { owner, windows: self.keep_windows(), real: Vec::new(), main: self.primary_output.clone() };
         self.snapshot_outputs();
         if !virtual_head::take_over(self, w, h, scale) {
             self.outputs_before.clear();
@@ -107,6 +120,19 @@ impl Glove {
         virtual_head::changed(self);
         tracing::info!("a mesa é usada de outro computador: {w}x{h}, escala {scale}");
         true
+    }
+
+    /// After each round of the event loop: ends with who was taking its pictures, and as soon as
+    /// the other computer may not see it (the arrow went back, this one was locked).
+    #[cfg(target_os = "linux")]
+    pub fn far_desk_settle(&mut self) {
+        let Some(owner) = self.far_desk.as_ref().and_then(|f| f.owner) else { return };
+        if !self.nearby_shows() {
+            self.casts.retain(|c| c.key() != owner);
+        }
+        if !self.casts.iter().any(|c| c.key() == owner) {
+            self.far_desk_end();
+        }
     }
 
     /// The desk is here again.

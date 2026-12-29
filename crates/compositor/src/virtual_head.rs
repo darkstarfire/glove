@@ -178,6 +178,8 @@ pub fn changed(state: &mut Glove) {
 /// ended, it goes away; and the list of monitors follows.
 pub fn settle(data: &mut CalloopData) {
     #[cfg(target_os = "linux")]
+    data.state.far_desk_settle();
+    #[cfg(target_os = "linux")]
     if data.state.virtual_head.as_ref().and_then(|v| v.owner).is_some_and(|o| !data.state.casts.iter().any(|c| c.key() == o)) {
         remove(&mut data.state);
     }
