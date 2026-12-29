@@ -13,7 +13,7 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 
 - Arquivo ▸ Nova Janela (Ctrl+Shift+N) opens another Glove Code window, empty; in the Dock, Abrir Outra Instância (or Ctrl+click on the icon) does the same. Each window has its own projects, tabs and servers.
 - A window can have several projects, as in Eclipse: Arquivo ▸ Adicionar Pasta ao Projeto… adds one more. The tree shows one row per project (in bold), which opens and closes; the project of the active file is the current one (the colored mark), the one of the Java panel, of Run and of the search. Ctrl+P finds the files of all of them.
-- The right button on a project (or on its name at the top, with only one) brings Novo Arquivo, Nova Pasta, Novo Arquivo Java, Executar, Testar, Abrir no Terminal, Mostrar no Arquivos, Copiar o Caminho, Atualizar, Recolher Tudo, Adicionar Pasta ao Projeto, Mover para Outra Janela (takes the project out of this window and opens another one with just it and its files) and Fechar Projeto.
+- The right button on a project (or on its name at the top, with only one) brings Novo Arquivo, Nova Pasta, Nova Tela, Novo Arquivo Java, Executar, Testar, Abrir no Terminal, Mostrar no Arquivos, Copiar o Caminho, Atualizar, Recolher Tudo, Adicionar Pasta ao Projeto, Mover para Outra Janela (takes the project out of this window and opens another one with just it and its files) and Fechar Projeto.
 - Arquivo ▸ Fechar Projeto takes the current project out of the window (saves its files and stops its servers). Arquivo ▸ Abrir Recente… (Ctrl+R) lists the projects of before; a window with no project shows the recent ones in the sidebar. Abrir Pasta… in a window that already has a project opens the folder in another window.
 - gcode -w file waits for the tab of the file to close before ending (for git commit: git config --global core.editor "gcode -w").
 - gcode -d a b opens both files; echo text … followed by gcode - opens the standard input in a tab.
@@ -32,6 +32,7 @@ Glove Code is the code editor of Glove, made for programming: a project folder w
 
 - A click opens the file, or opens and closes the folder. Generated folders (.git, node_modules, target, .gradle) are left out; the list is in Preferences ▸ Arquivos ▸ Esconder na árvore.
 - The right button brings Novo Arquivo…, Nova Pasta…, Renomear…, Mover para a Lixeira, Copiar o Caminho, Copiar o Caminho Relativo, Mostrar no Arquivos and Abrir no Terminal. The name is typed in the tree itself; Enter confirms and Esc gives up.
+- Nova Tela… (New Screen, also in the File menu) shows in the projects with Glove Forms screens: type the name, such as “Options Screen”, and options_screen.gform is born with the base structure and opens in the design.
 - The tree follows the disk: a file created, deleted or renamed by another program shows at once.
 
 ## Editing
