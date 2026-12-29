@@ -68,21 +68,34 @@ struct Options {
     tries: u32,
     /// Asks before looking for the reader, so that who already has the password does not wait.
     ask_first: bool,
+    /// Only when the program that asks (the parent of this one) has one of these names: the
+    /// others would show the question to the person. It is not a protection, only manners.
+    asked_by: Option<Vec<String>>,
+}
+
+/// The name of the program that started this one.
+fn parent_name() -> Option<String> {
+    let exe = std::fs::read_link(format!("/proc/{}/exe", unsafe { libc::getppid() })).ok()?;
+    let name = exe.file_name()?.to_str()?;
+    // Replaced by an update while it runs.
+    Some(name.strip_suffix(" (deleted)").unwrap_or(name).to_string())
 }
 
 unsafe fn options(argc: c_int, argv: *const *const c_char) -> Option<Options> {
-    let (mut helper, mut tries, mut ask_first) = (None, 3, false);
+    let (mut helper, mut tries, mut ask_first, mut asked_by) = (None, 3, false, None);
     for i in 0..usize::try_from(argc).ok()? {
         let a = unsafe { CStr::from_ptr(*argv.add(i)) }.to_str().ok()?;
         if let Some(p) = a.strip_prefix("helper=") {
             helper = CString::new(p).ok();
         } else if let Some(n) = a.strip_prefix("tries=") {
             tries = n.parse().unwrap_or(3);
+        } else if let Some(l) = a.strip_prefix("asked-by=") {
+            asked_by = Some(l.split(',').map(str::to_string).collect());
         } else if a == "ask-first" {
             ask_first = true;
         }
     }
-    Some(Options { helper: helper?, tries, ask_first })
+    Some(Options { helper: helper?, tries, ask_first, asked_by })
 }
 
 /// The transaction: what the module asks libpam.
@@ -230,6 +243,9 @@ impl Helper {
 unsafe fn authenticate(handle: *const c_void, argc: c_int, argv: *const *const c_char) -> Option<()> {
     unsafe {
         let o = options(argc, argv)?;
+        if o.asked_by.as_ref().is_some_and(|l| !parent_name().is_some_and(|p| l.contains(&p))) {
+            return None;
+        }
         let pam = Pam::new(handle)?;
         let user = pam.text(PAM_USER)?;
         // Somebody far away has no finger to put here; and only root reads others' fingers.

@@ -1,0 +1,12 @@
+#%PAM-1.0
+# The requests of polkit (installed by Glove; it takes the place of /usr/lib/pam.d/polkit-1). In
+# the password window of Glove, a finger enrolled in this computer also serves. Without the
+# module, or with anything wrong in it, and for the other password windows, only the password,
+# as in the file of polkit.
+-auth [success=done default=ignore] /usr/lib/glove/pam_glove.so ask-first asked-by=glove-auth,glove-apps helper=/usr/lib/glove/glove-fingerprint-check
+@include common-auth
+@include common-account
+@include common-password
+session       required   pam_env.so readenv=1 user_readenv=0
+session       required   pam_env.so readenv=1 envfile=/etc/default/locale user_readenv=0
+@include common-session-noninteractive

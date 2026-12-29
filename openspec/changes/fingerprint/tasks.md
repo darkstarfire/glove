@@ -33,7 +33,7 @@
 
 ## 5. As janelas de senha (uma versão)
 
-- [ ] 5.1 glove-auth: a janelinha da digital nos pedidos do polkit; leitor ocupado; três erros.
+- [x] 5.1 glove-auth: a janelinha da digital nos pedidos do polkit; leitor ocupado; três erros.
 - [ ] 5.2 `admin`: a credencial e o `pkexec`; a ação do polkit com a lista fechada de operações.
 - [ ] 5.3 Cada uso da lista de 1.4 revisto e testado (ambiente, pasta, vários comandos com um pedido só).
 - [ ] 5.4 `/security-review` da ação do polkit e do módulo do PAM.

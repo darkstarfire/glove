@@ -27,7 +27,9 @@ With a finger enrolled, the login screen (after you choose your name) and the lo
 - After a few minutes with nobody there, the reader goes on and off, so that it does not get hot. Rest your finger on it for a moment.
 - After logging in with a finger, the keychain asks for the password the first time a program needs it: a fingerprint cannot open it.
 
-Authorizing programs and sudo still ask for the password in this version. Removing every finger puts the screens back as they were.
+The windows that system programs open to ask for the password also take a finger, with the “Use the password” button beside it. Enrolling or removing a finger always asks for the password.
+
+Preferences, the App Center, Disk Utility and sudo still ask for the password in this version. Removing every finger puts the screens back as they were.
 
 If the service is not installed, the “Install…” button installs it. If the pane says that the driver of the reader is missing, the system does not know how to use that model yet.
 

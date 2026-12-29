@@ -1427,6 +1427,7 @@ version = "0.15.274"
 dependencies = [
  "async-io",
  "glove-config",
+ "glove-fingerprint",
  "glove-ui",
  "libc",
  "zbus",

@@ -24,6 +24,7 @@ cp "$root/target/${PROFILE:-debug}/glove-fingerprint-check" "$BOX/glove/"
 printf '#!/bin/sh\n[ "$(tr -d "\\0")" = glove ]\n' >"$BOX/glove/password"; chmod 755 "$BOX/glove/password"
 printf 'auth required pam_exec.so quiet expose_authtok /run/dbus/glove/password\nauth required pam_permit.so\naccount required pam_permit.so\n' >"$BOX/pam.d/greetd"
 sed 's|/usr/lib/glove/|/run/dbus/glove/|g' "$root/data/pam/glove-login.debian" >"$BOX/pam.d/glove-login"
+sed 's|/usr/lib/glove/|/run/dbus/glove/|g; s|^@include common-auth|@include greetd|; /^@include common-/d; /^session/d' "$root/data/pam/polkit-1.debian" >"$BOX/pam.d/polkit-1"
 args=()
 [ -n "${FPRINT_ROOT:-}" ] && args=(--overlay-src /usr --overlay-src "$FPRINT_ROOT/usr" --ro-overlay /usr)
 bwrap --unshare-user --unshare-pid --uid 0 --gid 0 --dev-bind / / --proc /proc "${args[@]}" --overlay-src /var/lib --tmp-overlay /var/lib \

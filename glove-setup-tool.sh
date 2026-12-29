@@ -248,6 +248,12 @@ stage() {
         install -m 755 target/release/glove-fingerprint-check "$dest$prefix/lib/glove/glove-fingerprint-check"
         sed "s|/usr/lib/glove/|$prefix/lib/glove/|g" "data/pam/glove-login.$pam" > "$dest/etc/pam.d/glove-login"
         chmod 644 "$dest/etc/pam.d/glove-login"
+        # The requests of polkit too. Only where polkit keeps its own file in /usr/lib (Debian):
+        # in other places /etc/pam.d/polkit-1 may be of the polkit package.
+        if [ "$pam" = debian ]; then
+            sed "s|/usr/lib/glove/|$prefix/lib/glove/|g" data/pam/polkit-1.debian > "$dest/etc/pam.d/polkit-1"
+            chmod 644 "$dest/etc/pam.d/polkit-1"
+        fi
     fi
     # More inotify instances: the default 128 per user runs out with an editor and a few
     # apps open, and then Glove apps stop seeing configuration changes (the theme).

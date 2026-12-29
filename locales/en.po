@@ -12478,3 +12478,8 @@ msgid "O leitor esquentou e está em pausa. Use a senha."
 msgstr "The reader got hot and is resting. Use the password."
 msgid "O leitor esquentou e está em pausa. Tente daqui a alguns minutos."
 msgstr "The reader got hot and is resting. Try again in a few minutes."
+msgid "O pedido terminou. Feche a janela e tente de novo."
+msgstr "The request has ended. Close the window and try again."
+
+msgid "Use a senha para continuar."
+msgstr "Use the password to continue."

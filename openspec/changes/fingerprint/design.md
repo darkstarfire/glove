@@ -66,7 +66,7 @@ Os saltos exatos são conferidos pelos testes do grupo 1 (com `done`, os módulo
 |---|---|---|
 | Login | `glove-login` | `service` na configuração do greetd, sem mexer no `/etc/pam.d/greetd` do pacote. A opção não está no manual do Debian: conferir na versão 13; sem ela, decidir no grupo 1 |
 | Bloqueio | `glove` (só a senha) | o compositor é quem destrava: confere o dedo direto com o fprintd, e a senha pelo PAM, ao mesmo tempo |
-| polkit | `/etc/pam.d/polkit-1` | sobrepõe o de `/usr/lib/pam.d`; o glove-auth responde à pergunta |
+| polkit | `/etc/pam.d/polkit-1` (só no Debian) | sobrepõe o de `/usr/lib/pam.d`; o glove-auth responde à pergunta. `asked-by=` faz o módulo perguntar só ao programa do Glove: outro agente (o de texto, o de outro ambiente) mostraria a pergunta à pessoa. É cortesia, não proteção |
 | Terminal | `/etc/pam.d/sudo` | grupo 6 das tarefas, por último |
 
 **Cancelar no login.** A conversa do PAM é parada enquanto espera o dedo, então "Usar a senha" cancela a sessão e abre
