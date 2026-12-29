@@ -2,6 +2,8 @@
 //! opens and the session of who runs the test is not touched. Without `dbus-daemon`, it is
 //! skipped.
 
+#![cfg(all(target_os = "linux", feature = "sharing"))]
+
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
