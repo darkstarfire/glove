@@ -1631,6 +1631,7 @@ name = "glove-installer"
 version = "0.15.274"
 dependencies = [
  "glove-config",
+ "glove-fingerprint",
  "glove-ui",
  "libc",
  "serde",

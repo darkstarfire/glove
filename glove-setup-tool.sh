@@ -25,6 +25,12 @@ glove_code_version=1.5.0
 # Glove Forms (the designer of the screens, gforms; its own repository:
 # github.com/fabioaacarneiro/glove-forms): the same, its .deb beside Glove, which depends on it.
 glove_forms_version=0.3.8
+# The driver of the Goodix 27c6:55b4 fingerprint readers (its own repository, a fork:
+# github.com/fabioaacarneiro/libfprint-goodix55b4-milan): the .deb of its release goes into the
+# apt repository and, as a file, into the ISO. It takes the place of libfprint-2-2, so only the
+# computers with one of these readers install it.
+goodix_driver_version=1.94.100.m11-2
+goodix_driver_sha256=d5427aa8683039fff7f1c5df5d655e7722b499b2286030513989911c5b090df5
 # Slackware 15.0: o GTK 4 e o compilador dele são velhos para o WebKitGTK atual; nele a
 # Jangada fica na 1.15 (a do motor do Chromium).
 jangada_version_slack15=1.15.1
@@ -667,6 +673,18 @@ package_jangada() {
 # The glove-mide-icons package: the mide-icons theme (light and modern, SVG) as an
 # alternative to the Glove icons, in Preferences > Appearance. Three themes: Mide,
 # Mide Claro and Mide Escuro (the folders mide, mide-light and mide-dark).
+# The driver of the Goodix fingerprint readers: the package of its release, checked.
+goodix_driver_deb() {
+    echo "libfprint-goodix55b4_$(echo "$goodix_driver_version" | sed 's/-\([0-9]*\)$/-1+glove\1/')_debian13_amd64.deb"
+}
+package_goodix_driver() {
+    gd_name=$(goodix_driver_deb)
+    mkdir -p "$out_dir"
+    curl -fsSL --retry 3 --max-time 300 "https://github.com/fabioaacarneiro/libfprint-goodix55b4-milan/releases/download/glove-$goodix_driver_version/$gd_name" -o "$out_dir/$gd_name.parte" || die "$(t "não deu para baixar o driver do leitor Goodix" "could not download the driver of the Goodix reader")"
+    echo "$goodix_driver_sha256  $out_dir/$gd_name.parte" | sha256sum -c --quiet - || die "$(t "o driver do leitor Goodix veio diferente do esperado" "the driver of the Goodix reader is not the expected one")"
+    mv "$out_dir/$gd_name.parte" "$out_dir/$gd_name"
+}
+
 package_mide_icons() {
     has dpkg-deb || die "$(t "falta o dpkg-deb (pacote dpkg)" "dpkg-deb is missing (dpkg package)")"
     has git || die "$(t "falta o git" "git is missing")"
@@ -1309,6 +1327,12 @@ build_iso() {
         curl -fsSL --retry 3 --max-time 300 "https://github.com/fabioaacarneiro/glove-forms/releases/download/v$glove_forms_version/glove-forms_${glove_forms_version}_amd64.deb" -o "$gf.parte" && mv "$gf.parte" "$gf" || die "$(t "não deu para baixar o Glove Forms" "could not download Glove Forms")"
     fi
     cp "$gf" config/packages.chroot/
+    # The driver of the Goodix fingerprint readers goes as a file (in packages.chroot it would be
+    # installed): the installer puts it in the computers that have one, also without Internet.
+    gd="$out_dir/$(goodix_driver_deb)"
+    [ -f "$gd" ] || (cd "$root_dir" && package_goodix_driver)
+    mkdir -p config/includes.chroot/usr/share/glove-os/drivers
+    install -m 644 "$gd" config/includes.chroot/usr/share/glove-os/drivers/libfprint-goodix55b4.deb
     # Boot menu (BIOS and UEFI): the Glove OS wallpaper as the background image, and
     # the menu placed below the glove (live-build copies config/bootloaders over its own).
     mkdir -p config/includes.binary config/bootloaders
@@ -1435,6 +1459,7 @@ case "${1:-}" in
     deb) package_deb ;;
     glove-os) package_glove_os ;;
     mide-icons) package_mide_icons ;;
+    goodix-driver) package_goodix_driver ;;
     jangada|web|browser) package_jangada ;;
     slackware|slack|tgz) package_slackware ;;
     rpm|fedora) package_rpm ;;

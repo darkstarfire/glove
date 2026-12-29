@@ -17,6 +17,8 @@ Shows when the computer has a fingerprint reader. The drawing of the hands shows
 
 The account needs a password to enroll a finger. The images of the fingers do not go through Glove: the system service (fprintd) keeps and compares the fingerprints, on this computer.
 
+The Goodix readers of some ThinkPads (27c6:55b4) use a driver made by the community. The Glove OS ISO already installs it in those computers; otherwise, use “Install the Driver…”. If the reader was used in Windows, “Prepare the Reader…” shows: it writes the key of the driver and erases for good the pairing with Windows, where the fingerprint stops working.
+
 ## Logging in and unlocking with a finger
 
 With a finger enrolled, the login screen (after you choose your name) and the lock screen show the drawing of a fingerprint in the place of the password: touch the reader to enter.

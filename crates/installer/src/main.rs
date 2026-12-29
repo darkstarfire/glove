@@ -211,6 +211,7 @@ impl Instalador {
         let d = self.discos.get(self.disco)?.clone();
         let (l, v, _) = TECLADOS[self.teclado];
         Some(Escolhas {
+            goodix: glove_fingerprint::goodix_55b4(),
             idioma: IDIOMAS[self.idioma].0.into(),
             layout: l.into(),
             variante: v.into(),
@@ -723,6 +724,7 @@ fn escolhas_de(texto: &str, discos: &[discos::Disco], uefi: bool) -> Result<Esco
         return Err(format!("bad host {computador}"));
     }
     Ok(Escolhas {
+        goodix: glove_fingerprint::goodix_55b4(),
         idioma: get("language").unwrap_or_else(|| "pt_BR.UTF-8".into()),
         layout: get("layout").unwrap_or_else(|| "br".into()),
         variante: get("variant").unwrap_or_default(),

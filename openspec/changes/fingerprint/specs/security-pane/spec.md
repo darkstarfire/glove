@@ -28,6 +28,15 @@ the buttons to add, remove and test. A finger SHALL only be enrolled in an accou
 - **WHEN** a known reader is connected but the system has no driver for it
 - **THEN** the section names the reader and says that the driver is missing, and Glove does not change the reader
 
+#### Scenario: A Goodix reader of the community driver
+- **WHEN** the reader is a Goodix 27c6:55b4, 5584 or 55a4 without its driver
+- **THEN** the section offers to install the driver, and the installer of Glove OS already installs it, without Internet
+
+#### Scenario: A reader still paired with Windows
+- **WHEN** that reader has the key of Windows
+- **THEN** "Preparar o Leitor…" writes the key of the driver only after a warning that the pairing with Windows is lost for
+  good, a confirmation and the password; the firmware is never written, and with a firmware where it was not proved nothing is
+
 #### Scenario: The service is not installed
 - **WHEN** fprintd is not installed
 - **THEN** the section offers to install it, asking for the password once

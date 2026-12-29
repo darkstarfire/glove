@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 glove-config = { path = "../../ui/crates/config" }
+glove-fingerprint = { path = "../fingerprint" }
 glove-ui = { path = "../../ui/crates/ui" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

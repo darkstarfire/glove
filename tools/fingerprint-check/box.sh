@@ -2,7 +2,7 @@
 # box.sh CMD...: runs CMD as "root" in a box (bwrap) where pam_glove.so, its helper and the
 # PAM services of Glove are installed, with the real fprintd, a virtual reader and a private
 # system bus. Nothing leaves the box. The password there is "glove".
-# See reader.sh for FPRINT_ROOT. PROFILE=release: the optimized build. KIND=one: the reader that compares one finger at a time. PASSWD: another /etc/passwd.
+# See reader.sh for FPRINT_ROOT. PROFILE=release: the optimized build. KIND=one: the reader that compares one finger at a time. PASSWD: another /etc/passwd. BIND: more arguments for bwrap.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 if [ "${1:-}" = --inside ]; then
@@ -48,5 +48,5 @@ echo REMOTE=0 >"$BOX/logind/sessions/${session:-none}"
 args=()
 [ -n "${FPRINT_ROOT:-}" ] && args=(--overlay-src /usr --overlay-src "$FPRINT_ROOT/usr" --ro-overlay /usr)
 bwrap --unshare-user --unshare-pid --uid 0 --gid 0 --dev-bind / / --proc /proc "${args[@]}" --overlay-src /var/lib --tmp-overlay /var/lib --bind "$BOX/state" /var/lib/fprint \
-    ${PASSWD:+--ro-bind "$PASSWD" /etc/passwd} --tmpfs /run/systemd --bind "$BOX/logind" /run/systemd --tmpfs /run/dbus --bind "$BOX/glove" /run/dbus/glove --bind "$BOX/pam.d" /etc/pam.d "${sudo[@]}" --die-with-parent \
+    ${PASSWD:+--ro-bind "$PASSWD" /etc/passwd} --tmpfs /run/systemd --bind "$BOX/logind" /run/systemd --tmpfs /run/dbus --bind "$BOX/glove" /run/dbus/glove --bind "$BOX/pam.d" /etc/pam.d "${sudo[@]}" ${BIND:-} --die-with-parent \
     "$root/tools/fingerprint-check/box.sh" --inside "$@"

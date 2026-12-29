@@ -28,6 +28,8 @@ pub const ALVO: &str = "/mnt/glove";
 #[cfg(target_os = "freebsd")]
 pub const ALVO: &str = "/var/run/glove-target";
 const IMAGEM: &str = "/run/live/medium/live/filesystem.squashfs";
+/// The driver of the Goodix fingerprint readers, that the ISO carries (glove-setup-tool.sh).
+const GOODIX_DRIVER: &str = "/usr/share/glove-os/drivers/libfprint-goodix55b4.deb";
 /// Tipo GPT da partição de boot do GRUB (BIOS).
 const BIOS_GRUB: &str = "21686148-6449-6E6F-744E-656564454649";
 
@@ -56,6 +58,8 @@ pub struct Escolhas {
     pub uefi: bool,
     /// A aparência escolhida (o id: "light", "modern-dark"…): vale em todo o sistema.
     pub tema: String,
+    /// This computer has a fingerprint reader that needs the Goodix driver of the ISO.
+    pub goodix: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -230,6 +234,11 @@ pub fn plano_linux(e: &Escolhas) -> Vec<Passo> {
     for d in ["dev", "proc", "sys", "run"] {
         boot.push(rodar(&["mount", "--rbind", &format!("/{d}"), &format!("{ALVO}/{d}")]));
         boot.push(opcional(&["mount", "--make-rslave", &format!("{ALVO}/{d}")]));
+    }
+    if e.goodix {
+        // The fingerprint reader of this computer needs the community driver, which takes the
+        // place of libfprint-2-2. The ISO brings it: the Internet is not needed.
+        boot.push(chroot_opcional(&["apt-get", "install", "-y", "--no-download", "--no-install-recommends", GOODIX_DRIVER]));
     }
     // A tela de login e a abertura do sistema na mesma aparência (o Plymouth entra no
     // initramfs logo abaixo).
@@ -541,11 +550,20 @@ mod tests {
             livre: Some((1050624, 400_000_000)),
             ao_vivo: false,
         };
-        Escolhas { idioma: "pt_BR.UTF-8".into(), layout: "br".into(), variante: String::new(), fuso: "America/Sao_Paulo".into(), disco, modo, nome: "Ana".into(), usuario: "ana".into(), senha: "segredo".into(), computador: "pc-ana".into(), uefi, tema: "modern".into() }
+        Escolhas { idioma: "pt_BR.UTF-8".into(), layout: "br".into(), variante: String::new(), fuso: "America/Sao_Paulo".into(), disco, modo, nome: "Ana".into(), usuario: "ana".into(), senha: "segredo".into(), computador: "pc-ana".into(), uefi, tema: "modern".into(), goodix: false }
     }
 
     fn cmds(p: &[Passo]) -> Vec<String> {
         p.iter().flat_map(|x| x.acoes.iter()).filter_map(|a| if let Acao::Rodar { args, .. } = a { Some(args.join(" ")) } else { None }).collect()
+    }
+
+    #[test]
+    fn the_goodix_driver_goes_only_where_its_reader_is() {
+        let has = |e: &Escolhas| cmds(&plano_linux(e)).iter().any(|c| c.contains("apt-get install") && c.ends_with(GOODIX_DRIVER));
+        let mut e = esc(Modo::Inteiro, true);
+        assert!(!has(&e));
+        e.goodix = true;
+        assert!(has(&e));
     }
 
     #[test]

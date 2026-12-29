@@ -144,12 +144,11 @@ errado (balança, como a senha errada). O pulso é a placa mexendo na opacidade;
 
 - **Ficar trancado de fora** por um erro no PAM: o módulo falha sempre para a senha; o pacote só troca um arquivo depois de
   conferi-lo; a Ajuda diz como desfazer pelo modo de recuperação.
-- **O driver do L14**: projeto novo e de um autor só, e troca uma biblioteca do Debian. Não entra no pacote do Glove; se for
-  oferecido, é numa opção à parte que diz de onde vem. A decisão fica com o usuário. O usuário decidiu instalar:
-  `tools/goodix-55b4/setup.sh` usa versões fixas conferidas por SHA256, grava só a chave (nunca o firmware) e só no firmware
-  10041, onde os autores do driver a provaram, e no 10042, com dois relatos de sucesso sem regravar (o do usuário é o
-  `GF3208_RTSEC_APP_10042`). O `undo` devolve a biblioteca do Debian; a chave do leitor não volta. A
-  biblioteca do driver passou em `pam.py` (12/12) com o fprintd do Debian 13, nos dois tipos de leitor virtual.
+- **O driver do Goodix**: projeto novo e de um autor só, e troca uma biblioteca do Debian. Por pedido do usuário (29/12/2026)
+  vem do fork `fabioaacarneiro/libfprint-goodix55b4-milan`, numa versão fixa conferida por SHA256 (`glove-setup-tool.sh`), no
+  repositório apt e, como arquivo, na ISO; só se instala onde há um desses leitores. A chave é gravada por
+  `/usr/lib/libfprint-goodix55b4/key.py`, nunca o firmware, e só no 10041, onde os autores a provaram, e no 10042, com dois
+  relatos de sucesso sem regravar e o leitor do usuário. As telas são vistas com `screen.sh goodix`, que finge o leitor.
 - **O driver no Glove OS** (pedido do usuário): um fork próprio, compilado do código pelo CI dele e publicado no repositório
   apt do Glove, como a Jangada. Só é instalado onde o leitor existe: nos outros computadores fica a libfprint do Debian. O
   driver entra sozinho; a chave, não: gravá-la apaga o par com o Windows sem volta, e quem tem os dois sistemas perderia a
