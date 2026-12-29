@@ -30,6 +30,8 @@
 - [x] 2.7 Quem controla: descomprimir na placa e mostrar em tela cheia, com a seta certa; sumir ao voltar.
 - [x] 2.8 Preferências ▸ Aparelhos por Perto: permitir, por aparelho, que a mesa daqui apareça lá; mostrar a de lá aqui. Ajuda e
   traduções.
+- [x] 2.7a A seta desenhada por quem controla, fora do vídeo, com a forma certa (também a que um app desenha).
+- [x] 2.7b A opção de imagem mais fluida num monitor 4K.
 - [ ] 2.8a O aviso, no monitor apagado de quem é visto, de quem está usando este computador.
 - [ ] 2.9 Verificar as metas entre os dois computadores. (Na cena escondida: sem a permissão o vídeo nem começa; voltar o encerra em
   0,1 s; uma senha pedida lá tira a imagem, e ela volta depois.)

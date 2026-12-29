@@ -34,6 +34,8 @@ struct Device {
     /// before this.
     show: Option<bool>,
     view: Option<bool>,
+    /// That desk in fewer pixels, on a 4K monitor.
+    fluid: Option<bool>,
 }
 
 /// As glove-nearby says them.
@@ -124,7 +126,7 @@ fn state(line: &str) -> Option<State> {
         locked: yes(&v, "locked"),
         clipboard: yes(&v, "clipboard"),
         transfers: v["transfers"].as_array().map(Vec::as_slice).unwrap_or_default().iter().map(transfer).collect(),
-        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed"), side: SIDES.iter().position(|s| d["side"] == *s), linked: yes(d, "linked"), show: d["show"].as_bool(), view: d["view"].as_bool() }).collect(),
+        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed"), side: SIDES.iter().position(|s| d["side"] == *s), linked: yes(d, "linked"), show: d["show"].as_bool(), view: d["view"].as_bool(), fluid: d["fluid"].as_bool() }).collect(),
         pairing: object("pairing").map(|p| Pairing { turn: p["turn"].as_u64().unwrap_or(0), incoming: yes(p, "incoming"), name: text(p, "name"), code: p["code"].as_str().map(String::from), answered: yes(p, "answered") }),
         last: object("last").map(|l| Last { turn: l["turn"].as_u64().unwrap_or(0), name: text(l, "name"), end: l["end"].as_str().map(String::from) }),
     })
@@ -606,6 +608,11 @@ impl Nearby {
         if ui.checkbox(&mut view, &tr!("Mostrar aqui a tela de “{}” enquanto a seta estiver lá", d.name)) {
             self.set(serde_json::json!({"do": "view", "id": d.id, "value": view}), |s| s.of(&d.id, |d| d.view = Some(view)));
         }
+        if let Some(mut fluid) = d.fluid
+            && ui.checkbox(&mut fluid, tr!("Em monitor 4K, imagem mais fluida e um pouco menos nítida"))
+        {
+            self.set(serde_json::json!({"do": "fluid", "id": d.id, "value": fluid}), |s| s.of(&d.id, |d| d.fluid = Some(fluid)));
+        }
         if ui.checkbox(&mut show, &tr!("Deixar “{}” mostrar a tela deste computador", d.name)) {
             self.set(serde_json::json!({"do": "show", "id": d.id, "value": show}), |s| s.of(&d.id, |d| d.show = Some(show)));
         }
@@ -947,13 +954,13 @@ pub fn transfer_window(turn: u64) {
 mod tests {
     use super::*;
 
-    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false,"side":"right","linked":false,"show":false,"view":true}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
+    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false,"side":"right","linked":false,"show":false,"view":true,"fluid":false}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
 
     #[test]
     fn reads_the_state() {
         let s = state(LINE).unwrap();
         assert_eq!((s.name.as_str(), s.visibility.as_str()), ("mesa", "paired"));
-        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false, side: Some(1), linked: false, show: Some(false), view: Some(true) }]);
+        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false, side: Some(1), linked: false, show: Some(false), view: Some(true), fluid: Some(false) }]);
         assert_eq!(s.pairing.unwrap(), Pairing { turn: 3, incoming: true, name: "quarto".into(), code: Some("012345".into()), answered: false });
         assert_eq!(s.last.unwrap().end, None);
         assert!(state("not json").is_none());

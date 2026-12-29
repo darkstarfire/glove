@@ -42,7 +42,9 @@ Enquanto a seta está no outro computador, a mesa dele pode aparecer no monitor 
 
 Enquanto isso, o monitor do outro computador fica apagado, e as janelas dele voltam ao lugar no fim. A imagem vai cifrada, direto de um para o outro. Quando lá se pede uma senha ou a tela é bloqueada, a imagem para e a mesa volta para o monitor de lá; depois ela aparece aqui de novo. Marcar “Aceitar o teclado dos outros também no bloqueio e nas senhas” naquele computador muda isso.
 
-Os dois precisam de uma placa de vídeo que comprima vídeo. Se a rede for lenta, a imagem perde um pouco de fluidez, mas não acumula atraso.
+Os dois precisam de uma placa de vídeo que comprima vídeo. Se a rede for lenta, a imagem perde um pouco de fluidez, mas não acumula atraso. A seta é desenhada neste computador e responde na hora.
+
+Num monitor 4K, se rolar páginas ou mover janelas ficar pesado, marque “Em monitor 4K, imagem mais fluida e um pouco menos nítida”. Vale na próxima vez que a seta passar.
 
 ## Copiar aqui e colar lá
 

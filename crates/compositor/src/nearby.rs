@@ -25,6 +25,7 @@ use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::clipboard::TEXT_TYPES;
 use crate::desk::{GNOME_FILES, URI_LIST};
+use crate::far_arrow::{FarArrow, Report, Teller};
 use crate::{state::Glove, CalloopData};
 use glove_config::tr;
 
@@ -114,6 +115,10 @@ enum Order {
     Beat,
     /// The person there does not let its desk be seen from here.
     Unseen,
+    /// Who sees this desk draws the arrow by itself: it is told how and where it is.
+    Drawn,
+    /// The arrow of this computer there, over the desk that is seen here.
+    Arrow(Report),
     /// The arrow of another computer comes in by this side.
     /// `show`: that computer may see the desk of this one, while its arrow is here.
     Enter {
@@ -159,8 +164,10 @@ enum Why {
 #[serde(tag = "do", rename_all = "lowercase")]
 enum Say<'a> {
     /// The arrow went out by this side, from a monitor of `w` by `h` pixels (as many as the video
-    /// takes) and this scale.
-    Cross { side: Side, at: f64, w: i32, h: i32, scale: f64 },
+    /// takes) and this scale. `arrow`: it is drawn here, and also smaller pictures can be shown.
+    Cross { side: Side, at: f64, w: i32, h: i32, scale: f64, arrow: bool },
+    /// The arrow of the other computer here, that is not as it is seen there.
+    Arrow(Report),
     Motion { x: f64, y: f64 },
     Key { code: u32, down: bool },
     Button { code: u32, down: bool },
@@ -337,6 +344,14 @@ pub struct Nearby {
     unseen: bool,
     /// The monitor from where the arrow went, its pixels and its scale.
     from: Option<(Rectangle<i32, Logical>, (i32, i32), f64)>,
+    /// All that the mouse walked since the arrow went.
+    walk: Point<f64, Logical>,
+    /// The arrow over the desk of the other computer.
+    arrow: Option<FarArrow>,
+    /// The other way: how the other computer sees the arrow here.
+    teller: Teller,
+    /// It draws it by itself.
+    drawn: bool,
 }
 
 impl Nearby {
@@ -348,6 +363,24 @@ impl Nearby {
     /// What is being put in now came from another computer.
     pub fn remote(&self) -> bool {
         self.remote
+    }
+
+    pub fn far_arrow(&self) -> Option<&FarArrow> {
+        self.arrow.as_ref()
+    }
+
+    /// Only while another computer draws the arrow that is here.
+    pub fn teller(&mut self) -> Option<&mut Teller> {
+        (self.guest() && self.drawn).then_some(&mut self.teller)
+    }
+
+    /// The pictures of this desk go without the arrow.
+    pub fn arrow_apart(&self) -> bool {
+        self.guest() && self.drawn && self.teller.apart()
+    }
+
+    pub fn tell_arrow(&mut self, r: Report) {
+        self.say(&Say::Arrow(r));
     }
 
     pub fn guest(&self) -> bool {
@@ -528,6 +561,13 @@ impl Glove {
                     self.show_text_notice(tr!("“{}” não deixa ver a tela dele daqui. O teclado e o mouse funcionam", name));
                 }
             }
+            Order::Drawn => self.nearby.drawn = self.nearby.guest(),
+            Order::Arrow(r) => {
+                if let (true, Some((area, ..))) = (self.nearby.away(), self.nearby.from) {
+                    self.nearby.arrow = FarArrow::new(self.nearby.arrow.take(), r, self.nearby.walk, area.size);
+                    self.dirty = true;
+                }
+            }
             Order::Enter { side, at, show } => self.nearby_enter(side, at, show),
             Order::Leave => self.nearby_leave(),
             Order::Home { at, why } => self.nearby_home(at, why),
@@ -576,6 +616,7 @@ impl Glove {
         let monitors: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
         let Some(p) = edge_point(side, at, &monitors) else { return };
         self.nearby.mode = Mode::Guest { side, heard: Instant::now(), down: Vec::new(), show };
+        (self.nearby.teller, self.nearby.drawn) = Default::default();
         self.nearby.came = self.clip.generation;
         self.nearby.push = Push::default();
         self.nearby_watch();
@@ -614,6 +655,9 @@ impl Glove {
         match o {
             Order::Motion { x, y } if x.is_finite() && y.is_finite() => {
                 let d = (x, y).into();
+                // Counted also before the desk has the size of the other monitor.
+                let size = self.virtual_output().or(self.primary()).and_then(|o| self.space.output_geometry(o)).map(|g| g.size).unwrap_or_default();
+                self.nearby.teller.walked(d, size);
                 self.relative_mouse_motion(d, d, t as u64 * 1000, t);
             }
             // Only what a keyboard and a mouse have.
@@ -659,6 +703,7 @@ impl Glove {
     /// The arrow of this computer is here again, at `at` of the edge by which it went.
     fn nearby_home(&mut self, at: Option<f64>, why: Option<Why>) {
         let Mode::There { side, at: from, held, .. } = std::mem::take(&mut self.nearby.mode) else { return };
+        self.nearby.arrow = None;
         self.nearby.swallow = held.into_iter().map(|h| h.what).collect();
         self.nearby.push = Push::default();
         let monitors: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
@@ -689,10 +734,11 @@ impl Glove {
         let held = keys.into_iter().map(|k| Held { what: Input::Key(k.raw()), sent: false }).collect();
         self.release_all_keys();
         self.nearby.from = self.nearby_monitor();
+        (self.nearby.walk, self.nearby.arrow) = Default::default();
         self.nearby.mode = Mode::There { side, at, heard: Instant::now(), held };
         self.nearby_share(side);
         let ((w, h), scale) = self.nearby.from.map_or(((0, 0), 1.0), |f| (f.1, f.2));
-        self.nearby.say(&Say::Cross { side, at, w, h, scale });
+        self.nearby.say(&Say::Cross { side, at, w, h, scale, arrow: true });
         self.nearby_watch();
         if !std::mem::replace(&mut self.nearby.told, true) {
             let name = self.nearby.around[side as usize].clone().unwrap_or_default();
@@ -901,6 +947,11 @@ impl Glove {
         }
         self.note_input();
         self.nearby.say(&Say::Motion { x: d.x, y: d.y });
+        self.nearby.walk += d;
+        if let (Some(a), Some((area, ..))) = (&mut self.nearby.arrow, self.nearby.from) {
+            a.walked(d, area.size);
+            self.dirty = true;
+        }
         true
     }
 
@@ -1060,7 +1111,12 @@ mod tests {
         let s = Scroll { wheel: true, by: [0.0, 15.0], v120: [None, Some(120)], ..Scroll::default() };
         let l = serde_json::to_string(&Say::Scroll(&s)).unwrap();
         assert!(matches!(o(&l), Order::Scroll(r) if r == s));
-        assert_eq!(serde_json::to_string(&Say::Cross { side: Side::Right, at: 0.5, w: 1920, h: 1080, scale: 1.0 }).unwrap(), r#"{"do":"cross","side":"right","at":0.5,"w":1920,"h":1080,"scale":1.0}"#);
+        assert_eq!(serde_json::to_string(&Say::Cross { side: Side::Right, at: 0.5, w: 1920, h: 1080, scale: 1.0, arrow: true }).unwrap(), r#"{"do":"cross","side":"right","at":0.5,"w":1920,"h":1080,"scale":1.0,"arrow":true}"#);
+        let r = Report { at: [1.5, 2.0], walk: [3.0, 4.0], look: Some(crate::far_arrow::Look::Named { name: "text".into() }) };
+        let l = serde_json::to_string(&Say::Arrow(r.clone())).unwrap();
+        assert_eq!(l, r#"{"do":"arrow","at":[1.5,2.0],"walk":[3.0,4.0],"look":{"is":"named","name":"text"}}"#);
+        assert!(matches!(o(&l), Order::Arrow(b) if b == r));
+        assert!(matches!(o(r#"{"do":"drawn"}"#), Order::Drawn));
         assert!(matches!(o(r#"{"do":"enter","side":"left","at":0.5}"#), Order::Enter { show: false, .. }));
         assert!(matches!(o(r#"{"do":"unseen"}"#), Order::Unseen));
     }

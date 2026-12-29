@@ -3,15 +3,15 @@
 //! Navegadores e outros apps pedem ao xdg-desktop-portal, que repassa para cá
 //! (glove-portals.conf).
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "sharing"))]
 mod cast;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(all(target_os = "linux", feature = "sharing")))]
 #[path = "cast_none.rs"]
 mod cast;
 mod dialog;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "sharing"))]
 mod screen;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(all(target_os = "linux", feature = "sharing")))]
 #[path = "screen_none.rs"]
 mod screen;
 mod screencast;

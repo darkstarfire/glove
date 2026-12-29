@@ -42,7 +42,9 @@ While the pointer is on the other computer, its desktop can appear on the monito
 
 Meanwhile, the other computer’s monitor stays dark, and its windows go back to their places at the end. The picture is encrypted and goes straight from one to the other. When a password is asked there or its screen is locked, the picture stops and the desktop goes back to the monitor there; later it appears here again. Checking “Accept the others’ keyboard on the lock screen and for passwords too” on that computer changes this.
 
-Both need a video card that compresses video. On a slow network the picture is a little less smooth, but it does not fall behind.
+Both need a video card that compresses video. On a slow network the picture is a little less smooth, but it does not fall behind. The pointer is drawn on this computer and answers at once.
+
+On a 4K monitor, if scrolling pages or moving windows feels heavy, check “On a 4K monitor, a smoother and slightly less sharp picture”. It counts the next time the pointer goes there.
 
 ## Copy here, paste there
 
