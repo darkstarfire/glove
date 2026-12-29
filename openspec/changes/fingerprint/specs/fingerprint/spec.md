@@ -127,8 +127,8 @@ the account that is asking, active at the screen of this computer and not in a r
 - **THEN** the login, polkit and sudo grant nothing
 
 ### Requirement: Fingerprint in the terminal
-In a terminal of the local graphical session, `sudo` SHALL accept an enrolled finger, and Ctrl+C or the choice of the
-password SHALL lead to the usual password request.
+In a terminal of the local graphical session, `sudo` SHALL accept, in the same line of text, an enrolled finger or the
+typed password. Ctrl+C SHALL give up, as in any command. No window is shown. From a remote session, only the password SHALL serve.
 
 #### Scenario: sudo with the finger
 - **WHEN** the person runs sudo and touches the reader

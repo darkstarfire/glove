@@ -45,8 +45,8 @@
 
 ## 6. O terminal (uma versão)
 
-- [ ] 6.1 O `sudo` com a digital no terminal da sessão local; `sudo -S` e SSH como antes.
-- [ ] 6.2 A janelinha ao lado do terminal, se ficar confiável; senão, só o texto, e a spec diz isso.
+- [x] 6.1 O `sudo` com a digital no terminal da sessão local; `sudo -S` e SSH como antes.
+- [x] 6.2 A janelinha ao lado do terminal, se ficar confiável; senão, só o texto, e a spec diz isso. (Ficou só o texto: ver o design.)
 
 ## 7. O driver do Goodix no Glove OS (uma versão; pedido do usuário em 29/12/2026)
 

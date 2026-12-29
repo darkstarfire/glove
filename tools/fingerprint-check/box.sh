@@ -35,9 +35,12 @@ if [ -n "${SUDO:-}" ]; then
     [ -f "$root/data/sudoers-glove" ] && install -m 440 "$root/data/sudoers-glove" "$BOX/sudoers.d/glove"
     chmod 644 "$BOX/sudo.conf"
     printf '#!/bin/sh\nLD_PRELOAD=/run/dbus/glove/user.so exec /run/dbus/glove/sudo "$@"\n' >"$BOX/bin/sudo"; chmod 755 "$BOX/bin/sudo"
-    printf 'Defaults env_reset\n#1000 ALL=(ALL:ALL) ALL\n@includedir /etc/sudoers.d\n' >"$BOX/sudoers"; chmod 440 "$BOX/sudoers"
-    cp "$BOX/pam.d/greetd" "$BOX/pam.d/sudo"
-    [ -f "$root/data/pam/glove-sudo" ] && sed 's|/usr/lib/glove/|/run/dbus/glove/|g; s|^@include sudo|@include greetd|' "$root/data/pam/glove-sudo" >"$BOX/pam.d/glove-sudo"
+    printf 'Defaults env_reset, !use_pty\n#1000 ALL=(ALL:ALL) ALL\n@includedir /etc/sudoers.d\n' >"$BOX/sudoers"; chmod 440 "$BOX/sudoers"
+    # As Debian's common-auth: a wrong password is "wrong", not an error of the system.
+    { printf 'auth [success=1 default=ignore] pam_exec.so quiet expose_authtok /run/dbus/glove/password\nauth requisite pam_deny.so\n'; tail -n +2 "$BOX/pam.d/greetd"; } >"$BOX/pam.d/sudo"
+    [ -f "$root/data/pam/glove-sudo" ] && sed 's|/usr/lib/glove/|/run/dbus/glove/|g' "$root/data/pam/glove-sudo" >"$BOX/pam.d/glove-sudo"
+    cp "$BOX/pam.d/sudo" "$BOX/pam.d/sudo-i"
+    for f in glove-terminal glove-terminal-i; do sed 's|/usr/lib/glove/|/run/dbus/glove/|g' "$root/data/pam/$f" >"$BOX/pam.d/$f"; done
     sudo=(--ro-bind "$BOX/sudo.conf" /etc/sudo.conf --ro-bind "$BOX/sudoers" /etc/sudoers --ro-bind "$BOX/sudoers.d" /etc/sudoers.d --tmpfs /run/sudo)
 fi
 # logind's files: who is at the screen (the box's only account, and this session is local).
