@@ -9,9 +9,11 @@
 
 ## 2. O leitor do L14 (com o usuário; não trava os outros grupos)
 
-- [ ] 2.1 Decisão do usuário: instalar o `libfprint-goodix55b4` e, se o sensor pedir, preparar a chave (Windows Hello deixa de
-  funcionar; pode exigir regravar o firmware, com risco para o sensor).
-- [ ] 2.2 Com o driver: `fprintd-enroll` e `fprintd-verify` pelo Terminal, antes das telas.
+- [x] 2.1 Decisão do usuário (29/12/2026): instalar o driver da comunidade; o Windows não é mais usado neste computador.
+  Instalador à parte em `tools/goodix-55b4` (`check`, `install`, `pair`, `undo`), provado com um leitor de mentira. Regravar o
+  firmware não está incluído: se o leitor pedir, é outra decisão.
+- [x] 2.2 Com o driver: o cadastro e o login no ThinkPad do usuário (29/12/2026). O login abria a sessão e a janela não fechava: o
+  kit perdia o pedido de fechar feito na passada que só pinta. Corrigido no kit 0.2.218.
 
 ## 3. Segurança: a senha, o cadastro e o teste (uma versão)
 
@@ -44,7 +46,15 @@
 - [ ] 6.1 O `sudo` com a digital no terminal da sessão local; `sudo -S` e SSH como antes.
 - [ ] 6.2 A janelinha ao lado do terminal, se ficar confiável; senão, só o texto, e a spec diz isso.
 
-## 7. Fim
+## 7. O driver do Goodix no Glove OS (uma versão; pedido do usuário em 29/12/2026)
 
-- [ ] 7.1 O roteiro de 20 + 20 toques no L14, com o usuário.
-- [ ] 7.2 O relatório das metas; arquivar.
+- [x] 7.1 O fork (`fabioaacarneiro/libfprint-goodix55b4-milan`, ramo `glove`) compila o pacote do Debian 13 numa release (`glove-VERSÃO-N`).
+- [ ] 7.2 O pacote no repositório apt do Glove (estável e Testes), na versão fixada em `glove-setup-tool.sh`, e nas atualizações.
+- [ ] 7.3 A ISO leva o pacote; o instalador o põe só onde há um leitor que ele atende, também sem internet.
+- [ ] 7.4 Preferências > Segurança: instalar o driver quando falta, e "Preparar o leitor" (a chave) com aviso e confirmação.
+- [ ] 7.5 Testes sem o leitor de verdade; Ajuda pt e en; traduções; `tools/goodix-55b4` sai quando as telas fizerem o mesmo.
+
+## 8. Fim
+
+- [ ] 8.1 O roteiro de 20 + 20 toques no L14, com o usuário.
+- [ ] 8.2 O relatório das metas; arquivar.

@@ -7,7 +7,6 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 if [ "${1:-}" = --inside ]; then
     shift
-    mkdir -p "$BOX/state"; ln -s "$BOX/state" /var/lib/fprint
     r=$root/tools/fingerprint-check/reader.sh
     FPRINT_ROOT="" "$r" up "$BOX" "${KIND:-storage}"
     trap 'FPRINT_ROOT="" "$r" down "$BOX"' EXIT
@@ -19,7 +18,7 @@ if [ "${1:-}" = --inside ]; then
 fi
 export BOX=$(mktemp -d)
 trap 'rm -rf "$BOX"' EXIT
-mkdir -p "$BOX/pam.d" "$BOX/glove"
+mkdir -p "$BOX/pam.d" "$BOX/glove" "$BOX/state"
 cp "$root/target/${PROFILE:-debug}/libpam_glove.so" "$BOX/glove/pam_glove.so"
 cp "$root/target/${PROFILE:-debug}/glove-fingerprint-check" "$BOX/glove/"
 printf '#!/bin/sh\n[ "$(tr -d "\\0")" = glove ]\n' >"$BOX/glove/password"; chmod 755 "$BOX/glove/password"
@@ -48,6 +47,6 @@ session=$(sed -n 's|.*/session-\([^/]*\)\.scope.*|\1|p' /proc/self/cgroup | head
 echo REMOTE=0 >"$BOX/logind/sessions/${session:-none}"
 args=()
 [ -n "${FPRINT_ROOT:-}" ] && args=(--overlay-src /usr --overlay-src "$FPRINT_ROOT/usr" --ro-overlay /usr)
-bwrap --unshare-user --unshare-pid --uid 0 --gid 0 --dev-bind / / --proc /proc "${args[@]}" --overlay-src /var/lib --tmp-overlay /var/lib \
+bwrap --unshare-user --unshare-pid --uid 0 --gid 0 --dev-bind / / --proc /proc "${args[@]}" --overlay-src /var/lib --tmp-overlay /var/lib --bind "$BOX/state" /var/lib/fprint \
     ${PASSWD:+--ro-bind "$PASSWD" /etc/passwd} --tmpfs /run/systemd --bind "$BOX/logind" /run/systemd --tmpfs /run/dbus --bind "$BOX/glove" /run/dbus/glove --bind "$BOX/pam.d" /etc/pam.d "${sudo[@]}" --die-with-parent \
     "$root/tools/fingerprint-check/box.sh" --inside "$@"
