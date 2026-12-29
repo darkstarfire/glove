@@ -71,6 +71,9 @@ perto de 45 quadros por segundo quando tudo muda.
   computador que é visto faz a mesma conta com os mesmos passos do mouse, e só fala quando a seta de lá MUST aparecer diferente: outra
   forma, ou um lugar a que não chegou. O cursor que um app desenha vai como imagem pequena (até 128 × 128 e 6 KB). O de espera, um
   grande demais e o zoom do Acesso Universal ficam no vídeo, como antes.
+- **As duas mesas deslizam juntas** (`far_slide.rs`), como se estivessem lado a lado: a do outro computador MUST entrar pelo lado em
+  que ele está, e sair por ele na volta. Dura 350 ms, começa no primeiro quadro do vídeo, segue "Reduzir efeitos" e a seta vai com
+  a mesa em que está. Voltar no meio continua de onde parou. Com a tela bloqueada não há movimento: o bloqueio aparece na hora.
 - **Num monitor 4K, a pessoa pode preferir fluidez**: a mesa vem com dois terços dos pontos e da escala, com o mesmo espaço (4K em 1,5
   vira 2560 × 1440 em 1). Comprimir cai de 18 para 9 ms no ThinkPad. Vem desligada, porque o texto perde nitidez.
 - **Uma versão antiga do outro lado** não conhece o pedido e só fecha aquele fluxo: o teclado e o mouse continuam.

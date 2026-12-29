@@ -69,7 +69,10 @@ mod videohud;
 // Only the ScreenCast portal (Linux) asks for one.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod far_arrow;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod far_desk;
+#[cfg(target_os = "linux")]
+mod far_slide;
 #[cfg(target_os = "linux")]
 mod far_view;
 mod virtual_head;

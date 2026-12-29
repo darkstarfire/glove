@@ -360,6 +360,11 @@ impl Nearby {
         matches!(self.mode, Mode::There { .. })
     }
 
+    /// The side of the computer where the arrow is.
+    pub fn away_side(&self) -> Option<Side> {
+        if let Mode::There { side, .. } = self.mode { Some(side) } else { None }
+    }
+
     /// What is being put in now came from another computer.
     pub fn remote(&self) -> bool {
         self.remote
@@ -704,6 +709,9 @@ impl Glove {
     fn nearby_home(&mut self, at: Option<f64>, why: Option<Why>) {
         let Mode::There { side, at: from, held, .. } = std::mem::take(&mut self.nearby.mode) else { return };
         self.nearby.arrow = None;
+        // In the same frame, for the desk of this one not to be seen before it moves.
+        #[cfg(target_os = "linux")]
+        self.far_view_settle();
         self.nearby.swallow = held.into_iter().map(|h| h.what).collect();
         self.nearby.push = Push::default();
         let monitors: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
