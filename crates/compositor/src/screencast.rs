@@ -14,6 +14,22 @@
 //! portal → glove:  FREE <n>     the portal is done with it
 //! ```
 //!
+//! The video program of Nearby Devices (`glove-nearby-screen`) uses the same socket to send the
+//! desk to the computer that is using this one, and only then (`Glove::nearby_shows`):
+//!
+//! ```text
+//! screen → glove:  DESK <width> <height> <scale>    the desk goes to a monitor like that
+//! ```
+//!
+//! And, on that other computer, to show it while the arrow is away (far_view.rs). Here the
+//! pictures go the other way: the program says `FRAME`, and Glove says `FREE`.
+//!
+//! ```text
+//! screen → glove:  VIEW <width> <height>
+//! ```
+//!
+//! Its pictures are in NV12 (`width × height × 3 / 2`), as the video card wants them.
+//!
 //! A picture is only made when something changed on the monitor, at most `FPS` times a
 //! second. With every picture still at the portal, the change waits for one to come back.
 
@@ -32,13 +48,16 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{generic::Generic, Interest, LoopHandle, Mode, PostAction};
 use smithay::utils::{Logical, Rectangle, Transform};
 
-use crate::{state::Glove, virtual_head, Backend, CalloopData};
+use crate::{render, state::Glove, virtual_head, Backend, CalloopData};
 
 const SLOTS: usize = 3;
 const FPS: u32 = 30;
+/// Of the desk used from another computer.
+const DESK_FPS: u32 = 60;
 /// How long the card gets to bring a picture before it is read (reading earlier would only
 /// make the compositor wait).
 const READ_AFTER: Duration = Duration::from_millis(5);
+const DESK_READ_AFTER: Duration = Duration::from_millis(2);
 
 pub fn socket_path(wayland_socket: &std::ffi::OsStr) -> Option<PathBuf> {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")?;
@@ -97,6 +116,10 @@ struct Picture {
     slots: Vec<Slot>,
     tex: Option<GlesTexture>,
     damage: Option<OutputDamageTracker>,
+    /// For the video: drawn and turned into NV12 by the card, as in a recording.
+    video: Option<render::RecordingCanvas>,
+    /// The slot of the one in `video` that is on its way.
+    coming: Option<usize>,
     /// On its way from the card to a slot. `true` = in RGBA (the card does not give BGRA).
     pending: Option<(GlesMapping, usize, bool)>,
     /// The monitor was drawn since the last picture.
@@ -110,6 +133,8 @@ pub struct Cast {
     key: u64,
     stream: UnixStream,
     buf: Vec<u8>,
+    /// It is `glove-nearby-screen`, and not the portal.
+    video: bool,
     picture: Option<Picture>,
 }
 
@@ -167,7 +192,8 @@ pub fn listen(handle: &LoopHandle<'static, CalloopData>, path: &Path) -> std::io
     handle
         .insert_source(Generic::new(listener, Interest::READ, Mode::Level), move |_, l, data| {
             while let Ok((stream, _)) = l.accept() {
-                if !is_portal(&stream) {
+                let video = is_program(&stream, "glove-nearby-screen");
+                if !video && !is_portal(&stream) {
                     tracing::warn!("compartilhar a tela: conexão que não é do glove-portal recusada");
                     continue;
                 }
@@ -182,7 +208,7 @@ pub fn listen(handle: &LoopHandle<'static, CalloopData>, path: &Path) -> std::io
                     Ok(if incoming(&mut data.state, key, unsafe { s.get_mut() }) { PostAction::Continue } else { PostAction::Remove })
                 });
                 if source.is_ok() {
-                    data.state.casts.push(Cast { key, stream, buf: Vec::new(), picture: None });
+                    data.state.casts.push(Cast { key, stream, buf: Vec::new(), video, picture: None });
                 }
             }
             Ok(PostAction::Continue)
@@ -230,7 +256,26 @@ fn incoming(state: &mut Glove, key: u64, from: &mut UnixStream) -> bool {
 
 fn message(state: &mut Glove, key: u64, line: &str) -> bool {
     let fields: Vec<&str> = line.split('\t').collect();
+    let video = state.casts.iter().any(|c| c.key == key && c.video);
     match fields[..] {
+        ["DESK", w, h, scale] if video => {
+            let (Ok(w), Ok(h), Ok(scale)) = (w.parse::<i32>(), h.parse::<i32>(), scale.parse::<f64>()) else { return false };
+            if !state.nearby_shows() || w % 4 != 0 || h % 2 != 0 || !state.far_desk_begin(Some(key), w, h, scale) {
+                tracing::warn!("a mesa não vai para o outro computador ({w}x{h}, escala {scale})");
+                return false;
+            }
+            start(state, key, virtual_head::NAME, true)
+        }
+        ["VIEW", w, h] if video => {
+            let (Ok(w), Ok(h)) = (w.parse::<i32>(), h.parse::<i32>()) else { return false };
+            view(state, key, (w, h))
+        }
+        ["FRAME", n] if video => {
+            let Some(v) = state.far_view.as_ref().filter(|v| v.owner() == key) else { return false };
+            state.dirty = true;
+            n.parse().is_ok_and(|n| v.came(n))
+        }
+        ["MONITOR" | "VIRTUAL", ..] if video => false,
         ["MONITOR", name, cursor] => start(state, key, name, cursor == "1"),
         // Without a connection that shows it, it goes away by itself (`virtual_head::settle`).
         ["VIRTUAL", w, h, cursor] => {
@@ -254,6 +299,27 @@ fn message(state: &mut Glove, key: u64, line: &str) -> bool {
     }
 }
 
+/// The desk of the other computer comes to the monitor from where the arrow went.
+fn view(state: &mut Glove, key: u64, (w, h): (i32, i32)) -> bool {
+    let Some((area, size, _)) = state.nearby_seen_on().filter(|s| s.1 == (w, h)) else { return false };
+    let Some(cast) = state.casts.iter().find(|c| c.key == key && c.picture.is_none()) else { return false };
+    let made = (0..SLOTS).map(|_| Memory::new(w as usize * h as usize * 3 / 2)).collect::<std::io::Result<Vec<_>>>().and_then(|m| {
+        send_with_fds(&cast.stream, &format!("READY\t{w}\t{h}\n"), &m)?;
+        Ok((m, cast.stream.try_clone()?))
+    });
+    match made {
+        Ok((slots, to)) => {
+            state.far_view = Some(crate::far_view::FarView::new(key, to, area, size, slots));
+            tracing::info!("a mesa do outro computador neste monitor: {w}x{h}");
+            true
+        }
+        Err(e) => {
+            tracing::warn!("a mesa do outro computador: {e}");
+            false
+        }
+    }
+}
+
 fn start(state: &mut Glove, key: u64, name: &str, cursor: bool) -> bool {
     let Some((view, _)) = View::of(state, name) else {
         tracing::warn!("compartilhar a tela: não há o monitor {name}");
@@ -262,7 +328,7 @@ fn start(state: &mut Glove, key: u64, name: &str, cursor: bool) -> bool {
     let (w, h) = view.pixels;
     let handle = state.loop_handle.clone();
     let Some(cast) = state.casts.iter_mut().find(|c| c.key == key && c.picture.is_none()) else { return false };
-    let made: std::io::Result<Vec<Memory>> = (0..SLOTS).map(|_| Memory::new(w as usize * h as usize * 4)).collect();
+    let made: std::io::Result<Vec<Memory>> = (0..SLOTS).map(|_| Memory::new(w as usize * h as usize * if cast.video { 3 } else { 8 } / 2)).collect();
     let sent = made.and_then(|m| {
         let (at, size) = (view.area.loc, view.area.size);
         send_with_fds(&cast.stream, &format!("READY\t{w}\t{h}\t{}\t{}\t{}\t{}\n", at.x, at.y, size.w, size.h), &m)?;
@@ -276,7 +342,7 @@ fn start(state: &mut Glove, key: u64, name: &str, cursor: bool) -> bool {
         }
     };
     tracing::info!("compartilhar a tela: {name}, {w}x{h}");
-    let mut p = Picture { name: name.into(), view, cursor, slots, tex: None, damage: None, pending: None, changed: true, last: None, armed: false };
+    let mut p = Picture { name: name.into(), view, cursor, slots, tex: None, damage: None, video: cast.video.then(Default::default), coming: None, pending: None, changed: true, last: None, armed: false };
     arm(&handle, key, &mut p, Duration::ZERO);
     cast.picture = Some(p);
     true
@@ -376,16 +442,36 @@ impl Picture {
             }
             to.write_all(format!("FRAME\t{n}\n").as_bytes())?;
         }
+        if let (Some(n), Some(f)) = (self.coming.take(), self.video.as_mut().and_then(|v| v.pending.take())) {
+            render::read_grab_into(renderer, &f, self.slots[n].memory.bytes())?;
+            to.write_all(format!("FRAME\t{n}\n").as_bytes())?;
+        }
         if !self.changed {
             return Ok(None);
         }
-        let left = self.last.map_or(Duration::ZERO, |l| (Duration::from_secs(1) / FPS).saturating_sub(l.elapsed()));
-        if !left.is_zero() {
+        let left = self.last.map_or(Duration::ZERO, |l| (Duration::from_secs(1) / if self.video.is_some() { DESK_FPS } else { FPS }).saturating_sub(l.elapsed()));
+        // Its frames already come at that rhythm: the timers do not hold back one that is due.
+        if left > Duration::from_millis(if self.video.is_some() { 3 } else { 0 }) {
             return Ok(Some(left));
         }
         let Some(n) = self.slots.iter().position(|s| !s.busy) else { return Ok(None) };
         self.changed = false;
         self.last = Some(Instant::now());
+        if let Some(v) = &mut self.video {
+            // Something that may not be seen came up in this round.
+            if !state.nearby_shows() {
+                return Err("a mesa não pode ser vista agora".into());
+            }
+            let (w, h) = self.view.pixels;
+            let extra = (!self.view.main).then_some(self.view.area);
+            render::grab_pixels(state, renderer, v, (0, 0, w as usize, h as usize), (w, h), self.view.scale, extra, self.cursor)?;
+            if v.pending.is_none() {
+                return Ok(None);
+            }
+            self.slots[n].busy = true;
+            self.coming = Some(n);
+            return Ok(Some(DESK_READ_AFTER));
+        }
         let Some((mapping, rgba)) = self.draw(state, renderer)? else { return Ok(None) };
         self.slots[n].busy = true;
         self.pending = Some((mapping, n, rgba));
@@ -425,7 +511,7 @@ fn swap_red_and_blue(pixels: &mut [u8]) {
 }
 
 /// Memory shared with the portal. Its size is sealed: the portal cannot cut it under Glove.
-struct Memory {
+pub struct Memory {
     fd: OwnedFd,
     at: *mut libc::c_void,
     len: usize,
@@ -453,9 +539,9 @@ impl Memory {
         }
     }
 
-    fn bytes(&mut self) -> &mut [u8] {
-        // Safety: mapped by `new` with this size. The portal only reads it, and only while the
-        // slot is its own.
+    pub fn bytes(&mut self) -> &mut [u8] {
+        // Safety: mapped by `new` with this size. The other side only uses it
+        // while the slot is its own.
         unsafe { std::slice::from_raw_parts_mut(self.at.cast(), self.len) }
     }
 }

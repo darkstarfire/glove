@@ -2,9 +2,9 @@
 # nearby-check.sh DIR: two computers of pretend in a network of their own (nothing goes to the real
 # one): a hidden Glove running $APP (default: Preferences > Nearby Devices) and "Quarto", which is
 # only glove-nearby. Needs FPRINT_ROOT (see fingerprint-check/reader.sh) and glove-nearby built.
-#   nearby-check.sh DIR say ORDER   Quarto obeys (pair, yes, cancel, forget, open, everyone, paired),
+#   nearby-check.sh DIR say ORDER   Quarto obeys (pair, yes, cancel, forget, open, everyone, paired, show, hide, view...),
 #                                   and says how it is
-# TWO=1: Quarto has a hidden Glove too (DIR.quarto), running $APP2 (default: a text editor).
+# TWO=1: Quarto has a hidden Glove too (DIR.quarto), running $APP2 (default: a text editor), of SIZE2.
 # The screen: fingerprint-check/screen.sh DIR do CMD...; stop: fingerprint-check/screen.sh DIR stop
 set -eu
 here=$(cd "$(dirname "$0")" && pwd); D=$1; bin=${NEARBY:-$here/../../glove-nearby/target/debug}
@@ -18,6 +18,7 @@ elif o=="yes": say(do="answer",yes=True)
 elif o=="cancel": say(do="cancel")
 elif o=="forget": say(do="forget",id=next(d["id"] for d in st["devices"] if d["paired"]))
 elif o in("left","right","top","bottom"): say(do="place",id=next(d["id"] for d in st["devices"] if d["paired"]),side=o)
+elif o in("show","hide","view","noview"): say(do="show" if o in("show","hide") else "view",id=next(d["id"] for d in st["devices"] if d["paired"]),value=o in("show","view"))
 elif o in("locked","unlocked"): say(do="locked",value=o=="locked")
 elif o in("everyone","paired","nobody"): say(do="visibility",value=o)
 s.settimeout(1.2)
@@ -33,7 +34,7 @@ ip link set lo up; unshare -n sleep infinity & n=$!; sleep .3
 ip link add name va type veth peer name vb netns $n; ip addr add 10.9.0.1/24 dev va; ip link set va up; ip route add default dev va
 nsenter -t $n -n sh -c 'ip link set lo up; ip addr add 10.9.0.2/24 dev vb; ip link set vb up; ip route add default dev vb'
 if [ -n "${TWO:-}" ]; then
-    PATH=$bin:$PATH GLOVE_NEARBY_NAME=Quarto APP="glove-nearby & ${APP2:-glove-edit}" NOFINGER=1 \
+    PATH=$bin:$PATH SIZE=${SIZE2:-1280x800} GLOVE_NEARBY_NAME=Quarto APP="glove-nearby & ${APP2:-glove-edit}" NOFINGER=1 \
         nsenter -t $n -n "$here/fingerprint-check/screen.sh" "$D.quarto" app >"$D.quarto.log" 2>&1 &
 else XDG_RUNTIME_DIR=$D.quarto/run GLOVE_NEARBY_DIR=$D.quarto/data GLOVE_NEARBY_NAME=Quarto GLOVE_NEARBY_WINDOW=true nsenter -t $n -n "$bin/glove-nearby" >"$D.quarto/log" 2>&1 &
 fi

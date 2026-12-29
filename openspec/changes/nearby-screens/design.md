@@ -21,7 +21,40 @@ página com texto e janelas rolando:
 - O Wi-Fi do ThinkPad até o roteador: 2,7 ms de ida e volta em média, 4,8 ms no pior de 50, sem perda.
 - **Falta medir:** a compressão no Xeon, o atraso e a vazão entre os dois, a nitidez do texto e o consumo da bateria.
 
+### O caminho inteiro, um quadro por vez
+
+Subir a imagem, comprimir, descomprimir e ler de volta, na mesma placa, a 60 por segundo (mediana e percentil 95):
+
+| | comprimir | descomprimir e ler | tudo |
+|---|---|---|---|
+| 1080p HEVC, 15 Mbit/s | 5,4 / 5,8 ms | 8,9 / 9,8 ms | 14,9 / 15,7 ms |
+| 1080p H.264, 20 Mbit/s | 9,3 / 9,6 ms | 8,4 / 9,4 ms | 18,3 / 19,4 ms |
+| 4K HEVC, 40 Mbit/s | 16,1 / 16,5 ms | 29,8 / 30,6 ms | 48,3 / 49,2 ms |
+
+- No uso real cada ponta faz só a sua metade, em placas diferentes, e o quadro descomprimido não volta para a memória comum.
+- O **4K a partir do ThinkPad** fica no limite dos 16,7 ms por quadro: contar com 30 a 60 quadros por segundo, e não com 60 fixos.
+- O **comando** `ffmpeg` com canos (como o gravador usa) atrasou de 1 a 9 **segundos** neste teste: ele junta quadros.
+
+### No Xeon (GTX 1080, driver 580), com `glove-nearby-screen --measure`
+
+| | comprimir | descomprimir e ler |
+|---|---|---|
+| 1080p HEVC | 3,8 ms | 2,3 ms |
+| 4K HEVC | 14,8 ms | 7,7 ms |
+
+O mesmo comando no ThinkPad deu 7 a 10 ms e 10 ms em 1080p, e 21 ms e 32 ms em 4K (texto rolando na tela inteira): o 4K que sai dele fica
+perto de 45 quadros por segundo quando tudo muda.
+
 ## Decisões
+
+- **O vídeo num programa à parte, `glove-nearby-screen`**, sem as chaves do pareamento: é ele que lê dados de vídeo da rede.
+- **O compositor só entrega a mesa a ele com a seta do outro computador aqui e a permissão dada** (`Glove::nearby_shows`), e a tira na hora
+  em que uma das duas acaba. Um programa qualquer que o chame não consegue nada.
+- **Primeiro os quadros vão pela memória comum**, já em NV12 pela placa (1,5 byte por ponto), porque serve às três marcas. O
+  caminho sem cópia fica para depois de medir o conjunto.
+
+- **A biblioteca `libavcodec` direto, e não o comando `ffmpeg`.** A escolha da placa e do codificador continua a do `glove-recorder`.
+- **HEVC primeiro**, H.264 quando um dos dois lados não o tem: em 1080p o HEVC comprimiu mais depressa e com menos dados.
 
 - **Compressão na placa, por VA-API (AMD e Intel) e NVENC (NVIDIA), sem fila e sem quadros B.** Nunca no processador.
 - **O Glove OS passa a trazer o `mesa-va-drivers`.** Ele não vem hoje, e sem ele a placa AMD não comprime nem descomprime
@@ -30,7 +63,10 @@ página com texto e janelas rolando:
   acerta o texto.
 - **Se não couber, a taxa de quadros cai antes da resolução**: 4K a 30 é melhor para ler que 1080p esticado. A resolução só cai se
   a rede não der conta.
-- **O vídeo vai pela ligação QUIC dos pareados**, num fluxo próprio por quadro, para um quadro perdido não segurar o seguinte.
+- **O vídeo vai pela ligação QUIC dos pareados**, num fluxo só, com menos prioridade que as teclas. Um fluxo por quadro não ajudaria:
+  cada quadro precisa do anterior. O atraso é evitado de outro jeito: quem mostra pede cada quadro, com no máximo 3 a caminho, e quem
+  envia só o faz na hora, da mesa como ela está. Rede lenta dá menos quadros, e não quadros velhos; se demorarem, a taxa cai.
+- **Uma versão antiga do outro lado** não conhece o pedido e só fecha aquele fluxo: o teclado e o mouse continuam.
   As teclas têm prioridade.
 
 ## Riscos

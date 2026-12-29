@@ -112,8 +112,16 @@ enum Order {
         why: Option<String>,
     },
     Beat,
+    /// The person there does not let its desk be seen from here.
+    Unseen,
     /// The arrow of another computer comes in by this side.
-    Enter { side: Side, at: f64 },
+    /// `show`: that computer may see the desk of this one, while its arrow is here.
+    Enter {
+        side: Side,
+        at: f64,
+        #[serde(default)]
+        show: bool,
+    },
     Motion { x: f64, y: f64 },
     Key { code: u32, down: bool },
     Button { code: u32, down: bool },
@@ -150,8 +158,9 @@ enum Why {
 #[derive(Debug, Serialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 enum Say<'a> {
-    /// The arrow went out by this side.
-    Cross { side: Side, at: f64 },
+    /// The arrow went out by this side, from a monitor of `w` by `h` pixels (as many as the video
+    /// takes) and this scale.
+    Cross { side: Side, at: f64, w: i32, h: i32, scale: f64 },
     Motion { x: f64, y: f64 },
     Key { code: u32, down: bool },
     Button { code: u32, down: bool },
@@ -189,7 +198,7 @@ enum Mode {
     /// The arrow is on the computer of this side.
     There { side: Side, at: f64, heard: Instant, held: Vec<Held> },
     /// The arrow of the computer of this side is here; what it holds down.
-    Guest { side: Side, heard: Instant, down: Vec<Input> },
+    Guest { side: Side, heard: Instant, down: Vec<Input>, show: bool },
 }
 
 /// Files copied in the computer of `side`, that are the clipboard here.
@@ -324,6 +333,10 @@ pub struct Nearby {
     far: Option<Far>,
     /// The way back was already told in this session.
     told: bool,
+    /// That the desk of the other one is not shown, too.
+    unseen: bool,
+    /// The monitor from where the arrow went, its pixels and its scale.
+    from: Option<(Rectangle<i32, Logical>, (i32, i32), f64)>,
 }
 
 impl Nearby {
@@ -507,7 +520,15 @@ impl Glove {
             Order::Clip { side, id, data, path, files, names } => self.nearby_clip(side, id, data, path, files, names),
             Order::Fetched { id, paths, why } => self.nearby_fetched(id, paths, why),
             Order::Beat => {}
-            Order::Enter { side, at } => self.nearby_enter(side, at),
+            Order::Unseen => {
+                if let Mode::There { side, .. } = self.nearby.mode
+                    && !std::mem::replace(&mut self.nearby.unseen, true)
+                {
+                    let name = self.nearby.around[side as usize].clone().unwrap_or_default();
+                    self.show_text_notice(tr!("“{}” não deixa ver a tela dele daqui. O teclado e o mouse funcionam", name));
+                }
+            }
+            Order::Enter { side, at, show } => self.nearby_enter(side, at, show),
             Order::Leave => self.nearby_leave(),
             Order::Home { at, why } => self.nearby_home(at, why),
             Order::Motion { .. } | Order::Key { .. } | Order::Button { .. } | Order::Scroll(_) => self.nearby_put(o),
@@ -524,6 +545,17 @@ impl Glove {
         self.start_time.elapsed().as_millis() as u32
     }
 
+    /// The computer whose arrow is here may see this desk now: the person allowed it, and it is
+    /// not at the lock screen nor with a password window open (but with the option that also takes
+    /// its keyboard there).
+    pub fn nearby_shows(&self) -> bool {
+        #[cfg(debug_assertions)]
+        if std::env::var_os("GLOVE_DEBUG_CTL").is_some() && std::env::var_os("GLOVE_DEBUG_SHOW").is_some() {
+            return true;
+        }
+        matches!(self.nearby.mode, Mode::Guest { show: true, .. }) && self.nearby_shut().is_none() && (self.nearby.locked || self.auth_window().is_none())
+    }
+
     /// Whether what comes from another computer has to stay out now.
     fn nearby_shut(&self) -> Option<Why> {
         if self.locked() && !self.nearby.locked {
@@ -535,7 +567,7 @@ impl Glove {
         }
     }
 
-    fn nearby_enter(&mut self, side: Side, at: f64) {
+    fn nearby_enter(&mut self, side: Side, at: f64, show: bool) {
         self.nearby_leave();
         if let Some(why) = self.nearby_shut() {
             self.nearby.say(&Say::Refuse { why });
@@ -543,7 +575,7 @@ impl Glove {
         }
         let monitors: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
         let Some(p) = edge_point(side, at, &monitors) else { return };
-        self.nearby.mode = Mode::Guest { side, heard: Instant::now(), down: Vec::new() };
+        self.nearby.mode = Mode::Guest { side, heard: Instant::now(), down: Vec::new(), show };
         self.nearby.came = self.clip.generation;
         self.nearby.push = Push::default();
         self.nearby_watch();
@@ -656,15 +688,29 @@ impl Glove {
         let keys = self.seat.get_keyboard().map(|k| k.pressed_keys()).unwrap_or_default();
         let held = keys.into_iter().map(|k| Held { what: Input::Key(k.raw()), sent: false }).collect();
         self.release_all_keys();
+        self.nearby.from = self.nearby_monitor();
         self.nearby.mode = Mode::There { side, at, heard: Instant::now(), held };
         self.nearby_share(side);
-        self.nearby.say(&Say::Cross { side, at });
+        let ((w, h), scale) = self.nearby.from.map_or(((0, 0), 1.0), |f| (f.1, f.2));
+        self.nearby.say(&Say::Cross { side, at, w, h, scale });
         self.nearby_watch();
         if !std::mem::replace(&mut self.nearby.told, true) {
             let name = self.nearby.around[side as usize].clone().unwrap_or_default();
             self.show_text_notice(tr!("Usando “{}”. Super+Esc volta para cá", name));
         }
         self.dirty = true;
+    }
+
+    /// The monitor of the arrow, with a size that the video takes.
+    fn nearby_monitor(&self) -> Option<(Rectangle<i32, Logical>, (i32, i32), f64)> {
+        let o = self.space.outputs().find(|o| self.space.output_geometry(o).is_some_and(|g| g.to_f64().contains(self.pointer_pos)))?;
+        let size = o.current_transform().transform_size(o.current_mode()?.size);
+        Some((self.space.output_geometry(o)?, (size.w & !3, size.h & !1), o.current_scale().fractional_scale()))
+    }
+
+    /// Where the desk of the computer that has the arrow of this one can be shown.
+    pub fn nearby_seen_on(&self) -> Option<(Rectangle<i32, Logical>, (i32, i32), f64)> {
+        self.nearby.from.filter(|_| self.nearby.away())
     }
 
     /// What was copied here goes to the computer of `side`, if it does not have it yet.
@@ -1014,6 +1060,8 @@ mod tests {
         let s = Scroll { wheel: true, by: [0.0, 15.0], v120: [None, Some(120)], ..Scroll::default() };
         let l = serde_json::to_string(&Say::Scroll(&s)).unwrap();
         assert!(matches!(o(&l), Order::Scroll(r) if r == s));
-        assert_eq!(serde_json::to_string(&Say::Cross { side: Side::Right, at: 0.5 }).unwrap(), r#"{"do":"cross","side":"right","at":0.5}"#);
+        assert_eq!(serde_json::to_string(&Say::Cross { side: Side::Right, at: 0.5, w: 1920, h: 1080, scale: 1.0 }).unwrap(), r#"{"do":"cross","side":"right","at":0.5,"w":1920,"h":1080,"scale":1.0}"#);
+        assert!(matches!(o(r#"{"do":"enter","side":"left","at":0.5}"#), Order::Enter { show: false, .. }));
+        assert!(matches!(o(r#"{"do":"unseen"}"#), Order::Unseen));
     }
 }

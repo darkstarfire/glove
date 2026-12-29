@@ -12836,3 +12836,14 @@ msgstr "{} of {} so far"
 msgid "1 byte"
 msgstr "1 byte"
 
+msgid "Mostrar aqui a tela de “{}” enquanto a seta estiver lá"
+msgstr "Show the screen of “{}” here while the pointer is there"
+
+msgid "Deixar “{}” mostrar a tela deste computador"
+msgstr "Let “{}” show this computer’s screen"
+
+msgid "Para ver a tela de “{}” aqui, marque lá a opção que deixa este computador mostrá-la."
+msgstr "To see the screen of “{}” here, check the option there that lets this computer show it."
+
+msgid "“{}” não deixa ver a tela dele daqui. O teclado e o mouse funcionam"
+msgstr "“{}” does not let its screen be seen from here. The keyboard and the mouse work"

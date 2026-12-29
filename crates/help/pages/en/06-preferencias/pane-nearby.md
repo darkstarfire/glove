@@ -32,6 +32,18 @@ Keys follow the keyboard layout chosen on the other computer. If the network fai
 
 Both computers must be on, logged in and running the same version of Glove. When the other one’s screen is locked, the pointer doesn’t go in, and a password asked for there is typed on its own keyboard. To allow both, turn on “Accept the others’ keyboard on the lock screen and for passwords too” on that computer.
 
+## See the other computer’s screen here
+
+While the pointer is on the other computer, its desktop can appear on the monitor you are using, at the size and scale of this monitor: from a 4K monitor, the laptop’s desktop appears in 4K.
+
+- On the computer that will be seen, check “Let “name” show this computer’s screen”. It starts unchecked, and only counts for that computer.
+- On the computer you are using, leave “Show the screen of “name” here while the pointer is there” checked. Uncheck it to take only the keyboard and the mouse.
+- Push the pointer to the other computer: its desktop appears here. When you come back, this monitor shows your own desktop again.
+
+Meanwhile, the other computer’s monitor stays dark, and its windows go back to their places at the end. The picture is encrypted and goes straight from one to the other. When a password is asked there or its screen is locked, the picture stops and the desktop goes back to the monitor there; later it appears here again. Checking “Accept the others’ keyboard on the lock screen and for passwords too” on that computer changes this.
+
+Both need a video card that compresses video. On a slow network the picture is a little less smooth, but it does not fall behind.
+
 ## Copy here, paste there
 
 - Copy text, a picture, files or folders on this computer (Ctrl+C).

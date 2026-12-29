@@ -15,13 +15,21 @@
 
 ## 2. A mesa de outro Glove no monitor de quem controla (vem antes da 1)
 - [x] 2.1 Medir a compressão e a descompressão no ThinkPad, em 1080p e em 4K (design).
-- [ ] 2.2 Medir no Xeon, e o atraso e a vazão entre os dois; a nitidez do texto; com a mesa em uso ao mesmo tempo.
-- [ ] 2.3 `mesa-va-drivers` no Glove OS e no instalador.
+- [ ] 2.2 (Xeon medido.) Medir o atraso e a vazão entre os dois; a nitidez do texto; com a mesa em uso ao mesmo tempo.
+- [x] 2.2a Escolher o caminho do vídeo pelo atraso: `libavcodec` direto, e não o comando `ffmpeg` (design).
+- [x] 2.2b A opção de cada aparelho, em quem controla: mostrar a tela dele aqui ou só o teclado e o mouse. (Desligada no meio do uso,
+  a imagem sai na hora; ligada, vale na próxima vez que a seta passa.)
+- [x] 2.3 `mesa-va-drivers` no Glove OS e no instalador.
 - [ ] 2.4 Compositor: o monitor virtual no lugar dos reais, com a resolução e a escala de quem controla; guardar e devolver o lugar
   das janelas; o monitor real apagado ou com o aviso; sem suspender pela tampa.
-- [ ] 2.5 Os quadros da placa direto para o codificador; só quando algo muda.
-- [ ] 2.6 `glove-nearby`: o vídeo pela ligação dos pareados, com a taxa e a resolução seguindo a rede.
-- [ ] 2.7 Quem controla: descomprimir na placa e mostrar em tela cheia, com a seta certa; sumir ao voltar.
-- [ ] 2.8 Preferências ▸ Aparelhos por Perto: permitir, por aparelho, que a mesa daqui apareça lá; mostrar a de lá aqui; a
-  resolução. O aviso na barra. Ajuda e traduções.
-- [ ] 2.9 Verificar as metas; sem a permissão não sai nenhum quadro (`tcpdump`); voltar encerra o vídeo em menos de 1 s.
+  (Feito em `far_desk.rs`, só com o comando de teste `fardesk`: 1080p, 4K e uma tela menor, e as janelas voltam ao lugar, ampliadas
+  ou não. Falta: um computador de verdade, com o monitor apagado, a tampa e um monitor ligado ou tirado no meio.)
+- [x] 2.5 Os quadros do compositor para o codificador, só quando algo muda e só com a permissão. (Pela memória comum, em NV12; sem
+  cópia, depois.)
+- [x] 2.6 `glove-nearby`: o vídeo pela ligação dos pareados, com os quadros e a taxa seguindo a rede. (A resolução fica a do monitor.)
+- [x] 2.7 Quem controla: descomprimir na placa e mostrar em tela cheia, com a seta certa; sumir ao voltar.
+- [x] 2.8 Preferências ▸ Aparelhos por Perto: permitir, por aparelho, que a mesa daqui apareça lá; mostrar a de lá aqui. Ajuda e
+  traduções.
+- [ ] 2.8a O aviso, no monitor apagado de quem é visto, de quem está usando este computador.
+- [ ] 2.9 Verificar as metas entre os dois computadores. (Na cena escondida: sem a permissão o vídeo nem começa; voltar o encerra em
+  0,1 s; uma senha pedida lá tira a imagem, e ela volta depois.)
