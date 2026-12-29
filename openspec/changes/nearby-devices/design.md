@@ -70,6 +70,11 @@ As fontes ficam em `resources.md`. Este é o desenho de cada peça e de como as 
   caminho de entrada, com o layout de teclado dele.
 - **O movimento** vai em datagramas com a soma de tudo o que andou desde que cruzou, e não só o último passo: um pacote perdido é
   coberto pelo seguinte, sem desvio. As teclas, os botões e a rolagem vão num fluxo confiável.
+- **A ordem entre os dois caminhos:** cada tecla, botão ou rolagem leva junto a posição da seta naquele momento, e cada datagrama diz
+  quantos deles vieram antes. Assim um clique cai onde foi dado, mesmo que o movimento seguinte chegue primeiro.
+- **O lugar de cada um** é combinado pelos dois: cada mudança leva um número que só cresce, e vale a mais nova. O outro lado guarda o
+  oposto e avisa na tela. Um lado só tem um computador: quem estava ali sai.
+- **Os sockets:** o compositor abre `glove-input-$WAYLAND_DISPLAY` e só aceita o `glove-nearby` instalado ao lado dele.
 - **Segurança da entrada:**
   - uma pulsação a cada 250 ms. Sem resposta em 1 s, a entrada volta, e o outro lado solta tudo o que estava apertado;
   - Super+Esc sempre volta, e nunca vai para o outro lado;

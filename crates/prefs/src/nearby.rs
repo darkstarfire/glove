@@ -26,7 +26,14 @@ struct Device {
     near: bool,
     /// It has the name of a paired one, but is another.
     changed: bool,
+    /// Which of `SIDES` of this computer it is at.
+    side: Option<usize>,
+    /// The keyboard and the mouse can go there now.
+    linked: bool,
 }
+
+/// As glove-nearby says them.
+const SIDES: [&str; 4] = ["left", "right", "top", "bottom"];
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Pairing {
@@ -49,6 +56,8 @@ struct Last {
 struct State {
     name: String,
     visibility: String,
+    /// The keyboard of the others also at the lock screen and in the password windows here.
+    locked: bool,
     devices: Vec<Device>,
     pairing: Option<Pairing>,
     last: Option<Last>,
@@ -62,7 +71,8 @@ fn state(line: &str) -> Option<State> {
     Some(State {
         name: text(&v, "name"),
         visibility: text(&v, "visibility"),
-        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed") }).collect(),
+        locked: yes(&v, "locked"),
+        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed"), side: SIDES.iter().position(|s| d["side"] == *s), linked: yes(d, "linked") }).collect(),
         pairing: object("pairing").map(|p| Pairing { turn: p["turn"].as_u64().unwrap_or(0), incoming: yes(p, "incoming"), name: text(p, "name"), code: p["code"].as_str().map(String::from), answered: yes(p, "answered") }),
         last: object("last").map(|l| Last { turn: l["turn"].as_u64().unwrap_or(0), name: text(l, "name"), end: l["end"].as_str().map(String::from) }),
     })
@@ -418,6 +428,10 @@ impl Nearby {
             ui.space(4.0);
             ui.paragraph(&m);
         }
+        if s.devices.iter().any(|d| d.paired) {
+            ui.space(12.0);
+            self.places(ui, &s);
+        }
         ui.space(12.0);
         self.visibility(ui, &s.visibility);
         self.firewall(ui);
@@ -430,7 +444,7 @@ impl Nearby {
 
     fn list(&mut self, ui: &mut Ui, devices: &[Device]) {
         let row = 36.0;
-        let (w, h) = (ui.available_width(), 4.0 * row + 2.0 + crate::grow());
+        let (w, h) = (ui.available_width(), 3.0 * row + 2.0 + crate::grow());
         let r = ui.alloc(w, h);
         ui.sunken(r);
         let soft = rgba(100, 100, 106, 255);
@@ -457,6 +471,7 @@ impl Nearby {
                 ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(rgba(237, 243, 254, 255)));
             }
             let (light, about) = match d {
+                Device { paired: true, linked: true, .. } => (rgba(80, 190, 70, 255), tr!("Pareado, com o teclado e o mouse ligados")),
                 Device { paired: true, near: true, .. } => (rgba(80, 190, 70, 255), tr!("Pareado, por perto")),
                 Device { paired: true, .. } => (rgba(200, 200, 204, 255), tr!("Pareado, longe ou desligado")),
                 Device { changed: true, .. } => (rgba(240, 160, 50, 255), tr!("Tem o nome de um computador pareado, mas não é ele")),
@@ -472,6 +487,55 @@ impl Nearby {
             }
         }
         ui.sunken_edge(r);
+    }
+
+    /// Which computer is at each side of this one, for the keyboard and the mouse.
+    fn places(&mut self, ui: &mut Ui, s: &State) {
+        const W: f32 = 150.0;
+        const H: f32 = 24.0;
+        const GAP: f32 = 10.0;
+        ui.paragraph(tr!("Um teclado e um mouse para todos: escolha o computador que está em cada lado deste. Empurre a seta contra aquele lado da tela para passar para ele."));
+        ui.space(4.0);
+        let paired: Vec<&Device> = s.devices.iter().filter(|d| d.paired).collect();
+        let mut names = vec![tr!("Nenhum").to_string()];
+        names.extend(paired.iter().map(|d| d.name.clone()));
+        let w = ui.available_width();
+        let all = ui.alloc(w, 2.0 * (H + GAP) + 74.0);
+        let screen = Rect::new(all.x + (all.w - 112.0) / 2.0, all.y + H + GAP, 112.0, 74.0);
+        self.screen(ui, screen, &s.name);
+        let (cx, cy) = (screen.x + (screen.w - W) / 2.0, screen.y + (screen.h - H) / 2.0);
+        let spots = [(screen.x - GAP - W, cy), (screen.x + screen.w + GAP, cy), (cx, screen.y - GAP - H), (cx, screen.y + screen.h + GAP)];
+        for (side, (x, y)) in spots.into_iter().enumerate() {
+            let now = paired.iter().position(|d| d.side == Some(side)).map_or(0, |k| k + 1);
+            let mut k = now;
+            ui.area(Rect::new(x, y, W, H), |ui| {
+                if ui.popup(&mut k, &names, W) && k != now {
+                    // Out of the side: nobody. Otherwise who was there leaves it by itself.
+                    let (id, to) = if k == 0 { (&paired[now - 1].id, None) } else { (&paired[k - 1].id, Some(SIDES[side])) };
+                    self.say(serde_json::json!({"do": "place", "id": id, "side": to}));
+                }
+            });
+        }
+        ui.space(6.0);
+        let waiting = paired.iter().find(|d| d.side.is_some() && d.near && !d.linked);
+        ui.small_wrapped(&match waiting {
+            Some(d) => tr!("Ligando a “{}”… Se demorar, confira se lá está a mesma versão do Glove.", d.name),
+            None => tr!("Super+Esc traz o teclado e o mouse de volta a qualquer momento.").into(),
+        });
+        ui.space(4.0);
+        let mut locked = s.locked;
+        if ui.checkbox(&mut locked, tr!("Aceitar o teclado dos outros também no bloqueio e nas senhas")) {
+            self.say(serde_json::json!({"do": "locked", "value": locked}));
+        }
+    }
+
+    /// This computer, in the middle of the places.
+    fn screen(&self, ui: &mut Ui, r: Rect, name: &str) {
+        ui.c.fill(rrect(r.x, r.y, r.w, r.h, 6.0), &solid(rgba(58, 60, 66, 255)));
+        ui.c.fill(rrect(r.x + 5.0, r.y + 5.0, r.w - 10.0, r.h - 10.0, 2.0), &solid(rgba(92, 140, 205, 255)));
+        let name = ui.fonts.ellipsize(name, 11.0, true, r.w - 20.0);
+        let w = ui.text_width(&name, 11.0, true);
+        ui.fonts.draw(ui.c, &name, r.x + (r.w - w) / 2.0, r.y + r.h / 2.0 + 4.0, 11.0, true, Color::WHITE);
     }
 
     fn visibility(&mut self, ui: &mut Ui, now: &str) {
@@ -615,13 +679,13 @@ pub fn request_window() {
 mod tests {
     use super::*;
 
-    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
+    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false,"side":"right","linked":false}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
 
     #[test]
     fn reads_the_state() {
         let s = state(LINE).unwrap();
         assert_eq!((s.name.as_str(), s.visibility.as_str()), ("mesa", "paired"));
-        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false }]);
+        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false, side: Some(1), linked: false }]);
         assert_eq!(s.pairing.unwrap(), Pairing { turn: 3, incoming: true, name: "quarto".into(), code: Some("012345".into()), answered: false });
         assert_eq!(s.last.unwrap().end, None);
         assert!(state("not json").is_none());

@@ -12636,3 +12636,45 @@ msgstr "Allow Nearby Devices in the firewall."
 
 msgid "Ninguém"
 msgstr "Nobody"
+msgid "Um teclado e um mouse para todos: escolha o computador que está em cada lado deste. Empurre a seta contra aquele lado da tela para passar para ele."
+msgstr "One keyboard and mouse for all: choose the computer on each side of this one. Push the pointer against that side of the screen to go to it."
+
+msgid "Ligando a “{}”… Se demorar, confira se lá está a mesma versão do Glove."
+msgstr "Connecting to “{}”… If it takes long, check that it has the same version of Glove."
+
+msgid "Super+Esc traz o teclado e o mouse de volta a qualquer momento."
+msgstr "Super+Esc brings the keyboard and mouse back at any time."
+
+msgid "Aceitar o teclado dos outros também no bloqueio e nas senhas"
+msgstr "Accept the others’ keyboard on the lock screen and for passwords too"
+
+msgid "Pareado, com o teclado e o mouse ligados"
+msgstr "Paired, keyboard and mouse connected"
+
+msgid "Digite a senha no teclado deste computador"
+msgstr "Type the password on this computer’s keyboard"
+
+msgid "O outro computador parou de responder"
+msgstr "The other computer stopped responding"
+
+msgid "“{}” está com a tela bloqueada"
+msgstr "“{}” has its screen locked"
+
+msgid "“{}” não pode atender agora"
+msgstr "“{}” can’t answer now"
+
+msgid "Usando “{}”. Super+Esc volta para cá"
+msgstr "Using “{}”. Super+Esc comes back here"
+
+msgid "“{}” agora fica à esquerda deste computador"
+msgstr "“{}” is now to the left of this computer"
+
+msgid "“{}” agora fica à direita deste computador"
+msgstr "“{}” is now to the right of this computer"
+
+msgid "“{}” agora fica acima deste computador"
+msgstr "“{}” is now above this computer"
+
+msgid "“{}” agora fica abaixo deste computador"
+msgstr "“{}” is now below this computer"
+

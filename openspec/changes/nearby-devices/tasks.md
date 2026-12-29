@@ -15,13 +15,15 @@
 - [x] 2.6 Dois computadores de verdade, com o mantenedor (0.16.0-teste.37: encontrados e pareados).
 
 ## 3. Etapa 2: um teclado e um mouse para todos
-- [ ] 3.1 Preferências ▸ Aparelhos por Perto: os quatro lugares em volta deste computador; o outro lado aprende o oposto.
-- [ ] 3.2 Compositor: a borda com empurrão, esconder a seta, parar de entregar a entrada e mandá-la pelo socket.
-- [ ] 3.3 Compositor do outro lado: injetar no caminho de entrada, com o layout de lá, e a seta entrando pela borda oposta.
-- [ ] 3.4 A posição acumulada nos datagramas; as teclas, os botões e a rolagem no fluxo confiável.
-- [ ] 3.5 A segurança: a pulsação de 250 ms e a volta em 1 s; soltar tudo ao perder a conexão; Super+Esc; o bloqueio e as janelas de
+- [x] 3.1 Preferências ▸ Aparelhos por Perto: os quatro lugares em volta deste computador; o outro lado aprende o oposto.
+- [x] 3.2 Compositor: a borda com empurrão, esconder a seta, parar de entregar a entrada e mandá-la pelo socket.
+- [x] 3.3 Compositor do outro lado: injetar no caminho de entrada, com o layout de lá, e a seta entrando pela borda oposta.
+- [x] 3.4 A posição acumulada nos datagramas; as teclas, os botões e a rolagem no fluxo confiável.
+- [x] 3.5 A segurança: a pulsação de 250 ms e a volta em 1 s; soltar tudo ao perder a conexão; Super+Esc; o bloqueio e as janelas de
       senha do outro lado só com a opção ligada.
 - [ ] 3.6 As metas: latência, `netem` sem tecla presa, despertares; dois computadores reais; Ajuda, traduções e a versão.
+      (Feito: 1,4 ms no 99º percentil na rede de mentira; 10 mil eventos com 20 ms e 1% de perda sem tecla presa nem clique fora do
+      lugar; em repouso nada chega ao compositor; Ajuda e traduções. Falta: os dois computadores reais.)
 
 ## 4. Etapa 3: enviar arquivos
 - [ ] 4.1 O pedido, o aceite e os fluxos por arquivo; gravar em `Downloads/.glove-partial/`, conferir o

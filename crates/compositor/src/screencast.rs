@@ -129,6 +129,11 @@ impl Drop for Cast {
 /// Whether who connected is the `glove-portal` next to this Glove. It asks the person before
 /// it shares; another program must go through it.
 fn is_portal(stream: &UnixStream) -> bool {
+    is_program(stream, "glove-portal")
+}
+
+/// Whether who connected is the program of this name next to this Glove.
+pub fn is_program(stream: &UnixStream, name: &str) -> bool {
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     let ok = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len) } == 0;
@@ -136,7 +141,12 @@ fn is_portal(stream: &UnixStream) -> bool {
         return false;
     }
     let Ok(exe) = std::fs::read_link(format!("/proc/{}/exe", cred.pid)) else { return false };
-    std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("glove-portal"))).is_some_and(|p| same_program(&exe, &p))
+    // Built from their own folders, in the tests.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("GLOVE_DEBUG_CTL").is_some() && exe.file_name().is_some_and(|f| f == name) {
+        return true;
+    }
+    std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join(name))).is_some_and(|p| same_program(&exe, &p))
 }
 
 /// The same path; an update replaces the file under a program that is running.

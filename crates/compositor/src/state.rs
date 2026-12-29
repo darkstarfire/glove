@@ -186,6 +186,8 @@ pub struct Glove {
     /// The arrow hidden while typing (it sat over the text): back on moving the mouse, a
     /// click, a scroll or a while after the last key.
     pub typing_hide: bool,
+    /// The computers around this one (see nearby.rs).
+    pub nearby: crate::nearby::Nearby,
     pub last_typed: std::time::Instant,
     pub typing_timer: bool,
     /// The arrow hidden over a game (game mode): gone on entering it, back while the mouse
@@ -456,6 +458,7 @@ impl Glove {
             force_quit: None,
             wait_cursor: Default::default(),
             typing_hide: false,
+            nearby: Default::default(),
             last_typed: std::time::Instant::now(),
             typing_timer: false,
             game_cursor_hidden: false,

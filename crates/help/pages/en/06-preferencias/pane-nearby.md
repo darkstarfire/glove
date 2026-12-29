@@ -1,8 +1,6 @@
 # Nearby Devices
 
-Finds the other computers with Glove on the same network and pairs this one with them. Open it in Preferences ▸ Nearby Devices.
-
-Pairing is the base for what comes next: using one keyboard and mouse on more than one computer, and sending files straight from one to the other. For now, paired computers find and recognize each other.
+Finds the other computers with Glove on the same network, pairs this one with them, and uses one keyboard and mouse on all of them. Open it in Preferences ▸ Nearby Devices.
 
 ## Pairing two computers
 
@@ -15,12 +13,24 @@ You only need to do this once. After that, the two recognize each other on their
 
 ## The list
 
+- “Paired, keyboard and mouse connected” (green light): it has a place beside this one, and the pointer can go there.
 - “Paired, nearby” (green light): it is on and on the same network.
 - “Paired, away or turned off” (gray light): it has been paired, but isn’t on the network now.
 - “Found on the network” (blue light): it hasn’t been paired yet.
 - “Has the name of a paired computer, but isn’t it” (orange light): this happens when Glove was reinstalled on the other computer. If that is the case, forget the old one and pair again. If it isn’t, don’t pair.
 
 “Forget…” undoes the pairing on both computers. If the other one is off, this one stops accepting it right away.
+
+## One keyboard and mouse for all
+
+- Pair the computers and, in the drawing on this screen, choose which one is to the left, to the right, above or below this one. Doing it on one is enough: the other learns the opposite side and shows a notice.
+- Push the pointer against that side of the screen: it goes to the other computer, at the same height, and the keyboard goes with it. A light touch is not enough, and the corners don’t count.
+- To come back, push the pointer against the side it came in by.
+- Super+Esc brings everything back at once. On the other computer’s keyboard, Super+Esc sends away the pointer that came from here.
+
+Keys follow the keyboard layout chosen on the other computer. If the network fails or the other one is turned off, the keyboard and mouse return to this one in about a second, and no key stays stuck.
+
+Both computers must be on, logged in and running the same version of Glove. When the other one’s screen is locked, the pointer doesn’t go in, and a password asked for there is typed on its own keyboard. To allow both, turn on “Accept the others’ keyboard on the lock screen and for passwords too” on that computer.
 
 ## Who can find me
 
