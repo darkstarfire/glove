@@ -66,6 +66,19 @@ struct State {
     last: Option<Last>,
 }
 
+impl State {
+    /// The computer `id` goes to a side (None: to none), and who was there leaves it.
+    fn put(&mut self, id: &str, side: Option<usize>) {
+        for d in &mut self.devices {
+            if d.id == id {
+                d.side = side;
+            } else if side.is_some() && d.side == side {
+                d.side = None;
+            }
+        }
+    }
+}
+
 /// Files that go to another computer or come from it.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Transfer {
@@ -352,6 +365,15 @@ impl Nearby {
         }
     }
 
+    /// A choice of the person: shown right away, and said to the service, whose answer is worth.
+    /// (Whatever message is there stays, so that nothing moves under the pointer.)
+    fn set(&mut self, order: serde_json::Value, now: impl FnOnce(&mut State)) {
+        if let (Some(l), Some(s)) = (&mut self.link, &mut self.state) {
+            l.say(order);
+            now(s);
+        }
+    }
+
     fn pairing(&self) -> Option<&Pairing> {
         self.state.as_ref()?.pairing.as_ref()
     }
@@ -433,7 +455,8 @@ impl Nearby {
         ui.paragraph(tr!("Para parear, abra esta tela também no outro computador com Glove, na mesma rede."));
         ui.small(&tr!("Este computador aparece como “{}”.", s.name));
         ui.space(6.0);
-        self.list(ui, &s.devices);
+        // Computers come and go in it: the controls below keep who they are.
+        ui.push_id("list", |ui| self.list(ui, &s.devices));
         ui.space(6.0);
         let chosen = s.devices.iter().find(|d| self.is_chosen(d)).cloned();
         let (mut pair, mut forget) = (false, false);
@@ -537,13 +560,14 @@ impl Nearby {
         for (side, (x, y)) in spots.into_iter().enumerate() {
             let now = paired.iter().position(|d| d.side == Some(side)).map_or(0, |k| k + 1);
             let mut k = now;
-            ui.area(Rect::new(x, y, W, H), |ui| {
+            // By the side, and not by how many computers the list above has at the moment.
+            ui.push_id(("side", side), |ui| ui.area(Rect::new(x, y, W, H), |ui| {
                 if ui.popup(&mut k, &names, W) && k != now {
                     // Out of the side: nobody. Otherwise who was there leaves it by itself.
-                    let (id, to) = if k == 0 { (&paired[now - 1].id, None) } else { (&paired[k - 1].id, Some(SIDES[side])) };
-                    self.say(serde_json::json!({"do": "place", "id": id, "side": to}));
+                    let (id, to) = if k == 0 { (&paired[now - 1].id, None) } else { (&paired[k - 1].id, Some(side)) };
+                    self.set(serde_json::json!({"do": "place", "id": id, "side": to.map(|t| SIDES[t])}), |s| s.put(id, to));
                 }
-            });
+            }));
         }
         ui.space(6.0);
         let waiting = paired.iter().find(|d| d.side.is_some() && d.near && !d.linked);
@@ -554,11 +578,11 @@ impl Nearby {
         ui.space(4.0);
         let mut copies = s.clipboard;
         if ui.checkbox(&mut copies, tr!("Levar junto o que foi copiado (texto, imagem, arquivos e pastas)")) {
-            self.say(serde_json::json!({"do": "clipboard", "value": copies}));
+            self.set(serde_json::json!({"do": "clipboard", "value": copies}), |s| s.clipboard = copies);
         }
         let mut locked = s.locked;
         if ui.checkbox(&mut locked, tr!("Aceitar o teclado dos outros também no bloqueio e nas senhas")) {
-            self.say(serde_json::json!({"do": "locked", "value": locked}));
+            self.set(serde_json::json!({"do": "locked", "value": locked}), |s| s.locked = locked);
         }
     }
 
@@ -577,11 +601,11 @@ impl Nearby {
         let mut k = VALUES.iter().position(|v| *v == now).unwrap_or(1);
         let label = tr!("Quem pode me encontrar:");
         let lw = ui.label_width(label);
-        ui.form_row(label, lw, |ui| {
+        ui.push_id("visibility", |ui| ui.form_row(label, lw, |ui| {
             if ui.popup(&mut k, &names, 230.0) {
-                self.say(serde_json::json!({"do": "visibility", "value": VALUES[k]}));
+                self.set(serde_json::json!({"do": "visibility", "value": VALUES[k]}), |s| s.visibility = VALUES[k].into());
             }
-        });
+        }));
         ui.small_wrapped(match k {
             0 => tr!("Este computador não aparece em nenhum outro, nem nos pareados."),
             1 => tr!("Com esta tela aberta, todos na rede encontram este computador, para poder parear. Com ela fechada, só os pareados."),
@@ -940,6 +964,16 @@ mod tests {
         assert_eq!((s.unwrap().name.as_str(), open), ("outra", true));
         drop(b);
         assert_eq!(l.read(), (None, false));
+    }
+
+    #[test]
+    fn a_side_has_one_computer() {
+        let d = |id: &str, side| Device { id: id.into(), paired: true, side, ..Device::default() };
+        let mut s = State { devices: vec![d("a", Some(1)), d("b", None), d("c", Some(2))], ..State::default() };
+        s.put("b", Some(1));
+        assert_eq!(s.devices, [d("a", None), d("b", Some(1)), d("c", Some(2))]);
+        s.put("c", None);
+        assert_eq!(s.devices, [d("a", None), d("b", Some(1)), d("c", None)]);
     }
 
     #[test]
