@@ -66,4 +66,13 @@
 - [x] 8.1 O roteiro de 20 + 20 toques no L14, com o usuário.
   Dedo cadastrado, 29/12/2026: 30 de 30 (relato do usuário; numa rodada anterior ele não conseguiu 20 seguidas, sem a conta
   das falhas). Dedos não cadastrados: nenhum aceito em 27, e o cadastrado entrou logo depois.
-- [ ] 8.2 O relatório das metas; arquivar. (Falta medir o campo da senha no login e no bloqueio, e a 7.3.)
+- [ ] 8.2 O relatório das metas; arquivar. (Falta a 7.3.)
+
+  | Meta | Medido (29/12/2026) |
+  |---|---|
+  | "Usar a senha" nas janelas: 0,3 s | 0,084 a 0,093 s (5 vezes, sessão oculta) |
+  | No bloqueio: 0,3 s | 0,047 a 0,059 s (3 vezes) |
+  | No login: 1 s | 0,052 a 0,254 s (3 vezes) |
+  | O desenho pela GPU; nada pintado com a tela parada | 0,14 ms por quadro; parado, só a procura de novidades (2,9% de um núcleo, sem otimização) |
+  | Dedo cadastrado: 18 de 20 | 30 de 30 no L14 (relato do usuário) |
+  | Dedo não cadastrado: nenhum em 20 | nenhum em 27 no L14 (relato do usuário) |
