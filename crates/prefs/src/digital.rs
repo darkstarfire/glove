@@ -67,6 +67,27 @@ fn hands(ui: &mut Ui, x: f32, y: f32, enrolled: &[String], chosen: Option<&str>,
 
 type Status = (Reader, Vec<String>);
 
+/// What runs as administrator.
+#[derive(Clone, Copy, PartialEq)]
+enum Job {
+    /// fprintd, and the driver when the reader needs one of its own.
+    Install,
+    /// The key of the Goodix driver, written in the reader.
+    Pair,
+}
+
+impl Job {
+    fn args(self) -> Vec<String> {
+        let list: &[&str] = match self {
+            Job::Install if glove_fingerprint::goodix_55b4() => &["sh", "-c", "export DEBIAN_FRONTEND=noninteractive; apt-get update -qq; apt-get install -y fprintd libfprint-goodix55b4 && { systemctl try-restart fprintd || true; }"],
+            Job::Install => &["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "fprintd"],
+            // What it answers is for the message, and admin::run takes it from the errors.
+            Job::Pair => &["sh", "-c", "exec /usr/lib/libfprint-goodix55b4/key.py write >&2"],
+        };
+        list.iter().map(|a| a.to_string()).collect()
+    }
+}
+
 #[derive(Default)]
 pub struct Digitais {
     /// None until the first answer of fprintd.
@@ -78,8 +99,10 @@ pub struct Digitais {
     chosen: usize,
     /// The finger to take out, waiting for the yes.
     confirm: Option<String>,
-    ask: Option<(Vec<String>, admin::Prompt)>,
-    job: Option<Receiver<Result<(), String>>>,
+    ask: Option<(Job, admin::Prompt)>,
+    /// The yes for writing the key in the reader is being asked.
+    pairing: bool,
+    job: Option<(Job, Receiver<Result<(), String>>)>,
     message: Option<String>,
 }
 
@@ -91,7 +114,7 @@ impl Digitais {
     }
 
     pub fn sheet_open(&self) -> bool {
-        self.ask.is_some() || self.confirm.is_some()
+        self.ask.is_some() || self.confirm.is_some() || self.pairing
     }
 
     pub fn sheet(&mut self, ui: &mut Ui) {
@@ -110,11 +133,21 @@ impl Digitais {
             ui.redraw = true;
             return;
         }
-        let Some((args, mut p)) = self.ask.take() else { return };
+        if self.pairing {
+            let text = tr!("Grava no leitor a chave que o driver usa. O pareamento do leitor com o Windows é apagado para sempre: se você ainda usa a impressão digital no Windows deste computador, ela para de funcionar lá.");
+            let Some(k) = ui.alert(AlertKind::Caution, tr!("Preparar o leitor para o Glove?"), text, &[tr!("Cancelar"), tr!("Preparar")]) else { return };
+            self.pairing = false;
+            if k == 1 {
+                self.start(Job::Pair);
+            }
+            ui.redraw = true;
+            return;
+        }
+        let Some((job, mut p)) = self.ask.take() else { return };
         match p.sheet(ui) {
-            admin::Answer::Waiting => self.ask = Some((args, p)),
+            admin::Answer::Waiting => self.ask = Some((job, p)),
             admin::Answer::Cancel => {}
-            admin::Answer::Password(pw) => self.job = Some(admin::run(args, Some(pw))),
+            admin::Answer::Password(pw) => self.job = Some((job, admin::run(job.args(), Some(pw)))),
         }
     }
 
@@ -133,9 +166,12 @@ impl Digitais {
             self.message = r.err();
             self.refresh();
         }
-        if let Some(r) = self.job.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        if let Some((job, r)) = self.job.as_ref().and_then(|(j, rx)| Some((*j, rx.try_recv().ok()?))) {
             self.job = None;
-            self.message = r.err().map(|e| tr!("Não foi possível instalar: {}", e));
+            self.message = r.err().map(|e| match job {
+                Job::Install => tr!("Não foi possível instalar: {}", e),
+                Job::Pair => tr!("O leitor não foi preparado: {}", e.trim_start_matches("stop ").trim_start_matches("failed ")),
+            });
             self.refresh();
         }
     }
@@ -165,24 +201,36 @@ impl Digitais {
         ui.space(4.0);
         match reader {
             Reader::None => {}
+            Reader::NoDriver(name) if glove_fingerprint::goodix_55b4() && has_apt() => {
+                ui.paragraph(&tr!("Este computador tem um leitor, {}, que precisa de um driver próprio, feito pela comunidade.", name));
+                ui.space(6.0);
+                if self.button(ui, tr!("Instalar o Driver…")) {
+                    self.start(Job::Install);
+                }
+            }
+            Reader::NotPaired(_) => {
+                ui.paragraph(tr!("O leitor ainda está pareado com o Windows. Prepare-o uma vez para cadastrar os dedos aqui."));
+                ui.space(6.0);
+                if self.button(ui, tr!("Preparar o Leitor…")) {
+                    self.message = None;
+                    self.pairing = true;
+                    ui.redraw = true;
+                }
+            }
             Reader::NoDriver(name) => ui.paragraph(&tr!("Este computador tem um leitor, {}, mas o sistema não tem o driver dele. As digitais ficam disponíveis quando o driver for instalado.", name)),
             Reader::Error(e) => ui.paragraph(&tr!("O serviço de impressão digital não respondeu: {}", e)),
             Reader::NoService(name) => {
                 ui.paragraph(&tr!("Este computador tem um leitor: {}. Falta instalar o serviço de impressão digital do sistema.", name));
                 ui.space(6.0);
-                if std::path::Path::new("/usr/bin/apt-get").exists() {
-                    ui.set_active(self.job.is_none());
-                    if ui.button(tr!("Instalar…")) {
-                        self.install();
-                    }
-                    ui.set_active(true);
+                if has_apt() && self.button(ui, tr!("Instalar…")) {
+                    self.start(Job::Install);
                 }
             }
             Reader::Ready { .. } => self.ready(ui, &fingers, has_password),
         }
-        if self.job.is_some() {
+        if let Some((job, _)) = self.job {
             ui.space(6.0);
-            ui.small(tr!("Instalando…"));
+            ui.small(if job == Job::Pair { tr!("Preparando o leitor…") } else { tr!("Instalando…") });
         }
         if let Some(m) = self.message.clone() {
             ui.space(6.0);
@@ -190,13 +238,23 @@ impl Digitais {
         }
     }
 
-    fn install(&mut self) {
-        let args: Vec<String> = ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "fprintd"].map(String::from).into();
+    /// A button that waits for what is running.
+    fn button(&self, ui: &mut Ui, text: &str) -> bool {
+        ui.set_active(self.job.is_none());
+        let clicked = ui.button(text);
+        ui.set_active(true);
+        clicked
+    }
+
+    fn start(&mut self, job: Job) {
         self.message = None;
         match admin::sudo_state() {
-            admin::Sudo::Free => self.job = Some(admin::run(args, None)),
+            admin::Sudo::Free => self.job = Some((job, admin::run(job.args(), None))),
             admin::Sudo::No => self.message = Some(tr!("Só uma conta de administrador pode instalar programas.").into()),
-            admin::Sudo::Password => self.ask = Some((args, admin::Prompt::new(tr!("Instalar o serviço de impressão digital.").into()))),
+            admin::Sudo::Password => {
+                let why = if job == Job::Pair { tr!("Preparar o leitor de impressão digital.") } else { tr!("Instalar o serviço de impressão digital.") };
+                self.ask = Some((job, admin::Prompt::new(why.into())));
+            }
         }
     }
 
@@ -248,6 +306,10 @@ impl Digitais {
             ui.redraw = true;
         }
     }
+}
+
+fn has_apt() -> bool {
+    std::path::Path::new("/usr/bin/apt-get").exists()
 }
 
 // --- what the two windows share ------------------------------------------------------------

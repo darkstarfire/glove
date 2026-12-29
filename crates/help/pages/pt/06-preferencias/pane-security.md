@@ -17,6 +17,8 @@ Aparece quando o computador tem um leitor de impressão digital. O desenho das m
 
 A conta precisa ter uma senha para cadastrar um dedo. As imagens dos dedos não passam pelo Glove: quem guarda e compara as digitais é o serviço do sistema (fprintd), neste computador.
 
+Os leitores Goodix de alguns ThinkPads (27c6:55b4) usam um driver feito pela comunidade. A ISO do Glove OS já o instala nesses computadores; nos outros casos, use “Instalar o Driver…”. Se o leitor já foi usado no Windows, aparece “Preparar o Leitor…”: ele grava a chave do driver e apaga para sempre o pareamento com o Windows, onde a impressão digital para de funcionar.
+
 ## Entrar e desbloquear com o dedo
 
 Com um dedo cadastrado, a tela de login (depois de escolher o seu nome) e a tela de bloqueio mostram o desenho de uma digital no lugar da senha: encoste o dedo no leitor para entrar.

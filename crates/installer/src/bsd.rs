@@ -252,7 +252,7 @@ mod tests {
             livre: Some((1050624, 400_000_000)),
             ao_vivo: false,
         };
-        Escolhas { idioma: "pt_BR.UTF-8".into(), layout: "br".into(), variante: String::new(), fuso: "America/Sao_Paulo".into(), disco, modo, nome: "Ana".into(), usuario: "ana".into(), senha: "segredo".into(), computador: "pc-ana".into(), uefi, tema: "modern".into() }
+        Escolhas { idioma: "pt_BR.UTF-8".into(), layout: "br".into(), variante: String::new(), fuso: "America/Sao_Paulo".into(), disco, modo, nome: "Ana".into(), usuario: "ana".into(), senha: "segredo".into(), computador: "pc-ana".into(), uefi, tema: "modern".into(), goodix: false }
     }
 
     fn cmds(p: &[Passo]) -> Vec<String> {

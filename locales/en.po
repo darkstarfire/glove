@@ -12560,3 +12560,33 @@ msgstr "Reading…"
 
 msgid "Digital reconhecida"
 msgstr "Fingerprint recognized"
+msgid "Este computador tem um leitor, {}, que precisa de um driver próprio, feito pela comunidade."
+msgstr "This computer has a reader, {}, that needs a driver of its own, made by the community."
+
+msgid "Instalar o Driver…"
+msgstr "Install the Driver…"
+
+msgid "O leitor ainda está pareado com o Windows. Prepare-o uma vez para cadastrar os dedos aqui."
+msgstr "The reader is still paired with Windows. Prepare it once to enroll fingers here."
+
+msgid "Preparar o Leitor…"
+msgstr "Prepare the Reader…"
+
+msgid "Preparar o leitor para o Glove?"
+msgstr "Prepare the reader for Glove?"
+
+msgid "Grava no leitor a chave que o driver usa. O pareamento do leitor com o Windows é apagado para sempre: se você ainda usa a impressão digital no Windows deste computador, ela para de funcionar lá."
+msgstr "Writes in the reader the key that the driver uses. The pairing of the reader with Windows is erased for good: if you still use the fingerprint in Windows on this computer, it stops working there."
+
+msgid "Preparar"
+msgstr "Prepare"
+
+msgid "Preparando o leitor…"
+msgstr "Preparing the reader…"
+
+msgid "Preparar o leitor de impressão digital."
+msgstr "Prepare the fingerprint reader."
+
+msgid "O leitor não foi preparado: {}"
+msgstr "The reader was not prepared: {}"
+

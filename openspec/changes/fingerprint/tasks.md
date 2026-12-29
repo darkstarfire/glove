@@ -49,10 +49,11 @@
 ## 7. O driver do Goodix no Glove OS (uma versão; pedido do usuário em 29/12/2026)
 
 - [x] 7.1 O fork (`fabioaacarneiro/libfprint-goodix55b4-milan`, ramo `glove`) compila o pacote do Debian 13 numa release (`glove-VERSÃO-N`).
-- [ ] 7.2 O pacote no repositório apt do Glove (estável e Testes), na versão fixada em `glove-setup-tool.sh`, e nas atualizações.
-- [ ] 7.3 A ISO leva o pacote; o instalador o põe só onde há um leitor que ele atende, também sem internet.
-- [ ] 7.4 Preferências > Segurança: instalar o driver quando falta, e "Preparar o leitor" (a chave) com aviso e confirmação.
-- [ ] 7.5 Testes sem o leitor de verdade; Ajuda pt e en; traduções; `tools/goodix-55b4` sai quando as telas fizerem o mesmo.
+- [x] 7.2 O pacote no repositório apt do Glove (estável e Testes), na versão fixada em `glove-setup-tool.sh`, e nas atualizações.
+- [ ] 7.3 A ISO leva o pacote; o instalador o põe só onde há um leitor que ele atende, também sem internet. (Feito e provado
+  com o apt simulado; falta ver numa ISO de verdade, que só sai com o estável.)
+- [x] 7.4 Preferências > Segurança: instalar o driver quando falta, e "Preparar o leitor" (a chave) com aviso e confirmação.
+- [x] 7.5 Testes sem o leitor de verdade; Ajuda pt e en; traduções; `tools/goodix-55b4` sai quando as telas fizerem o mesmo.
 
 ## 8. Fim
 

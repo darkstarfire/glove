@@ -61,6 +61,9 @@ pub enum Reader {
     NoService(String),
     /// A reader is connected (its name), and the system has no driver for it.
     NoDriver(String),
+    /// A Goodix reader still paired with Windows: it needs the key of its driver (see
+    /// `goodix_55b4`) before the first finger.
+    NotPaired(String),
     /// fprintd did not answer.
     Error(String),
     /// Ready to use. `swipe`: the finger slides over it, instead of resting on it.
@@ -76,6 +79,24 @@ fn usb_reader() -> Option<String> {
         let name = read(&d, "product");
         is_reader(&name).then(|| format!("{name} ({}:{})", read(&d, "idVendor"), read(&d, "idProduct")))
     })
+}
+
+/// The Goodix readers that only the community driver takes (the package libfprint-goodix55b4).
+const GOODIX: [&str; 3] = ["55b4", "5584", "55a4"];
+
+/// Is one of those readers in this computer?
+pub fn goodix_55b4() -> bool {
+    let read = |d: &std::path::Path, f: &str| std::fs::read_to_string(d.join(f)).unwrap_or_default();
+    std::fs::read_dir("/sys/bus/usb/devices").is_ok_and(|l| l.flatten().any(|e| is_goodix(&read(&e.path(), "idVendor"), &read(&e.path(), "idProduct"))))
+}
+
+/// What the Goodix driver says when the reader has the key of Windows, and not its own.
+fn without_key(error: &str) -> bool {
+    error.contains("not provisioned with the zero PSK")
+}
+
+fn is_goodix(vendor: &str, product: &str) -> bool {
+    vendor.trim() == "27c6" && GOODIX.contains(&product.trim())
 }
 
 fn is_reader(product: &str) -> bool {
@@ -105,12 +126,17 @@ pub fn status() -> (Reader, Vec<String>) {
     let look = || -> zbus::Result<Option<(Reader, Vec<String>)>> {
         let conn = Connection::system()?;
         let Some(dev) = device(&conn)? else { return Ok(None) };
-        let reader = Reader::Ready { name: dev.get_property("name").unwrap_or_default(), swipe: dev.get_property::<String>("scan-type").is_ok_and(|t| t == "swipe") };
+        let name: String = dev.get_property("name").unwrap_or_default();
+        let mut reader = Reader::Ready { name: name.clone(), swipe: dev.get_property::<String>("scan-type").is_ok_and(|t| t == "swipe") };
         let fingers = match dev.call::<_, _, Vec<String>>("ListEnrolledFingers", &("",)) {
             Ok(f) => f,
             Err(e) if error_name(&e).ends_with("NoEnrolledPrints") => Vec::new(),
             Err(e) => return Err(e),
         };
+        // Only turning it on tells, and with a finger enrolled it was already on once.
+        if fingers.is_empty() && goodix_55b4() && claim(&conn, "").is_err_and(|e| without_key(&e.to_string())) {
+            reader = Reader::NotPaired(name);
+        }
         Ok(Some((reader, fingers)))
     };
     match look() {
@@ -516,6 +542,15 @@ pub fn remove(finger: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_readers_of_the_community_driver_ask_for_it() {
+        assert!(is_goodix("27c6\n", "55b4\n"));
+        assert!(!is_goodix("27c6", "538d"));
+        assert!(!is_goodix("06cb", "55b4"));
+        assert!(without_key("Open failed with error: Sensor is not provisioned with the zero PSK (flags 0xbb020003); provision it"));
+        assert!(!without_key("Device was already claimed"));
+    }
 
     #[test]
     fn readers_by_their_name() {
