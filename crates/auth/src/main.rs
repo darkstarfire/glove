@@ -35,7 +35,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use glove_ui::{
     paint::{chrome::wrap_lines, draw::*, icons::{self, Icon}},
@@ -248,6 +248,9 @@ struct Ask {
     /// A resposta do ajudante, recebida no tique e tratada no quadro seguinte.
     outcome: Option<Result<bool, String>>,
     finger: finger::Finger,
+    since: Instant,
+    /// When the finger was recognized: the window shows it for a moment, and closes.
+    good: Option<Instant>,
     /// What the wait for the finger says.
     said: Option<Receiver<Said>>,
     /// Letting it go gives up the finger (in the sudo mode).
@@ -256,6 +259,11 @@ struct Ask {
     /// No modo sudo: a senha conferida, para escrever na saída depois que a janela fechar.
     password: Option<Arc<Mutex<Option<String>>>>,
 }
+
+/// How long the window shows that the finger was recognized.
+const RECOGNIZED: Duration = Duration::from_millis(700);
+/// How long the password waits to show while it is not known whether there is a finger.
+const PROBE: Duration = Duration::from_millis(900);
 
 impl Ask {
     /// What polkit's helper said since the last frame.
@@ -269,6 +277,11 @@ impl Ask {
                     if self.finger.gone() {
                         self.error = Some(tr!("Use a senha para continuar.").into());
                     }
+                }
+                Said::Right if self.finger.showing() => {
+                    self.finger.figure.good = true;
+                    self.finger.figure.target = 1.0;
+                    self.good = Some(Instant::now());
                 }
                 Said::Right => self.outcome = Some(Ok(true)),
                 Said::Wrong => (self.waiting, self.outcome) = (false, Some(Ok(false))),
@@ -285,11 +298,11 @@ impl Ask {
         const SIZE: f32 = 60.0;
         let (w, h) = (ui.c.w, ui.c.h);
         let top = (y + 4.0).max(88.0);
-        let colors = draw::Colors { base: rgba(150, 154, 166, 255), ink: ui.theme.accent, behind: None };
+        let colors = draw::Colors { base: rgba(150, 154, 166, 255), ink: ui.theme.accent, behind: Some(rgba(232, 232, 235, 255)) };
         if let Some(d) = self.finger.figure.paint(ui.c, x + SIZE / 2.0, top + SIZE / 2.0, SIZE, true, colors) {
             ui.wake_after_in(d, Rect::new(x - 8.0, top - 2.0, SIZE + 16.0, SIZE + 4.0));
         }
-        let (bad, t) = self.finger.hint.clone().unwrap_or((false, tr!("Encoste o dedo no leitor").into()));
+        let (bad, t) = self.finger.figure.says().map(|t| (false, t.to_string())).or_else(|| self.finger.hint.clone()).unwrap_or((false, tr!("Encoste o dedo no leitor").into()));
         let color = if bad { rgba(180, 30, 30, 255) } else { rgba(50, 50, 56, 255) };
         let lines: Vec<String> = wrap_lines(ui.fonts, &t, 12.0, false, tw - SIZE - 16.0).into_iter().take(3).collect();
         let mut ty = top + SIZE / 2.0 + 4.0 - 8.0 * (lines.len() as f32 - 1.0);
@@ -303,10 +316,15 @@ impl Ask {
         let bw = ui.text_width(tr!("Cancelar"), 13.0, false) + ui.text_width(tr!("Usar a senha"), 13.0, false) + 72.0;
         ui.area(Rect::new(w - 20.0 - bw, h - 40.0, bw, 30.0), |ui| {
             ui.horizontal(|ui| {
+                ui.set_active(self.good.is_none());
                 cancel = ui.button(tr!("Cancelar"));
                 password = ui.button(tr!("Usar a senha"));
+                ui.set_active(true);
             });
         });
+        if self.good.is_some() {
+            return;
+        }
         if password {
             self.finger.type_password(true);
             ui.redraw = true;
@@ -423,6 +441,11 @@ impl App for Ask {
                 Err(e) => self.error = Some(e),
             }
         }
+        if self.good.is_some_and(|t| t.elapsed() >= RECOGNIZED) {
+            *self.result.lock().unwrap() = 0;
+            ui.close = true;
+            return;
+        }
         let (w, h) = (ui.c.w, ui.c.h);
         ui.c.fill_rect(0.0, 0.0, w, h, &vgrad(0.0, h, &[(0.0, rgba(238, 238, 240, 255)), (1.0, rgba(226, 226, 230, 255))]));
         icons::draw(ui.c, ui.fonts, Icon::Pref(icons::PrefKind::Security), 20.0, 18.0, 64.0, None);
@@ -436,12 +459,20 @@ impl App for Ask {
             y += 16.0;
         }
         let busy = self.checking.is_some() || self.waiting;
-        if self.finger.showing() && ui.typed().chars().any(|c| !c.is_control()) {
+        // Not known yet whether there is a finger to wait for: neither one nor the other.
+        let probing = self.said.is_some() && !self.finger.known && !self.finger.typing && self.since.elapsed() < PROBE;
+        if (self.finger.showing() && self.good.is_none() || probing) && ui.typed().chars().any(|c| !c.is_control()) {
             // Typing goes to the password, with the first letter.
             self.finger.type_password(true);
         }
         if self.finger.showing() && !busy {
             self.finger_ui(ui, x, y, tw);
+        } else if probing && !self.finger.typing {
+            self.action_text(ui);
+            let mut cancel = false;
+            let bw = ui.text_width(tr!("Cancelar"), 13.0, false) + 40.0;
+            ui.area(Rect::new(w - 20.0 - bw, h - 40.0, bw, 30.0), |ui| cancel = ui.button(tr!("Cancelar")));
+            self.cancel(ui, cancel);
         } else {
             self.password_ui(ui, x, y, tw, busy);
         }
@@ -479,7 +510,9 @@ fn ask() -> i32 {
         checking: None,
         waiting: false,
         outcome: None,
-        finger: finger::Finger::default(),
+        finger: finger::Finger::new(finger),
+        since: Instant::now(),
+        good: None,
         result: result.clone(),
         password: None,
     };
@@ -519,6 +552,8 @@ fn ask_sudo() -> i32 {
         waiting: false,
         outcome: None,
         finger: finger::Finger::default(),
+        since: Instant::now(),
+        good: None,
         result: result.clone(),
         password: Some(password.clone()),
     };

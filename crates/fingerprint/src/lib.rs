@@ -12,9 +12,10 @@ use std::sync::{
     mpsc::{channel, Receiver, RecvTimeoutError},
     Arc, Mutex,
 };
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use zbus::blocking::{Connection, Proxy};
-use zbus::zvariant::OwnedObjectPath;
+use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
 const SERVICE: &str = "net.reactivated.Fprint";
 const DEVICE: &str = "net.reactivated.Fprint.Device";
@@ -174,6 +175,8 @@ pub enum Event {
     Finger(String),
     /// Enrolling: one more good reading.
     Stage,
+    /// Checking: a finger touched the reader, which is reading it (true), or it was lifted.
+    Touch(bool),
     /// The reading did not count.
     Retry(Retry),
     /// Checking: the reader got hot and libfprint turned it off. `Ready` comes again when it
@@ -386,7 +389,11 @@ fn verify(conn: &Connection, user: &str, stop: &AtomicBool, send: &Tell) -> zbus
     let mut signals = dev.receive_all_signals()?;
     // In a thread of their own, to wait for them with a time (it ends with the connection).
     let (tx, answers) = channel();
+    let props = Proxy::new(conn, SERVICE, dev.path().to_owned(), "org.freedesktop.DBus.Properties")?;
+    let mut changes = props.receive_signal("PropertiesChanged")?;
+    let changed = tx.clone();
     std::thread::spawn(move || while signals.next().is_some_and(|m| tx.send(m).is_ok()) {});
+    std::thread::spawn(move || while changes.next().is_some_and(|m| changed.send(m).is_ok()) {});
     dev.call::<_, _, ()>("VerifyStart", &("any",))?;
     send(Event::Ready(1));
     let first = Instant::now();
@@ -427,6 +434,13 @@ fn verify(conn: &Connection, user: &str, stop: &AtomicBool, send: &Tell) -> zbus
         }
         match m.header().member().map(|n| n.as_str()) {
             Some("VerifyStatus") => {}
+            Some("PropertiesChanged") => {
+                let (_, now, _): (String, HashMap<String, OwnedValue>, Vec<String>) = m.body().deserialize()?;
+                if let Some(on) = now.get("finger-present").and_then(|v| bool::try_from(v).ok()) {
+                    send(Event::Touch(on));
+                }
+                continue;
+            }
             Some("VerifyFingerSelected") => {
                 let f: String = m.body().deserialize()?;
                 only = fingers.iter().position(|x| *x == f);
@@ -440,13 +454,19 @@ fn verify(conn: &Connection, user: &str, stop: &AtomicBool, send: &Tell) -> zbus
         }
         let (result, done): (String, bool) = m.body().deserialize()?;
         let what = result.strip_prefix("verify-").unwrap_or(&result);
+        // Told before anything else: a real reader takes a while to stop (it waits for the
+        // finger to be lifted).
+        let recognized = what == "match" && done;
+        if recognized {
+            send(Event::Done);
+        }
         if done {
             let _ = dev.call::<_, _, ()>("VerifyStop", &());
         }
         match what {
-            "match" if done => {
+            _ if recognized => {
                 let _ = dev.call::<_, _, ()>("Release", &());
-                return Ok(send(Event::Done));
+                return Ok(());
             }
             "no-match" => send(Event::NoMatch),
             // fprintd says the same of a reader that went away and of one that got hot (libfprint

@@ -89,12 +89,13 @@ impl Lock {
     /// The picture with the finger, when it changed.
     pub fn finger_paint(&mut self, fonts: &Fonts, theme: &Theme, sc: f32) {
         let Some(f) = self.finger.as_mut().filter(|f| f.showing()) else { return };
-        let key = (usize::MAX, f.hint.as_ref().map(|h| h.1.clone()), false, false, self.pressed.is_some(), sc.to_bits() as i32, 0);
+        let hint = f.figure.says().map(|t| (false, t.to_string())).or_else(|| f.hint.clone());
+        let key = (usize::MAX, hint.as_ref().map(|h| h.1.clone()), false, false, self.pressed.is_some(), sc.to_bits() as i32, 0);
         let due = f.next.is_some_and(|t| t <= Instant::now());
         if !due && self.key.as_ref() == Some(&key) {
             return;
         }
-        let (bad, hint) = f.hint.clone().unwrap_or((false, tr!("Encoste o dedo no leitor").into()));
+        let (bad, hint) = hint.unwrap_or((false, tr!("Encoste o dedo no leitor").into()));
         let pressed = self.pressed.is_some();
         let (c, next) = if self.modern {
             modern(fonts, &self.login, &self.name, self.photo.as_ref(), &mut f.figure, &hint, bad, pressed, sc)
@@ -191,7 +192,9 @@ impl Glove {
         let Some(l) = &mut self.lock else { return };
         let (turn, event) = match said {
             Said::Enrolled => {
-                l.finger = Some(LockFinger { running: None, turn: 0, ready: false, typing: !l.password.is_empty(), figure: Default::default(), hint: None, resting: false, wrong: 0, fails: 0, next: None });
+                // The finger comes first, even while the reader is being turned on.
+                l.key = None;
+                l.finger = Some(LockFinger { running: None, turn: 0, ready: true, typing: !l.password.is_empty(), figure: Default::default(), hint: None, resting: false, wrong: 0, fails: 0, next: None });
                 return self.finger_listen();
             }
             Said::Event(t, e) => (t, e),
@@ -216,6 +219,7 @@ impl Glove {
                     f.hint = Some((false, tr!("Encoste este dedo no leitor: {}", finger_name(&name))));
                 }
             }
+            Event::Touch(on) => f.figure.read(on),
             Event::Retry(r) => {
                 f.figure.touch();
                 f.hint = Some((true, r.text().into()));

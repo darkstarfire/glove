@@ -123,8 +123,10 @@ fn once(user: &str, cookie: &str, finger: &mut bool, asks: &Receiver<String>, te
 /// The finger in the window.
 #[derive(Default)]
 pub struct Finger {
-    /// The reader is waiting.
+    /// There is a finger, and the reader waits for it (or is being turned on).
     ready: bool,
+    /// It is known whether there is a finger.
+    pub known: bool,
     /// The person wants the password.
     pub typing: bool,
     resting: bool,
@@ -134,6 +136,11 @@ pub struct Finger {
 }
 
 impl Finger {
+    /// `possible`: whether a finger serves for this request.
+    pub fn new(possible: bool) -> Self {
+        Self { known: !possible, ..Default::default() }
+    }
+
     pub fn showing(&self) -> bool {
         self.ready && !self.typing
     }
@@ -151,14 +158,18 @@ impl Finger {
     /// Only the password from here on. Whether the drawing was in sight.
     pub fn gone(&mut self) -> bool {
         let was = self.showing();
+        self.known = true;
         self.ready = false;
         was
     }
 
     pub fn state(&mut self, state: &str) {
         match state.split_once(':').unwrap_or((state, "")) {
+            ("preparing", _) => (self.ready, self.known) = (true, true),
+            ("touch", _) => self.figure.read(true),
+            ("lift", _) => self.figure.read(false),
             ("waiting", _) => {
-                self.ready = true;
+                (self.ready, self.known) = (true, true);
                 if std::mem::take(&mut self.resting) {
                     self.hint = None;
                     self.figure.touch();
