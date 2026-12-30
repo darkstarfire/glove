@@ -77,8 +77,12 @@ perto de 45 quadros por segundo quando tudo muda.
 - **No computador controlado, a mesa sai na direção de quem a assume** (`far_leave.rs`), e não some de repente: com quem controla à
   esquerda, ela MUST sair pela esquerda e voltar por ela. Como a mesa toma na hora o tamanho do outro monitor, o que sai é uma foto
   dela como estava; o que volta é a mesa de verdade. Com a tela bloqueada, o bloqueio aparece na hora.
-- **Num monitor 4K, a pessoa pode preferir fluidez**: a mesa vem com dois terços dos pontos e da escala, com o mesmo espaço (4K em 1,5
-  vira 2560 × 1440 em 1). Comprimir cai de 18 para 9 ms no ThinkPad. Vem desligada, porque o texto perde nitidez.
+- **A pessoa escolhe a resolução da imagem**, para cada computador, em quem controla: a do monitor (como vem), 1440, 1080 ou 720
+  linhas, e nunca mais do que o monitor tem. (Antes era uma caixa, "mais fluida", só para 4K; quem a tinha marcada fica com 1440.)
+  A escala cai junto, até 1: enquanto dá, a mesa tem o mesmo espaço (4K em 1,5 vira 2560 × 1440 em 1); daí para baixo ela tem menos
+  espaço e aparece ampliada, com o texto legível. O serviço diz ao compositor o tamanho dela em pontos (`room`), e a seta
+  MUST cair no mesmo lugar da mesa, qualquer que seja a resolução. Comprimir leva 17 ms em 4K e 9 em 1440 no ThinkPad (os registros
+  do mantenedor, 2026-12-30), e em 4K ele não passa de umas 32 imagens por segundo.
 - **Uma versão antiga do outro lado** não conhece o pedido e só fecha aquele fluxo: o teclado e o mouse continuam.
   As teclas têm prioridade.
 

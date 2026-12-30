@@ -49,7 +49,13 @@ On the other computer’s monitor, the desktop leaves towards the one you are us
 
 Both need a video card that compresses video. On a slow network the picture is a little less smooth, but it does not fall behind. The pointer is drawn on this computer and answers at once.
 
-On a 4K monitor, if scrolling pages or moving windows feels heavy, check “On a 4K monitor, a smoother and slightly less sharp picture”. It counts the next time the pointer goes there.
+If scrolling pages or moving windows is slow, choose a lower resolution in “Resolution of that picture”. The other computer makes the picture, and in 4K it is four times the work of 1920 × 1080.
+
+- “This monitor’s”: the sharpest. It is the default.
+- “2560 × 1440”: on a 4K monitor, almost as sharp, with less than half the work.
+- “1920 × 1080” and “1280 × 720”: the lightest. On a larger monitor, everything looks bigger and less sharp.
+
+You choose it on the computer you are using, one for each other computer, and it counts the next time the pointer goes there. The picture never has more than the resolution of this monitor.
 
 ## Copy here, paste there
 

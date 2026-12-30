@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use smithay::backend::input::{ButtonState, KeyState};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{generic::Generic, Interest, LoopHandle, Mode as Poll, PostAction};
-use smithay::utils::{Logical, Point, Rectangle};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use crate::clipboard::TEXT_TYPES;
 use crate::desk::{GNOME_FILES, URI_LIST};
@@ -127,6 +127,9 @@ enum Order {
     Unseen,
     /// Who sees this desk draws the arrow by itself: it is told how and where it is.
     Drawn,
+    /// The size of the desk that is seen here, in points: with a lower resolution it is not the one
+    /// of this monitor.
+    Room { w: f64, h: f64 },
     /// The arrow of this computer there, over the desk that is seen here.
     Arrow(Report),
     /// The arrow of another computer comes in by this side.
@@ -371,6 +374,8 @@ pub struct Nearby {
     still: Vec<Side>,
     keys: Vec<Shortcut>,
     push: Push,
+    /// The size of the desk that is seen here, when it was told.
+    room: Option<Size<i32, Logical>>,
     /// Where the arrow was when it went by the shortcut: it comes back there.
     spot: Option<Point<f64, Logical>>,
     mode: Mode,
@@ -624,9 +629,15 @@ impl Glove {
                 }
             }
             Order::Drawn => self.nearby.drawn = self.nearby.guest(),
+            Order::Room { w, h } => {
+                if self.nearby.away() && [w, h].iter().all(|v| (100.0..=16384.0).contains(v)) {
+                    self.nearby.room = Some((w.round() as i32, h.round() as i32).into());
+                }
+            }
             Order::Arrow(r) => {
                 if let (true, Some((area, ..))) = (self.nearby.away(), self.nearby.from) {
-                    self.nearby.arrow = FarArrow::new(self.nearby.arrow.take(), r, self.nearby.walk, area.size);
+                    let room = self.nearby.room.unwrap_or(area.size);
+                    self.nearby.arrow = FarArrow::new(self.nearby.arrow.take(), r, self.nearby.walk, room);
                     self.dirty = true;
                 }
             }
@@ -740,6 +751,14 @@ impl Glove {
         self.dirty = true;
     }
 
+    /// How much larger the desk of the other computer is seen here than it is.
+    pub fn nearby_enlarged(&self) -> (f64, f64) {
+        match (self.nearby.from, self.nearby.room) {
+            (Some((area, ..)), Some(r)) => (area.size.w as f64 / r.w as f64, area.size.h as f64 / r.h as f64),
+            _ => (1.0, 1.0),
+        }
+    }
+
     /// The other computer has nothing more here: what it held down is released.
     fn nearby_leave(&mut self) {
         let Mode::Guest { down, side, .. } = &mut self.nearby.mode else { return };
@@ -807,7 +826,7 @@ impl Glove {
         self.nearby.spot = None;
         self.release_all_keys();
         self.nearby.from = self.nearby_monitor();
-        (self.nearby.walk, self.nearby.arrow) = Default::default();
+        (self.nearby.walk, self.nearby.arrow, self.nearby.room) = Default::default();
         self.nearby.mode = Mode::There { side, at, heard: Instant::now(), held };
         self.nearby_share(side);
         let ((w, h), scale) = self.nearby.from.map_or(((0, 0), 1.0), |f| (f.1, f.2));
@@ -1087,7 +1106,7 @@ impl Glove {
         self.nearby.say(&Say::Motion { x: d.x, y: d.y });
         self.nearby.walk += d;
         if let (Some(a), Some((area, ..))) = (&mut self.nearby.arrow, self.nearby.from) {
-            a.walked(d, area.size);
+            a.walked(d, self.nearby.room.unwrap_or(area.size));
             self.dirty = true;
         }
         true
@@ -1296,6 +1315,7 @@ mod tests {
         assert_eq!(l, r#"{"do":"arrow","at":[1.5,2.0],"walk":[3.0,4.0],"look":{"is":"named","name":"text"}}"#);
         assert!(matches!(o(&l), Order::Arrow(b) if b == r));
         assert!(matches!(o(r#"{"do":"drawn"}"#), Order::Drawn));
+        assert!(matches!(o(r#"{"do":"room","w":1920.0,"h":1080.0}"#), Order::Room { w: 1920.0, h: 1080.0 }));
         assert!(matches!(o(r#"{"do":"enter","side":"left","at":0.5}"#), Order::Enter { show: false, .. }));
         assert!(matches!(o(r#"{"do":"unseen"}"#), Order::Unseen));
     }

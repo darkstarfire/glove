@@ -49,7 +49,13 @@ No monitor do outro computador, a mesa sai na direção de quem está usando, e 
 
 Os dois precisam de uma placa de vídeo que comprima vídeo. Se a rede for lenta, a imagem perde um pouco de fluidez, mas não acumula atraso. A seta é desenhada neste computador e responde na hora.
 
-Num monitor 4K, se rolar páginas ou mover janelas ficar pesado, marque “Em monitor 4K, imagem mais fluida e um pouco menos nítida”. Vale na próxima vez que a seta passar.
+Se rolar páginas ou mover janelas ficar lento, escolha uma resolução menor em “Resolução dessa imagem”. Quem faz a imagem é o outro computador, e em 4K ela dá quatro vezes mais trabalho do que em 1920 × 1080.
+
+- “A deste monitor”: a mais nítida. É como vem.
+- “2560 × 1440”: num monitor 4K, quase tão nítida, com menos da metade do trabalho.
+- “1920 × 1080” e “1280 × 720”: as mais leves. Num monitor maior, tudo aparece ampliado e menos nítido.
+
+A escolha é feita no computador que você está usando, uma para cada outro computador, e vale na próxima vez que a seta passar. A imagem nunca passa da resolução deste monitor.
 
 ## Copiar aqui e colar lá
 
