@@ -1226,6 +1226,17 @@ impl Files {
         true
     }
 
+    /// Where Ctrl+V (and "Colar") puts things: inside the folder chosen, when it is the only
+    /// one chosen (not one of those being pasted: a folder does not go into itself); else
+    /// the folder in view.
+    fn paste_dir(&self, srcs: &[PathBuf]) -> PathBuf {
+        let cur = self.current();
+        match self.selected.as_ref() {
+            Some(p) if self.extra.is_empty() && *p != cur && p.starts_with(&cur) && p.is_dir() && !apps::is_virtual(p) && !smart::is_smart(p) && !srcs.iter().any(|s| p.starts_with(s)) => p.clone(),
+            _ => cur,
+        }
+    }
+
     fn handle_drop(&mut self, paths: Vec<PathBuf>) {
         use std::os::unix::fs::MetadataExt;
         let target = self.drop_target.clone().unwrap_or_else(|| self.current());
@@ -2814,6 +2825,54 @@ impl Files {
                 ui.c.stroke(rrect(area.x + 2.0, y + 0.5, area.w - 4.0 - glove_ui::SCROLLBAR_W, ROW_H - 1.0, 4.0), &solid(ui.theme.accent), 2.0);
             }
         }
+        // Rubber band: a press in the empty part of the list (below the rows), dragged,
+        // chooses the rows it touches (as in the icons).
+        let body = Rect::new(area.x, area.y + glove_ui::TABLE_HEADER_H, area.w - glove_ui::SCROLLBAR_W, area.h - glove_ui::TABLE_HEADER_H);
+        if ui.mouse_pressed() && r.pressed.is_none() && self.ctx.is_none() && self.rename.is_none() {
+            let (px0, py0) = ui.pointer();
+            let i = ((py0 - body.y + state.scroll) / ROW_H).floor();
+            if body.contains((px0, py0)) && (i < 0.0 || i as usize >= entries.len()) {
+                // Kept in the list's coordinates (the band holds while the list scrolls).
+                self.band = Some((px0, py0 + state.scroll));
+                self.selected = None;
+                self.extra.clear();
+            }
+        }
+        if let Some((bx, by)) = self.band {
+            let (pxx, pyy) = ui.pointer();
+            let pyy_l = pyy + state.scroll;
+            let (y0, y1) = (by.min(pyy_l), by.max(pyy_l));
+            let hits: Vec<PathBuf> = entries
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| {
+                    let top = body.y + *i as f32 * ROW_H;
+                    top < y1 && top + ROW_H > y0
+                })
+                .map(|(_, e)| e.path.clone())
+                .collect();
+            if self.selected.as_ref() != hits.first() || self.extra.len() + 1 != hits.len().max(1) {
+                ui.redraw = true;
+            }
+            self.selected = hits.first().cloned();
+            self.extra = hits.into_iter().skip(1).collect();
+            // Past the top or the bottom: the list scrolls under the band.
+            if pyy < body.y || pyy > body.y + body.h {
+                let d = if pyy < body.y { pyy - body.y } else { pyy - body.y - body.h };
+                let total = entries.len() as f32 * ROW_H;
+                let sc = (state.scroll + d * 0.3).clamp(0.0, (total - body.h).max(0.0));
+                self.scroll.insert(dir.clone(), sc);
+                self.list_table.scroll = sc;
+            }
+            let (ya, yb) = ((y0 - state.scroll).max(body.y), (y1 - state.scroll).min(body.y + body.h));
+            let rr = Rect::new(bx.min(pxx).max(body.x), ya, (pxx - bx).abs().min(body.w), (yb - ya).max(0.0));
+            ui.c.fill_rect(rr.x, rr.y, rr.w, rr.h, &solid(with_alpha(ui.theme.accent, 0.18)));
+            ui.c.stroke(rrect(rr.x + 0.5, rr.y + 0.5, rr.w, rr.h, 0.0), &solid(with_alpha(ui.theme.accent, 0.7)), 1.0);
+            if ui.mouse_released() || !ui.mouse_down() {
+                self.band = None;
+            }
+            ui.wake_after(std::time::Duration::from_millis(30));
+        }
         let action = r.pressed.map(|i| (entries[i].clone(), r.double == Some(i)));
         if let Some((e, double)) = action {
             let m = ui.mods();
@@ -3194,14 +3253,15 @@ impl Files {
                 }
             }
             // Something copied after it, in another app or computer: that is what is pasted.
+            // Into the folder chosen (alone), or into the folder in view.
             "paste" => match self.clip.clone().filter(|_| glove_ui::clipfiles::ours()) {
                 Some((srcs, mv)) => {
-                    let dir = self.current();
+                    let dir = self.paste_dir(&srcs);
                     self.transfer(srcs, dir, mv);
                 }
                 None => {
                     ui.request_paste_files();
-                    self.paste_wait = Some(self.current());
+                    self.paste_wait = Some(self.paste_dir(&[]));
                 }
             },
             "put-back" => {
@@ -3533,6 +3593,9 @@ impl App for Files {
         // Botão direito no vazio da área de itens: menu da pasta.
         if self.ctx.is_none() && ui.right_clicked(area) {
             self.ctx = Some((ui.pointer(), None));
+            // The menu is the folder's: nothing chosen (its "Colar" goes into the folder in view).
+            self.selected = None;
+            self.extra.clear();
         }
         self.gear_menu(ui);
         self.context_menu(ui);
