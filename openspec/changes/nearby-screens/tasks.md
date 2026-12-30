@@ -33,6 +33,7 @@
 - [x] 2.7a A seta desenhada por quem controla, fora do vídeo, com a forma certa (também a que um app desenha).
 - [x] 2.7b A opção de imagem mais fluida num monitor 4K.
 - [x] 2.7c A passagem: a mesa do outro vem do lado em que ele está, e a daqui sai pelo oposto; a volta ao contrário.
+- [x] 2.7d No computador controlado, a mesa sai do monitor na direção de quem a assume, e volta por lá.
 - [ ] 2.8a O aviso, no monitor apagado de quem é visto, de quem está usando este computador.
 - [ ] 2.9 Verificar as metas entre os dois computadores. (Na cena escondida: sem a permissão o vídeo nem começa; voltar o encerra em
   0,1 s; uma senha pedida lá tira a imagem, e ela volta depois.)

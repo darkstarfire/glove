@@ -40,7 +40,7 @@ Enquanto a seta está no outro computador, a mesa dele pode aparecer no monitor 
 - No computador que você está usando, deixe marcado “Mostrar aqui a tela de “nome” enquanto a seta estiver lá”. Desmarque para levar só o teclado e o mouse.
 - Empurre a seta para o outro computador: a mesa dele entra pelo lado em que ele está, e a sua sai pelo outro. Ao voltar, este monitor mostra de novo a sua mesa.
 
-Enquanto isso, o monitor do outro computador fica apagado, e as janelas dele voltam ao lugar no fim. A imagem vai cifrada, direto de um para o outro. Quando lá se pede uma senha ou a tela é bloqueada, a imagem para e a mesa volta para o monitor de lá; depois ela aparece aqui de novo. Marcar “Aceitar o teclado dos outros também no bloqueio e nas senhas” naquele computador muda isso.
+No monitor do outro computador, a mesa sai na direção de quem está usando, e volta por lá. Enquanto isso, ele fica apagado, e as janelas dele voltam ao lugar no fim. A imagem vai cifrada, direto de um para o outro. Quando lá se pede uma senha ou a tela é bloqueada, a imagem para e a mesa volta para o monitor de lá; depois ela aparece aqui de novo. Marcar “Aceitar o teclado dos outros também no bloqueio e nas senhas” naquele computador muda isso.
 
 Os dois precisam de uma placa de vídeo que comprima vídeo. Se a rede for lenta, a imagem perde um pouco de fluidez, mas não acumula atraso. A seta é desenhada neste computador e responde na hora.
 

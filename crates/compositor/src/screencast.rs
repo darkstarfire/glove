@@ -205,7 +205,7 @@ pub fn listen(handle: &LoopHandle<'static, CalloopData>, path: &Path) -> std::io
                 let key = next;
                 let source = h.insert_source(Generic::new(reader, Interest::READ, Mode::Level), move |_, s, data| {
                     // Safety: only read from, never replaced or closed.
-                    Ok(if incoming(&mut data.state, key, unsafe { s.get_mut() }) { PostAction::Continue } else { PostAction::Remove })
+                    Ok(if incoming(data, key, unsafe { s.get_mut() }) { PostAction::Continue } else { PostAction::Remove })
                 });
                 if source.is_ok() {
                     data.state.casts.push(Cast { key, stream, buf: Vec::new(), video, picture: None });
@@ -218,7 +218,8 @@ pub fn listen(handle: &LoopHandle<'static, CalloopData>, path: &Path) -> std::io
 }
 
 /// What the portal wrote. `false` = the sharing ended.
-fn incoming(state: &mut Glove, key: u64, from: &mut UnixStream) -> bool {
+fn incoming(data: &mut CalloopData, key: u64, from: &mut UnixStream) -> bool {
+    let CalloopData { state, backend, .. } = data;
     let mut open = true;
     let mut bytes = [0u8; 512];
     let mut lines = Vec::new();
@@ -246,7 +247,12 @@ fn incoming(state: &mut Glove, key: u64, from: &mut UnixStream) -> bool {
         }
     }
     for line in lines {
+        // Only here is there a renderer, and the desk changes its size in there.
+        if open && line.starts_with("DESK\t") && state.nearby_shows() && !matches!(backend, Backend::Drm(d) if !d.active) {
+            state.far_leave_snaps = crate::far_leave::pictures(state, render::backend_renderer(backend));
+        }
         open = open && message(state, key, &line);
+        state.far_leave_snaps.clear();
     }
     if !open {
         end(state, key, "o portal encerrou");

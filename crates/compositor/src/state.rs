@@ -171,6 +171,12 @@ pub struct Glove {
     pub effects: std::cell::RefCell<crate::render::EffectCache>,
     /// Changing the theme: a picture of the screen as it was, fading out over the new one.
     pub theme_fade: Option<crate::render::ThemeFade>,
+    /// The desk of this computer leaving its monitors, or coming back, when it is used from
+    /// another one; and the pictures for that, just before it goes.
+    #[cfg(target_os = "linux")]
+    pub far_leave: Option<crate::far_leave::FarLeave>,
+    #[cfg(target_os = "linux")]
+    pub far_leave_snaps: Vec<crate::far_leave::Snap>,
     /// The desk of another computer coming to a monitor, or leaving it.
     #[cfg(target_os = "linux")]
     pub far_slide: std::cell::RefCell<Option<crate::far_slide::FarSlide>>,
@@ -444,6 +450,10 @@ impl Glove {
             resize_active: None,
             effects: Default::default(),
             theme_fade: None,
+            #[cfg(target_os = "linux")]
+            far_leave: None,
+            #[cfg(target_os = "linux")]
+            far_leave_snaps: Vec::new(),
             #[cfg(target_os = "linux")]
             far_slide: Default::default(),
             display_checked: true,

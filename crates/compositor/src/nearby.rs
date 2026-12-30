@@ -365,6 +365,11 @@ impl Nearby {
         if let Mode::There { side, .. } = self.mode { Some(side) } else { None }
     }
 
+    /// The side of the computer whose arrow is here.
+    pub fn guest_side(&self) -> Option<Side> {
+        if let Mode::Guest { side, .. } = self.mode { Some(side) } else { None }
+    }
+
     /// What is being put in now came from another computer.
     pub fn remote(&self) -> bool {
         self.remote

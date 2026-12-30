@@ -2299,7 +2299,16 @@ fn screenshot(state: &Glove, renderer: &mut GlesRenderer, path: &std::path::Path
     let (w, h) = ((lw as f64 * sc).round() as i32, (lh as f64 * sc).round() as i32);
     let mut tex: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (w, h).into())?;
     // Depuração: GLOVE_SHOT_CURSOR=1 põe o cursor na captura (para conferir as setas).
-    let elements = state.build_elements(renderer, std::env::var_os("GLOVE_SHOT_CURSOR").is_some());
+    let mut elements = state.build_elements(renderer, std::env::var_os("GLOVE_SHOT_CURSOR").is_some());
+    // GLOVE_SHOT_REAL=1: as the real monitor is seen, without its desk when it is elsewhere.
+    #[cfg(all(debug_assertions, target_os = "linux"))]
+    if let (Some(_), Some(o)) = (std::env::var_os("GLOVE_SHOT_REAL"), state.primary()) {
+        if state.far_desk() {
+            elements = state.far_leave_elements(renderer, o, true);
+        } else if let Some(e) = state.far_back_elements(renderer, o, true) {
+            elements = e;
+        }
+    }
     let mut fb = renderer.bind(&mut tex)?;
     let mut dt = OutputDamageTracker::new((w, h), sc, Transform::Normal);
     dt.render_output(renderer, &mut fb, 0, &elements, [0.0, 0.0, 0.0, 1.0])?;
