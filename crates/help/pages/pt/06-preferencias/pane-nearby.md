@@ -24,9 +24,14 @@ Só é preciso fazer isso uma vez. Depois, os dois se reconhecem sozinhos, mesmo
 ## Um teclado e um mouse para todos
 
 - Pareie os computadores e, no desenho desta tela, escolha qual deles está à esquerda, à direita, acima ou abaixo deste. Basta fazer isso em um: o outro aprende o lado oposto e mostra um aviso.
-- Empurre a seta contra aquele lado da tela: ela passa para o outro computador, na mesma altura, e o teclado vai junto. Encostar de leve não basta, e os cantos não contam.
+- Empurre a seta contra aquele lado da tela: ela passa para o outro computador, na mesma altura, e o teclado vai junto. Encostar de leve não basta, os cantos não contam, e com um botão do mouse apertado ela não passa.
 - Para voltar, empurre a seta contra o lado por onde ela entrou.
+- “Força na borda” é o quanto é preciso empurrar, de 20 a 120 pontos. Aumente se a seta passar sem querer; diminua se for difícil passar.
+- A caixa ao lado do nome diz se empurrar aquela borda passa a seta. Desmarque para usar só o atalho.
+- Em “Atalho para”, clique no campo e pressione as teclas, como Super+F1. O atalho leva ao outro computador de onde a seta estiver, e o mesmo atalho traz de volta. “Remover” apaga o atalho.
 - Super+Esc traz tudo de volta na hora. No teclado do outro computador, Super+Esc manda embora a seta que veio daqui.
+
+A força, a caixa e o atalho valem só no computador em que foram escolhidos. Se a borda está desmarcada aqui e marcada no outro, você vai pelo atalho e pode voltar empurrando a borda de lá.
 
 As teclas valem com o layout do teclado escolhido no outro computador. Se a rede cair ou o outro for desligado, o teclado e o mouse voltam para este em cerca de um segundo, e nenhuma tecla fica presa.
 

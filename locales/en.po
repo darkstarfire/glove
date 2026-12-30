@@ -12779,3 +12779,24 @@ msgstr "To see the screen of “{}” here, check the option there that lets thi
 
 msgid "“{}” não deixa ver a tela dele daqui. O teclado e o mouse funcionam"
 msgstr "“{}” does not let its screen be seen from here. The keyboard and the mouse work"
+
+msgid "“{}” não está por perto agora"
+msgstr "“{}” isn’t nearby now"
+
+msgid "Passar para “{}” empurrando a seta contra a borda"
+msgstr "Go to “{}” by pushing the pointer against the edge"
+
+msgid "Marcado ao lado do nome: empurrar a borda passa a seta. Desmarcado: só o atalho. Clique no campo do atalho e pressione as teclas."
+msgstr "Checked beside the name: pushing the edge passes the pointer. Unchecked: only the shortcut. Click the shortcut field and press the keys."
+
+msgid "Atalho para “{}”:"
+msgstr "Shortcut to “{}”:"
+
+msgid "Força na borda:"
+msgstr "Push at the edge:"
+
+msgid "{} pontos"
+msgstr "{} points"
+
+msgid "Use Ctrl, Alt ou Super no atalho, ou uma tecla F1 a F12."
+msgstr "Use Ctrl, Alt or Super in the shortcut, or a key from F1 to F12."

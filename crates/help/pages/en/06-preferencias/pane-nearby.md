@@ -24,9 +24,14 @@ You only need to do this once. After that, the two recognize each other on their
 ## One keyboard and mouse for all
 
 - Pair the computers and, in the drawing on this screen, choose which one is to the left, to the right, above or below this one. Doing it on one is enough: the other learns the opposite side and shows a notice.
-- Push the pointer against that side of the screen: it goes to the other computer, at the same height, and the keyboard goes with it. A light touch is not enough, and the corners don’t count.
+- Push the pointer against that side of the screen: it goes to the other computer, at the same height, and the keyboard goes with it. A light touch is not enough, the corners don’t count, and it doesn’t go with a mouse button held down.
 - To come back, push the pointer against the side it came in by.
+- “Push at the edge” is how far you need to push, from 20 to 120 points. Raise it if the pointer goes by accident; lower it if it is hard to go.
+- The box beside the name says whether pushing that edge passes the pointer. Uncheck it to use only the shortcut.
+- In “Shortcut to”, click the field and press the keys, such as Super+F1. The shortcut takes you to the other computer from wherever the pointer is, and the same shortcut brings you back. “Remove” clears it.
 - Super+Esc brings everything back at once. On the other computer’s keyboard, Super+Esc sends away the pointer that came from here.
+
+The push, the box and the shortcut only count on the computer where they were chosen. If the edge is unchecked here and checked on the other one, you go by the shortcut and can come back by pushing its edge.
 
 Keys follow the keyboard layout chosen on the other computer. If the network fails or the other one is turned off, the keyboard and mouse return to this one in about a second, and no key stays stuck.
 

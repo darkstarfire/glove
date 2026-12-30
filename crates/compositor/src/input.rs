@@ -180,24 +180,29 @@ pub struct Binding {
     action: KeyAction,
 }
 
+/// "Super+Shift+Q" → [Ctrl, Alt, Shift, Super] and the key, by its name in xkb, in lowercase.
+pub fn combo(keys: &str) -> Option<([bool; 4], String)> {
+    let (mut mods, mut key) = ([false; 4], String::new());
+    for part in keys.split('+').map(str::trim) {
+        match part.to_lowercase().as_str() {
+            "ctrl" | "control" => mods[0] = true,
+            "alt" => mods[1] = true,
+            "shift" => mods[2] = true,
+            "super" | "logo" | "meta" | "win" => mods[3] = true,
+            "" => {}
+            k => key = k.to_string(),
+        }
+    }
+    (!key.is_empty()).then_some((mods, key))
+}
+
 /// "Super+Shift+Q" → Binding. Nomes de tecla seguem o xkb (Return, Tab, Up, comma…).
 pub fn parse_bindings(c: &glove_config::Config) -> Vec<Binding> {
     let mut out = Vec::new();
     for s in &c.shortcuts {
         let Some(action) = KeyAction::from_id(&s.action) else { continue };
-        let mut b = Binding { ctrl: false, alt: false, shift: false, logo: false, key: String::new(), action };
-        for part in s.keys.split('+').map(str::trim) {
-            match part.to_lowercase().as_str() {
-                "ctrl" | "control" => b.ctrl = true,
-                "alt" => b.alt = true,
-                "shift" => b.shift = true,
-                "super" | "logo" | "meta" | "win" => b.logo = true,
-                "" => {}
-                k => b.key = k.to_string(),
-            }
-        }
-        if !b.key.is_empty() {
-            out.push(b);
+        if let Some(([ctrl, alt, shift, logo], key)) = combo(&s.keys) {
+            out.push(Binding { ctrl, alt, shift, logo, key, action });
         }
     }
     // The Print key keeps taking pictures of the screen (PC keyboards), unless the user

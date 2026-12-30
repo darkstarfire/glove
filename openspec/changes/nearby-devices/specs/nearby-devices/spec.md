@@ -63,6 +63,14 @@ entrada MUST NOT ficar presa no outro lado.
 - **WHEN** B está à direita de A, e o usuário leva a seta para além da borda direita de A
 - **THEN** a seta aparece na borda esquerda de B, e o mouse e o teclado de A passam a mexer em B
 
+#### Scenario: Só pelo atalho
+- **WHEN** a borda de B está desmarcada em A, e o usuário empurra a seta contra ela
+- **THEN** a seta fica em A, e o atalho de B leva a seta para B
+
+#### Scenario: Cada um com a sua escolha
+- **WHEN** a borda está desmarcada em A e marcada em B, e o usuário foi de A para B pelo atalho
+- **THEN** empurrar a borda de B, com a força escolhida em B, devolve a seta para A
+
 #### Scenario: Encostar sem querer
 - **WHEN** a seta só encosta na borda, sem continuar empurrando
 - **THEN** ela fica neste computador
