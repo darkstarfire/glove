@@ -21,7 +21,7 @@ elif o in("left","right","top","bottom"): say(do="place",id=next(d["id"] for d i
 elif o in("edge","noedge"): say(do="edge",id=next(d["id"] for d in st["devices"] if d["paired"]),value=o=="edge")
 elif o.startswith("keys="): say(do="keys",id=next(d["id"] for d in st["devices"] if d["paired"]),value=o[5:])
 elif o.startswith("push="): say(do="push",value=int(o[5:]))
-elif o in("fluid","sharp"): say(do="fluid",id=next(d["id"] for d in st["devices"] if d["paired"]),value=o=="fluid")
+elif o.startswith("lines="): say(do="lines",id=next(d["id"] for d in st["devices"] if d["paired"]),value=int(o[6:]))
 elif o in("show","hide","view","noview"): say(do="show" if o in("show","hide") else "view",id=next(d["id"] for d in st["devices"] if d["paired"]),value=o in("show","view"))
 elif o in("locked","unlocked"): say(do="locked",value=o=="locked")
 elif o in("everyone","paired","nobody"): say(do="visibility",value=o)

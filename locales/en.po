@@ -12768,9 +12768,6 @@ msgstr "1 byte"
 msgid "Mostrar aqui a tela de “{}” enquanto a seta estiver lá"
 msgstr "Show the screen of “{}” here while the pointer is there"
 
-msgid "Em monitor 4K, imagem mais fluida e um pouco menos nítida"
-msgstr "On a 4K monitor, a smoother and slightly less sharp picture"
-
 msgid "Deixar “{}” mostrar a tela deste computador"
 msgstr "Let “{}” show this computer’s screen"
 
@@ -12800,3 +12797,15 @@ msgstr "{} points"
 
 msgid "Use Ctrl, Alt ou Super no atalho, ou uma tecla F1 a F12."
 msgstr "Use Ctrl, Alt or Super in the shortcut, or a key from F1 to F12."
+
+msgid "Resolução dessa imagem:"
+msgstr "Resolution of that picture:"
+
+msgid "A deste monitor (mais nítida)"
+msgstr "This monitor’s (sharpest)"
+
+msgid "{} (mais leve)"
+msgstr "{} (lightest)"
+
+msgid "Se a imagem ficar lenta, escolha uma resolução menor. Vale na próxima vez que a seta passar."
+msgstr "If the picture is slow, choose a lower resolution. It counts the next time the pointer goes there."

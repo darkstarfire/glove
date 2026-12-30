@@ -34,8 +34,8 @@ struct Device {
     /// before this.
     show: Option<bool>,
     view: Option<bool>,
-    /// That desk in fewer pixels, on a 4K monitor.
-    fluid: Option<bool>,
+    /// The resolution of that desk here, by its lines (0: the one of the monitor).
+    lines: Option<u64>,
     /// The arrow passes by pushing the edge; the shortcut (empty: none). None: as above.
     edge: Option<bool>,
     keys: Option<String>,
@@ -43,6 +43,9 @@ struct Device {
 
 /// How far to push, in points.
 const PUSH: std::ops::RangeInclusive<f32> = 20.0..=120.0;
+
+/// The resolutions that can be chosen for the desk of another computer.
+const LINES: [u64; 4] = [0, 1440, 1080, 720];
 
 /// A shortcut that takes no key from who is typing: with Ctrl, Alt or Super, or a function key.
 fn usable(keys: &str) -> bool {
@@ -141,7 +144,7 @@ fn state(line: &str) -> Option<State> {
         clipboard: yes(&v, "clipboard"),
         push: v["push"].as_u64(),
         transfers: v["transfers"].as_array().map(Vec::as_slice).unwrap_or_default().iter().map(transfer).collect(),
-        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed"), side: SIDES.iter().position(|s| d["side"] == *s), linked: yes(d, "linked"), show: d["show"].as_bool(), view: d["view"].as_bool(), fluid: d["fluid"].as_bool(), edge: d["edge"].as_bool(), keys: d["keys"].as_str().map(String::from) }).collect(),
+        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed"), side: SIDES.iter().position(|s| d["side"] == *s), linked: yes(d, "linked"), show: d["show"].as_bool(), view: d["view"].as_bool(), lines: d["lines"].as_u64(), edge: d["edge"].as_bool(), keys: d["keys"].as_str().map(String::from) }).collect(),
         pairing: object("pairing").map(|p| Pairing { turn: p["turn"].as_u64().unwrap_or(0), incoming: yes(p, "incoming"), name: text(p, "name"), code: p["code"].as_str().map(String::from), answered: yes(p, "answered") }),
         last: object("last").map(|l| Last { turn: l["turn"].as_u64().unwrap_or(0), name: text(l, "name"), end: l["end"].as_str().map(String::from) }),
     })
@@ -689,10 +692,20 @@ impl Nearby {
         if ui.checkbox(&mut view, &tr!("Mostrar aqui a tela de “{}” enquanto a seta estiver lá", d.name)) {
             self.set(serde_json::json!({"do": "view", "id": d.id, "value": view}), |s| s.of(&d.id, |d| d.view = Some(view)));
         }
-        if let Some(mut fluid) = d.fluid
-            && ui.checkbox(&mut fluid, tr!("Em monitor 4K, imagem mais fluida e um pouco menos nítida"))
-        {
-            self.set(serde_json::json!({"do": "fluid", "id": d.id, "value": fluid}), |s| s.of(&d.id, |d| d.fluid = Some(fluid)));
+        if let Some(lines) = d.lines {
+            let names = [tr!("A deste monitor (mais nítida)").to_string(), "2560 × 1440".into(), "1920 × 1080".into(), tr!("{} (mais leve)", "1280 × 720")];
+            let now = LINES.iter().position(|l| *l == lines).unwrap_or(0);
+            let mut k = now;
+            let label = tr!("Resolução dessa imagem:");
+            let lw = ui.label_width(label);
+            ui.set_active(view);
+            ui.form_row(label, lw, |ui| {
+                if ui.popup(&mut k, &names, 250.0) && k != now {
+                    self.set(serde_json::json!({"do": "lines", "id": d.id, "value": LINES[k]}), |s| s.of(&d.id, |d| d.lines = Some(LINES[k])));
+                }
+            });
+            ui.set_active(true);
+            ui.small_wrapped(tr!("Se a imagem ficar lenta, escolha uma resolução menor. Vale na próxima vez que a seta passar."));
         }
         if ui.checkbox(&mut show, &tr!("Deixar “{}” mostrar a tela deste computador", d.name)) {
             self.set(serde_json::json!({"do": "show", "id": d.id, "value": show}), |s| s.of(&d.id, |d| d.show = Some(show)));
@@ -1035,13 +1048,13 @@ pub fn transfer_window(turn: u64) {
 mod tests {
     use super::*;
 
-    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","push":60,"port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false,"side":"right","linked":false,"show":false,"view":true,"fluid":false,"edge":false,"keys":"Super+F1"}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
+    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","push":60,"port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false,"side":"right","linked":false,"show":false,"view":true,"lines":1440,"edge":false,"keys":"Super+F1"}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
 
     #[test]
     fn reads_the_state() {
         let s = state(LINE).unwrap();
         assert_eq!((s.name.as_str(), s.visibility.as_str()), ("mesa", "paired"));
-        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false, side: Some(1), linked: false, show: Some(false), view: Some(true), fluid: Some(false), edge: Some(false), keys: Some("Super+F1".into()) }]);
+        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false, side: Some(1), linked: false, show: Some(false), view: Some(true), lines: Some(1440), edge: Some(false), keys: Some("Super+F1".into()) }]);
         assert_eq!(s.push, Some(60));
         assert_eq!(s.pairing.unwrap(), Pairing { turn: 3, incoming: true, name: "quarto".into(), code: Some("012345".into()), answered: false });
         assert_eq!(s.last.unwrap().end, None);

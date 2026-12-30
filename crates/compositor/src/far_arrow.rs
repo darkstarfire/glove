@@ -249,7 +249,9 @@ impl Glove {
     /// The arrow, over the desk of the other computer, whose corner is there on this monitor.
     pub fn far_arrow_element(&self, renderer: &mut GlesRenderer, sc: f64, corner: Point<f64, Logical>) -> Option<GloveElement> {
         let a = self.nearby.far_arrow()?;
-        let place = a.at + corner;
+        // The desk may have fewer points than the monitor where it is seen.
+        let k = self.nearby_enlarged();
+        let place = Point::from((a.at.x * k.0, a.at.y * k.1)) + corner;
         match &a.look {
             Look::Hidden | Look::Video => None,
             Look::Named { name } => self.named_cursor(renderer, CursorIcon::from_str(name).unwrap_or_default(), place, sc),
