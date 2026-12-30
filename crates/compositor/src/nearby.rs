@@ -29,8 +29,10 @@ use crate::far_arrow::{FarArrow, Report, Teller};
 use crate::{state::Glove, CalloopData};
 use glove_config::tr;
 
-/// How far the arrow has to go on walking against the edge.
-const PUSH: f64 = 40.0;
+/// How far the arrow has to go on walking against the edge: the person chooses, in these limits.
+const PUSH: f64 = 60.0;
+const PUSH_LEAST: f64 = 20.0;
+const PUSH_MOST: f64 = 120.0;
 /// Of that, what is forgotten in each second: only leaning on the edge does not count.
 const PUSH_LEAK: f64 = 60.0;
 /// Without pushing for this long, it starts again.
@@ -87,6 +89,14 @@ enum Order {
         bottom: Option<String>,
         #[serde(default)]
         locked: bool,
+        /// How far to push.
+        #[serde(default = "usual_push")]
+        push: f64,
+        /// The sides whose edge the arrow does not pass, going or coming back.
+        #[serde(default)]
+        still: Vec<Side>,
+        #[serde(default)]
+        keys: Vec<Shortcut>,
     },
     /// On another computer, the person put this one beside it: it is at this side.
     Placed { name: String, side: Side },
@@ -142,6 +152,26 @@ enum Order {
     },
 }
 
+fn usual_push() -> f64 {
+    PUSH
+}
+
+/// The shortcut that goes to the computer of a side and comes back. `name`: whose it is, also when
+/// it is not near.
+#[derive(Clone, Debug, Deserialize)]
+struct Shortcut {
+    side: Side,
+    keys: String,
+    name: String,
+}
+
+/// Which of these shortcuts are the keys that are down, `name` being the last one of them.
+fn shortcut_of<'a>(all: &'a [Shortcut], name: &str, down: &[String]) -> Option<&'a Shortcut> {
+    let has = |m: &str| down.iter().any(|d| d.strip_prefix(m).is_some_and(|e| e == "_l" || e == "_r"));
+    let mods = [has("control"), has("alt"), has("shift"), has("super")];
+    all.iter().find(|s| crate::input::combo(&s.keys).is_some_and(|c| c.0 == mods && c.1 == name))
+}
+
 /// A type of what was copied, and how much of the file is it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Piece {
@@ -188,6 +218,15 @@ enum Say<'a> {
 enum Input {
     Key(u32),
     Button(u32),
+}
+
+impl Input {
+    fn key(&self) -> Option<u32> {
+        match self {
+            Input::Key(c) => Some(*c),
+            Input::Button(_) => None,
+        }
+    }
 }
 
 /// Something of this computer that is down; `sent`: the other one knows.
@@ -240,7 +279,7 @@ impl Push {
     ///
     /// A mouse says whole steps, many times a second: in a slanted push some of them are only
     /// along the edge, and none of those may start it again.
-    fn add(&mut self, to: Option<(Side, f64)>, d: Point<f64, Logical>, now: Instant) -> bool {
+    fn add(&mut self, to: Option<(Side, f64)>, d: Point<f64, Logical>, now: Instant, force: f64) -> bool {
         let known = self.now.take().filter(|a| now - a.last <= PUSH_PAUSE && to.is_none_or(|t| t.0 == a.side));
         let mut a = match (known, to) {
             (Some(a), _) => a,
@@ -265,7 +304,7 @@ impl Push {
         if by > 0.0 || a.sum > 0.0 {
             a.last = now;
         }
-        if a.sum >= PUSH && to.is_some() {
+        if a.sum >= force && to.is_some() {
             return true;
         }
         self.now = Some(a);
@@ -283,13 +322,18 @@ fn beyond(want: Point<f64, Logical>, got: Point<f64, Logical>) -> Option<(Side, 
     (by > 0.0).then_some((side, by))
 }
 
-/// Where in the edge of its monitor the arrow is, from 0 to 1. None: in a corner.
-fn along(side: Side, p: Point<f64, Logical>, g: Rectangle<i32, Logical>) -> Option<f64> {
+/// How far along that edge of its monitor the arrow is, and how long the edge is.
+fn down_the_edge(side: Side, p: Point<f64, Logical>, g: Rectangle<i32, Logical>) -> (f64, f64) {
     let g = g.to_f64();
-    let (v, len) = match side {
+    match side {
         Side::Left | Side::Right => (p.y - g.loc.y, g.size.h),
         Side::Top | Side::Bottom => (p.x - g.loc.x, g.size.w),
-    };
+    }
+}
+
+/// Where in the edge of its monitor the arrow is, from 0 to 1. None: in a corner.
+fn along(side: Side, p: Point<f64, Logical>, g: Rectangle<i32, Logical>) -> Option<f64> {
+    let (v, len) = down_the_edge(side, p, g);
     (v >= CORNER && v <= len - CORNER).then(|| v / len)
 }
 
@@ -323,7 +367,12 @@ pub struct Nearby {
     around: [Option<String>; 4],
     /// Their input is also for the lock screen and the password windows.
     locked: bool,
+    force: f64,
+    still: Vec<Side>,
+    keys: Vec<Shortcut>,
     push: Push,
+    /// Where the arrow was when it went by the shortcut: it comes back there.
+    spot: Option<Point<f64, Logical>>,
     mode: Mode,
     /// Down when the arrow came back: their release is not for the apps here.
     swallow: Vec<Input>,
@@ -534,6 +583,7 @@ impl Glove {
                 f.waiting.clear();
             }
             self.nearby.around = Default::default();
+            (self.nearby.still, self.nearby.keys) = Default::default();
         }
         open
     }
@@ -543,7 +593,7 @@ impl Glove {
             *heard = Instant::now();
         }
         match o {
-            Order::Edges { left, right, top, bottom, locked } => {
+            Order::Edges { left, right, top, bottom, locked, push, still, keys } => {
                 let new = [left, right, top, bottom];
                 for (k, name) in new.iter().enumerate() {
                     // Another computer, or the same one that comes back.
@@ -553,6 +603,8 @@ impl Glove {
                 }
                 self.nearby.around = new;
                 self.nearby.locked = locked;
+                self.nearby.force = push.clamp(PUSH_LEAST, PUSH_MOST);
+                (self.nearby.still, self.nearby.keys) = (still, keys);
             }
             Order::Placed { name, side } => self.show_text_notice(match side {
                 Side::Left => tr!("“{}” agora fica à esquerda deste computador", name),
@@ -720,7 +772,8 @@ impl Glove {
         self.nearby.swallow = held.into_iter().map(|h| h.what).collect();
         self.nearby.push = Push::default();
         let monitors: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
-        if let Some(p) = edge_point(side, at.unwrap_or(from), &monitors) {
+        let spot = self.nearby.spot.take().filter(|p| at.is_none() && self.output_rect_at(*p).is_some());
+        if let Some(p) = spot.or_else(|| edge_point(side, at.unwrap_or(from), &monitors)) {
             let t = self.nearby_now();
             self.on_motion(p, t);
         }
@@ -744,7 +797,14 @@ impl Glove {
     /// The arrow goes to the computer of this side.
     fn nearby_cross(&mut self, side: Side, at: f64) {
         let keys = self.seat.get_keyboard().map(|k| k.pressed_keys()).unwrap_or_default();
-        let held = keys.into_iter().map(|k| Held { what: Input::Key(k.raw()), sent: false }).collect();
+        // Also what is still down since before the arrow came back the last time.
+        let mut held: Vec<Held> = keys.into_iter().map(|k| Held { what: Input::Key(k.raw()), sent: false }).collect();
+        for what in std::mem::take(&mut self.nearby.swallow) {
+            if !held.iter().any(|h| h.what == what) {
+                held.push(Held { what, sent: false });
+            }
+        }
+        self.nearby.spot = None;
         self.release_all_keys();
         self.nearby.from = self.nearby_monitor();
         (self.nearby.walk, self.nearby.arrow) = Default::default();
@@ -927,6 +987,7 @@ impl Glove {
             return false;
         }
         let to = beyond(from + d, got).filter(|(side, _)| match &self.nearby.mode {
+            _ if self.nearby.still.contains(side) => false,
             Mode::Guest { side: from, .. } if back => from == side,
             _ => self.nearby.around[*side as usize].is_some(),
         });
@@ -938,19 +999,83 @@ impl Glove {
             self.nearby.push = Push::default();
             return false;
         }
-        if !self.nearby.push.add(to, d, Instant::now()) {
+        if !self.nearby.push.add(to, d, Instant::now(), self.nearby.force) {
             return false;
         }
         let (Some((side, _)), Some(at)) = (to, at) else { return false };
         if self.nearby.guest() {
-            self.nearby.say(&Say::Out { at });
-            self.nearby.remote = false;
-            self.nearby_leave();
+            self.nearby_out();
         }
         if !back {
             self.nearby_cross(side, at);
         }
         true
+    }
+
+    /// The shortcut of one of the computers around, with this key going down. What is down is what
+    /// the hand has down, wherever the arrow is.
+    fn nearby_shortcut(&mut self, code: u32) -> Option<Shortcut> {
+        if self.nearby.keys.is_empty() {
+            return None;
+        }
+        let keyboard = self.seat.get_keyboard()?;
+        let mut down: Vec<u32> = match &self.nearby.mode {
+            Mode::There { held, .. } => held.iter().filter_map(|h| h.what.key()).collect(),
+            _ => keyboard.pressed_keys().into_iter().map(|c| c.raw()).chain(self.nearby.swallow.iter().filter_map(|w| w.key())).collect(),
+        };
+        down.retain(|c| *c != code);
+        let (name, down) = keyboard.with_xkb_state(self, |ctx| {
+            let xkb = ctx.xkb().lock().unwrap();
+            // The key without the others, as the shortcuts of Glove are written.
+            let name = |c: u32| {
+                let syms = |l| xkb.raw_syms_for_key_in_layout(c.into(), l).first().copied();
+                let now = syms(xkb.active_layout());
+                let latin = |s: &smithay::input::keyboard::Keysym| s.key_char().is_none_or(|c| c.is_ascii());
+                let sym = now.filter(latin).or_else(|| xkb.layouts().filter_map(syms).find(latin)).or(now);
+                sym.map(|s| smithay::input::keyboard::xkb::keysym_get_name(s).to_lowercase()).unwrap_or_default()
+            };
+            (name(code), down.iter().map(|c| name(*c)).collect::<Vec<_>>())
+        });
+        shortcut_of(&self.nearby.keys, &name, &down).cloned()
+    }
+
+    /// Whether the shortcut of another computer can take the arrow from here now.
+    fn nearby_may_go(&self) -> bool {
+        self.nearby.buttons.is_empty() && !self.locked() && !self.greeter && !self.startup_covering() && !self.ending_screen_shown() && self.region.is_none() && !self.keys_inhibited()
+    }
+
+    /// The arrow goes by the shortcut, from where it is.
+    fn nearby_go(&mut self, s: Shortcut) {
+        if self.nearby.around[s.side as usize].is_none() {
+            self.show_text_notice(tr!("“{}” não está por perto agora", s.name));
+            return;
+        }
+        let p = self.pointer_pos;
+        let at = self.nearby_place(s.side);
+        // (A game holding the mouse gives it back, as with Super+Esc.)
+        self.release_pointer_constraint();
+        if self.nearby.guest() {
+            self.nearby_out();
+        }
+        self.nearby_cross(s.side, at);
+        self.nearby.spot = Some(p);
+    }
+
+    /// At what height of that edge the arrow is, from 0 to 1.
+    fn nearby_place(&self, side: Side) -> f64 {
+        self.output_rect_at(self.pointer_pos).map_or(0.5, |g| {
+            let (v, len) = down_the_edge(side, self.pointer_pos, g);
+            (v / len.max(1.0)).clamp(0.0, 1.0)
+        })
+    }
+
+    /// The arrow of the other computer goes back to it.
+    fn nearby_out(&mut self) {
+        let Mode::Guest { side, .. } = &self.nearby.mode else { return };
+        let at = self.nearby_place(*side);
+        self.nearby.say(&Say::Out { at });
+        self.nearby.remote = false;
+        self.nearby_leave();
     }
 
     /// The mouse moved with the arrow on the other computer. True: it was for there.
@@ -988,8 +1113,20 @@ impl Glove {
     /// A key or a button of this computer. True: it is not for the apps here.
     fn nearby_input(&mut self, what: Input, down: bool) -> bool {
         if self.nearby.remote {
+            // The shortcut of this computer, typed from the other one: it goes back there.
+            if let (true, Input::Key(c)) = (down, what)
+                && let Some(s) = self.nearby_shortcut(c)
+                && let Mode::Guest { side, down, .. } = &mut self.nearby.mode
+                && s.side == *side
+            {
+                // (This key was not given to the apps here.)
+                down.retain(|d| *d != what);
+                self.nearby_out();
+                return true;
+            }
             return false;
         }
+        let go = what.key().filter(|_| down).and_then(|c| self.nearby_shortcut(c));
         if let Input::Button(b) = what {
             self.nearby.buttons.retain(|o| *o != b);
             if down {
@@ -1003,7 +1140,15 @@ impl Glove {
             self.nearby.swallow.push(what);
             return true;
         }
-        let Mode::There { held, .. } = &mut self.nearby.mode else {
+        let Mode::There { held, side, .. } = &mut self.nearby.mode else {
+            if let Some(s) = go.filter(|_| self.nearby_may_go()) {
+                self.note_input();
+                // Its release is not for the apps, here or there.
+                self.nearby.swallow.retain(|s| *s != what);
+                self.nearby.swallow.push(what);
+                self.nearby_go(s);
+                return true;
+            }
             let was = self.nearby.swallow.contains(&what);
             self.nearby.swallow.retain(|s| *s != what);
             return was && !down;
@@ -1011,7 +1156,9 @@ impl Glove {
         let logo = held.iter().any(|h| matches!(h.what, Input::Key(c) if SUPER.contains(&c)));
         let known = held.iter().find(|h| h.what == what).copied();
         held.retain(|h| h.what != what);
-        let back = down && logo && what == Input::Key(ESC);
+        // Its shortcut again, or the one of another computer.
+        let other = go.as_ref().is_some_and(|s| s.side != *side);
+        let back = go.is_some() || down && logo && what == Input::Key(ESC);
         if down {
             held.push(Held { what, sent: !back });
         }
@@ -1019,6 +1166,9 @@ impl Glove {
         if back {
             self.nearby.say(&Say::Home);
             self.nearby_home(None, None);
+            if let Some(s) = go.filter(|_| other && self.nearby_may_go()) {
+                self.nearby_go(s);
+            }
             return true;
         }
         // The release of what was down before going there says nothing to the other one.
@@ -1041,7 +1191,7 @@ mod tests {
         let t = Instant::now();
         // A mouse against the right edge that walks `speed` points a second, `slant` degrees along
         // the edge, `hz` times a second, in whole steps; after how many ms it goes.
-        let push = |speed: f64, slant: f64, hz: u64| {
+        let pushed = |force: f64, speed: f64, slant: f64, hz: u64| {
             let (vy, vx) = (slant.to_radians().sin() * speed, slant.to_radians().cos() * speed);
             let (mut p, mut x, mut y) = (Push::default(), 0.0, 0.0);
             (1..=hz * 3).find_map(|k| {
@@ -1049,17 +1199,21 @@ mod tests {
                 let d: Point<f64, Logical> = (f64::trunc(x), f64::trunc(y)).into();
                 (x, y) = (x - d.x, y - d.y);
                 let to = (d.x > 0.0).then_some((Side::Right, d.x));
-                (d.x != 0.0 || d.y != 0.0).then(|| p.add(to, d, t + Duration::from_micros(k * 1_000_000 / hz))).filter(|c| *c).map(|_| k * 1000 / hz)
+                (d.x != 0.0 || d.y != 0.0).then(|| p.add(to, d, t + Duration::from_micros(k * 1_000_000 / hz), force)).filter(|c| *c).map(|_| k * 1000 / hz)
             })
         };
+        let push = |speed, slant, hz| pushed(PUSH, speed, slant, hz);
         for hz in [125, 1000] {
+            // The more force it asks, the later it goes; and with the most it still goes.
+            let when = [PUSH_LEAST, PUSH, PUSH_MOST].map(|f| pushed(f, 600.0, 20.0, hz).unwrap());
+            assert!(when[0] < when[1] && when[1] < when[2] && when[2] < 500, "{hz} {when:?}");
             for slant in [0.0, 30.0, 45.0] {
-                assert!(push(1500.0, slant, hz).is_some_and(|ms| ms < 60), "{hz} {slant}");
-                assert!(push(400.0, slant, hz).is_some_and(|ms| ms < 350), "{hz} {slant}");
-                assert!(push(200.0, slant, hz).is_some_and(|ms| ms < 1200), "{hz} {slant}");
+                assert!(push(1500.0, slant, hz).is_some_and(|ms| ms < 90), "{hz} {slant}");
+                assert!(push(400.0, slant, hz).is_some_and(|ms| ms < 500), "{hz} {slant}");
+                assert!(push(200.0, slant, hz).is_some_and(|ms| ms < 1800), "{hz} {slant}");
             }
             // Slowly, but on purpose.
-            assert!(push(120.0, 0.0, hz).is_some_and(|ms| ms < 1000));
+            assert!(push(120.0, 0.0, hz).is_some_and(|ms| ms < 1300));
             // Only leaning on it, and along it.
             assert_eq!((push(50.0, 0.0, hz), push(800.0, 82.0, hz)), (None, None));
         }
@@ -1073,12 +1227,21 @@ mod tests {
         let d = |x: f64| Point::<f64, Logical>::from((x, 0.0));
         // The hand trembles back a point, or the step ends inside the last point of the monitor.
         let mut p = Push::default();
-        assert!(!p.add(r(30.0), d(30.0), ms(0)) && !p.add(None, d(-1.0), ms(1)) && !p.add(None, d(0.5), ms(2)) && p.add(r(15.0), d(15.0), ms(3)));
+        assert!(!p.add(r(30.0), d(30.0), ms(0), 40.0) && !p.add(None, d(-1.0), ms(1), 40.0) && !p.add(None, d(0.5), ms(2), 40.0) && p.add(r(15.0), d(15.0), ms(3), 40.0));
         // It really came back inside; another side; a pause.
         for (to, by, at) in [(None, d(-20.0), 1), (Some((Side::Top, 1.0)), (0.0, -1.0).into(), 1), (r(1.0), d(1.0), 400)] {
             let mut p = Push::default();
-            assert!(!p.add(r(39.0), d(39.0), ms(0)) && !p.add(to, by, ms(at)) && !p.add(r(20.0), d(20.0), ms(at + 1)));
+            assert!(!p.add(r(39.0), d(39.0), ms(0), 40.0) && !p.add(to, by, ms(at), 40.0) && !p.add(r(20.0), d(20.0), ms(at + 1), 40.0));
         }
+    }
+
+    #[test]
+    fn a_shortcut_is_exactly_its_keys() {
+        let all = [Shortcut { side: Side::Right, keys: "Super+F1".into(), name: "Xeon".into() }, Shortcut { side: Side::Left, keys: "Ctrl+Alt+Right".into(), name: "Sala".into() }];
+        let of = |name: &str, down: &[&str]| shortcut_of(&all, name, &down.iter().map(|d| d.to_string()).collect::<Vec<_>>()).map(|s| s.side);
+        assert_eq!(of("f1", &["super_l"]), Some(Side::Right));
+        assert_eq!(of("right", &["alt_l", "control_r"]), Some(Side::Left));
+        assert_eq!((of("f1", &[]), of("f1", &["super_l", "shift_l"]), of("f2", &["super_l"]), of("right", &["alt_l"])), (None, None, None, None));
     }
 
     #[test]
@@ -1119,6 +1282,9 @@ mod tests {
     fn the_lines_are_the_ones_of_glove_nearby() {
         let o = |l: &str| serde_json::from_str::<Order>(l).unwrap();
         assert!(matches!(o(r#"{"do":"edges","right":"Xeon"}"#), Order::Edges { left: None, right: Some(_), locked: false, .. }));
+        assert!(matches!(o(r#"{"do":"edges","push":90,"still":["left"],"keys":[{"side":"left","keys":"Super+F1","name":"A"}]}"#), Order::Edges { push: 90.0, still, keys, .. } if still == [Side::Left] && keys.len() == 1));
+        // From before there was a choice.
+        assert!(matches!(o(r#"{"do":"edges"}"#), Order::Edges { push: PUSH, still, keys, .. } if still.is_empty() && keys.is_empty()));
         assert!(matches!(o(r#"{"do":"enter","side":"left","at":0.5}"#), Order::Enter { side: Side::Left, .. }));
         assert!(matches!(o(r#"{"do":"home","why":"locked"}"#), Order::Home { at: None, why: Some(Why::Locked) }));
         let s = Scroll { wheel: true, by: [0.0, 15.0], v120: [None, Some(120)], ..Scroll::default() };

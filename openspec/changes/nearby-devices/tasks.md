@@ -24,6 +24,8 @@
 - [x] 3.6 As metas: latência, `netem` sem tecla presa, despertares; dois computadores reais; Ajuda, traduções e a versão.
       (Feito: 1,4 ms no 99º percentil na rede de mentira; 10 mil eventos com 20 ms e 1% de perda sem tecla presa nem clique fora do
       lugar; em repouso nada chega ao compositor; Ajuda e traduções. Nos dois computadores reais: funcionou, teste.38.)
+- [x] 3.7 A força na borda (20 a 120 pontos), a caixa que desliga cada borda e um atalho para cada computador, todos de cada
+      computador (pedido do mantenedor, 2026-12-30).
 
 ## 4. Etapa 3: enviar arquivos
 - [x] 4.1 O pedido, o aceite e os fluxos por arquivo; gravar em `Downloads/.glove-partial/`, e mover para

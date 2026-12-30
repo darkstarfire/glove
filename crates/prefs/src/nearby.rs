@@ -36,6 +36,19 @@ struct Device {
     view: Option<bool>,
     /// That desk in fewer pixels, on a 4K monitor.
     fluid: Option<bool>,
+    /// The arrow passes by pushing the edge; the shortcut (empty: none). None: as above.
+    edge: Option<bool>,
+    keys: Option<String>,
+}
+
+/// How far to push, in points.
+const PUSH: std::ops::RangeInclusive<f32> = 20.0..=120.0;
+
+/// A shortcut that takes no key from who is typing: with Ctrl, Alt or Super, or a function key.
+fn usable(keys: &str) -> bool {
+    let (mods, key) = keys.rsplit_once('+').unwrap_or(("", keys));
+    let function = key.strip_prefix(['F', 'f']).is_some_and(|n| n.parse::<u8>().is_ok());
+    !key.is_empty() && (function || mods.split('+').any(|m| ["ctrl", "alt", "super"].contains(&m.to_lowercase().as_str())))
 }
 
 /// As glove-nearby says them.
@@ -66,6 +79,7 @@ struct State {
     locked: bool,
     /// What is copied goes along with the arrow.
     clipboard: bool,
+    push: Option<u64>,
     transfers: Vec<Transfer>,
     devices: Vec<Device>,
     pairing: Option<Pairing>,
@@ -125,8 +139,9 @@ fn state(line: &str) -> Option<State> {
         visibility: text(&v, "visibility"),
         locked: yes(&v, "locked"),
         clipboard: yes(&v, "clipboard"),
+        push: v["push"].as_u64(),
         transfers: v["transfers"].as_array().map(Vec::as_slice).unwrap_or_default().iter().map(transfer).collect(),
-        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed"), side: SIDES.iter().position(|s| d["side"] == *s), linked: yes(d, "linked"), show: d["show"].as_bool(), view: d["view"].as_bool(), fluid: d["fluid"].as_bool() }).collect(),
+        devices: v["devices"].as_array()?.iter().map(|d| Device { id: text(d, "id"), name: text(d, "name"), paired: yes(d, "paired"), near: yes(d, "near"), changed: yes(d, "changed"), side: SIDES.iter().position(|s| d["side"] == *s), linked: yes(d, "linked"), show: d["show"].as_bool(), view: d["view"].as_bool(), fluid: d["fluid"].as_bool(), edge: d["edge"].as_bool(), keys: d["keys"].as_str().map(String::from) }).collect(),
         pairing: object("pairing").map(|p| Pairing { turn: p["turn"].as_u64().unwrap_or(0), incoming: yes(p, "incoming"), name: text(p, "name"), code: p["code"].as_str().map(String::from), answered: yes(p, "answered") }),
         last: object("last").map(|l| Last { turn: l["turn"].as_u64().unwrap_or(0), name: text(l, "name"), end: l["end"].as_str().map(String::from) }),
     })
@@ -580,8 +595,23 @@ impl Nearby {
                     self.set(serde_json::json!({"do": "place", "id": id, "side": to.map(|t| SIDES[t])}), |s| s.put(id, to));
                 }
             }));
+            // Beside it, whether the edge passes: to the left of the one at the left.
+            let Some(d) = paired.iter().find(|d| d.side == Some(side)) else { continue };
+            let Some(mut edge) = d.edge else { continue };
+            let spot = Rect::new(if side == 0 { x - 24.0 } else { x + W + 8.0 }, y + 3.0, 18.0, 18.0);
+            ui.push_id(("edge", side), |ui| ui.area(spot, |ui| {
+                if ui.checkbox(&mut edge, "") {
+                    self.set(serde_json::json!({"do": "edge", "id": d.id, "value": edge}), |s| s.of(&d.id, |d| d.edge = Some(edge)));
+                }
+            }));
+            ui.tooltip(spot, &tr!("Passar para “{}” empurrando a seta contra a borda", d.name));
         }
         ui.space(6.0);
+        if s.push.is_some() {
+            ui.small_wrapped(tr!("Marcado ao lado do nome: empurrar a borda passa a seta. Desmarcado: só o atalho. Clique no campo do atalho e pressione as teclas."));
+            ui.space(6.0);
+        }
+        self.passing(ui, s, &paired);
         let waiting = paired.iter().find(|d| d.side.is_some() && d.near && !d.linked);
         ui.small_wrapped(&match waiting {
             Some(d) => tr!("Ligando a “{}”… Se demorar, confira se lá está a mesma versão do Glove.", d.name),
@@ -599,6 +629,57 @@ impl Nearby {
         for d in paired.iter().filter(|d| d.side.is_some()) {
             ui.push_id(("screen", d.id.as_str()), |ui| self.screens(ui, d));
         }
+    }
+
+    /// How hard to push, and the shortcut of each computer that has a place.
+    fn passing(&mut self, ui: &mut Ui, s: &State, paired: &[&Device]) {
+        let Some(push) = s.push else { return };
+        let placed: Vec<(&Device, String)> = paired.iter().filter(|d| d.side.is_some()).map(|d| (*d, tr!("Atalho para “{}”:", ui.fonts.ellipsize(&d.name, 12.0, false, 110.0)))).collect();
+        let label = tr!("Força na borda:");
+        let lw = placed.iter().map(|(_, l)| ui.label_width(l)).fold(ui.label_width(label), f32::max);
+        ui.push_id("push", |ui| ui.form_row(label, lw, |ui| {
+            ui.horizontal(|ui| {
+                let mut v = push as f32;
+                ui.slider(&mut v, *PUSH.start(), *PUSH.end(), 200.0);
+                let v = (v / 5.0).round() as u64 * 5;
+                if v != push {
+                    self.set(serde_json::json!({"do": "push", "value": v}), |s| s.push = Some(v));
+                }
+                ui.label(&tr!("{} pontos", v));
+            });
+        }));
+        for (d, label) in &placed {
+            let Some(now) = &d.keys else { continue };
+            let mut keys = now.clone();
+            ui.push_id(("keys", d.id.as_str()), |ui| ui.form_row(label, lw, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.shortcut_field(&mut keys, 200.0) {
+                        if usable(&keys) {
+                            self.message = None;
+                            self.put_keys(&d.id, keys);
+                        } else {
+                            self.message = Some(tr!("Use Ctrl, Alt ou Super no atalho, ou uma tecla F1 a F12.").into());
+                        }
+                    }
+                    if !now.is_empty() && ui.button(tr!("Remover")) {
+                        self.put_keys(&d.id, String::new());
+                    }
+                });
+            }));
+        }
+        ui.space(6.0);
+    }
+
+    fn put_keys(&mut self, id: &str, keys: String) {
+        self.set(serde_json::json!({"do": "keys", "id": id, "value": keys}), |s| {
+            for d in &mut s.devices {
+                if d.id == id {
+                    d.keys = Some(keys.clone());
+                } else if d.keys.as_ref().is_some_and(|k| k.eq_ignore_ascii_case(&keys)) {
+                    d.keys = Some(String::new());
+                }
+            }
+        });
     }
 
     /// The desk of `d` on this monitor, and the one of this computer there.
@@ -954,17 +1035,24 @@ pub fn transfer_window(turn: u64) {
 mod tests {
     use super::*;
 
-    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false,"side":"right","linked":false,"show":false,"view":true,"fluid":false}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
+    const LINE: &str = r#"{"version":"0.1.0","name":"mesa","visibility":"paired","push":60,"port":53327,"devices":[{"id":"aa","name":"sala","paired":true,"near":false,"changed":false,"side":"right","linked":false,"show":false,"view":true,"fluid":false,"edge":false,"keys":"Super+F1"}],"pairing":{"turn":3,"incoming":true,"name":"quarto","code":"012345","answered":false},"last":{"turn":2,"name":"sala","end":null}}"#;
 
     #[test]
     fn reads_the_state() {
         let s = state(LINE).unwrap();
         assert_eq!((s.name.as_str(), s.visibility.as_str()), ("mesa", "paired"));
-        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false, side: Some(1), linked: false, show: Some(false), view: Some(true), fluid: Some(false) }]);
+        assert_eq!(s.devices, [Device { id: "aa".into(), name: "sala".into(), paired: true, near: false, changed: false, side: Some(1), linked: false, show: Some(false), view: Some(true), fluid: Some(false), edge: Some(false), keys: Some("Super+F1".into()) }]);
+        assert_eq!(s.push, Some(60));
         assert_eq!(s.pairing.unwrap(), Pairing { turn: 3, incoming: true, name: "quarto".into(), code: Some("012345".into()), answered: false });
         assert_eq!(s.last.unwrap().end, None);
         assert!(state("not json").is_none());
         assert_eq!((spaced("012345"), spaced("")), ("012 345".into(), String::new()));
+    }
+
+    #[test]
+    fn a_shortcut_does_not_take_a_key_from_who_types() {
+        assert!(["Super+F1", "Ctrl+Alt+Right", "F9", "Alt+a"].into_iter().all(usable));
+        assert!(!["a", "Shift+a", "Return", "Shift+Tab", "", "F"].into_iter().any(usable));
     }
 
     #[test]
