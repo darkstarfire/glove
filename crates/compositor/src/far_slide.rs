@@ -51,7 +51,7 @@ impl FarSlide {
 
 /// Where the corners of this desk and of the other one are, in a monitor of this size, with `seen`
 /// of the other one. They always touch.
-fn corners(side: Side, seen: f64, size: Size<i32, Physical>) -> (Point<i32, Physical>, Point<i32, Physical>) {
+pub fn corners(side: Side, seen: f64, size: Size<i32, Physical>) -> (Point<i32, Physical>, Point<i32, Physical>) {
     let part = |len: i32| (f64::from(len) * seen).round() as i32;
     let (own, far) = match side {
         Side::Right => ((-part(size.w), 0), (size.w - part(size.w), 0)),
@@ -133,7 +133,7 @@ impl Glove {
     }
 
     /// The desk of this computer in that monitor, without the mouse.
-    fn own_desk(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>, sc: f64) -> Option<GlesTexture> {
+    pub fn own_desk(&self, renderer: &mut GlesRenderer, area: Rectangle<i32, Logical>, sc: f64) -> Option<GlesTexture> {
         let size: Size<i32, Physical> = area.size.to_f64().to_physical(sc).to_i32_round();
         let elements = self.own_elements(renderer, area, sc);
         let mut tex = Offscreen::<GlesTexture>::create_buffer(renderer, Fourcc::Abgr8888, (size.w, size.h).into()).ok()?;

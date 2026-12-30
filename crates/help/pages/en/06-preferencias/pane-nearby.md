@@ -40,7 +40,7 @@ While the pointer is on the other computer, its desktop can appear on the monito
 - On the computer you are using, leave “Show the screen of “name” here while the pointer is there” checked. Uncheck it to take only the keyboard and the mouse.
 - Push the pointer to the other computer: its desktop comes in from the side where it is, and yours leaves by the other. When you come back, this monitor shows your own desktop again.
 
-Meanwhile, the other computer’s monitor stays dark, and its windows go back to their places at the end. The picture is encrypted and goes straight from one to the other. When a password is asked there or its screen is locked, the picture stops and the desktop goes back to the monitor there; later it appears here again. Checking “Accept the others’ keyboard on the lock screen and for passwords too” on that computer changes this.
+On the other computer’s monitor, the desktop leaves towards the one you are using, and comes back from there. Meanwhile, that monitor stays dark, and its windows go back to their places at the end. The picture is encrypted and goes straight from one to the other. When a password is asked there or its screen is locked, the picture stops and the desktop goes back to the monitor there; later it appears here again. Checking “Accept the others’ keyboard on the lock screen and for passwords too” on that computer changes this.
 
 Both need a video card that compresses video. On a slow network the picture is a little less smooth, but it does not fall behind. The pointer is drawn on this computer and answers at once.
 

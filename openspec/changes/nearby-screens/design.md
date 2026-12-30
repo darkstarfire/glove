@@ -74,6 +74,9 @@ perto de 45 quadros por segundo quando tudo muda.
 - **As duas mesas deslizam juntas** (`far_slide.rs`), como se estivessem lado a lado: a do outro computador MUST entrar pelo lado em
   que ele está, e sair por ele na volta. Dura 350 ms, começa no primeiro quadro do vídeo, segue "Reduzir efeitos" e a seta vai com
   a mesa em que está. Voltar no meio continua de onde parou. Com a tela bloqueada não há movimento: o bloqueio aparece na hora.
+- **No computador controlado, a mesa sai na direção de quem a assume** (`far_leave.rs`), e não some de repente: com quem controla à
+  esquerda, ela MUST sair pela esquerda e voltar por ela. Como a mesa toma na hora o tamanho do outro monitor, o que sai é uma foto
+  dela como estava; o que volta é a mesa de verdade. Com a tela bloqueada, o bloqueio aparece na hora.
 - **Num monitor 4K, a pessoa pode preferir fluidez**: a mesa vem com dois terços dos pontos e da escala, com o mesmo espaço (4K em 1,5
   vira 2560 × 1440 em 1). Comprimir cai de 18 para 9 ms no ThinkPad. Vem desligada, porque o texto perde nitidez.
 - **Uma versão antiga do outro lado** não conhece o pedido e só fecha aquele fluxo: o teclado e o mouse continuam.

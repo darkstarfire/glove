@@ -1203,14 +1203,24 @@ pub fn render_drm(data: &mut CalloopData) {
         // O principal (e os espelhos) mostram a mesa inteira; os extras, a parte deles.
         let t1 = std::time::Instant::now();
         let mut elements = if state.far_desk() {
-            // The desk is in another computer: here it goes dark.
-            Vec::new()
+            // The desk is in another computer: here it leaves.
+            #[cfg(target_os = "linux")]
+            let left = state.far_leave_elements(renderer, &head.output, i == 0 || mirror);
+            #[cfg(not(target_os = "linux"))]
+            let left = Vec::new();
+            left
         } else if i == 0 || mirror {
             state.build_elements(renderer, true)
         } else {
             let geo = state.space.output_geometry(&head.output).unwrap_or_default();
             state.build_extra_elements(renderer, geo, head.output.current_scale().fractional_scale(), true)
         };
+        #[cfg(target_os = "linux")]
+        if !state.far_desk()
+            && let Some(e) = state.far_back_elements(renderer, &head.output, i == 0 || mirror)
+        {
+            elements = e;
+        }
         if let Some(g) = drop_empty(&mut elements, head.output.current_scale().fractional_scale()) {
             static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
             if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {

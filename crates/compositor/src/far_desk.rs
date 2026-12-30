@@ -8,6 +8,7 @@ use smithay::desktop::Window;
 use smithay::output::Output;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
+use crate::nearby::Side;
 use crate::{shell, state::Glove, virtual_head};
 
 /// A window as it was.
@@ -25,6 +26,8 @@ pub struct FarDesk {
     /// The real monitors and their places.
     real: Vec<(Output, Point<i32, Logical>)>,
     main: Option<String>,
+    /// Where that computer is.
+    side: Option<Side>,
 }
 
 impl Glove {
@@ -109,7 +112,7 @@ impl Glove {
             self.snapshot_outputs();
             return virtual_head::resize(self, w, h, scale);
         }
-        let far = FarDesk { owner, windows: self.keep_windows(), real: Vec::new(), main: self.primary_output.clone() };
+        let far = FarDesk { owner, windows: self.keep_windows(), real: Vec::new(), main: self.primary_output.clone(), side: self.nearby.guest_side() };
         self.snapshot_outputs();
         if !virtual_head::take_over(self, w, h, scale) {
             self.outputs_before.clear();
@@ -118,6 +121,11 @@ impl Glove {
         self.far_desk = Some(far);
         self.far_desk_hold();
         virtual_head::changed(self);
+        #[cfg(target_os = "linux")]
+        {
+            let snaps = std::mem::take(&mut self.far_leave_snaps);
+            self.far_leave_start(self.nearby.guest_side(), true, snaps);
+        }
         tracing::info!("a mesa é usada de outro computador: {w}x{h}, escala {scale}");
         true
     }
@@ -147,6 +155,8 @@ impl Glove {
         self.restore_windows(&far.windows);
         self.refit_zoomed();
         self.dirty = true;
+        #[cfg(target_os = "linux")]
+        self.far_leave_start(far.side, false, Vec::new());
         tracing::info!("a mesa voltou para este computador");
         // The lid was closed meanwhile, and nothing happened: it counts now.
         if self.lid_closed && !self.nested && !virtual_head::external_monitor(self.space.outputs().map(|o| o.name())) {
