@@ -2942,7 +2942,7 @@ impl Glove {
             g.inds.push((side, to_tex(c)));
         }
         // O nome sob o mouse.
-        match scene.label.map(|(i, _, _)| &items[i].label) {
+        match scene.label.map(|_| &scene.name) {
             Some(text) if g.label.as_ref().map(|(t, _)| t) != Some(text) => {
                 g.label = chrome::dock_label(&self.fonts, text, sc).map(|c| (text.clone(), to_tex(c)));
             }
