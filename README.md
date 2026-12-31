@@ -521,12 +521,14 @@ crates/chars       Caracteres (`glove-chars`)        crates/monitor    Monitor (
 crates/console   Registros (`glove-console`)     crates/info       Informações do Sistema (`glove-info`)
 crates/disks       Discos (`glove-disks`)            crates/find       Busca (`glove-find`)
 crates/shot        Captura (`glove-shot`)            crates/archive    Utilitário de Arquivo (`glove-archive`)
-crates/calc        Calculadora (`glove-calc`)        crates/clock      Relógio (`glove-clock`)
+crates/clock      Relógio (`glove-clock`)
 crates/chess       Xadrez (`glove-chess`)            crates/help      Ajuda (`glove-help`)
 crates/about       Sobre o Glove (`glove-about`)       crates/keychain     Acesso às Chaves (`glove-keychain`)
 crates/netutil    Utilitário de Rede (`glove-netutil`) crates/backup      Cópias de Segurança (`glove-backup`)
 crates/appcenter     Central de Apps (`glove-appcenter`)  crates/photos       Fotos (`glove-photos`)
 crates/voicerec    Gravador (`glove-voicerec`)        crates/messages   Mensagens (`glove-messages`)
+(fora daqui)        Calculadora (`glove-calc`): github.com/fabioaacarneiro/glove-calc, um projeto do Glove Code
+                   com telas do Glove Forms; o pacote dela vai para o apt e para a ISO (glove_calc_version)
 data/              sessão, greetd, Plymouth, GRUB, papéis de parede, a identidade do Glove OS e a ISO
 ci/iso.sh          monta a ISO na integração contínua (.github/workflows/iso.yml)
 ```

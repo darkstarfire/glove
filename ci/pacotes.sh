@@ -39,6 +39,10 @@ dpkg-deb -I "pacotes/glove-forms_${fv}_amd64.deb" >/dev/null
 nv=$(sed -n 's/^glove_nearby_version=//p' glove-setup-tool.sh | head -1)
 curl -fsSL --retry 3 --max-time 300 "https://github.com/fabioaacarneiro/glove-nearby/releases/download/v$nv/glove-nearby_${nv}_amd64.deb" -o "pacotes/glove-nearby_${nv}_amd64.deb"
 dpkg-deb -I "pacotes/glove-nearby_${nv}_amd64.deb" >/dev/null
+# A Calculadora (repositório próprio): o mesmo.
+kv=$(sed -n 's/^glove_calc_version=//p' glove-setup-tool.sh | head -1)
+curl -fsSL --retry 3 --max-time 300 "https://github.com/fabioaacarneiro/glove-calc/releases/download/v$kv/glove-calc_${kv}_amd64.deb" -o "pacotes/glove-calc_${kv}_amd64.deb"
+dpkg-deb -I "pacotes/glove-calc_${kv}_amd64.deb" >/dev/null
 # O driver dos leitores de digital Goodix (um fork, repositório próprio): fica no repositório
 # apt, e só o instala quem tem um desses leitores.
 ./glove-setup-tool.sh goodix-driver
