@@ -2,3 +2,6 @@
 /pacotes
 /iso/
 __pycache__/
+
+# The apps being ported to their own repositories (Glove Code + Glove Forms projects).
+/apps_portados/
