@@ -21,10 +21,10 @@ out_dir="$root_dir/pacotes"
 jangada_version=2.3.5
 # Glove Code (the editor, its own repository: github.com/fabioaacarneiro/glove-code): the .deb of
 # its release goes into the apt repository beside Glove, which depends on it.
-glove_code_version=1.5.17
+glove_code_version=1.5.18
 # Glove Forms (the designer of the screens, gforms; its own repository:
 # github.com/fabioaacarneiro/glove-forms): the same, its .deb beside Glove, which depends on it.
-glove_forms_version=0.3.9
+glove_forms_version=0.3.11
 # Glove Nearby (finds and pairs the computers with Glove on the network; its own repository:
 # github.com/fabioaacarneiro/glove-nearby): the same.
 glove_nearby_version=0.7.0
