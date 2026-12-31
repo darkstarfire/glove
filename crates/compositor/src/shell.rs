@@ -335,6 +335,10 @@ pub fn is_ssd(w: &Window) -> bool {
     if is_fullscreen(w) {
         return false;
     }
+    // The Video's picture (mpv): no title bar, its buttons float over the picture.
+    if crate::videohud::raw_app_id(w).as_deref() == Some(crate::videohud::SCREEN_ID) {
+        return false;
+    }
     // App X11: moldura do Glove, menos quando o app desenha a dele.
     if let Some(x) = w.x11_surface() {
         return !x.is_override_redirect() && !x.is_decorated();
@@ -459,6 +463,9 @@ pub struct Deco {
     pub title: Option<Tex>,
     shadow_key: Option<(i32, i32, bool, u64)>,
     pub shadows: Vec<(i32, i32, Tex)>,
+    /// The Video's picture: the three window buttons floating over it (no title bar).
+    buttons_key: Option<(TitleBarState, u64)>,
+    pub buttons: Option<Tex>,
 }
 
 /// Posição e tamanho antes do zoom.
@@ -1057,6 +1064,13 @@ impl Glove {
             let render_loc = geo.loc - w.geometry().loc;
             if w.surface_under(pos - render_loc.to_f64(), WindowSurfaceType::POPUP).is_some() {
                 return Hit::Client(w.clone());
+            }
+            // The Video's picture: its buttons floating over it, while they show.
+            if let Some(r) = self.video_buttons_rect(w) {
+                if r.to_f64().contains(pos) {
+                    let (tx, ty) = ((px - r.loc.x as f64) as f32, (py - r.loc.y as f64) as f32);
+                    return Hit::Title { window: w.clone(), button: chrome::title_button_at(tx, ty), group: chrome::over_button_group(tx, ty), pill: false, proxy: None };
+                }
             }
             if ssd {
                 let title = Rectangle::new((geo.loc.x, geo.loc.y - top).into(), (geo.size.w, top).into()).to_f64();
@@ -3012,6 +3026,44 @@ impl Glove {
         for w in self.space.elements() {
             w.user_data().insert_if_missing(|| RefCell::new(Deco::default()));
             let mut deco = w.user_data().get::<RefCell<Deco>>().unwrap().borrow_mut();
+            // The Video's picture: the round buttons over it and its shadow (no title bar).
+            if self.is_video_screen(w) {
+                deco.title = None;
+                deco.title_key = None;
+                let size = w.geometry().size;
+                if is_fullscreen(w) || size.w <= 0 || size.h <= 0 {
+                    deco.buttons = None;
+                    deco.buttons_key = None;
+                    deco.shadows.clear();
+                    deco.shadow_key = None;
+                    continue;
+                }
+                let active = focused.as_ref() == Some(w) || focused.as_ref().is_some_and(|f| self.video_partner(f).as_ref() == Some(w));
+                let st = TitleBarState {
+                    active,
+                    hover: self.chrome.hover_buttons.as_ref() == Some(w),
+                    pressed: self.chrome.pressed_button.as_ref().filter(|(pw, _)| pw == w).map(|(_, b)| *b),
+                    zoom_enabled: !fixed_size(w),
+                    edited: false,
+                    pill: false,
+                };
+                let bkey = (st.clone(), tgen);
+                if deco.buttons_key.as_ref() != Some(&bkey) {
+                    deco.buttons = video_buttons(&self.theme, &st, sc).map(to_tex);
+                    deco.buttons_key = Some(bkey);
+                }
+                let reduce = glove_config::reduce_effects();
+                let skey = (size.w, size.h, active && !reduce, tgen ^ u64::from(reduce) ^ 0x51d);
+                if deco.shadow_key != Some(skey) {
+                    deco.shadows = if reduce {
+                        Vec::new()
+                    } else {
+                        chrome::window_shadow(size.w, size.h, active, sc).into_iter().map(|(x, y, p)| (x, y + TITLE_H, to_tex(p))).collect()
+                    };
+                    deco.shadow_key = Some(skey);
+                }
+                continue;
+            }
             // Diálogo sem moldura (alerta): só a sombra, colada na própria janela.
             if !self.greeter && self.bare_window(w) {
                 deco.title = None;
@@ -3088,6 +3140,18 @@ impl Glove {
             }
         }
     }
+}
+
+/// The three window buttons of the Video's picture, on a dark round pill that floats over
+/// the picture (in its top left corner, see [`crate::videohud::BUTTONS_SIZE`]).
+fn video_buttons(theme: &Theme, st: &TitleBarState, sc: f32) -> Option<glove_paint::draw::Canvas> {
+    use glove_paint::draw::{rgba, rrect, solid};
+    let (w, h) = (crate::videohud::BUTTONS_SIZE.0 as f32, crate::videohud::BUTTONS_SIZE.1 as f32);
+    let mut c = chrome::gpu_canvas(w, h, sc)?;
+    c.fill(rrect(0.0, 0.0, w, h, h / 2.0), &solid(rgba(16, 16, 20, 165)));
+    c.stroke(rrect(0.5, 0.5, w - 1.0, h - 1.0, (h - 1.0) / 2.0), &solid(rgba(255, 255, 255, 38)), 1.0);
+    chrome::title_buttons(&mut c, theme, 0.0, h / 2.0, st);
+    Some(c)
 }
 
 /// Caminho de um programa do Glove instalado ao lado do executável principal.

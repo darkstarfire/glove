@@ -39,6 +39,9 @@ const FADE_IN: Duration = Duration::from_millis(180);
 const FADE_OUT: Duration = Duration::from_millis(420);
 /// Distância da borda de baixo da imagem (pontos).
 const MARGIN: i32 = 18;
+/// The window buttons over the picture: their pill's size and its distance from the corner.
+pub const BUTTONS_SIZE: (i32, i32) = (68, glove_paint::theme::TITLE_H);
+pub const BUTTONS_INSET: i32 = 8;
 /// Onde ficam os controles escondidos: longe de todo monitor (não pegam o mouse).
 const HIDDEN: Point<i32, Logical> = Point::new(-60_000, -60_000);
 
@@ -104,6 +107,29 @@ impl Glove {
     /// O processo dono de uma janela da imagem (o glove-video que abriu o mpv).
     pub fn video_owner_pid(&self, screen: &Window) -> Option<u32> {
         self.window_pid(screen).and_then(parent_pid)
+    }
+
+    /// A picture with its controls pinned on it (no title bar: the buttons float over it).
+    pub fn is_video_screen(&self, w: &Window) -> bool {
+        self.video_pins.iter().any(|p| &p.screen == w)
+    }
+
+    /// The opacity of the buttons over a picture: they show and hide with its controls.
+    pub fn video_buttons_alpha(&self, w: &Window) -> f32 {
+        if crate::shell::is_fullscreen(w) {
+            return 0.0;
+        }
+        let now = Instant::now();
+        self.video_pins.iter().find(|p| &p.screen == w).map_or(0.0, |p| p.alpha(now))
+    }
+
+    /// Where the buttons over a picture are, while they show.
+    pub fn video_buttons_rect(&self, w: &Window) -> Option<Rectangle<i32, Logical>> {
+        if self.video_buttons_alpha(w) <= 0.0 {
+            return None;
+        }
+        let geo = self.space.element_geometry(w)?;
+        Some(Rectangle::new(geo.loc + Point::from((BUTTONS_INSET, BUTTONS_INSET)), BUTTONS_SIZE.into()))
     }
 
     pub fn is_video_hud(&self, w: &Window) -> bool {
@@ -225,7 +251,8 @@ impl Glove {
             };
             let hud_rect = Rectangle::new(target, hsize);
             let visible = self.video_pins[i].alpha(now) > 0.0;
-            let in_hud = visible && hud_rect.contains(pointer);
+            let buttons = Rectangle::new(geo.loc + Point::from((BUTTONS_INSET, BUTTONS_INSET)), BUTTONS_SIZE.into());
+            let in_hud = visible && (hud_rect.contains(pointer) || buttons.contains(pointer));
             let in_video = geo.contains(pointer);
             // Uma janela de outro app por cima do vídeo, onde ficam os controles: eles somem.
             let owner = self.window_pid(&hud);

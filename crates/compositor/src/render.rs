@@ -649,7 +649,11 @@ impl Glove {
                     self.push_stretched_window(renderer, w, r, sc, &mut out);
                     continue;
                 }
+                let first = out.len();
                 out.extend(self.window_elements(renderer, w, geo.loc - origin, sc));
+                if let Some(b) = self.video_buttons_element(renderer, w, geo.loc - origin, sc) {
+                    out.insert(first, b);
+                }
                 let insert_at = out.len();
                 if let Some(deco) = w.user_data().get::<RefCell<Deco>>() {
                     let d = deco.borrow();
@@ -767,6 +771,20 @@ impl Glove {
         Some(GloveElement::Shader(TextureShaderElement::new(el, cache.program.clone()?, uniforms)))
     }
 
+    /// The Video's picture: its window buttons floating over it (`at` is its top left
+    /// corner), as faded as its controls.
+    fn video_buttons_element(&self, renderer: &mut GlesRenderer, w: &smithay::desktop::Window, at: Point<i32, Logical>, sc: f64) -> Option<GloveElement> {
+        let a = self.video_buttons_alpha(w);
+        if a <= 0.0 {
+            return None;
+        }
+        let deco = w.user_data().get::<RefCell<Deco>>()?;
+        let d = deco.borrow();
+        let t = d.buttons.as_ref()?;
+        let inset = crate::videohud::BUTTONS_INSET;
+        mem_alpha(renderer, at + Point::from((inset, inset)), t, sc, Some(a))
+    }
+
     /// Que cantos da janela arredondar, e com que raio (em pontos).
     fn corner_mode(&self, w: &smithay::desktop::Window) -> Option<(crate::cantos::Cantos, f64)> {
         // Moderno: os cantos de baixo (os de cima vêm da barra de título) ou os quatro
@@ -776,6 +794,9 @@ impl Glove {
         let cheia = crate::shell::is_fullscreen(w);
         if cheia {
             None
+        } else if self.is_video_screen(w) {
+            // The Video's picture, with no title bar: the four corners round.
+            Some((crate::cantos::Cantos::Todos, 10.0))
         } else if self.is_video_hud(w) {
             // Os controles do Vídeo sobre a imagem: um painel com os quatro cantos redondos.
             Some((crate::cantos::Cantos::Todos, 10.0))
@@ -1257,7 +1278,11 @@ impl Glove {
                 self.push_stretched_window(renderer, w, r, sc, &mut out);
                 continue;
             }
+            let first = out.len();
             out.extend(self.window_elements(renderer, w, loc, sc));
+            if let Some(b) = self.video_buttons_element(renderer, w, loc + w.geometry().loc, sc) {
+                out.insert(first, b);
+            }
             let insert_at = out.len();
             if let Some(deco) = w.user_data().get::<RefCell<Deco>>() {
                 let d = deco.borrow();
