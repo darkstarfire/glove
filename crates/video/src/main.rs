@@ -1085,6 +1085,9 @@ impl Video {
         }
         // O painel dos controles, flutuando embaixo, no meio.
         let shown = a > 0.01;
+        // The panel and the title bar over the picture are dark in both themes: their light
+        // icons and text stay light (the dark mode's remap turned them into graphite).
+        let remap = std::mem::replace(&mut ui.c.dark_remap, false);
         if video && shown {
             let m = ui.c.fade_mark();
             // Uma sombra leve em volta, para o painel se destacar de imagens claras.
@@ -1111,6 +1114,7 @@ impl Video {
             ui.fonts.draw(ui.c, &t, (w - tw) / 2.0, TOP_H / 2.0 + 4.5, 13.0, false, if video { rgba(236, 236, 240, 255) } else { rgba(170, 170, 178, 255) });
             ui.c.fade_since(m, a);
         }
+        ui.c.dark_remap = remap;
         // Um arquivo sendo arrastado por cima: a borda acende.
         if ui.drag_hovering() {
             ui.c.stroke(rrect(2.5, 2.5, w - 5.0, h - 5.0, 8.0), &solid(rgba(90, 150, 255, 230)), 3.0);
@@ -1519,7 +1523,11 @@ impl App for Video {
             // The controls with a video, whatever size the panel has right now.
             if video {
                 let full = self.state.lock().unwrap().fullscreen;
+                // Dark in both themes: its light icons stay light (the dark mode's remap
+                // turned them into graphite on the dark panel).
+                let remap = std::mem::replace(&mut ui.c.dark_remap, false);
                 self.bar_ui(ui, &mut acts, Rect::new(0.0, 0.0, w, h.min(HUD_H as f32)), full);
+                ui.c.dark_remap = remap;
             } else {
                 self.empty_ui(ui, &mut acts);
             }
