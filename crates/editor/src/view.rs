@@ -32,6 +32,9 @@ pub const ZOOM_MAX: f32 = 4.0;
 /// How long after the last step of a zoom (the wheel, the pinch) the document is painted
 /// sharp at the new size; until then the tiles already painted are stretched.
 const ZOOM_SETTLE: std::time::Duration = std::time::Duration::from_millis(160);
+/// How long the width must stand still (the window resized) before the text goes back to
+/// the tiles.
+const RESIZE_SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
 pub const ZOOM_STEPS: [f32; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 /// Modo página: espaço entre as folhas e em volta delas (pontos).
 const GAP: f32 = 18.0;
@@ -205,6 +208,10 @@ pub struct DocView {
     /// How the tiles were last painted: zoom, scroll, sideways scroll and where the text
     /// column starts (what the stretched tiles are measured from).
     painted: Option<(f32, f32, f32, f32)>,
+    /// The width of the view in the last frame, and until when the text is painted straight
+    /// into the window (its width changing: the window being resized).
+    last_w: f32,
+    direct_until: Option<Instant>,
     /// Altura total do documento (pontos), largura da coluna de texto e onde ela começa.
     total: f32,
     width: f32,
@@ -437,7 +444,7 @@ pub struct Caret {
 
 impl DocView {
     pub fn new() -> Self {
-        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::default(), page_mode: false, paper: None, margin_x: MARGIN_X, margin_y: MARGIN_Y, bare_scroll: false, live_links: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, zoom_gesture: None, painted: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None, page_key: None, page_gen: 0, note_order: Vec::new(), had_walls: false, last_slice: None, last_place: None, typed: None, starts: Vec::new(), place_pending: None, place_budget: Duration::from_millis(3), resumes: (0, 0), est_from: 0, laid: None }
+        Self { layer: 0xd0c, enter_next_row: false, scroll: 0.0, hscroll: 0.0, doc_w: 0.0, zoom: 1.0, cache: HashMap::default(), page_mode: false, paper: None, margin_x: MARGIN_X, margin_y: MARGIN_Y, bare_scroll: false, live_links: false, fit_width: false, lys: Vec::new(), zoom_anchor: None, zoom_gesture: None, painted: None, last_w: 0.0, direct_until: None, total: 0.0, width: 0.0, col_x: MARGIN_X, page: PageSetup::default(), pages: 1, sheets: Vec::new(), bands: Vec::new(), multi: false, lat: Vec::new(), secs: Vec::new(), para_sec: Vec::new(), story_lays: HashMap::new(), floats: Vec::new(), page_ctx: std::cell::Cell::new(1), even_odd: false, nums: NoteNums::new(), note_lays: HashMap::new(), page_notes: Vec::new(), endnotes: Vec::new(), header: HeaderFooter::default(), footer: HeaderFooter::default(), title_page: false, page_num: Default::default(), base_family: String::new(), title: String::new(), date: today(), edit_note: None, edit_hf: None, edit_toc: false, labels: Vec::new(), para_page: Vec::new(), para_x: Vec::new(), para_w: Vec::new(), tables: Vec::new(), col_drag: None, reveal: false, want_x: None, dragging: false, last_click: None, pasting: false, pics: Default::default(), pic_tick: Default::default(), img_drag: None, origin: (0.0, 0.0), view_h: 800.0, layout_pending: false, exact_only: false, ensured: None, page_key: None, page_gen: 0, note_order: Vec::new(), had_walls: false, last_slice: None, last_place: None, typed: None, starts: Vec::new(), place_pending: None, place_budget: Duration::from_millis(3), resumes: (0, 0), est_from: 0, laid: None }
     }
 
     fn lay<'a>(&'a self, p: &Para) -> &'a ParaLayout {
@@ -2154,7 +2161,20 @@ impl DocView {
         };
         // While zooming: the tiles painted before, stretched to the new zoom (z / z0) and
         // moved so each point of the document lands where the new zoom puts it.
-        let stretched = stretching
+        // The width changing (the window being resized) or a zoom going on in the window
+        // view (the text flows again at each step): the text painted straight into the
+        // window, in the same frame as it. The tiles are surfaces of their own, each taking
+        // its new width at its own moment: the edge of the text flickered, pieces of old
+        // and new width side by side.
+        let resizing = me.direct_until.is_some_and(|t| t > Instant::now());
+        let direct = resizing || (stretching && !me.page_mode);
+        if direct {
+            ui.clipped(me.layer ^ 0xd17e_c7, inner, |c: &mut Canvas, _: &glove_ui::paint::Fonts| {
+                glove_ui::paint::draw::true_colors(c, |c| me.draw(c, docr, fb, (hscroll, scroll), inner.w, inner.h, active, false));
+            });
+        }
+        let stretched = !direct
+            && stretching
             && me.painted.is_some_and(|(z0, s0, h0, col0)| {
                 let k = z / z0;
                 let shift = (k * h0 + (me.col_x - col0) * z - hscroll, k * s0 - scroll);
@@ -2167,14 +2187,14 @@ impl DocView {
                 };
                 ui.scroll_layer_stretched(me.layer, inner, k, shift, bg)
             });
-        if !stretched {
+        if !stretched && !direct {
             ui.scroll_layer(me.layer, inner, scroll, me.content_h().max(inner.h), 128, content_key, |c: &mut Canvas, _: &glove_ui::paint::Fonts, top: f32, h: f32| {
                 // A folha é branca e o texto tem as cores do documento em qualquer tema; só a
                 // mesa em volta acompanha o escuro (ela tem a cor própria em `draw`).
                 glove_ui::paint::draw::true_colors(c, |c| me.draw(c, docr, fb, (hscroll, top), inner.w, h, active, false));
             });
         }
-        let painted = (!stretched).then_some((z, scroll, hscroll, me.col_x));
+        let painted = (!stretched && !direct).then_some((z, scroll, hscroll, me.col_x));
         me.marker_tips(ui, docr, fb, inner, (hscroll, scroll));
         if show_caret && !has_sel {
             if let Some((x, y, h)) = me.caret_rect(docr, fb, (hscroll, scroll)) {
@@ -2187,8 +2207,19 @@ impl DocView {
                 }
             }
         }
-        if painted.is_some() {
+        if painted.is_some() || direct {
             self.painted = painted;
+        }
+        if self.last_w != 0.0 && (self.last_w - inner.w).abs() > 0.01 {
+            self.direct_until = Some(Instant::now() + RESIZE_SETTLE);
+        }
+        self.last_w = inner.w;
+        if let Some(t) = self.direct_until {
+            match t.checked_duration_since(Instant::now()) {
+                // Back to the tiles once the width stands still.
+                Some(left) => ui.wake_after(left + Duration::from_millis(5)),
+                None => self.direct_until = None,
+            }
         }
         changed
     }
