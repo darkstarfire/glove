@@ -50,6 +50,5 @@ glove-console = { path = "../console" }
 glove-logout = { path = "../logout" }
 glove-shot = { path = "../shot" }
 glove-term = { path = "../../ui/crates/term" }
-glove-netutil = { path = "../netutil" }
 glove-video = { path = "../video" }
 glove-view = { path = "../viewer" }

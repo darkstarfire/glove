@@ -21,10 +21,10 @@ out_dir="$root_dir/pacotes"
 jangada_version=2.3.5
 # Glove Code (the editor, its own repository: github.com/fabioaacarneiro/glove-code): the .deb of
 # its release goes into the apt repository beside Glove, which depends on it.
-glove_code_version=1.5.20
+glove_code_version=1.5.21
 # Glove Forms (the designer of the screens, gforms; its own repository:
 # github.com/fabioaacarneiro/glove-forms): the same, its .deb beside Glove, which depends on it.
-glove_forms_version=0.3.13
+glove_forms_version=0.3.14
 # Glove Nearby (finds and pairs the computers with Glove on the network; its own repository:
 # github.com/fabioaacarneiro/glove-nearby): the same.
 glove_nearby_version=0.7.0
@@ -32,6 +32,9 @@ glove_nearby_version=0.7.0
 # Code project with Glove Forms screens; it was crates/calc here): the same, its .deb beside
 # Glove, which depends on it.
 glove_calc_version=0.1.0
+# The Network Utility (glove-netutil; its own repository: github.com/fabioaacarneiro/glove-netutil,
+# a Glove Code project with Glove Forms screens; it was crates/netutil here): the same.
+glove_netutil_version=0.1.0
 # The driver of the Goodix 27c6:55b4 fingerprint readers (its own repository, a fork:
 # github.com/fabioaacarneiro/libfprint-goodix55b4-milan): the .deb of its release goes into the
 # apt repository and, as a file, into the ISO. It takes the place of libfprint-2-2, so only the
@@ -508,6 +511,18 @@ install_glove() {
             echo "$(t "Aviso: não deu para baixar a Calculadora." "Warning: could not download the Calculator.")" >&2
         fi
     fi
+    # O Utilitário de Rede (repositório próprio): o mesmo, no Debian. Pelo dpkg, não por "has": o
+    # link antigo /usr/bin/glove-netutil (para o glove-apps) pode ainda estar lá.
+    if [ -z "$sysroot" ] && ! dpkg -s glove-netutil >/dev/null 2>&1 && [ "$(distro)" = debian ]; then
+        f="$out_dir/glove-netutil_${glove_netutil_version}_amd64.deb"
+        mkdir -p "$out_dir"
+        if curl -fsSL --max-time 300 "https://github.com/fabioaacarneiro/glove-netutil/releases/download/v$glove_netutil_version/glove-netutil_${glove_netutil_version}_amd64.deb" -o "$f.parte" && mv "$f.parte" "$f"; then
+            root apt-get install -y "$f" || echo "$(t "Aviso: o Utilitário de Rede não foi instalado." "Warning: the Network Utility was not installed.")" >&2
+        else
+            rm -f "$f.parte"
+            echo "$(t "Aviso: não deu para baixar o Utilitário de Rede." "Warning: could not download the Network Utility.")" >&2
+        fi
+    fi
     # O navegador do Glove (Jangada): o pacote da versão fixada, pelo gerenciador de pacotes.
     if [ -z "$sysroot" ]; then
         if has jangada; then
@@ -622,7 +637,7 @@ uninstall_glove() {
 # --- packages -----------------------------------------------------------------------
 
 # Packages Glove needs to run and the ones that improve it (per distribution).
-deps_deb="glove-code (>= 1.0.0), glove-forms (>= 0.1.0), glove-nearby (>= 0.7.0), glove-calc (>= 0.1.0), libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, libpipewire-0.3-0t64 | libpipewire-0.3-0, fontconfig, fonts-dejavu-core, greetd, libpoppler-glib8t64 | libpoppler-glib8"
+deps_deb="glove-code (>= 1.0.0), glove-forms (>= 0.1.0), glove-nearby (>= 0.7.0), glove-calc (>= 0.1.0), glove-netutil (>= 0.1.0), libgbm1, libseat1, libudev1, libinput10 | libinput-bin, libxkbcommon0, libdrm2, libegl1, libgles2, libgl1-mesa-dri, libpipewire-0.3-0t64 | libpipewire-0.3-0, fontconfig, fonts-dejavu-core, greetd, libpoppler-glib8t64 | libpoppler-glib8"
 rec_deb="mesa-va-drivers, xdg-user-dirs, polkitd, fprintd, udisks2, wimtools, exfatprogs, ntfs-3g, btrfs-progs, xfsprogs, f2fs-tools, nilfs-tools, udftools, libblockdev-tools, xwayland, mpv, libmpv2, ffmpeg, poppler-utils, dict-freedict-eng-por, dict-freedict-por-eng, pipewire-bin, wireplumber, xdg-utils, desktop-file-utils, dbus-bin, libfuse2t64 | libfuse2, glove-mide-icons, jangada"
 deps_rpm="mesa-libEGL mesa-libGLES mesa-dri-drivers fontconfig dejavu-sans-fonts dejavu-sans-mono-fonts greetd"
 rec_rpm="xorg-x11-server-Xwayland mpv mpv-libs ffmpeg poppler-utils poppler-glib pipewire-utils wireplumber xdg-utils desktop-file-utils jangada"
@@ -1351,7 +1366,7 @@ build_iso() {
         printf '#!/bin/sh\n# The Glove repository was offline when this ISO was built.\nrm -f /etc/apt/sources.list.d/glove-os.sources\n' > config/hooks/normal/0050-sem-repositorio.hook.chroot
         chmod +x config/hooks/normal/0050-sem-repositorio.hook.chroot
     fi
-    rm -f config/packages.chroot/glove_*.deb config/packages.chroot/glove-os_*.deb config/packages.chroot/glove-mide-icons_*.deb config/packages.chroot/jangada_*.deb config/packages.chroot/glove-web_*.deb config/packages.chroot/glove-code_*.deb config/packages.chroot/glove-forms_*.deb config/packages.chroot/glove-nearby_*.deb config/packages.chroot/glove-calc_*.deb
+    rm -f config/packages.chroot/glove_*.deb config/packages.chroot/glove-os_*.deb config/packages.chroot/glove-mide-icons_*.deb config/packages.chroot/jangada_*.deb config/packages.chroot/glove-web_*.deb config/packages.chroot/glove-code_*.deb config/packages.chroot/glove-forms_*.deb config/packages.chroot/glove-nearby_*.deb config/packages.chroot/glove-calc_*.deb config/packages.chroot/glove-netutil_*.deb
     cp "$out_dir/glove_${version}_amd64.deb" "$out_dir/glove-os_${version}_all.deb" "$out_dir/glove-mide-icons_${mide_icons_version}_all.deb" config/packages.chroot/
     # The browser (glove-os depends on it): the Jangada package of the pinned version.
     (cd "$root_dir" && package_jangada)
@@ -1380,6 +1395,12 @@ build_iso() {
         curl -fsSL --retry 3 --max-time 300 "https://github.com/fabioaacarneiro/glove-calc/releases/download/v$glove_calc_version/glove-calc_${glove_calc_version}_amd64.deb" -o "$gk.parte" && mv "$gk.parte" "$gk" || die "$(t "não deu para baixar a Calculadora" "could not download the Calculator")"
     fi
     cp "$gk" config/packages.chroot/
+    # The Network Utility (glove depends on it too): the same.
+    gu="$out_dir/glove-netutil_${glove_netutil_version}_amd64.deb"
+    if [ ! -f "$gu" ]; then
+        curl -fsSL --retry 3 --max-time 300 "https://github.com/fabioaacarneiro/glove-netutil/releases/download/v$glove_netutil_version/glove-netutil_${glove_netutil_version}_amd64.deb" -o "$gu.parte" && mv "$gu.parte" "$gu" || die "$(t "não deu para baixar o Utilitário de Rede" "could not download the Network Utility")"
+    fi
+    cp "$gu" config/packages.chroot/
     # The driver of the Goodix fingerprint readers goes as a file (in packages.chroot it would be
     # installed): the installer puts it in the computers that have one, also without Internet.
     gd="$out_dir/$(goodix_driver_deb)"

@@ -1,7 +1,7 @@
 //! glove-apps: abre o app do Glove pelo nome com que foi chamado.
 
 /// Os apps (o nome do atalho de cada um). O build.rs cria os atalhos.
-pub const APPS: &[&str] = &["glove-about", "glove-apptheme", "glove-calendar", "glove-help", "glove-archive", "glove-welcome", "glove-chars", "glove-keychain", "glove-chess", "glove-clock", "glove-contacts", "glove-installer", "glove-messages", "glove-photos", "glove-voicerec", "glove-screenrec", "glove-appcenter", "glove-backup", "glove-mail", "glove-dictionary", "glove-disks", "glove-edit", "glove-files", "glove-find", "glove-fonts", "glove-info", "glove-login", "glove-monitor", "glove-music", "glove-browser", "glove-notes", "glove-prefs", "glove-console", "glove-logout", "glove-auth", "glove-shot", "glove-term", "glove-netutil", "glove-video", "glove-view"];
+pub const APPS: &[&str] = &["glove-about", "glove-apptheme", "glove-calendar", "glove-help", "glove-archive", "glove-welcome", "glove-chars", "glove-keychain", "glove-chess", "glove-clock", "glove-contacts", "glove-installer", "glove-messages", "glove-photos", "glove-voicerec", "glove-screenrec", "glove-appcenter", "glove-backup", "glove-mail", "glove-dictionary", "glove-disks", "glove-edit", "glove-files", "glove-find", "glove-fonts", "glove-info", "glove-login", "glove-monitor", "glove-music", "glove-browser", "glove-notes", "glove-prefs", "glove-console", "glove-logout", "glove-auth", "glove-shot", "glove-term", "glove-video", "glove-view"];
 
 fn main() {
     let arg0 = std::env::args_os().next().unwrap_or_default();
@@ -44,7 +44,6 @@ fn main() {
         "glove-auth" => glove_auth::main(),
         "glove-shot" => glove_shot::main(),
         "glove-term" => glove_term::main(),
-        "glove-netutil" => glove_netutil::main(),
         "glove-video" => glove_video::main(),
         "glove-view" => glove_view::main(),
         _ => {

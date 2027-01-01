@@ -1381,7 +1381,6 @@ dependencies = [
  "glove-messages",
  "glove-monitor",
  "glove-music",
- "glove-netutil",
  "glove-notes",
  "glove-photos",
  "glove-prefs",
@@ -1720,15 +1719,6 @@ dependencies = [
  "glove-config",
  "glove-ui",
  "symphonia",
-]
-
-[[package]]
-name = "glove-netutil"
-version = "0.15.280"
-dependencies = [
- "glove-config",
- "glove-ui",
- "libc",
 ]
 
 [[package]]
